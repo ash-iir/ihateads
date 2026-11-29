@@ -15,6 +15,9 @@ pub struct FilterList {
     pub url: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// Category: "dns" | "cosmetic" | "annoyances" | "privacy" | "custom"
+    #[serde(default)]
+    pub category: String,
     #[serde(default)]
     pub last_updated: u64,
     #[serde(default)]
@@ -141,80 +144,160 @@ fn default_cache_size() -> usize {
 }
 
 fn default_filter_lists() -> Vec<FilterList> {
+    let mk = |name: &str, url: &str, enabled: bool, category: &str| FilterList {
+        name: name.to_string(),
+        url: url.to_string(),
+        enabled,
+        category: category.to_string(),
+        last_updated: 0,
+        rule_count: 0,
+    };
     vec![
-        // Enabled by default: high coverage, low false positives, lean RAM
-        FilterList {
-            name: "AdGuard DNS Filter".to_string(),
-            url: "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt".to_string(),
-            enabled: true,
-            last_updated: 0,
-            rule_count: 0,
-        },
-        FilterList {
-            name: "HaGeZi Multi Normal".to_string(),
-            url: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/multi.txt".to_string(),
-            enabled: true,
-            last_updated: 0,
-            rule_count: 0,
-        },
-        FilterList {
-            name: "AdGuard Mobile Ads Filter".to_string(),
-            url: "https://filters.adtidy.org/android/filters/11_optimized.txt".to_string(),
-            enabled: true,
-            last_updated: 0,
-            rule_count: 0,
-        },
-        FilterList {
-            name: "AdGuard Base Filter (Cosmetic)".to_string(),
-            url: "https://filters.adtidy.org/android/filters/2_optimized.txt".to_string(),
-            enabled: true,
-            last_updated: 0,
-            rule_count: 0,
-        },
-        // Optional presets (disabled by default to keep RAM & false positives low)
-        FilterList {
-            name: "StevenBlack Unified Hosts".to_string(),
-            url: "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts".to_string(),
-            enabled: false,
-            last_updated: 0,
-            rule_count: 0,
-        },
-        FilterList {
-            name: "AdGuard Tracking Protection".to_string(),
-            url: "https://filters.adtidy.org/android/filters/3_optimized.txt".to_string(),
-            enabled: false,
-            last_updated: 0,
-            rule_count: 0,
-        },
-        FilterList {
-            name: "AdGuard Annoyances Filter".to_string(),
-            url: "https://filters.adtidy.org/android/filters/14_optimized.txt".to_string(),
-            enabled: false,
-            last_updated: 0,
-            rule_count: 0,
-        },
-        FilterList {
-            name: "OISD Big".to_string(),
-            url: "https://big.oisd.nl/domainswild2".to_string(),
-            enabled: false,
-            last_updated: 0,
-            rule_count: 0,
-        },
-        FilterList {
-            name: "HaGeZi Pro".to_string(),
-            url: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt".to_string(),
-            enabled: false,
-            last_updated: 0,
-            rule_count: 0,
-        },
-        FilterList {
-            name: "HaGeZi Threat Intelligence (TIF)".to_string(),
-            url: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt".to_string(),
-            enabled: false,
-            last_updated: 0,
-            rule_count: 0,
-        },
+        // DNS & Ad Blocking (7)
+        mk(
+            "AdGuard DNS Filter",
+            "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt",
+            true,
+            "dns",
+        ),
+        mk(
+            "HaGeZi Multi Normal",
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/multi.txt",
+            true,
+            "dns",
+        ),
+        mk(
+            "HaGeZi Multi Pro",
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt",
+            false,
+            "dns",
+        ),
+        mk(
+            "HaGeZi Multi Ultimate",
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/ultimate.txt",
+            false,
+            "dns",
+        ),
+        mk(
+            "OISD Small",
+            "https://small.oisd.nl/domainswild2",
+            false,
+            "dns",
+        ),
+        mk(
+            "OISD Big",
+            "https://big.oisd.nl/domainswild2",
+            false,
+            "dns",
+        ),
+        mk(
+            "StevenBlack Unified Hosts",
+            "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+            false,
+            "dns",
+        ),
+        // Cosmetic & Mobile (4)
+        mk(
+            "AdGuard Mobile Ads Filter",
+            "https://filters.adtidy.org/android/filters/11_optimized.txt",
+            true,
+            "cosmetic",
+        ),
+        mk(
+            "AdGuard Base Filter",
+            "https://filters.adtidy.org/android/filters/2_optimized.txt",
+            true,
+            "cosmetic",
+        ),
+        mk(
+            "AdGuard Social Media Filter",
+            "https://filters.adtidy.org/android/filters/4_optimized.txt",
+            false,
+            "cosmetic",
+        ),
+        mk(
+            "AdGuard Experimental Filter",
+            "https://filters.adtidy.org/android/filters/5_optimized.txt",
+            false,
+            "cosmetic",
+        ),
+        // Annoyances & Popups (4)
+        mk(
+            "AdGuard Cookie Notices",
+            "https://filters.adtidy.org/android/filters/18_optimized.txt",
+            true,
+            "annoyances",
+        ),
+        mk(
+            "AdGuard Popups Filter",
+            "https://filters.adtidy.org/android/filters/19_optimized.txt",
+            true,
+            "annoyances",
+        ),
+        mk(
+            "AdGuard Mobile App Banners",
+            "https://filters.adtidy.org/android/filters/20_optimized.txt",
+            false,
+            "annoyances",
+        ),
+        mk(
+            "AdGuard Annoyances (Full)",
+            "https://filters.adtidy.org/android/filters/14_optimized.txt",
+            false,
+            "annoyances",
+        ),
+        // Privacy & Security (3)
+        mk(
+            "AdGuard Tracking Protection",
+            "https://filters.adtidy.org/android/filters/3_optimized.txt",
+            false,
+            "privacy",
+        ),
+        mk(
+            "HaGeZi Threat Intelligence Feeds (TIF)",
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt",
+            false,
+            "privacy",
+        ),
+        mk(
+            "Peter Lowe Ad & Tracking",
+            "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
+            false,
+            "privacy",
+        ),
     ]
+}
+
+pub fn infer_filter_category(name: &str, url: &str) -> String {
+    let u = url.trim().to_ascii_lowercase();
+    for preset in default_filter_lists() {
+        if preset.url.trim().eq_ignore_ascii_case(&u) {
+            return preset.category;
+        }
+    }
+    let n = name.to_ascii_lowercase();
+    if n.contains("cookie") || n.contains("popup") || n.contains("banner") || n.contains("annoyance")
+        || u.contains("/filters/14_") || u.contains("/filters/18_")
+        || u.contains("/filters/19_") || u.contains("/filters/20_")
+    {
+        "annoyances".to_string()
+    } else if n.contains("cosmetic") || n.contains("mobile") || n.contains("base filter")
+        || n.contains("social") || n.contains("experimental")
+        || u.contains("/filters/2_") || u.contains("/filters/4_")
+        || u.contains("/filters/5_") || u.contains("/filters/11_")
+    {
+        "cosmetic".to_string()
+    } else if n.contains("tracking") || n.contains("privacy") || n.contains("threat")
+        || n.contains("tif") || n.contains("peter lowe") || u.contains("/filters/3_")
+    {
+        "privacy".to_string()
+    } else if n.contains("dns") || n.contains("hagezi") || n.contains("oisd")
+        || n.contains("stevenblack") || n.contains("hosts")
+    {
+        "dns".to_string()
+    } else {
+        "custom".to_string()
+    }
 }
 
 impl Default for Config {
@@ -290,9 +373,15 @@ impl Config {
     }
 
     /// Merge any new built-in default filter lists (matched by URL) into this config
-    /// without duplicating or overwriting existing user entries.
+    /// without duplicating or overwriting existing user entries, and backfill missing categories.
     pub fn merge_default_lists(&mut self) -> bool {
         let mut changed = false;
+        for existing in &mut self.filter_lists {
+            if existing.category.trim().is_empty() {
+                existing.category = infer_filter_category(&existing.name, &existing.url);
+                changed = true;
+            }
+        }
         for preset in default_filter_lists() {
             let exists = self
                 .filter_lists
@@ -611,6 +700,7 @@ mod tests {
                     url: "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"
                         .to_string(),
                     enabled: false, // user explicitly disabled
+                    category: String::new(),
                     last_updated: 12345,
                     rule_count: 999,
                 },
@@ -618,6 +708,7 @@ mod tests {
                     name: "Custom List".to_string(),
                     url: "https://example.com/custom.txt".to_string(),
                     enabled: true,
+                    category: String::new(),
                     last_updated: 0,
                     rule_count: 0,
                 },

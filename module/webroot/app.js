@@ -118,21 +118,28 @@
     return `${Math.floor(diff / 86400)}d ago`;
   }
 
-  function inferCategory(list) {
+  const FILTER_CATS = [
+    { id: 'dns', label: 'DNS & Ad Blocking', pill: 'DNS', defaultOpen: true, icon: '<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.58L17 10l-6 6z"/>' },
+    { id: 'cosmetic', label: 'Cosmetic & Mobile', pill: 'Cosmetic', defaultOpen: true, icon: '<path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8z"/>' },
+    { id: 'annoyances', label: 'Annoyances & Popups', pill: 'Annoyances', defaultOpen: true, icon: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>' },
+    { id: 'privacy', label: 'Privacy & Security', pill: 'Privacy', defaultOpen: false, icon: '<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/>' },
+    { id: 'custom', label: 'Custom Lists', pill: 'Custom', defaultOpen: true, icon: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z"/>' },
+  ];
+
+  function resolveListCategory(list) {
+    const raw = (list.category || '').toLowerCase().trim();
+    if (FILTER_CATS.some((c) => c.id === raw)) return raw;
     const s = `${list.name || ''} ${list.url || ''}`.toLowerCase();
-    if (s.includes('cosmetic') || s.includes('easylist') || s.includes('annoyance') || s.includes('base') || s.includes('filters/2')) {
-      return { label: 'Cosmetic', cls: 'cat-cosmetic' };
+    if (s.includes('annoyance') || s.includes('cookie') || s.includes('popup') || s.includes('banner') || s.includes('14_optimized') || s.includes('18_optimized') || s.includes('19_optimized') || s.includes('20_optimized')) {
+      return 'annoyances';
     }
-    if (s.includes('mobile') || s.includes('filters/11')) {
-      return { label: 'Mobile', cls: 'cat-mobile' };
+    if (s.includes('cosmetic') || s.includes('mobile') || s.includes('social') || s.includes('experimental') || s.includes('base') || s.includes('2_optimized') || s.includes('4_optimized') || s.includes('5_optimized') || s.includes('11_optimized')) {
+      return 'cosmetic';
     }
-    if (s.includes('track') || s.includes('privacy') || s.includes('telemetry')) {
-      return { label: 'Privacy', cls: 'cat-privacy' };
+    if (s.includes('track') || s.includes('privacy') || s.includes('tif') || s.includes('threat') || s.includes('peter lowe') || s.includes('3_optimized')) {
+      return 'privacy';
     }
-    if (s.includes('tif') || s.includes('threat') || s.includes('malware') || s.includes('phish')) {
-      return { label: 'Security', cls: 'cat-security' };
-    }
-    return { label: 'DNS', cls: 'cat-dns' };
+    return 'dns';
   }
 
   let toastTimer = null;
@@ -158,6 +165,7 @@
     appsMode: 'mitm',
     logs: [],
     logFilter: 'all',
+    filterCat: 'all',
     selectedProvider: 'custom',
   };
 
@@ -416,36 +424,86 @@
 
   function renderFilterLists() {
     const el = $('filter-lists');
+    const bar = $('filter-cat-bar');
     const lists = (state.config && state.config.filter_lists) || [];
     if (!lists.length) {
-      el.innerHTML = '<p class="empty">No filter lists configured.</p>';
+      if (bar) bar.innerHTML = '';
+      el.innerHTML = '<div class="card"><p class="empty">No filter lists configured.</p></div>';
       return;
     }
-    el.innerHTML = lists
-      .map((l, i) => {
-        const cat = inferCategory(l);
-        return `<div class="list-item">
-          <div class="list-info">
-            <div class="list-top">
-              <span class="list-name">${esc(l.name)}</span>
-              <span class="badge ${cat.cls}">${cat.label}</span>
+
+    // Group with original index preserved
+    const grouped = new Map(FILTER_CATS.map((c) => [c.id, []]));
+    lists.forEach((l, idx) => {
+      const cat = resolveListCategory(l);
+      grouped.get(cat).push({ list: l, idx });
+    });
+
+    const totalEnabled = lists.filter((l) => l.enabled).length;
+    if (bar) {
+      const pills = [
+        `<button type="button" class="chip${state.filterCat === 'all' ? ' active' : ''}" data-fcat="all">All (${totalEnabled}/${lists.length})</button>`,
+      ];
+      FILTER_CATS.forEach((c) => {
+        const items = grouped.get(c.id) || [];
+        if (!items.length) return;
+        const on = items.filter((x) => x.list.enabled).length;
+        pills.push(
+          `<button type="button" class="chip${state.filterCat === c.id ? ' active' : ''}" data-fcat="${c.id}">${c.pill} (${on}/${items.length})</button>`
+        );
+      });
+      bar.innerHTML = pills.join('');
+    }
+
+    const sections = [];
+    FILTER_CATS.forEach((c) => {
+      const items = grouped.get(c.id) || [];
+      if (!items.length) return;
+      if (state.filterCat !== 'all' && state.filterCat !== c.id) return;
+      const onCount = items.filter((x) => x.list.enabled).length;
+      const isOpen = state.filterCat !== 'all' ? true : c.defaultOpen;
+      const rowsHtml = items
+        .map(({ list: l, idx }) => {
+          const rulesTxt = l.rule_count ? `${fmt(l.rule_count)} rules` : 'Not downloaded';
+          const updTxt = fmtRelative(l.last_updated);
+          const delBtn =
+            c.id === 'custom'
+              ? `<button type="button" class="btn btn-danger btn-icon" data-list-del="${idx}" aria-label="Remove list">${TRASH_SVG}</button>`
+              : '';
+          return `<div class="list-item">
+            <div class="list-info">
+              <div class="list-name">${esc(l.name)}</div>
+              <div class="list-sub" title="${esc(l.url)}">${rulesTxt} · ${updTxt}</div>
             </div>
-            <div class="list-url">${esc(l.url)}</div>
-            <div class="list-meta">
-              <span class="badge">${fmt(l.rule_count)} rules</span>
-              <span>${fmtRelative(l.last_updated)}</span>
+            <div class="list-actions">
+              <label class="switch switch-sm">
+                <input type="checkbox" data-list-toggle="${idx}" ${l.enabled ? 'checked' : ''}>
+                <span class="slider"></span>
+              </label>
+              ${delBtn}
             </div>
+          </div>`;
+        })
+        .join('');
+
+      sections.push(`<details class="card acc-card" data-fgroup="${c.id}"${isOpen ? ' open' : ''}>
+        <summary class="acc-head">
+          <div class="card-title">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${c.icon}</svg>
+            <h2>${c.label}</h2>
           </div>
-          <div class="list-actions">
-            <label class="switch switch-sm">
-              <input type="checkbox" data-list-toggle="${i}" ${l.enabled ? 'checked' : ''}>
-              <span class="slider"></span>
-            </label>
-            <button type="button" class="btn btn-danger btn-icon" data-list-del="${i}" aria-label="Remove list">${TRASH_SVG}</button>
+          <div class="acc-right">
+            <span class="badge${onCount ? ' badge-glow' : ''}">${onCount}/${items.length}</span>
+            <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
           </div>
-        </div>`;
-      })
-      .join('');
+        </summary>
+        <div class="acc-body">
+          <div class="filter-group-list">${rowsHtml}</div>
+        </div>
+      </details>`);
+    });
+
+    el.innerHTML = sections.join('') || '<div class="card"><p class="empty">No lists in this category.</p></div>';
   }
 
   function applyConfigUI(cfg) {
@@ -793,13 +851,23 @@
     }
   });
 
+  $('filter-cat-bar').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-fcat]');
+    if (!btn) return;
+    state.filterCat = btn.dataset.fcat;
+    renderFilterLists();
+  });
+
   $('add-list-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!state.config) await loadConfig();
     const name = $('new-list-name').value.trim();
     const url = $('new-list-url').value.trim();
     if (!name || !url) return;
-    const lists = [...(state.config.filter_lists || []), { name, url, enabled: true, last_updated: 0, rule_count: 0 }];
+    const lists = [
+      ...(state.config.filter_lists || []),
+      { name, url, category: 'custom', enabled: true, last_updated: 0, rule_count: 0 },
+    ];
     try {
       await savePartialConfig({ filter_lists: lists }, `Added "${name}"`);
       $('new-list-name').value = '';

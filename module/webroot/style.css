@@ -477,6 +477,13 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12
 .list-meta { display: flex; align-items: center; gap: 7px; margin-top: 5px; font-size: 11px; color: var(--muted); flex-wrap: wrap; }
 .list-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 
+.filter-toolbar-card { padding: 13px 14px; }
+.filter-head-row { margin-bottom: 10px; }
+.filter-groups { display: flex; flex-direction: column; }
+.filter-group-list { display: flex; flex-direction: column; gap: 8px; }
+.add-form-clean { padding-top: 0; border-top: none; }
+.list-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .add-form {
   display: grid;
   grid-template-columns: 1fr;
@@ -486,7 +493,14 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12
 }
 
 @media (min-width: 560px) {
-  .add-form { grid-template-columns: 1fr 1.6fr auto; }
+  .filter-toolbar-card { padding: 13px 14px; }
+.filter-head-row { margin-bottom: 10px; }
+.filter-groups { display: flex; flex-direction: column; }
+.filter-group-list { display: flex; flex-direction: column; gap: 8px; }
+.add-form-clean { padding-top: 0; border-top: none; }
+.list-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.add-form { grid-template-columns: 1fr 1.6fr auto; }
 }
 
 /* HTTPS & App List */

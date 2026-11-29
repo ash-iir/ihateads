@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1014">
+  <link rel="stylesheet" href="style.css?v=1015">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -142,8 +142,8 @@
 
     <!-- FILTERS -->
     <section id="tab-filters" class="tab">
-      <div class="card">
-        <div class="card-head">
+      <div class="card filter-toolbar-card">
+        <div class="card-head filter-head-row">
           <div class="card-title">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg>
             <h2>Filter Lists</h2>
@@ -153,36 +153,53 @@
             <span id="update-lists-label">Update Lists</span>
           </button>
         </div>
-        <div id="filter-lists" class="item-list">
-          <p class="empty">No filter lists configured.</p>
-        </div>
-        <form id="add-list-form" class="add-form">
-          <input type="text" id="new-list-name" placeholder="List name (e.g. OISD)" required>
-          <input type="url" id="new-list-url" placeholder="https://example.com/filter.txt" required>
-          <button type="submit" class="btn btn-primary">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
-            Add
-          </button>
-        </form>
+        <div id="filter-cat-bar" class="chips" role="tablist" aria-label="Filter Categories"></div>
       </div>
 
-      <div class="card">
-        <div class="card-head">
+      <div id="filter-lists" class="filter-groups">
+        <p class="empty">Loading filter lists…</p>
+      </div>
+
+      <details class="card acc-card">
+        <summary class="acc-head">
+          <div class="card-title">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+            <h2>Add Custom Filter URL</h2>
+          </div>
+          <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
+        </summary>
+        <div class="acc-body">
+          <form id="add-list-form" class="add-form add-form-clean">
+            <input type="text" id="new-list-name" placeholder="List name (e.g. My Custom Hosts)" required>
+            <input type="url" id="new-list-url" placeholder="https://example.com/filter.txt" required>
+            <button type="submit" class="btn btn-primary">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+              Add List
+            </button>
+          </form>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary class="acc-head">
           <div class="card-title">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 000-1.41l-2.34-2.34a.996.996 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
-            <h2>Custom Rules</h2>
+            <h2>Custom Block / Allow Rules</h2>
           </div>
-          <button id="btn-save-rules" class="btn btn-primary btn-sm">Save Rules</button>
+          <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
+        </summary>
+        <div class="acc-body">
+          <div class="field">
+            <label for="custom-block">Custom Block (one domain, AdGuard rule, or cosmetic rule per line)</label>
+            <textarea id="custom-block" rows="4" spellcheck="false" placeholder="ads.example.com&#10;||tracker.net^&#10;example.com##.ad-banner"></textarea>
+          </div>
+          <div class="field">
+            <label for="custom-allow">Custom Allow / Whitelist (one domain per line)</label>
+            <textarea id="custom-allow" rows="3" spellcheck="false" placeholder="safe.example.com"></textarea>
+          </div>
+          <button type="button" id="btn-save-rules" class="btn btn-primary btn-block btn-sm">Save Custom Rules</button>
         </div>
-        <div class="field">
-          <label for="custom-block">Custom Block (one domain, AdGuard rule, or cosmetic rule per line)</label>
-          <textarea id="custom-block" rows="5" spellcheck="false" placeholder="ads.example.com&#10;||tracker.net^&#10;example.com##.ad-banner"></textarea>
-        </div>
-        <div class="field">
-          <label for="custom-allow">Custom Allow / Whitelist (one domain per line)</label>
-          <textarea id="custom-allow" rows="4" spellcheck="false" placeholder="safe.example.com"></textarea>
-        </div>
-      </div>
+      </details>
     </section>
 
     <!-- HTTPS MITM & EXCLUDED APPS -->
@@ -613,6 +630,6 @@
   </nav>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1014"></script>
+  <script src="app.js?v=1015"></script>
 </body>
 </html>

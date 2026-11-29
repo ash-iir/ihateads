@@ -1,5 +1,10 @@
 # IHateAds Changelog
 
+## v1.0.15
+- **18 Categorized Filter Presets** across `DNS`, `Cosmetic`, `Annoyances` (Cookie Notices, Popups, Mobile App Banners), and `Privacy` (HaGeZi TIF, AdGuard Tracking, Peter Lowe), with browser/cosmetic lists strictly isolated from global DNS.
+- **Automatic Online Filter Download on Fresh Install & 24h Refresh**: Enabled filter lists download automatically on startup with zero manual setup.
+- **Grouped Filters UI**: Category filter pills (`All`, `DNS`, `Cosmetic`, `Annoyances`, `Privacy`, `Custom`) and clean collapsible accordion groups.
+
 ## v1.0.14
 - **Real App Names & APK Launcher Icons** in both `HTTPS Filtering` and `Excluded Apps` lists (with automatic monogram fallback and search by app name, package, or UID).
 - **Built-in GitHub Update Checker** (`GET /api/update`) with Dashboard update banner and Settings check button.

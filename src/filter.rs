@@ -43,16 +43,40 @@ const ESSENTIAL_PUSH_ALLOWLIST: &[&str] = &[
 fn is_cosmetic_only_list(name: &str, url: &str) -> bool {
     let n = name.to_ascii_lowercase();
     let u = url.to_ascii_lowercase();
+    const ADGUARD_BROWSER_IDS: &[&str] = &[
+        "/filters/2_",
+        "/filters/3_",
+        "/filters/4_",
+        "/filters/5_",
+        "/filters/11_",
+        "/filters/14_",
+        "/filters/18_",
+        "/filters/19_",
+        "/filters/20_",
+        "/filters/21_",
+        "/filters/22_",
+        "/filters/2.txt",
+        "/filters/3.txt",
+        "/filters/4.txt",
+        "/filters/5.txt",
+        "/filters/11.txt",
+        "/filters/14.txt",
+        "/filters/18.txt",
+        "/filters/19.txt",
+        "/filters/20.txt",
+        "/filters/21.txt",
+        "/filters/22.txt",
+    ];
     n.contains("cosmetic")
         || n.contains("base filter")
         || n.contains("mobile ads")
         || n.contains("annoyances")
-        || u.contains("/filters/2_")
-        || u.contains("/filters/11_")
-        || u.contains("/filters/14_")
-        || u.ends_with("/filters/2.txt")
-        || u.ends_with("/filters/11.txt")
-        || u.ends_with("/filters/14.txt")
+        || n.contains("cookie notices")
+        || n.contains("popups filter")
+        || n.contains("app banners")
+        || n.contains("social media")
+        || n.contains("experimental")
+        || ADGUARD_BROWSER_IDS.iter().any(|p| u.contains(p))
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -187,6 +211,25 @@ impl FilterEngine {
             .read()
             .map(|s| s.stats.clone())
             .unwrap_or_default()
+    }
+
+    /// Returns `true` when no rules are loaded yet OR any enabled filter list has
+    /// never been downloaded or is missing its cached file on disk.
+    pub fn needs_initial_download(&self, config: &Config) -> bool {
+        let enabled_lists: Vec<_> = config.filter_lists.iter().filter(|l| l.enabled).collect();
+        if enabled_lists.is_empty() {
+            return false;
+        }
+        if self.stats().total_rules == 0 {
+            return true;
+        }
+        let dir = Self::lists_dir();
+        for list in enabled_lists {
+            if list.last_updated == 0 || !dir.join(sanitize_filename(&list.name)).is_file() {
+                return true;
+            }
+        }
+        false
     }
 
     pub fn is_domain_blocked(&self, domain: &str) -> bool {

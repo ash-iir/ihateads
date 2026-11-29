@@ -158,6 +158,60 @@ async fn async_main() {
         stats.clone(),
     ));
 
+    // Automatic online filter download on fresh install / missing lists + 24h periodic refresh
+    {
+        let bg_cfg = shared_config.clone();
+        let bg_flt = filter.clone();
+        tokio::spawn(async move {
+            let need_now = {
+                let c = bg_cfg.read().await;
+                bg_flt.needs_initial_download(&c)
+            };
+            if need_now {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                eprintln!("[filter] auto-downloading missing/initial enabled filter lists...");
+                match bg_flt.update_lists(&bg_cfg).await {
+                    Ok(summary) => {
+                        let (enabled, https_mitm) = {
+                            let c = bg_cfg.read().await;
+                            (c.enabled, c.https_mitm_enabled)
+                        };
+                        crate::config::update_module_prop_status(
+                            true,
+                            enabled,
+                            https_mitm,
+                            summary.stats.total_rules,
+                            crate::stats::process_rss_kb(),
+                        );
+                        eprintln!(
+                            "[filter] auto-download complete: {} rules loaded",
+                            summary.stats.total_rules
+                        );
+                    }
+                    Err(e) => eprintln!("[filter] auto-download failed: {}", e),
+                }
+            }
+
+            // Lightweight 24h periodic refresh loop
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
+                if let Ok(summary) = bg_flt.update_lists(&bg_cfg).await {
+                    let (enabled, https_mitm) = {
+                        let c = bg_cfg.read().await;
+                        (c.enabled, c.https_mitm_enabled)
+                    };
+                    crate::config::update_module_prop_status(
+                        true,
+                        enabled,
+                        https_mitm,
+                        summary.stats.total_rules,
+                        crate::stats::process_rss_kb(),
+                    );
+                }
+            }
+        });
+    }
+
     let shutdown = async {
         #[cfg(unix)]
         {
