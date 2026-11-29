@@ -1,26 +1,48 @@
-use crate::config::{Config, SharedConfig};
+use crate::config::{module_prop_path, Config, SharedConfig};
 use crate::filter::FilterEngine;
 use crate::stats::{process_rss_kb, Stats};
+use flate2::read::DeflateDecoder;
 use rustls::pki_types::ServerName;
 use serde::Serialize;
 use serde_json::json;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::io::{Read, Seek, SeekFrom};
 use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio_rustls::TlsConnector;
 
 const MAX_REQUEST_BYTES: usize = 256 * 1024;
+const MAX_CACHED_ICONS: usize = 256;
+const UPDATE_CACHE_TTL_SECS: u64 = 1800;
+
+static APK_PATH_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<(Vec<u8>, &'static str)>>>> =
+    OnceLock::new();
+static UPDATE_CACHE: OnceLock<Mutex<Option<(Instant, UpdateInfo)>>> = OnceLock::new();
 
 #[derive(Debug, Serialize)]
 struct AppInfo {
     package: String,
+    label: String,
     uid: u32,
     mitm: bool,
     excluded: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct UpdateInfo {
+    ok: bool,
+    current_version: String,
+    latest_version: String,
+    update_available: bool,
+    release_url: String,
+    download_url: String,
+    published_at: String,
+    notes: String,
 }
 
 pub async fn run_api_server(
@@ -340,6 +362,25 @@ async fn handle_connection(
             let apps = list_android_apps(&mitm_uids, &excluded_uids).await;
             write_json(&mut stream, 200, &json!({ "apps": apps })).await?;
         }
+        ("GET", "/api/app-icon") => {
+            let pkg = parse_query_str(query, "pkg").unwrap_or_default();
+            if pkg.is_empty()
+                || !pkg
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-')
+            {
+                write_json(&mut stream, 400, &json!({ "ok": false, "error": "invalid pkg" })).await?;
+            } else if let Some((bytes, mime)) = get_app_icon_bytes(&pkg).await {
+                write_raw_cached(&mut stream, 200, mime, &bytes, "public, max-age=86400").await?;
+            } else {
+                write_json(&mut stream, 404, &json!({ "ok": false, "error": "icon not found" })).await?;
+            }
+        }
+        ("GET", "/api/update") => {
+            let force = parse_query_str(query, "force").as_deref() == Some("1");
+            let info = check_github_update(force).await;
+            write_json(&mut stream, 200, &info).await?;
+        }
         ("GET", _) => {
             serve_static(&mut stream, path).await?;
         }
@@ -370,28 +411,40 @@ pub(crate) fn trigger_iptables_reload() {
 
 async fn list_android_apps(mitm_uids: &HashSet<u32>, excluded_uids: &HashSet<u32>) -> Vec<AppInfo> {
     let output = tokio::process::Command::new("pm")
-        .args(["list", "packages", "-U"])
+        .args(["list", "packages", "-f", "-U"])
         .output()
         .await;
 
     let mut apps = Vec::new();
+    let mut path_updates: Vec<(String, String)> = Vec::new();
+
     if let Ok(out) = output {
         let stdout = String::from_utf8_lossy(&out.stdout);
         for line in stdout.lines() {
-            // Format: "package:com.example.app uid:10234"
+            // Format: "package:/data/app/.../base.apk=com.example.app uid:10234"
             let mut pkg = None;
+            let mut apk = None;
             let mut uid = None;
             for tok in line.split_whitespace() {
-                if let Some(p) = tok.strip_prefix("package:") {
-                    pkg = Some(p.to_string());
+                if let Some(rest) = tok.strip_prefix("package:") {
+                    if let Some((path, p)) = rest.rsplit_once('=') {
+                        apk = Some(path.to_string());
+                        pkg = Some(p.to_string());
+                    } else {
+                        pkg = Some(rest.to_string());
+                    }
                 } else if let Some(u) = tok.strip_prefix("uid:") {
-                    // Some devices emit comma-separated uids; take the first
                     uid = u.split(',').next().and_then(|s| s.parse::<u32>().ok());
                 }
             }
             if let (Some(package), Some(u)) = (pkg, uid) {
+                if let Some(path) = apk {
+                    path_updates.push((package.clone(), path));
+                }
+                let label = app_label(&package);
                 apps.push(AppInfo {
                     package,
+                    label,
                     uid: u,
                     mitm: mitm_uids.contains(&u),
                     excluded: excluded_uids.contains(&u),
@@ -399,7 +452,24 @@ async fn list_android_apps(mitm_uids: &HashSet<u32>, excluded_uids: &HashSet<u32
             }
         }
     }
-    apps.sort_by(|a, b| a.package.cmp(&b.package));
+
+    if !path_updates.is_empty() {
+        let cache = APK_PATH_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(mut map) = cache.lock() {
+            for (pkg, path) in path_updates {
+                map.insert(pkg, path);
+            }
+        }
+    }
+
+    apps.sort_by(|a, b| {
+        let a_active = a.mitm || a.excluded;
+        let b_active = b.mitm || b.excluded;
+        b_active
+            .cmp(&a_active)
+            .then_with(|| a.label.to_ascii_lowercase().cmp(&b.label.to_ascii_lowercase()))
+            .then_with(|| a.package.cmp(&b.package))
+    });
     apps
 }
 
@@ -464,11 +534,15 @@ fn guess_mime(path: &Path) -> &'static str {
 }
 
 fn parse_query_usize(query: Option<&str>, key: &str) -> Option<usize> {
+    parse_query_str(query, key)?.parse().ok()
+}
+
+fn parse_query_str(query: Option<&str>, key: &str) -> Option<String> {
     let q = query?;
     for pair in q.split('&') {
         if let Some((k, v)) = pair.split_once('=') {
             if k == key {
-                return v.parse().ok();
+                return Some(v.to_string());
             }
         }
     }
@@ -490,6 +564,16 @@ async fn write_raw(
     content_type: &str,
     body: &[u8],
 ) -> std::io::Result<()> {
+    write_raw_cached(stream, status, content_type, body, "no-cache").await
+}
+
+async fn write_raw_cached(
+    stream: &mut TcpStream,
+    status: u16,
+    content_type: &str,
+    body: &[u8],
+    cache_control: &str,
+) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
         204 => "No Content",
@@ -501,11 +585,12 @@ async fn write_raw(
         _ => "OK",
     };
     let header = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nConnection: close\r\n\r\n",
         status,
         reason,
         content_type,
-        body.len()
+        body.len(),
+        cache_control
     );
     stream.write_all(header.as_bytes()).await?;
     if !body.is_empty() {
@@ -1106,9 +1191,602 @@ async fn cmd_ok(bin: &str, args: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
+// ---------------------------------------------------------------------------
+// App Labels, Pure-Rust APK Launcher Icon Extractor & GitHub Update Checker
+// ---------------------------------------------------------------------------
+
+fn app_label(pkg: &str) -> String {
+    let known = match pkg {
+        "com.android.chrome" => Some("Chrome"),
+        "com.chrome.beta" => Some("Chrome Beta"),
+        "com.chrome.dev" => Some("Chrome Dev"),
+        "com.chrome.canary" => Some("Chrome Canary"),
+        "org.chromium.chrome" => Some("Chromium"),
+        "com.brave.browser" => Some("Brave"),
+        "com.brave.browser_beta" => Some("Brave Beta"),
+        "com.brave.browser_nightly" => Some("Brave Nightly"),
+        "org.mozilla.firefox" => Some("Firefox"),
+        "org.mozilla.firefox_beta" => Some("Firefox Beta"),
+        "org.mozilla.fenix" => Some("Firefox Nightly"),
+        "org.ironfoxoss.ironfox" => Some("IronFox"),
+        "io.github.forkmaintainers.iceraven" => Some("Iceraven"),
+        "com.microsoft.emmx" => Some("Edge"),
+        "com.microsoft.emmx.beta" => Some("Edge Beta"),
+        "com.opera.browser" => Some("Opera"),
+        "com.opera.mini.native" => Some("Opera Mini"),
+        "com.opera.touch" => Some("Opera Touch"),
+        "com.vivaldi.browser" => Some("Vivaldi"),
+        "com.sec.android.app.sbrowser" => Some("Samsung Internet"),
+        "com.duckduckgo.mobile.android" => Some("DuckDuckGo"),
+        "com.kiwibrowser.browser" => Some("Kiwi Browser"),
+        "org.cromite.cromite" => Some("Cromite"),
+        "net.quetta.browser" => Some("Quetta"),
+        "mark.via.gp" | "mark.via" => Some("Via"),
+        "com.heytap.browser" => Some("HeyTap Browser"),
+        "com.coloros.browser" => Some("ColorOS Browser"),
+        "com.mi.globalbrowser" => Some("Mi Browser"),
+        "com.yandex.browser" => Some("Yandex Browser"),
+        "org.torproject.torbrowser" => Some("Tor Browser"),
+        "com.whatsapp" => Some("WhatsApp"),
+        "com.whatsapp.w4b" => Some("WhatsApp Business"),
+        "com.instagram.android" => Some("Instagram"),
+        "com.facebook.katana" => Some("Facebook"),
+        "com.facebook.lite" => Some("Facebook Lite"),
+        "com.facebook.orca" => Some("Messenger"),
+        "com.twitter.android" => Some("X"),
+        "com.reddit.frontpage" => Some("Reddit"),
+        "org.telegram.messenger" | "org.telegram.messenger.web" => Some("Telegram"),
+        "org.thoughtcrime.securesms" => Some("Signal"),
+        "com.discord" => Some("Discord"),
+        "com.snapchat.android" => Some("Snapchat"),
+        "com.zhiliaoapp.musically" | "com.ss.android.ugc.trill" => Some("TikTok"),
+        "com.pinterest" => Some("Pinterest"),
+        "com.linkedin.android" => Some("LinkedIn"),
+        "com.google.android.youtube" => Some("YouTube"),
+        "app.revanced.android.youtube" => Some("YouTube ReVanced"),
+        "com.google.android.apps.youtube.music" => Some("YouTube Music"),
+        "com.spotify.music" => Some("Spotify"),
+        "com.netflix.mediaclient" => Some("Netflix"),
+        "com.amazon.avod.thirdpartyclient" => Some("Prime Video"),
+        "tv.twitch.android.app" => Some("Twitch"),
+        "org.videolan.vlc" => Some("VLC"),
+        "com.mxtech.videoplayer.ad" | "com.mxtech.videoplayer.pro" => Some("MX Player"),
+        "com.android.vending" => Some("Play Store"),
+        "com.google.android.gms" => Some("Google Play Services"),
+        "com.google.android.webview" => Some("Android WebView"),
+        "com.google.android.gm" => Some("Gmail"),
+        "com.google.android.apps.maps" => Some("Google Maps"),
+        "com.google.android.apps.docs" => Some("Google Drive"),
+        "com.google.android.apps.photos" => Some("Google Photos"),
+        "com.google.android.googlequicksearchbox" => Some("Google"),
+        "com.google.android.apps.messaging" => Some("Google Messages"),
+        "com.google.android.dialer" => Some("Phone"),
+        "com.google.android.calendar" => Some("Google Calendar"),
+        "com.google.android.keep" => Some("Google Keep"),
+        "com.google.android.apps.translate" => Some("Google Translate"),
+        "com.amazon.mShop.android.shopping" => Some("Amazon"),
+        "in.amazon.mShop.android.shopping" => Some("Amazon India"),
+        "com.flipkart.android" => Some("Flipkart"),
+        "com.ubercab" => Some("Uber"),
+        "com.phonepe.app" => Some("PhonePe"),
+        "net.one97.paytm" => Some("Paytm"),
+        "com.google.android.apps.nbu.paisa.user" => Some("Google Pay"),
+        "com.openai.chatgpt" => Some("ChatGPT"),
+        "com.anthropic.claude" => Some("Claude"),
+        "com.github.android" => Some("GitHub"),
+        "com.termux" => Some("Termux"),
+        "me.weishu.kernelsu" => Some("KernelSU"),
+        "me.bmax.apatch" => Some("APatch"),
+        "com.topjohnwu.magisk" => Some("Magisk"),
+        "com.dergoogler.mmrl" => Some("MMRL"),
+        "app.pwhs.blockads" => Some("BlockAds"),
+        "com.agy" | "com.agy.dev" => Some("Antigravity"),
+        _ => None,
+    };
+    if let Some(name) = known {
+        return name.to_string();
+    }
+
+    // Smart fallback: pick meaningful package segment(s) and Title-Case
+    let noise = [
+        "com", "org", "net", "io", "me", "co", "in", "tv", "app", "apps", "android", "mobile",
+        "gp", "google", "sec", "client", "frontpage", "mediaclient", "inc", "ltd", "global",
+        "intl", "user", "lite",
+    ];
+    let parts: Vec<&str> = pkg.split('.').collect();
+    let meaningful: Vec<&str> = parts
+        .iter()
+        .copied()
+        .filter(|s| !s.is_empty() && !noise.contains(&s.to_ascii_lowercase().as_str()))
+        .collect();
+    let chosen = meaningful
+        .last()
+        .copied()
+        .or_else(|| parts.last().copied())
+        .unwrap_or(pkg);
+
+    chosen
+        .split(|c| c == '_' || c == '-')
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<String>>()
+        .join(" ")
+}
+
+async fn get_app_icon_bytes(pkg: &str) -> Option<(Vec<u8>, &'static str)> {
+    let cache = ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(map) = cache.lock() {
+        if let Some(hit) = map.get(pkg) {
+            return hit.clone();
+        }
+    }
+
+    let mut apk_path = {
+        let pcache = APK_PATH_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        pcache.lock().ok().and_then(|m| m.get(pkg).cloned())
+    };
+    if apk_path.is_none() {
+        if let Ok(out) = tokio::process::Command::new("pm")
+            .args(["path", pkg])
+            .output()
+            .await
+        {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout);
+                if let Some(line) = s.lines().next() {
+                    if let Some(p) = line.trim().strip_prefix("package:") {
+                        apk_path = Some(p.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    let extracted = match apk_path {
+        Some(path) => {
+            let p_clone = path.clone();
+            tokio::task::spawn_blocking(move || extract_apk_icon(Path::new(&p_clone)))
+                .await
+                .ok()
+                .flatten()
+        }
+        None => None,
+    };
+
+    if let Ok(mut map) = cache.lock() {
+        if map.len() >= MAX_CACHED_ICONS {
+            map.clear();
+        }
+        map.insert(pkg.to_string(), extracted.clone());
+    }
+    extracted
+}
+
+/// Pure-Rust ZIP central directory scanner extracting the best raster launcher icon from an APK.
+fn extract_apk_icon(apk_path: &Path) -> Option<(Vec<u8>, &'static str)> {
+    let mut file = std::fs::File::open(apk_path).ok()?;
+    let file_len = file.metadata().ok()?.len();
+    if file_len < 22 {
+        return None;
+    }
+
+    let tail_len = file_len.min(65557) as usize;
+    file.seek(SeekFrom::Start(file_len - tail_len as u64)).ok()?;
+    let mut tail = vec![0u8; tail_len];
+    file.read_exact(&mut tail).ok()?;
+
+    // Locate EOCD signature 0x06054b50 from the end
+    let eocd_pos = (0..=tail_len - 22)
+        .rev()
+        .find(|&i| &tail[i..i + 4] == b"PK\x05\x06")?;
+    let cd_size = u32::from_le_bytes([
+        tail[eocd_pos + 12],
+        tail[eocd_pos + 13],
+        tail[eocd_pos + 14],
+        tail[eocd_pos + 15],
+    ]) as u64;
+    let cd_offset = u32::from_le_bytes([
+        tail[eocd_pos + 16],
+        tail[eocd_pos + 17],
+        tail[eocd_pos + 18],
+        tail[eocd_pos + 19],
+    ]) as u64;
+    if cd_offset + cd_size > file_len || cd_size > 16 * 1024 * 1024 {
+        return None;
+    }
+
+    file.seek(SeekFrom::Start(cd_offset)).ok()?;
+    let mut cd = vec![0u8; cd_size as usize];
+    file.read_exact(&mut cd).ok()?;
+
+    let mut best: Option<(u32, u16, u32, u32, u64, &'static str)> = None;
+    let mut pos = 0usize;
+    while pos + 46 <= cd.len() {
+        if &cd[pos..pos + 4] != b"PK\x01\x02" {
+            break;
+        }
+        let method = u16::from_le_bytes([cd[pos + 10], cd[pos + 11]]);
+        let comp_size = u32::from_le_bytes([cd[pos + 20], cd[pos + 21], cd[pos + 22], cd[pos + 23]]);
+        let uncomp_size = u32::from_le_bytes([cd[pos + 24], cd[pos + 25], cd[pos + 26], cd[pos + 27]]);
+        let name_len = u16::from_le_bytes([cd[pos + 28], cd[pos + 29]]) as usize;
+        let extra_len = u16::from_le_bytes([cd[pos + 30], cd[pos + 31]]) as usize;
+        let comment_len = u16::from_le_bytes([cd[pos + 32], cd[pos + 33]]) as usize;
+        let local_off = u32::from_le_bytes([cd[pos + 42], cd[pos + 43], cd[pos + 44], cd[pos + 45]]) as u64;
+
+        let name_start = pos + 46;
+        let name_end = name_start + name_len;
+        if name_end > cd.len() {
+            break;
+        }
+        let name = String::from_utf8_lossy(&cd[name_start..name_end]);
+        pos = name_end + extra_len + comment_len;
+
+        if (method != 0 && method != 8) || uncomp_size == 0 || uncomp_size > 512 * 1024 {
+            continue;
+        }
+        if let Some((score, mime)) = score_icon_entry(&name) {
+            if best.map(|b| score > b.0).unwrap_or(true) {
+                best = Some((score, method, comp_size, uncomp_size, local_off, mime));
+            }
+        }
+    }
+
+    let (_, method, comp_size, uncomp_size, local_off, mime) = best?;
+    if local_off + 30 > file_len {
+        return None;
+    }
+    file.seek(SeekFrom::Start(local_off)).ok()?;
+    let mut lhdr = [0u8; 30];
+    file.read_exact(&mut lhdr).ok()?;
+    if &lhdr[0..4] != b"PK\x03\x04" {
+        return None;
+    }
+    let l_name_len = u16::from_le_bytes([lhdr[26], lhdr[27]]) as u64;
+    let l_extra_len = u16::from_le_bytes([lhdr[28], lhdr[29]]) as u64;
+    file.seek(SeekFrom::Start(local_off + 30 + l_name_len + l_extra_len))
+        .ok()?;
+
+    let mut comp_buf = vec![0u8; comp_size as usize];
+    file.read_exact(&mut comp_buf).ok()?;
+    let bytes = if method == 0 {
+        comp_buf
+    } else {
+        let mut dec = DeflateDecoder::new(&comp_buf[..]);
+        let mut out = Vec::with_capacity(uncomp_size as usize);
+        dec.read_to_end(&mut out).ok()?;
+        out
+    };
+    Some((bytes, mime))
+}
+
+fn score_icon_entry(name: &str) -> Option<(u32, &'static str)> {
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".9.png") || lower.contains("foreground") || lower.contains("background") {
+        return None;
+    }
+    let mime = if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else {
+        return None;
+    };
+
+    let density_bonus = if lower.contains("xxhdpi") {
+        30
+    } else if lower.contains("xhdpi") {
+        25
+    } else if lower.contains("hdpi") {
+        20
+    } else if lower.contains("xxxhdpi") {
+        15
+    } else if lower.contains("mdpi") {
+        10
+    } else {
+        5
+    };
+
+    if lower.contains("ic_launcher_round") {
+        Some((100 + density_bonus, mime))
+    } else if lower.contains("ic_launcher") {
+        Some((90 + density_bonus, mime))
+    } else if lower.contains("mipmap") {
+        Some((40 + density_bonus, mime))
+    } else {
+        None
+    }
+}
+
+fn read_installed_module_version() -> String {
+    if let Ok(raw) = std::fs::read_to_string(module_prop_path()) {
+        for line in raw.lines() {
+            if let Some(v) = line.trim().strip_prefix("version=") {
+                let v = v.trim();
+                if !v.is_empty() {
+                    return v.to_string();
+                }
+            }
+        }
+    }
+    format!("v{}", env!("CARGO_PKG_VERSION"))
+}
+
+fn parse_semver_tuple(v: &str) -> (u32, u32, u32) {
+    let clean = v.trim().trim_start_matches(['v', 'V']);
+    let mut parts = clean.split('.');
+    let major = parts
+        .next()
+        .and_then(|s| s.split('-').next())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let minor = parts
+        .next()
+        .and_then(|s| s.split('-').next())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let patch = parts
+        .next()
+        .and_then(|s| s.split('-').next())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    (major, minor, patch)
+}
+
+fn is_newer_version(current: &str, latest: &str) -> bool {
+    parse_semver_tuple(latest) > parse_semver_tuple(current)
+}
+
+async fn check_github_update(force: bool) -> UpdateInfo {
+    let current_version = read_installed_module_version();
+    let cache = UPDATE_CACHE.get_or_init(|| Mutex::new(None));
+    if !force {
+        if let Ok(guard) = cache.lock() {
+            if let Some((ts, ref cached)) = *guard {
+                if ts.elapsed().as_secs() < UPDATE_CACHE_TTL_SECS {
+                    let mut out = cached.clone();
+                    out.current_version = current_version.clone();
+                    out.update_available = is_newer_version(&current_version, &out.latest_version);
+                    return out;
+                }
+            }
+        }
+    }
+
+    match fetch_github_latest_release().await {
+        Ok(val) => {
+            let latest_version = val
+                .get("tag_name")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&current_version)
+                .to_string();
+            let release_url = val
+                .get("html_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("https://github.com/ash-iir/ihateads/releases")
+                .to_string();
+            let published_at = val
+                .get("published_at")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let notes = val
+                .get("body")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .chars()
+                .take(400)
+                .collect::<String>();
+
+            let mut download_url = String::new();
+            if let Some(assets) = val.get("assets").and_then(|a| a.as_array()) {
+                for a in assets {
+                    let name = a.get("name").and_then(|n| n.as_str()).unwrap_or("");
+                    let url = a
+                        .get("browser_download_url")
+                        .and_then(|u| u.as_str())
+                        .unwrap_or("");
+                    if name.ends_with("-universal.zip") {
+                        download_url = url.to_string();
+                        break;
+                    } else if download_url.is_empty() && name.ends_with(".zip") {
+                        download_url = url.to_string();
+                    }
+                }
+            }
+            if download_url.is_empty() {
+                download_url = release_url.clone();
+            }
+
+            let info = UpdateInfo {
+                ok: true,
+                update_available: is_newer_version(&current_version, &latest_version),
+                current_version,
+                latest_version,
+                release_url,
+                download_url,
+                published_at,
+                notes,
+            };
+            if let Ok(mut guard) = cache.lock() {
+                *guard = Some((Instant::now(), info.clone()));
+            }
+            info
+        }
+        Err(e) => UpdateInfo {
+            ok: false,
+            latest_version: current_version.clone(),
+            current_version,
+            update_available: false,
+            release_url: "https://github.com/ash-iir/ihateads/releases".to_string(),
+            download_url: String::new(),
+            published_at: String::new(),
+            notes: e,
+        },
+    }
+}
+
+async fn fetch_github_latest_release() -> Result<serde_json::Value, String> {
+    let host = "api.github.com";
+    let mut addrs: Vec<std::net::SocketAddr> = tokio::time::timeout(
+        Duration::from_secs(3),
+        tokio::net::lookup_host((host, 443)),
+    )
+    .await
+    .map_err(|_| "DNS timeout resolving api.github.com".to_string())?
+    .map_err(|e| format!("DNS error: {}", e))?
+    .collect();
+    addrs.sort_by_key(|a| if a.is_ipv4() { 0u8 } else { 1u8 });
+    let addr = addrs
+        .into_iter()
+        .next()
+        .ok_or_else(|| "no IP for api.github.com".to_string())?;
+
+    let raw = tokio::time::timeout(Duration::from_secs(4), async {
+        let tcp = TcpStream::connect(addr)
+            .await
+            .map_err(|e| format!("connect api.github.com: {}", e))?;
+        let connector = make_tls_connector();
+        let sni = ServerName::try_from(host.to_string())
+            .map_err(|_| "invalid SNI".to_string())?;
+        let mut tls = connector
+            .connect(sni, tcp)
+            .await
+            .map_err(|e| format!("tls error: {}", e))?;
+        let req = "GET /repos/ash-iir/ihateads/releases/latest HTTP/1.1\r\nHost: api.github.com\r\nUser-Agent: ihateadsd\r\nAccept: application/vnd.github+json\r\nConnection: close\r\n\r\n";
+        tls.write_all(req.as_bytes())
+            .await
+            .map_err(|e| format!("write error: {}", e))?;
+        let mut buf = Vec::with_capacity(16 * 1024);
+        tls.read_to_end(&mut buf)
+            .await
+            .map_err(|e| format!("read error: {}", e))?;
+        Ok::<Vec<u8>, String>(buf)
+    })
+    .await
+    .map_err(|_| "GitHub API request timed out (4s)".to_string())??;
+
+    let hdr_end = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| "malformed HTTP response".to_string())?;
+    let hdr_str = String::from_utf8_lossy(&raw[..hdr_end]);
+    let is_chunked = hdr_str
+        .lines()
+        .any(|l| l.to_ascii_lowercase().starts_with("transfer-encoding:") && l.to_ascii_lowercase().contains("chunked"));
+    let body_raw = &raw[hdr_end + 4..];
+    let body = if is_chunked {
+        decode_http_chunked(body_raw)
+    } else {
+        body_raw.to_vec()
+    };
+    serde_json::from_slice(&body).map_err(|e| format!("invalid GitHub JSON: {}", e))
+}
+
+fn decode_http_chunked(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < data.len() {
+        let Some(rel) = data[i..].windows(2).position(|w| w == b"\r\n") else {
+            break;
+        };
+        let sz_s = String::from_utf8_lossy(&data[i..i + rel]);
+        let Ok(len) = usize::from_str_radix(sz_s.split(';').next().unwrap_or("").trim(), 16) else {
+            break;
+        };
+        i += rel + 2;
+        if len == 0 || i + len > data.len() {
+            break;
+        }
+        out.extend_from_slice(&data[i..i + len]);
+        i += len;
+        if data.get(i..i + 2) == Some(b"\r\n") {
+            i += 2;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_app_label_and_semver_compare() {
+        assert_eq!(app_label("com.android.chrome"), "Chrome");
+        assert_eq!(app_label("com.instagram.android"), "Instagram");
+        assert_eq!(app_label("net.quetta.browser"), "Quetta");
+        assert_eq!(app_label("com.example.my_cool_app"), "My Cool App");
+
+        assert!(is_newer_version("v1.0.13", "v1.0.14"));
+        assert!(is_newer_version("v1.0.9", "v1.0.10"));
+        assert!(!is_newer_version("v1.0.14", "v1.0.14"));
+        assert!(!is_newer_version("v1.1.0", "v1.0.99"));
+    }
+
+    #[test]
+    fn test_extract_apk_icon_from_minimal_zip() {
+        // Build a minimal stored ZIP containing res/mipmap-xxhdpi/ic_launcher.png
+        let name = b"res/mipmap-xxhdpi/ic_launcher.png";
+        let payload = b"\x89PNG\r\n\x1a\nMOCKPNG";
+        let mut zip = Vec::new();
+        // Local file header
+        zip.extend_from_slice(b"PK\x03\x04");
+        zip.extend_from_slice(&20u16.to_le_bytes()); // version
+        zip.extend_from_slice(&0u16.to_le_bytes()); // flags
+        zip.extend_from_slice(&0u16.to_le_bytes()); // method=0 (stored)
+        zip.extend_from_slice(&0u32.to_le_bytes()); // time/date
+        zip.extend_from_slice(&0u32.to_le_bytes()); // crc
+        zip.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        zip.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes()); // extra len
+        zip.extend_from_slice(name);
+        zip.extend_from_slice(payload);
+
+        let cd_offset = zip.len() as u32;
+        // Central directory header
+        zip.extend_from_slice(b"PK\x01\x02");
+        zip.extend_from_slice(&20u16.to_le_bytes());
+        zip.extend_from_slice(&20u16.to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes()); // method=0
+        zip.extend_from_slice(&0u32.to_le_bytes());
+        zip.extend_from_slice(&0u32.to_le_bytes());
+        zip.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        zip.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        zip.extend_from_slice(&0u32.to_le_bytes());
+        zip.extend_from_slice(&0u32.to_le_bytes()); // local header offset
+        zip.extend_from_slice(name);
+
+        let cd_size = (zip.len() as u32) - cd_offset;
+        // EOCD
+        zip.extend_from_slice(b"PK\x05\x06");
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        zip.extend_from_slice(&1u16.to_le_bytes());
+        zip.extend_from_slice(&1u16.to_le_bytes());
+        zip.extend_from_slice(&cd_size.to_le_bytes());
+        zip.extend_from_slice(&cd_offset.to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+
+        let tmp = std::env::temp_dir().join("ihateads_mock_app.apk");
+        std::fs::write(&tmp, &zip).unwrap();
+        let (bytes, mime) = extract_apk_icon(&tmp).unwrap();
+        assert_eq!(mime, "image/png");
+        assert_eq!(bytes, payload);
+        let _ = std::fs::remove_file(&tmp);
+    }
 
     #[test]
     fn test_extract_txt_ips_from_dns_response() {

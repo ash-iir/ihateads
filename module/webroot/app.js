@@ -490,6 +490,43 @@
     }
   }
 
+  function appAvatarHue(pkg) {
+    let h = 0;
+    for (let i = 0; i < pkg.length; i++) h = (h * 31 + pkg.charCodeAt(i)) % 360;
+    return h;
+  }
+
+  function renderAppRowHTML(a, mode) {
+    const label = a.label || a.package;
+    const initial = (label.trim()[0] || '?').toUpperCase();
+    const hue = appAvatarHue(a.package);
+    const isExcl = mode === 'exclude';
+    const checked = isExcl ? state.excludedUids.has(a.uid) : state.selectedUids.has(a.uid);
+    const rowCls = checked ? (isExcl ? ' excluded-checked' : ' checked') : '';
+    const dataAttr = isExcl ? `data-excl-uid="${a.uid}"` : `data-uid="${a.uid}"`;
+    const iconUrl = `${API_BASE}/api/app-icon?pkg=${encodeURIComponent(a.package)}`;
+    return `<label class="app-row${rowCls}">
+      <input type="checkbox" ${dataAttr} ${checked ? 'checked' : ''}>
+      <span class="app-ico-wrap">
+        <img class="app-ico" src="${iconUrl}" loading="lazy" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')">
+        <span class="app-avatar hidden" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>
+      </span>
+      <span class="app-info">
+        <span class="app-label">${esc(label)}</span>
+        <span class="app-sub">${esc(a.package)} · UID ${a.uid}</span>
+      </span>
+    </label>`;
+  }
+
+  function matchesAppQuery(a, q) {
+    if (!q) return true;
+    return (
+      (a.label || '').toLowerCase().includes(q) ||
+      a.package.toLowerCase().includes(q) ||
+      String(a.uid).includes(q)
+    );
+  }
+
   function renderApps() {
     const el = $('app-list');
     if (!state.apps) {
@@ -501,23 +538,13 @@
     const q = $('app-search').value.trim().toLowerCase();
     const filtered = state.apps.filter((a) => {
       if (state.appFilter === 'selected' && !state.selectedUids.has(a.uid)) return false;
-      if (!q) return true;
-      return a.package.toLowerCase().includes(q) || String(a.uid).includes(q);
+      return matchesAppQuery(a, q);
     });
     if (!filtered.length) {
       el.innerHTML = '<p class="empty">No matching apps found.</p>';
       return;
     }
-    el.innerHTML = filtered
-      .map((a) => {
-        const checked = state.selectedUids.has(a.uid);
-        return `<label class="app-row${checked ? ' checked' : ''}">
-          <input type="checkbox" data-uid="${a.uid}" ${checked ? 'checked' : ''}>
-          <span class="app-pkg">${esc(a.package)}</span>
-          <span class="app-uid">UID ${a.uid}</span>
-        </label>`;
-      })
-      .join('');
+    el.innerHTML = filtered.map((a) => renderAppRowHTML(a, 'mitm')).join('');
     renderExcludedApps();
   }
 
@@ -534,23 +561,13 @@
     const q = $('excl-search').value.trim().toLowerCase();
     const filtered = state.apps.filter((a) => {
       if (state.exclFilter === 'excluded' && !state.excludedUids.has(a.uid)) return false;
-      if (!q) return true;
-      return a.package.toLowerCase().includes(q) || String(a.uid).includes(q);
+      return matchesAppQuery(a, q);
     });
     if (!filtered.length) {
       el.innerHTML = '<p class="empty">No matching apps found.</p>';
       return;
     }
-    el.innerHTML = filtered
-      .map((a) => {
-        const checked = state.excludedUids.has(a.uid);
-        return `<label class="app-row${checked ? ' excluded-checked' : ''}">
-          <input type="checkbox" data-excl-uid="${a.uid}" ${checked ? 'checked' : ''}>
-          <span class="app-pkg">${esc(a.package)}</span>
-          <span class="app-uid">UID ${a.uid}</span>
-        </label>`;
-      })
-      .join('');
+    el.innerHTML = filtered.map((a) => renderAppRowHTML(a, 'exclude')).join('');
   }
 
   function switchAppsMode(mode) {
@@ -624,9 +641,64 @@
     try {
       const data = await api('/api/apps', { timeout: 10000 });
       state.apps = data.apps || [];
+      // Optional KernelSU WebUI native label enrichment
+      try {
+        if (window.ksu && typeof window.ksu.getPackagesInfo === 'function' && state.apps.length) {
+          const raw = window.ksu.getPackagesInfo(JSON.stringify(state.apps.map((a) => a.package)));
+          const infoList = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          if (Array.isArray(infoList)) {
+            const map = new Map(infoList.map((i) => [i.packageName, i.appLabel]));
+            state.apps.forEach((a) => {
+              const nativeLabel = map.get(a.package);
+              if (nativeLabel) a.label = nativeLabel;
+            });
+          }
+        }
+      } catch {}
       renderApps();
     } catch {
       $('app-list').innerHTML = '<p class="empty">Failed to load installed apps.</p>';
+      $('excl-list').innerHTML = '<p class="empty">Failed to load installed apps.</p>';
+    }
+  }
+
+  async function checkForUpdates(force = false) {
+    const btn = $('btn-check-update');
+    const lbl = $('check-update-label');
+    const pill = $('update-status-pill');
+    if (force && btn) {
+      btn.disabled = true;
+      btn.classList.add('spinning');
+      lbl.textContent = 'Checking…';
+    }
+    try {
+      const res = await api(`/api/update${force ? '?force=1' : ''}`, { timeout: 8000 });
+      const banner = $('update-banner');
+      if (res.update_available && res.latest_version) {
+        $('update-title').textContent = `Update Available: ${res.latest_version}`;
+        $('update-sub').textContent = `Installed ${res.current_version || 'current'} → ${res.latest_version} ready on GitHub.`;
+        $('update-download-link').href = res.download_url || res.release_url || '#';
+        $('update-notes-link').href = res.release_url || '#';
+        banner.classList.remove('hidden');
+        pill.textContent = `${res.latest_version} available`;
+        pill.className = 'badge badge-glow';
+        pill.classList.remove('hidden');
+        if (force) toast(`Update available: ${res.latest_version}`, 3200);
+      } else {
+        banner.classList.add('hidden');
+        pill.textContent = 'Up to date';
+        pill.className = 'badge badge-allowed';
+        pill.classList.remove('hidden');
+        if (force) toast(`Up to date (${res.current_version || 'latest'})`);
+      }
+    } catch (err) {
+      if (force) toast(`Update check failed: ${err.message}`);
+    } finally {
+      if (force && btn) {
+        btn.disabled = false;
+        btn.classList.remove('spinning');
+        lbl.textContent = 'Check for Updates';
+      }
     }
   }
 
@@ -1276,8 +1348,11 @@
     }
   });
 
+  $('btn-check-update').addEventListener('click', () => checkForUpdates(true));
+
   // Initial load
   renderProviders();
   syncProxyPanels();
   Promise.all([refreshDashboard(), loadConfig()]).catch(() => {});
+  checkForUpdates(false);
 })();

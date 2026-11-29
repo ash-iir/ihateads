@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=1014">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -32,6 +32,18 @@
       <span id="offline-msg">Cannot reach ihateadsd API. Make sure the module service is running.</span>
     </div>
     <button id="btn-retry" class="btn btn-sm">Retry</button>
+  </div>
+
+  <div id="update-banner" class="banner update-banner hidden" role="status">
+    <svg class="ico update-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14v-4H8l4-4 4 4h-3v4h-2z"/></svg>
+    <div class="banner-text">
+      <strong id="update-title">Update Available</strong>
+      <span id="update-sub">A newer IHateAds release is ready.</span>
+    </div>
+    <div class="update-actions">
+      <a id="update-download-link" class="btn btn-primary btn-xs" href="#" target="_blank" rel="noopener">Download ZIP</a>
+      <a id="update-notes-link" class="btn btn-subtle btn-xs" href="#" target="_blank" rel="noopener">Notes</a>
+    </div>
   </div>
 
   <main class="content">
@@ -560,9 +572,19 @@
       </form>
 
       <div class="card meta-card">
-        <div class="row-between"><span class="muted">Daemon Version</span><span id="meta-version" class="mono">—</span></div>
+        <div class="row-between">
+          <span class="muted">Daemon Version</span>
+          <div class="list-actions">
+            <span id="meta-version" class="mono">—</span>
+            <span id="update-status-pill" class="badge hidden">Up to date</span>
+          </div>
+        </div>
         <div class="row-between"><span class="muted">API Endpoint</span><span id="meta-api" class="mono">—</span></div>
         <div class="row-between"><span class="muted">DNS / HTTPS Ports</span><span id="meta-ports" class="mono">—</span></div>
+        <button type="button" id="btn-check-update" class="btn btn-subtle btn-block btn-sm">
+          <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+          <span id="check-update-label">Check for Updates</span>
+        </button>
       </div>
     </section>
   </main>
@@ -591,6 +613,6 @@
   </nav>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js"></script>
+  <script src="app.js?v=1014"></script>
 </body>
 </html>
