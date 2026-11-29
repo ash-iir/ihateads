@@ -1,5 +1,6 @@
 #!/system/bin/sh
 # IHateAds universal zero-reboot installer script (Magisk / KernelSU / APatch)
+# Supports 4-ABI Universal ZIP (arm64-v8a, armeabi-v7a, x86_64, x86) & single-arch arm64 ZIP.
 # Works immediately after flashing without requiring a reboot (no system/ overlay needed).
 
 SKIPUNZIP=0
@@ -20,20 +21,26 @@ ui_print "****************************************"
 ui_print "  IHateAds — Rust DNS + HTTPS AdBlocker "
 ui_print "****************************************"
 
-# 1. Verify ARM64 architecture
-DETECTED_ARCH="${ARCH:-}"
-if [ -z "$DETECTED_ARCH" ]; then
-    ABI="$(getprop ro.product.cpu.abi 2>/dev/null || uname -m)"
-    case "$ABI" in
-        arm64-v8a|aarch64) DETECTED_ARCH="arm64" ;;
-        *) DETECTED_ARCH="$ABI" ;;
-    esac
-fi
-
-if [ "$DETECTED_ARCH" != "arm64" ]; then
-    abort "Unsupported architecture: ${DETECTED_ARCH}. IHateAds requires arm64-v8a (aarch64)."
-fi
-ui_print "- Architecture verified: arm64-v8a"
+# 1. Detect device ABI (arm64-v8a, armeabi-v7a, x86_64, x86)
+RAW_ARCH="${ARCH:-$(getprop ro.product.cpu.abi 2>/dev/null || uname -m)}"
+case "$RAW_ARCH" in
+    arm64|arm64-v8a|aarch64)
+        ABI="arm64-v8a"
+        ;;
+    arm|armeabi-v7a|armv7l|armv7a)
+        ABI="armeabi-v7a"
+        ;;
+    x64|x86_64)
+        ABI="x86_64"
+        ;;
+    x86|i686|i386)
+        ABI="x86"
+        ;;
+    *)
+        abort "Unsupported architecture: ${RAW_ARCH}. Supported ABIs: arm64-v8a, armeabi-v7a, x86_64, x86."
+        ;;
+esac
+ui_print "- Detected ABI: ${ABI}"
 
 # 2. Verify Android 10+ (API 29+)
 DETECTED_API="${API:-$(getprop ro.build.version.sdk 2>/dev/null)}"
@@ -42,7 +49,21 @@ if [ -n "$DETECTED_API" ] && [ "$DETECTED_API" -lt 29 ] 2>/dev/null; then
 fi
 [ -n "$DETECTED_API" ] && ui_print "- Android API level: ${DETECTED_API}"
 
-# 3. Ensure persistent data directory exists
+# 3. Select matching ABI binary (universal 4-ABI layout or single-arch arm64 fallback)
+if [ -f "$MODPATH/bin/$ABI/ihateadsd" ]; then
+    ui_print "- Selecting ${ABI} binary and pruning unused ABIs"
+    mv -f "$MODPATH/bin/$ABI/ihateadsd" "$MODPATH/bin/ihateadsd"
+    rm -rf "$MODPATH/bin/arm64-v8a" "$MODPATH/bin/armeabi-v7a" "$MODPATH/bin/x86_64" "$MODPATH/bin/x86"
+elif [ -f "$MODPATH/bin/ihateadsd" ]; then
+    if [ "$ABI" != "arm64-v8a" ]; then
+        abort "This single-arch package only contains arm64-v8a. Please flash ihateads-universal.zip for ${ABI}."
+    fi
+    ui_print "- Using bundled arm64-v8a binary"
+else
+    abort "Missing ihateadsd binary for ABI ${ABI} in module package."
+fi
+
+# 4. Ensure persistent data directory exists
 ui_print "- Preparing data directory: ${DATA_DIR}"
 mkdir -p "${DATA_DIR}/cacerts" "${DATA_DIR}/lists"
 chmod 0755 "${DATA_DIR}" "${DATA_DIR}/cacerts" "${DATA_DIR}/lists"
@@ -66,15 +87,11 @@ apply_module_perms() {
     fi
 }
 
-# 4. Set permissions on staged $MODPATH
+# 5. Set permissions on staged $MODPATH
 ui_print "- Setting executable permissions"
 apply_module_perms "$MODPATH"
 
-if [ ! -f "$MODPATH/bin/ihateadsd" ]; then
-    ui_print "! Warning: bin/ihateadsd not found in module package"
-fi
-
-# 5. Zero-reboot live activation (when flashing inside booted Android, not recovery)
+# 6. Zero-reboot live activation (when flashing inside booted Android, not recovery)
 if [ "${BOOTMODE:-false}" = "true" ] && [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
     ui_print "- Zero-reboot mode: syncing module to ${LIVE_MOD}"
 
@@ -93,7 +110,6 @@ if [ "${BOOTMODE:-false}" = "true" ] && [ "$(getprop sys.boot_completed 2>/dev/n
     if [ -f "${LIVE_MOD}/service.sh" ]; then
         ui_print "- Starting ihateadsd daemon & applying firewall rules..."
         (
-            # Close Magisk/KSU installer output FD if present so detached daemon cannot hold it open
             if [ -n "${OUTFD:-}" ]; then
                 eval "exec ${OUTFD}>&-" 2>/dev/null || true
             fi

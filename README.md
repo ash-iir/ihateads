@@ -5,8 +5,9 @@
 **Ultra-lightweight Rust DNS + HTTPS AdBlocker for Rooted Android — Zero Reboot, Built-in WebUI**
 
 [![Release](https://img.shields.io/badge/release-v1.0.10-10b981?style=for-the-badge)](https://github.com/ash-iir/ihateads/releases)
-[![Rust](https://img.shields.io/badge/Rust-ARM64-f97316?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![Android](https://img.shields.io/badge/Android-10--17%20ARM64-3ddc84?style=for-the-badge&logo=android&logoColor=white)](#installation)
+[![Build Universal](https://img.shields.io/github/actions/workflow/status/ash-iir/ihateads/release.yml?style=for-the-badge&label=4-ABI%20Build)](https://github.com/ash-iir/ihateads/actions/workflows/release.yml)
+[![Rust](https://img.shields.io/badge/Rust-4--ABI%20Universal-f97316?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Android](https://img.shields.io/badge/Android-10--17%20Universal-3ddc84?style=for-the-badge&logo=android&logoColor=white)](#installation)
 [![Root](https://img.shields.io/badge/Magisk%20%7C%20KernelSU%20%7C%20APatch-Zero%20Reboot-06b6d4?style=for-the-badge)](#installation)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6366f1?style=for-the-badge)](LICENSE)
 
@@ -50,9 +51,9 @@ Most Android adblockers run inside a heavy Java/Kotlin JVM or local VPN tunnel, 
 
 ## Installation
 
-> **Requirements:** Rooted Android 10–17 (`arm64-v8a`) with **KernelSU**, **APatch**, or **Magisk**.
+> **Requirements:** Rooted Android 10–17 (`arm64-v8a`, `armeabi-v7a`, `x86_64`, or `x86`) with **KernelSU**, **APatch**, or **Magisk**.
 
-1. Download the latest `ihateads-v1.0.10-arm64.zip` from [Releases](../../releases).
+1. Download the latest **`ihateads-v1.0.10-universal.zip`** (4-ABI Universal — automatically selects your device's ABI and removes unused binaries so only 1 binary stays on-device) from [Releases](../../releases).
 2. Flash the ZIP in **KernelSU**, **APatch**, or **Magisk** — **no reboot required**!
    - The installer immediately syncs the module, starts `ihateadsd`, mounts the Root CA, auto-selects your installed browsers, and activates firewall rules.
 3. Open the WebUI:

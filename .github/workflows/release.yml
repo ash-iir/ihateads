@@ -1,0 +1,155 @@
+name: Build & Release Universal Module
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.10; defaults to version in module/module.prop)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Unit Tests & Script Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run cargo test
+        run: cargo test --locked || cargo test
+
+      - name: Validate module shell scripts
+        run: |
+          for f in module/*.sh module/scripts/*.sh build_module.sh; do
+            bash -n "$f"
+          done
+          for f in module/*.sh module/scripts/*.sh; do
+            sh -n "$f"
+          done
+
+  build-universal:
+    name: Build 4-ABI Universal Android Module
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable + 4 Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: >-
+            aarch64-linux-android,
+            armv7-linux-androideabi,
+            x86_64-linux-android,
+            i686-linux-android
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: android-4abi
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@cargo-ndk
+
+      - name: Resolve Android NDK & Release Tag
+        id: meta
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-${ANDROID_NDK_HOME:-}}}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
+            echo "ERROR: Android NDK not found in runner environment" >&2
+            exit 1
+          fi
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "Using NDK: $NDK"
+
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="$(sed -n 's/^version=//p' module/module.prop | head -n 1 | tr -d '\r')"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Release tag: ${TAG}"
+
+      - name: Cross-compile ihateadsd for all 4 Android ABIs (minSdk 24)
+        run: |
+          cargo ndk -p 24 \
+            -t arm64-v8a \
+            -t armeabi-v7a \
+            -t x86_64 \
+            -t x86 \
+            build --release
+
+      - name: Strip binaries & package 4-ABI Universal ZIP
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          STRIP="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+
+          rm -rf dist stage_module
+          mkdir -p dist stage_module
+          cp -a module/. stage_module/
+          rm -rf stage_module/bin
+          mkdir -p \
+            stage_module/bin/arm64-v8a \
+            stage_module/bin/armeabi-v7a \
+            stage_module/bin/x86_64 \
+            stage_module/bin/x86
+
+          cp target/aarch64-linux-android/release/ihateadsd    stage_module/bin/arm64-v8a/ihateadsd
+          cp target/armv7-linux-androideabi/release/ihateadsd  stage_module/bin/armeabi-v7a/ihateadsd
+          cp target/x86_64-linux-android/release/ihateadsd     stage_module/bin/x86_64/ihateadsd
+          cp target/i686-linux-android/release/ihateadsd       stage_module/bin/x86/ihateadsd
+
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            bin="stage_module/bin/${abi}/ihateadsd"
+            [ -x "$STRIP" ] && "$STRIP" --strip-all "$bin" || true
+            chmod 0755 "$bin"
+            file "$bin"
+            ls -lh "$bin"
+          done
+
+          chmod 0755 stage_module/*.sh stage_module/scripts/*.sh
+
+          ZIP_NAME="ihateads-${TAG}-universal.zip"
+          (
+            cd stage_module
+            zip -r -9 "../dist/${ZIP_NAME}" . -x '*.DS_Store' -x '*.gitkeep'
+          )
+
+          (
+            cd dist
+            sha256sum "${ZIP_NAME}" > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+            ls -lh "${ZIP_NAME}"
+          )
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ihateads-${{ steps.meta.outputs.tag }}-universal
+          path: dist/*
+
+      - name: Publish Universal ZIP to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: IHateAds ${{ steps.meta.outputs.tag }}
+          files: |
+            dist/ihateads-${{ steps.meta.outputs.tag }}-universal.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
