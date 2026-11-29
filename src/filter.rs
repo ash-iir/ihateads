@@ -16,6 +16,45 @@ const MAX_GLOBAL_COSMETIC: usize = 2000;
 const MAX_PAGE_GENERIC_COSMETIC: usize = 120;
 const MAX_PAGE_CSS_BYTES: usize = 16 * 1024;
 
+/// Essential push notification & messaging domains that must never be broken by
+/// upstream DNS filter lists (still overrideable via explicit `custom_block`).
+const ESSENTIAL_PUSH_ALLOWLIST: &[&str] = &[
+    "mtalk.google.com",
+    "fcm.googleapis.com",
+    "android.clients.google.com",
+    "g.whatsapp.net",
+    "whatsapp.net",
+    "graph.whatsapp.net",
+    "i.instagram.com",
+    "graph.instagram.com",
+    "edge-chat.instagram.com",
+    "gateway.instagram.com",
+    "i-fallback.instagram.com",
+    "graph-fallback.instagram.com",
+    "mqtt-mini.facebook.com",
+    "edge-mqtt.facebook.com",
+    "graph.facebook.com",
+    "z-m-gateway.facebook.com",
+    "graph-fallback.facebook.com",
+    "push.heytapmobile.com",
+    "mcs.heytapmobile.com",
+];
+
+fn is_cosmetic_only_list(name: &str, url: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    let u = url.to_ascii_lowercase();
+    n.contains("cosmetic")
+        || n.contains("base filter")
+        || n.contains("mobile ads")
+        || n.contains("annoyances")
+        || u.contains("/filters/2_")
+        || u.contains("/filters/11_")
+        || u.contains("/filters/14_")
+        || u.ends_with("/filters/2.txt")
+        || u.ends_with("/filters/11.txt")
+        || u.ends_with("/filters/14.txt")
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FilterStats {
     pub domain_rules: usize,
@@ -85,17 +124,23 @@ impl FilterEngine {
             }
             let path = dir.join(sanitize_filename(&list.name));
             if let Ok(content) = std::fs::read_to_string(&path) {
-                parse_filter_content(&content, &mut next, false);
+                let cosmetic_only = is_cosmetic_only_list(&list.name, &list.url);
+                parse_filter_content(&content, &mut next, false, cosmetic_only);
             }
+        }
+
+        // Built-in Essential Push & Messaging Safety Allowlist (overrideable by custom_block)
+        for dom in ESSENTIAL_PUSH_ALLOWLIST {
+            next.allowed_domains.insert((*dom).to_string());
         }
 
         // Custom block rules
         for rule in &config.custom_block {
-            parse_rule_line(rule, &mut next, true, false);
+            parse_rule_line(rule, &mut next, true, false, false);
         }
         // Custom allow rules
         for rule in &config.custom_allow {
-            parse_rule_line(rule, &mut next, true, true);
+            parse_rule_line(rule, &mut next, true, true, false);
         }
 
         next.url_patterns.sort();
@@ -173,16 +218,16 @@ impl FilterEngine {
                 reason: Some("custom_allow"),
             };
         }
-        if matches_domain_or_parent(&norm, &guard.allowed_domains) {
-            return BlockDecision {
-                blocked: false,
-                reason: Some("allow_rule"),
-            };
-        }
         if matches_domain_or_parent(&norm, &guard.custom_blocked_domains) {
             return BlockDecision {
                 blocked: true,
                 reason: Some("custom_block"),
+            };
+        }
+        if matches_domain_or_parent(&norm, &guard.allowed_domains) {
+            return BlockDecision {
+                blocked: false,
+                reason: Some("allow_rule"),
             };
         }
         if matches_domain_or_parent(&norm, &guard.blocked_domains) {
@@ -488,13 +533,24 @@ fn is_valid_domain_token(s: &str) -> bool {
         .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_')
 }
 
-fn parse_filter_content(content: &str, state: &mut FilterState, is_custom: bool) {
+fn parse_filter_content(
+    content: &str,
+    state: &mut FilterState,
+    is_custom: bool,
+    cosmetic_only: bool,
+) {
     for line in content.lines() {
-        parse_rule_line(line, state, is_custom, false);
+        parse_rule_line(line, state, is_custom, false, cosmetic_only);
     }
 }
 
-fn parse_rule_line(raw: &str, state: &mut FilterState, is_custom: bool, force_allow: bool) {
+fn parse_rule_line(
+    raw: &str,
+    state: &mut FilterState,
+    is_custom: bool,
+    force_allow: bool,
+    cosmetic_only: bool,
+) {
     let line = raw.trim();
     if line.is_empty()
         || line.starts_with('!')
@@ -578,6 +634,9 @@ fn parse_rule_line(raw: &str, state: &mut FilterState, is_custom: bool, force_al
 
     // AdGuard / ABP allow rule: @@||domain^
     if let Some(rest) = line.strip_prefix("@@") {
+        if cosmetic_only {
+            return;
+        }
         let (rule, opts) = split_adguard_rule(rest);
         if is_custom || is_dns_safe_options(opts) {
             if let Some(dom) = extract_adguard_domain(rule) {
@@ -596,7 +655,9 @@ fn parse_rule_line(raw: &str, state: &mut FilterState, is_custom: bool, force_al
         let (rule, opts) = split_adguard_rule(rest);
         if is_custom || is_dns_safe_options(opts) {
             if let Some(dom) = extract_adguard_domain(rule) {
-                insert_domain(state, dom, is_custom, force_allow);
+                if !cosmetic_only {
+                    insert_domain(state, dom, is_custom, force_allow);
+                }
                 return;
             }
             // URL pattern like ||example.com/ads/
@@ -613,10 +674,12 @@ fn parse_rule_line(raw: &str, state: &mut FilterState, is_custom: bool, force_al
     let mut parts = no_comment.split_whitespace();
     if let Some(first) = parts.next() {
         if first == "0.0.0.0" || first == "127.0.0.1" || first == "::" || first == "::1" {
-            for tok in parts {
-                let dom = normalize_domain(tok);
-                if is_valid_domain_token(&dom) {
-                    insert_domain(state, dom, is_custom, force_allow);
+            if !cosmetic_only {
+                for tok in parts {
+                    let dom = normalize_domain(tok);
+                    if is_valid_domain_token(&dom) {
+                        insert_domain(state, dom, is_custom, force_allow);
+                    }
                 }
             }
             return;
@@ -629,7 +692,9 @@ fn parse_rule_line(raw: &str, state: &mut FilterState, is_custom: bool, force_al
         let trimmed = plain_rule.trim_start_matches("*.");
         let norm = normalize_domain(trimmed);
         if is_valid_domain_token(&norm) {
-            insert_domain(state, norm, is_custom, force_allow);
+            if !cosmetic_only {
+                insert_domain(state, norm, is_custom, force_allow);
+            }
             return;
         }
     }
@@ -1063,7 +1128,7 @@ mod tests {
 news.example.org##.promo-box
 news.example.org#@#.global-ad-banner
 ";
-        parse_filter_content(sample, &mut state, false);
+        parse_filter_content(sample, &mut state, false, false);
         *engine.state.write().unwrap() = state;
 
         assert!(engine.is_domain_blocked("ads.example.com"));
@@ -1101,7 +1166,7 @@ example.com#%#//scriptlet('abort-on-property-read')
 example.com##.site-ad
 example.com##.bad{color:red}
 ";
-        parse_filter_content(sample, &mut state, false);
+        parse_filter_content(sample, &mut state, false, false);
         *engine.state.write().unwrap() = state;
 
         let css = engine.cosmetic_css("example.com").unwrap();
@@ -1128,7 +1193,7 @@ example.com##.bad{color:red}
 ||ads.important.test^$important
 @@||ok.important.test^$important
 ";
-        parse_filter_content(sample, &mut state, false);
+        parse_filter_content(sample, &mut state, false, false);
         *engine.state.write().unwrap() = state;
 
         assert!(engine.is_domain_blocked("ad.doubleclick.net"));
@@ -1136,6 +1201,69 @@ example.com##.bad{color:red}
         assert!(!engine.is_domain_blocked("cdn.example.net"));
         assert!(engine.is_domain_blocked("ads.important.test"));
         assert!(!engine.is_domain_blocked("ok.important.test"));
+    }
+
+    #[test]
+    fn test_cosmetic_only_lists_and_push_safety_allowlist() {
+        assert!(is_cosmetic_only_list(
+            "AdGuard Base Filter (Cosmetic)",
+            "https://filters.adtidy.org/android/filters/2_optimized.txt"
+        ));
+        assert!(is_cosmetic_only_list(
+            "AdGuard Mobile Ads Filter",
+            "https://filters.adtidy.org/android/filters/11_optimized.txt"
+        ));
+        assert!(!is_cosmetic_only_list(
+            "AdGuard DNS Filter",
+            "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"
+        ));
+        assert!(!is_cosmetic_only_list(
+            "HaGeZi Multi Normal",
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/multi.txt"
+        ));
+
+        let engine = FilterEngine::new();
+        let mut state = FilterState::default();
+
+        // Cosmetic-only list: domain rules ignored for DNS, cosmetic + URL rules kept
+        let cosmetic_sample = "\
+||graph.instagram.com^
+||some-app-api.example.com^
+||cdn.site.com/ads/banner
+example.com##.promo-banner
+";
+        parse_filter_content(cosmetic_sample, &mut state, false, true);
+
+        // Even if a DNS list tries to block push/messaging domains, safety allowlist protects them
+        let dns_sample = "\
+||ad.doubleclick.net^
+||pagead2.googlesyndication.com^
+||i.instagram.com^
+||edge-mqtt.facebook.com^
+||graph.facebook.com^
+||push.heytapmobile.com^
+||mtalk.google.com^
+||g.whatsapp.net^
+";
+        parse_filter_content(dns_sample, &mut state, false, false);
+        for dom in ESSENTIAL_PUSH_ALLOWLIST {
+            state.allowed_domains.insert((*dom).to_string());
+        }
+        *engine.state.write().unwrap() = state;
+
+        assert!(!engine.is_domain_blocked("some-app-api.example.com"));
+        assert!(!engine.is_domain_blocked("i.instagram.com"));
+        assert!(!engine.is_domain_blocked("graph.instagram.com"));
+        assert!(!engine.is_domain_blocked("edge-mqtt.facebook.com"));
+        assert!(!engine.is_domain_blocked("graph.facebook.com"));
+        assert!(!engine.is_domain_blocked("push.heytapmobile.com"));
+        assert!(!engine.is_domain_blocked("mtalk.google.com"));
+        assert!(!engine.is_domain_blocked("g.whatsapp.net"));
+
+        assert!(engine.is_domain_blocked("ad.doubleclick.net"));
+        assert!(engine.is_domain_blocked("pagead2.googlesyndication.com"));
+        assert!(engine.is_url_blocked("cdn.site.com", "https://cdn.site.com/ads/banner.js"));
+        assert!(engine.cosmetic_css("example.com").unwrap().contains(".promo-banner"));
     }
 }
 
