@@ -62,9 +62,6 @@ jobs:
         with:
           key: android-4abi
 
-      - name: Install cargo-ndk
-        uses: taiki-e/install-action@cargo-ndk
-
       - name: Resolve Android NDK & Release Tag
         id: meta
         run: |
@@ -73,7 +70,22 @@ jobs:
             echo "ERROR: Android NDK not found in runner environment" >&2
             exit 1
           fi
-          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          NDK_BIN="${NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "ANDROID_NDK_HOME=$NDK"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=${NDK_BIN}/aarch64-linux-android24-clang"
+            echo "CC_aarch64_linux_android=${NDK_BIN}/aarch64-linux-android24-clang"
+            echo "AR_aarch64_linux_android=${NDK_BIN}/llvm-ar"
+            echo "CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=${NDK_BIN}/armv7a-linux-androideabi24-clang"
+            echo "CC_armv7_linux_androideabi=${NDK_BIN}/armv7a-linux-androideabi24-clang"
+            echo "AR_armv7_linux_androideabi=${NDK_BIN}/llvm-ar"
+            echo "CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=${NDK_BIN}/x86_64-linux-android24-clang"
+            echo "CC_x86_64_linux_android=${NDK_BIN}/x86_64-linux-android24-clang"
+            echo "AR_x86_64_linux_android=${NDK_BIN}/llvm-ar"
+            echo "CARGO_TARGET_I686_LINUX_ANDROID_LINKER=${NDK_BIN}/i686-linux-android24-clang"
+            echo "CC_i686_linux_android=${NDK_BIN}/i686-linux-android24-clang"
+            echo "AR_i686_linux_android=${NDK_BIN}/llvm-ar"
+          } >> "$GITHUB_ENV"
           echo "Using NDK: $NDK"
 
           if [ "${{ github.event_name }}" = "push" ]; then
@@ -88,12 +100,14 @@ jobs:
 
       - name: Cross-compile ihateadsd for all 4 Android ABIs (minSdk 24)
         run: |
-          cargo ndk -p 24 \
-            -t arm64-v8a \
-            -t armeabi-v7a \
-            -t x86_64 \
-            -t x86 \
-            build --release
+          for target in \
+            aarch64-linux-android \
+            armv7-linux-androideabi \
+            x86_64-linux-android \
+            i686-linux-android; do
+            echo "==> Building ${target}"
+            cargo build --release --target "${target}"
+          done
 
       - name: Strip binaries & package 4-ABI Universal ZIP
         run: |
