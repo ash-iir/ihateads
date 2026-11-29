@@ -4,7 +4,7 @@
 
 **Ultra-lightweight Rust DNS + HTTPS AdBlocker for Rooted Android — Zero Reboot, Built-in WebUI**
 
-[![Release](https://img.shields.io/badge/release-v1.0.9-10b981?style=for-the-badge)](https://github.com/ash-iir/ihateads/releases)
+[![Release](https://img.shields.io/badge/release-v1.0.10-10b981?style=for-the-badge)](https://github.com/ash-iir/ihateads/releases)
 [![Rust](https://img.shields.io/badge/Rust-ARM64-f97316?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Android](https://img.shields.io/badge/Android-10--17%20ARM64-3ddc84?style=for-the-badge&logo=android&logoColor=white)](#installation)
 [![Root](https://img.shields.io/badge/Magisk%20%7C%20KernelSU%20%7C%20APatch-Zero%20Reboot-06b6d4?style=for-the-badge)](#installation)
@@ -20,7 +20,7 @@ Most Android adblockers run inside a heavy Java/Kotlin JVM or local VPN tunnel, 
 
 ### Real Measured Resource Usage (Android 17 ARM64)
 
-| Metric | IHateAds (`v1.0.9`) | Typical Java/Kotlin VPN AdBlocker |
+| Metric | IHateAds (`v1.0.10`) | Typical Java/Kotlin VPN AdBlocker |
 | :--- | :---: | :---: |
 | **RAM (with 440k+ rules)** | **~30–40 MB** | 180–270 MB (**5–7x heavier**) |
 | **Idle CPU** | **~0.0%** (no GC/JIT spikes) | Periodic GC + wakelocks |
@@ -52,7 +52,7 @@ Most Android adblockers run inside a heavy Java/Kotlin JVM or local VPN tunnel, 
 
 > **Requirements:** Rooted Android 10–17 (`arm64-v8a`) with **KernelSU**, **APatch**, or **Magisk**.
 
-1. Download the latest `ihateads-v1.0.9-arm64.zip` from [Releases](../../releases).
+1. Download the latest `ihateads-v1.0.10-arm64.zip` from [Releases](../../releases).
 2. Flash the ZIP in **KernelSU**, **APatch**, or **Magisk** — **no reboot required**!
    - The installer immediately syncs the module, starts `ihateadsd`, mounts the Root CA, auto-selects your installed browsers, and activates firewall rules.
 3. Open the WebUI:

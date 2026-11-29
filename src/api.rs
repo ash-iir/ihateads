@@ -162,7 +162,14 @@ async fn handle_connection(
                         let _ = cfg.save();
                         cfg.clone()
                     };
-                    filter.load_from_disk(&updated);
+                    let fstats = filter.load_from_disk(&updated);
+                    crate::config::update_module_prop_status(
+                        true,
+                        updated.enabled,
+                        updated.https_mitm_enabled,
+                        fstats.total_rules,
+                        process_rss_kb(),
+                    );
                     trigger_iptables_reload();
                     write_json(&mut stream, 200, &json!({ "ok": true, "config": updated })).await?;
                 }
@@ -180,17 +187,35 @@ async fn handle_connection(
             let requested: Option<bool> = serde_json::from_slice::<serde_json::Value>(body)
                 .ok()
                 .and_then(|v| v.get("enabled").and_then(|b| b.as_bool()));
-            let enabled = {
+            let (enabled, https_mitm) = {
                 let mut cfg = config.write().await;
                 cfg.enabled = requested.unwrap_or(!cfg.enabled);
                 let _ = cfg.save();
-                cfg.enabled
+                (cfg.enabled, cfg.https_mitm_enabled)
             };
+            crate::config::update_module_prop_status(
+                true,
+                enabled,
+                https_mitm,
+                filter.stats().total_rules,
+                process_rss_kb(),
+            );
             trigger_iptables_reload();
             write_json(&mut stream, 200, &json!({ "ok": true, "enabled": enabled })).await?;
         }
         ("POST", "/api/lists/update") => match filter.update_lists(&config).await {
             Ok(summary) => {
+                let (enabled, https_mitm) = {
+                    let cfg = config.read().await;
+                    (cfg.enabled, cfg.https_mitm_enabled)
+                };
+                crate::config::update_module_prop_status(
+                    true,
+                    enabled,
+                    https_mitm,
+                    summary.stats.total_rules,
+                    process_rss_kb(),
+                );
                 write_json(&mut stream, 200, &json!({ "ok": true, "summary": summary })).await?;
             }
             Err(e) => {

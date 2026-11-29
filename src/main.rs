@@ -108,6 +108,15 @@ async fn async_main() {
         }
     };
 
+    // Publish live status to module.prop for KernelSU / Magisk module cards
+    crate::config::update_module_prop_status(
+        true,
+        cfg.enabled,
+        cfg.https_mitm_enabled,
+        fstats.total_rules,
+        crate::stats::process_rss_kb(),
+    );
+
     let shared_config = Arc::new(RwLock::new(cfg));
     let stats = Stats::new();
 
@@ -163,6 +172,7 @@ async fn async_main() {
         }
         _ = shutdown => {
             eprintln!("[ihateadsd] shutting down cleanly");
+            crate::config::update_module_prop_status(false, false, false, 0, 0);
         }
     }
 }

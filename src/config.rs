@@ -438,6 +438,101 @@ fn match_browser_uids(pm_list_output: &str, extra_pkgs: &[String]) -> Vec<(Strin
     found
 }
 
+pub const DEFAULT_MODULE_PROP_PATH: &str = "/data/adb/modules/ihateads/module.prop";
+
+pub fn module_prop_path() -> PathBuf {
+    if let Ok(p) = std::env::var("IHATEADS_MODULE_PROP") {
+        if !p.trim().is_empty() {
+            return PathBuf::from(p);
+        }
+    }
+    PathBuf::from(DEFAULT_MODULE_PROP_PATH)
+}
+
+/// Update ONLY the `description=` line of `module.prop` with live daemon status,
+/// preserving all other lines verbatim. Silent no-op if the file does not exist or is not writable.
+pub fn update_module_prop_status(
+    running: bool,
+    enabled: bool,
+    https_mitm: bool,
+    total_rules: usize,
+    rss_kb: u64,
+) {
+    let path = module_prop_path();
+    let _ = update_module_prop_status_at(&path, running, enabled, https_mitm, total_rules, rss_kb);
+}
+
+pub fn update_module_prop_status_at(
+    path: &Path,
+    running: bool,
+    enabled: bool,
+    https_mitm: bool,
+    total_rules: usize,
+    rss_kb: u64,
+) -> io::Result<()> {
+    if !path.is_file() {
+        return Ok(());
+    }
+    let raw = std::fs::read_to_string(path)?;
+    let desc_line = format_module_description(running, enabled, https_mitm, total_rules, rss_kb);
+
+    let mut out = String::with_capacity(raw.len() + 64);
+    let mut replaced = false;
+    for line in raw.lines() {
+        if line.starts_with("description=") {
+            out.push_str(&desc_line);
+            out.push('\n');
+            replaced = true;
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    if !replaced {
+        out.push_str(&desc_line);
+        out.push('\n');
+    }
+
+    let tmp = path.with_extension("prop.tmp");
+    if std::fs::write(&tmp, &out).is_ok() && std::fs::rename(&tmp, path).is_ok() {
+        return Ok(());
+    }
+    let _ = std::fs::remove_file(&tmp);
+    std::fs::write(path, out)
+}
+
+fn format_module_description(
+    running: bool,
+    enabled: bool,
+    https_mitm: bool,
+    total_rules: usize,
+    rss_kb: u64,
+) -> String {
+    let rss_mb = (rss_kb + 512) / 1024;
+    if !running {
+        "description=[🔴 Stopped] Daemon stopped | Ultra-lightweight Rust AdBlocker with WebUI"
+            .to_string()
+    } else if !enabled {
+        format!(
+            "description=[⏸️ Paused] Protection paused • {}MB RAM | Ultra-lightweight Rust AdBlocker with WebUI",
+            rss_mb
+        )
+    } else {
+        let mode = if https_mitm { "DNS+HTTPS" } else { "DNS" };
+        let rules_str = if total_rules >= 1_000_000 {
+            format!("{:.1}M", (total_rules as f64) / 1_000_000.0)
+        } else if total_rules >= 1000 {
+            format!("{}k", (total_rules + 500) / 1000)
+        } else {
+            total_rules.to_string()
+        };
+        format!(
+            "description=[🟢 Running] {} • {} rules • {}MB RAM | Ultra-lightweight Rust AdBlocker with WebUI",
+            mode, rules_str, rss_mb
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -522,6 +617,44 @@ package:com.custom.browser uid:10500
         };
         assert!(cfg.auto_populate_browser_uids().is_empty());
         assert!(cfg.https_uids.is_empty());
+    }
+
+    #[test]
+    fn test_update_module_prop_status_preserves_fields() {
+        let tmp = std::env::temp_dir().join("ihateads_test_module.prop");
+        let initial = "\
+id=ihateads
+name=IHateAds
+version=v1.0.10
+versionCode=110
+author=ihateads
+description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
+";
+        std::fs::write(&tmp, initial).unwrap();
+
+        update_module_prop_status_at(&tmp, true, true, true, 442_220, 37_888).unwrap();
+        let running = std::fs::read_to_string(&tmp).unwrap();
+        assert!(running.contains("id=ihateads\n"));
+        assert!(running.contains("version=v1.0.10\n"));
+        assert!(running.contains("versionCode=110\n"));
+        assert!(running.contains(
+            "description=[🟢 Running] DNS+HTTPS • 442k rules • 37MB RAM | Ultra-lightweight Rust AdBlocker with WebUI\n"
+        ));
+
+        update_module_prop_status_at(&tmp, true, false, true, 442_220, 36_864).unwrap();
+        let paused = std::fs::read_to_string(&tmp).unwrap();
+        assert!(paused.contains(
+            "description=[⏸️ Paused] Protection paused • 36MB RAM | Ultra-lightweight Rust AdBlocker with WebUI\n"
+        ));
+
+        update_module_prop_status_at(&tmp, false, true, true, 442_220, 0).unwrap();
+        let stopped = std::fs::read_to_string(&tmp).unwrap();
+        assert!(stopped.contains(
+            "description=[🔴 Stopped] Daemon stopped | Ultra-lightweight Rust AdBlocker with WebUI\n"
+        ));
+        assert!(stopped.contains("author=ihateads\n"));
+
+        let _ = std::fs::remove_file(&tmp);
     }
 }
 
