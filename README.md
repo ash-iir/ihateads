@@ -4,7 +4,7 @@
 
 **Ultra-lightweight Rust DNS + HTTPS AdBlocker for Rooted Android — Zero Reboot, Built-in WebUI**
 
-[![Release](https://img.shields.io/badge/release-v1.0.16-10b981?style=for-the-badge)](https://github.com/ash-iir/ihateads/releases)
+[![Release](https://img.shields.io/badge/release-v1.0.17-10b981?style=for-the-badge)](https://github.com/ash-iir/ihateads/releases)
 [![Build Universal](https://img.shields.io/github/actions/workflow/status/ash-iir/ihateads/release.yml?style=for-the-badge&label=4-ABI%20Build)](https://github.com/ash-iir/ihateads/actions/workflows/release.yml)
 [![Rust](https://img.shields.io/badge/Rust-4--ABI%20Universal-f97316?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Android](https://img.shields.io/badge/Android-10--17%20Universal-3ddc84?style=for-the-badge&logo=android&logoColor=white)](#installation)
@@ -21,7 +21,7 @@ Most Android adblockers run inside a heavy Java/Kotlin JVM or local VPN tunnel, 
 
 ### Real Measured Resource Usage (Android 17 ARM64)
 
-| Metric | IHateAds (`v1.0.16`) | Typical Java/Kotlin VPN AdBlocker |
+| Metric | IHateAds (`v1.0.17`) | Typical Java/Kotlin VPN AdBlocker |
 | :--- | :---: | :---: |
 | **RAM (with 440k+ rules)** | **~30–40 MB** | 180–270 MB (**5–7x heavier**) |
 | **Idle CPU** | **~0.0%** (no GC/JIT spikes) | Periodic GC + wakelocks |
@@ -40,7 +40,7 @@ Most Android adblockers run inside a heavy Java/Kotlin JVM or local VPN tunnel, 
 - **18 Categorized AdGuard + HaGeZi + OISD Filters (Auto-Download)** — Grouped into `DNS`, `Cosmetic`, `Annoyances` (Cookie Notices, Popups, Experimental), and `Privacy`, with **automatic online download on first flash**, 24h background refresh, and strict isolation of browser/cosmetic lists from global DNS.
 - **Automatic Browser HTTPS MITM & Cosmetic Filtering** — Auto-detects and enables installed Android browsers (Chrome, Brave, Firefox, DuckDuckGo, Via, Quetta, Edge, Samsung Internet, etc.) and auto-mounts its Root CA into Android 10–17 Conscrypt APEX & live app namespaces.
 - **Universal Anti-Adblock & Popunder Blocker** — Pre-emptive JS bait defuser (`fetch` including universal cross-origin `no-cors` catch, `XMLHttpRequest`, `Image`, `<script>`, `navigator.sendBeacon`), cosmetic bait-selector sanitization, **universal popunder / ad popup blocking** (cross-origin `window.open`, hidden `_blank` `a.click()`, and invisible full-screen click-hijack overlays), and lightweight modal cleanup.
-- **Root VPN / Upstream Proxy (Zero Android VPN Slot)** — Pure-Rust Linux **Generic Netlink WireGuard** (`wg_ihateads` + policy routing `table 198`, zero external `wg` binary needed), **SOCKS5** (RFC 1928/1929 auth), and **HTTP CONNECT** proxy support with `.conf` file import and live Connection Test (Egress IP + latency) — without consuming Android's VPN slot.
+- **Root VPN / Upstream Proxy (Zero Android VPN Slot)** — Pure-Rust Linux **Generic Netlink WireGuard** (`wg_ihateads` + `MASQUERADE` + `TCPMSS` + IPv6 leak protection, zero external `wg` binary needed), **SOCKS5**, and **HTTP CONNECT** with **Multiple Saved Profiles** (country flags & 1-tap switching), `.conf` import, and live Egress IP + Country connection test — without consuming Android's VPN slot.
 - **Per-App Exclusion (Split Tunneling)** — Exclude any app from DNS, HTTPS MITM, DoT blocking, and WireGuard VPN with one tap in the WebUI.
 - **Sleek Mobile-First Dark WebUI (Zero Dependencies)** — Compact collapsible Accordion Settings (`All` / `DNS` / `VPN` / `HTTPS` / `Tools`), works natively inside **KernelSU / APatch / MMRL WebUI** and at `http://127.0.0.1:15380` in any browser:
   - Live **Dashboard** with animated Block-Rate ring, RAM/uptime stats, and Top Blocked Domains
@@ -55,7 +55,7 @@ Most Android adblockers run inside a heavy Java/Kotlin JVM or local VPN tunnel, 
 
 > **Requirements:** Rooted Android 10–17 (`arm64-v8a`, `armeabi-v7a`, `x86_64`, or `x86`) with **KernelSU**, **APatch**, or **Magisk**.
 
-1. Download the latest **`ihateads-v1.0.16-universal.zip`** (4-ABI Universal — automatically selects your device's ABI and removes unused binaries so only 1 binary stays on-device) from [Releases](../../releases).
+1. Download the latest **`ihateads-v1.0.17-universal.zip`** (4-ABI Universal — automatically selects your device's ABI and removes unused binaries so only 1 binary stays on-device) from [Releases](../../releases).
 2. Flash the ZIP in **KernelSU**, **APatch**, or **Magisk** — **no reboot required**!
    - The installer immediately syncs the module, starts `ihateadsd`, mounts the Root CA, auto-selects your installed browsers, and activates firewall rules.
 3. Open the WebUI:

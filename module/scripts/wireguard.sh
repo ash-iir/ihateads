@@ -1,7 +1,9 @@
 #!/system/bin/sh
 # IHateAds Zero-VPN-Slot Root WireGuard routing manager
 # Expects ihateadsd to create & configure wg_ihateads via Linux Generic Netlink (fwmark 0x1ae)
-# BEFORE calling `wireguard.sh up`, so internet is NEVER blackholed by an unconfigured interface.
+# BEFORE calling `wireguard.sh up <endpoint_ip>`.
+# Includes MASQUERADE SNAT, TCPMSS PMTU clamping, src_valid_mark/rp_filter sysctls,
+# IPv6 leak protection on IPv4-only tunnels, and excluded_uids split-tunneling.
 # Usage: wireguard.sh {up|reload-exclude|stop|status|check}
 
 DATA_DIR="/data/adb/ihateads"
@@ -9,6 +11,9 @@ CONFIG_FILE="${DATA_DIR}/config.json"
 WG_CONF="${DATA_DIR}/wg0.conf"
 WG_IF="wg_ihateads"
 WG_CHAIN="IHATEADS_WG"
+WG_NAT_CHAIN="IHATEADS_WG_NAT"
+WG_MSS_CHAIN="IHATEADS_WG_MSS"
+WG_V6BLK_CHAIN="IHATEADS_WG6_BLK"
 WG_TABLE="198"
 WG_SELF_MARK="0x1ae"
 WG_ROUTE_MARK="0x1af"
@@ -22,6 +27,10 @@ fi
 
 ipt4() { iptables $IPT_WAIT "$@"; }
 ipt6() { ip6tables $IPT_WAIT "$@"; }
+
+has_ip6_nat() {
+    command -v ip6tables >/dev/null 2>&1 && ipt6 -t nat -L POSTROUTING -n >/dev/null 2>&1
+}
 
 check_kernel_wg() {
     if ip link show dev "$WG_IF" >/dev/null 2>&1; then
@@ -63,20 +72,37 @@ json_get_excluded_uids() {
         | tr -cd '0-9 '
 }
 
-cleanup_mangle() {
-    while ipt4 -t mangle -D OUTPUT -j "$WG_CHAIN" 2>/dev/null; do :; done
-    ipt4 -t mangle -F "$WG_CHAIN" 2>/dev/null || true
-    ipt4 -t mangle -X "$WG_CHAIN" 2>/dev/null || true
+json_get_route_https() {
+    [ -f "$CONFIG_FILE" ] || { echo "true"; return 0; }
+    val="$(tr -d '\r\n' < "$CONFIG_FILE" | sed -n 's/.*"route_https"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
+    echo "${val:-true}"
+}
+
+cleanup_chain() {
+    cmd="$1"
+    table="$2"
+    chain="$3"
+    hook="$4"
+    while $cmd -t "$table" -D "$hook" -j "$chain" 2>/dev/null; do :; done
+    $cmd -t "$table" -F "$chain" 2>/dev/null || true
+    $cmd -t "$table" -X "$chain" 2>/dev/null || true
+}
+
+cleanup_firewall() {
+    cleanup_chain ipt4 mangle "$WG_CHAIN" OUTPUT
+    cleanup_chain ipt4 mangle "$WG_MSS_CHAIN" POSTROUTING
+    cleanup_chain ipt4 nat "$WG_NAT_CHAIN" POSTROUTING
 
     if command -v ip6tables >/dev/null 2>&1; then
-        while ipt6 -t mangle -D OUTPUT -j "$WG_CHAIN" 2>/dev/null; do :; done
-        ipt6 -t mangle -F "$WG_CHAIN" 2>/dev/null || true
-        ipt6 -t mangle -X "$WG_CHAIN" 2>/dev/null || true
+        cleanup_chain ipt6 mangle "$WG_CHAIN" OUTPUT
+        cleanup_chain ipt6 mangle "$WG_MSS_CHAIN" POSTROUTING
+        cleanup_chain ipt6 nat "$WG_NAT_CHAIN" POSTROUTING
+        cleanup_chain ipt6 filter "$WG_V6BLK_CHAIN" OUTPUT
     fi
 }
 
 stop_wg() {
-    cleanup_mangle
+    cleanup_firewall
 
     if command -v ip >/dev/null 2>&1; then
         while ip rule del pref "$WG_PREF" 2>/dev/null; do :; done
@@ -90,15 +116,29 @@ stop_wg() {
     echo "[ihateads-wg] WireGuard stopped and cleaned up."
 }
 
-apply_mangle_rules() {
+apply_firewall_rules() {
     has_v4="$1"
     has_v6="$2"
     ep_host="$3"
     excluded_uids="$(json_get_excluded_uids)"
+    route_https="$(json_get_route_https)"
 
-    cleanup_mangle
+    cleanup_firewall
 
     if [ "$has_v4" -eq 1 ]; then
+        # 1. SNAT / MASQUERADE so packets leaving wg_ihateads carry the WireGuard interface IP
+        ipt4 -t nat -N "$WG_NAT_CHAIN" 2>/dev/null || true
+        ipt4 -t nat -F "$WG_NAT_CHAIN"
+        ipt4 -t nat -A "$WG_NAT_CHAIN" -o "$WG_IF" -j MASQUERADE
+        ipt4 -t nat -I POSTROUTING 1 -j "$WG_NAT_CHAIN"
+
+        # 2. TCP MSS clamping to PMTU so HTTPS never fragments/stalls over cellular + WireGuard
+        ipt4 -t mangle -N "$WG_MSS_CHAIN" 2>/dev/null || true
+        ipt4 -t mangle -F "$WG_MSS_CHAIN"
+        ipt4 -t mangle -A "$WG_MSS_CHAIN" -o "$WG_IF" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+        ipt4 -t mangle -I POSTROUTING 1 -j "$WG_MSS_CHAIN"
+
+        # 3. Mangle OUTPUT marking for table 198 policy routing
         ipt4 -t mangle -N "$WG_CHAIN" 2>/dev/null || true
         ipt4 -t mangle -F "$WG_CHAIN"
         ipt4 -t mangle -A "$WG_CHAIN" -o lo -j RETURN
@@ -107,25 +147,40 @@ apply_mangle_rules() {
         ipt4 -t mangle -A "$WG_CHAIN" -d 172.16.0.0/12 -j RETURN
         ipt4 -t mangle -A "$WG_CHAIN" -d 192.168.0.0/16 -j RETURN
         ipt4 -t mangle -A "$WG_CHAIN" -d 169.254.0.0/16 -j RETURN
-        # Bypass WireGuard's own encrypted UDP packets (fwmark 0x1ae set by Rust Generic Netlink)
+        # Never re-route WireGuard's own outer encrypted UDP packets (fwmark 0x1ae)
         ipt4 -t mangle -A "$WG_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
-        ipt4 -t mangle -A "$WG_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         case "$ep_host" in
             [0-9]*.[0-9]*.[0-9]*.[0-9]*)
                 ipt4 -t mangle -A "$WG_CHAIN" -d "${ep_host}/32" -j RETURN
                 ;;
         esac
+        # Preserve explicit SO_MARK=0x1af (used by `POST /api/proxy/test` probe)
+        ipt4 -t mangle -A "$WG_CHAIN" -m mark --mark "$WG_ROUTE_MARK" -j RETURN
         for uid in $excluded_uids; do
             case "$uid" in ''|*[!0-9]*) continue ;; esac
             ipt4 -t mangle -A "$WG_CHAIN" -m owner --uid-owner "$uid" -j RETURN
         done
+        if [ "$route_https" = "false" ]; then
+            ipt4 -t mangle -A "$WG_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        fi
         ipt4 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
 
-        while ipt4 -t mangle -D OUTPUT -j "$WG_CHAIN" 2>/dev/null; do :; done
         ipt4 -t mangle -I OUTPUT 1 -j "$WG_CHAIN"
     fi
 
     if [ "$has_v6" -eq 1 ] && command -v ip6tables >/dev/null 2>&1; then
+        if has_ip6_nat; then
+            ipt6 -t nat -N "$WG_NAT_CHAIN" 2>/dev/null || true
+            ipt6 -t nat -F "$WG_NAT_CHAIN"
+            ipt6 -t nat -A "$WG_NAT_CHAIN" -o "$WG_IF" -j MASQUERADE
+            ipt6 -t nat -I POSTROUTING 1 -j "$WG_NAT_CHAIN"
+        fi
+
+        ipt6 -t mangle -N "$WG_MSS_CHAIN" 2>/dev/null || true
+        ipt6 -t mangle -F "$WG_MSS_CHAIN"
+        ipt6 -t mangle -A "$WG_MSS_CHAIN" -o "$WG_IF" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+        ipt6 -t mangle -I POSTROUTING 1 -j "$WG_MSS_CHAIN"
+
         ipt6 -t mangle -N "$WG_CHAIN" 2>/dev/null || true
         ipt6 -t mangle -F "$WG_CHAIN"
         ipt6 -t mangle -A "$WG_CHAIN" -o lo -j RETURN
@@ -133,20 +188,47 @@ apply_mangle_rules() {
         ipt6 -t mangle -A "$WG_CHAIN" -d fe80::/10 -j RETURN
         ipt6 -t mangle -A "$WG_CHAIN" -d fc00::/7 -j RETURN
         ipt6 -t mangle -A "$WG_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
-        ipt6 -t mangle -A "$WG_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         case "$ep_host" in
             *:*)
                 ipt6 -t mangle -A "$WG_CHAIN" -d "${ep_host}/128" -j RETURN
                 ;;
         esac
+        ipt6 -t mangle -A "$WG_CHAIN" -m mark --mark "$WG_ROUTE_MARK" -j RETURN
         for uid in $excluded_uids; do
             case "$uid" in ''|*[!0-9]*) continue ;; esac
             ipt6 -t mangle -A "$WG_CHAIN" -m owner --uid-owner "$uid" -j RETURN
         done
+        if [ "$route_https" = "false" ]; then
+            ipt6 -t mangle -A "$WG_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        fi
         ipt6 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
 
-        while ipt6 -t mangle -D OUTPUT -j "$WG_CHAIN" 2>/dev/null; do :; done
         ipt6 -t mangle -I OUTPUT 2 -j "$WG_CHAIN" 2>/dev/null || ipt6 -t mangle -A OUTPUT -j "$WG_CHAIN"
+    elif [ "$has_v4" -eq 1 ] && command -v ip6tables >/dev/null 2>&1; then
+        # IPv4-only WireGuard tunnel: reject non-excluded IPv6 traffic so dual-stack apps/browsers
+        # fall back immediately to IPv4 through wg_ihateads without IPv6 IP leaks or stalls.
+        ipt6 -t filter -N "$WG_V6BLK_CHAIN" 2>/dev/null || true
+        ipt6 -t filter -F "$WG_V6BLK_CHAIN"
+        ipt6 -t filter -A "$WG_V6BLK_CHAIN" -o lo -j RETURN
+        ipt6 -t filter -A "$WG_V6BLK_CHAIN" -d ::1/128 -j RETURN
+        ipt6 -t filter -A "$WG_V6BLK_CHAIN" -d fe80::/10 -j RETURN
+        ipt6 -t filter -A "$WG_V6BLK_CHAIN" -d fc00::/7 -j RETURN
+        ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
+        case "$ep_host" in
+            *:*)
+                ipt6 -t filter -A "$WG_V6BLK_CHAIN" -d "${ep_host}/128" -j RETURN
+                ;;
+        esac
+        for uid in $excluded_uids; do
+            case "$uid" in ''|*[!0-9]*) continue ;; esac
+            ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m owner --uid-owner "$uid" -j RETURN
+        done
+        if [ "$route_https" = "false" ]; then
+            ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        fi
+        ipt6 -t filter -A "$WG_V6BLK_CHAIN" -j REJECT
+
+        ipt6 -t filter -I OUTPUT 1 -j "$WG_V6BLK_CHAIN"
     fi
 }
 
@@ -165,7 +247,6 @@ extract_endpoint_host() {
 }
 
 up_wg() {
-    # Safety check: NEVER route traffic unless ihateadsd already created & configured wg_ihateads
     if ! ip link show dev "$WG_IF" >/dev/null 2>&1; then
         echo "[ihateads-wg] ERROR: Interface ${WG_IF} does not exist (must be configured via netlink first)." >&2
         exit 1
@@ -185,7 +266,6 @@ up_wg() {
         exit 1
     fi
 
-    # Flush old addresses on wg_ihateads and assign configured IPv4/IPv6 addresses
     ip addr flush dev "$WG_IF" 2>/dev/null || true
     HAS_V4=0
     HAS_V6=0
@@ -216,6 +296,10 @@ up_wg() {
     ip link set mtu "$MTU" dev "$WG_IF" 2>/dev/null || true
     ip link set dev "$WG_IF" up
 
+    # Ensure kernel accepts incoming WireGuard replies under fwmark policy routing (rp_filter / src_valid_mark)
+    sysctl -w net.ipv4.conf.all.src_valid_mark=1 >/dev/null 2>&1 || true
+    sysctl -w "net.ipv4.conf.${WG_IF}.rp_filter=0" >/dev/null 2>&1 || true
+
     if [ "$HAS_V4" -eq 1 ]; then
         ip route replace default dev "$WG_IF" table "$WG_TABLE"
         while ip rule del pref "$WG_PREF" 2>/dev/null; do :; done
@@ -230,9 +314,9 @@ up_wg() {
 
     EP_HOST="${1:-}"
     [ -z "$EP_HOST" ] && EP_HOST="$(extract_endpoint_host "$ENDPOINT")"
-    apply_mangle_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
+    apply_firewall_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
 
-    echo "[ihateads-wg] WireGuard ${WG_IF} active (table=${WG_TABLE}, mtu=${MTU}, v4=${HAS_V4}, v6=${HAS_V6})."
+    echo "[ihateads-wg] WireGuard ${WG_IF} active (table=${WG_TABLE}, mtu=${MTU}, v4=${HAS_V4}, v6=${HAS_V6}, ep=${EP_HOST})."
 }
 
 reload_exclude() {
@@ -244,10 +328,9 @@ reload_exclude() {
     ip -4 addr show dev "$WG_IF" 2>/dev/null | grep -q 'inet ' && HAS_V4=1
     ip -6 addr show dev "$WG_IF" 2>/dev/null | grep -q 'inet6 ' && HAS_V6=1
     ENDPOINT="$(wg_conf_get Endpoint)"
-    EP_HOST="${1:-}"
-    [ -z "$EP_HOST" ] && EP_HOST="$(extract_endpoint_host "$ENDPOINT")"
-    apply_mangle_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
-    echo "[ihateads-wg] Reloaded WireGuard excluded UIDs."
+    EP_HOST="${1:-$(extract_endpoint_host "$ENDPOINT")}"
+    apply_firewall_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
+    echo "[ihateads-wg] Reloaded WireGuard firewall & excluded UIDs."
 }
 
 show_status() {
@@ -266,7 +349,7 @@ case "${1:-status}" in
         up_wg "${2:-}"
         ;;
     reload-exclude)
-        reload_exclude
+        reload_exclude "${2:-}"
         ;;
     stop)
         stop_wg

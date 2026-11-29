@@ -1,16 +1,19 @@
 use crate::config::{data_dir, ProxyConfig};
+use rustls::pki_types::ServerName;
 use serde::Serialize;
 use std::io;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
+use tokio_rustls::TlsConnector;
 
 const WIREGUARD_IFACE: &str = "wg_ihateads";
 const WIREGUARD_SCRIPT: &str = "/data/adb/modules/ihateads/scripts/wireguard.sh";
 const WIREGUARD_FWMARK: u32 = 0x1ae;
+const WIREGUARD_ROUTE_MARK: u32 = 0x1af;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WgAllowedIp {
@@ -200,6 +203,8 @@ pub struct ProxyTestResult {
     pub latency_ms: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub egress_ip: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -519,18 +524,18 @@ pub async fn sync_wireguard(cfg: &ProxyConfig) -> Result<(), String> {
     // 2. Resolve Endpoint IP (prefer IPv4)
     let endpoint_addr = resolve_endpoint_addr(&parsed.endpoint_host, parsed.endpoint_port).await?;
 
-    // 3. Tear down any previous wg_ihateads cleanly, then create fresh interface
+    // 3. Tear down any previous wg_ihateads cleanly (both script + link del) so switching
+    // between country profiles never leaves stale peers or routes!
     if script.exists() {
         let _ = tokio::process::Command::new("sh")
             .args([WIREGUARD_SCRIPT, "stop"])
             .output()
             .await;
-    } else {
-        let _ = tokio::process::Command::new("ip")
-            .args(["link", "del", WIREGUARD_IFACE])
-            .output()
-            .await;
     }
+    let _ = tokio::process::Command::new("ip")
+        .args(["link", "del", WIREGUARD_IFACE])
+        .output()
+        .await;
 
     let add_out = tokio::process::Command::new("ip")
         .args(["link", "add", "dev", WIREGUARD_IFACE, "type", "wireguard"])
@@ -926,6 +931,7 @@ pub async fn test_proxy_connection(cfg: &ProxyConfig) -> ProxyTestResult {
                 protocol: proto,
                 latency_ms: 0,
                 egress_ip: None,
+                country: None,
                 error: Some("Kernel does not support WireGuard".to_string()),
             };
         }
@@ -935,7 +941,18 @@ pub async fn test_proxy_connection(cfg: &ProxyConfig) -> ProxyTestResult {
                 protocol: proto,
                 latency_ms: 0,
                 egress_ip: None,
+                country: None,
                 error: Some("WireGuard .conf is empty".to_string()),
+            };
+        }
+        if let Err(e) = parse_wg_config(&cfg.wg_config) {
+            return ProxyTestResult {
+                ok: false,
+                protocol: proto,
+                latency_ms: 0,
+                egress_ip: None,
+                country: None,
+                error: Some(e),
             };
         }
         if !is_wg_active() {
@@ -944,15 +961,17 @@ pub async fn test_proxy_connection(cfg: &ProxyConfig) -> ProxyTestResult {
                 protocol: proto,
                 latency_ms: 0,
                 egress_ip: None,
-                error: Some("WireGuard interface wg_ihateads is not active yet — enable & save first".to_string()),
+                country: None,
+                error: Some("WireGuard tunnel is OFF — flip the toggle ON first to test live tunnel".to_string()),
             };
         }
-        match tokio::time::timeout(Duration::from_secs(4), fetch_trace_ip_direct()).await {
-            Ok(Ok(ip)) => ProxyTestResult {
+        match tokio::time::timeout(Duration::from_secs(6), fetch_trace_via_wireguard()).await {
+            Ok(Ok((ip, country))) => ProxyTestResult {
                 ok: true,
                 protocol: proto,
                 latency_ms: started.elapsed().as_millis().max(1) as u32,
                 egress_ip: Some(ip),
+                country,
                 error: None,
             },
             Ok(Err(e)) => ProxyTestResult {
@@ -960,30 +979,33 @@ pub async fn test_proxy_connection(cfg: &ProxyConfig) -> ProxyTestResult {
                 protocol: proto,
                 latency_ms: started.elapsed().as_millis() as u32,
                 egress_ip: None,
+                country: None,
                 error: Some(e),
             },
             Err(_) => ProxyTestResult {
                 ok: false,
                 protocol: proto,
-                latency_ms: 4000,
+                latency_ms: 6000,
                 egress_ip: None,
-                error: Some("WireGuard connectivity test timed out (4s)".to_string()),
+                country: None,
+                error: Some("WireGuard tunnel handshake/traffic timed out (6s)".to_string()),
             },
         }
     } else {
-        let res = tokio::time::timeout(Duration::from_secs(4), async {
-            let mut stream = connect_via_proxy(cfg, "1.1.1.1", 80)
+        let res = tokio::time::timeout(Duration::from_secs(5), async {
+            let stream = connect_via_proxy(cfg, "1.1.1.1", 443)
                 .await
                 .map_err(|e| e.to_string())?;
-            fetch_trace_ip_over_stream(&mut stream).await
+            fetch_trace_over_tls(stream).await
         })
         .await;
         match res {
-            Ok(Ok(ip)) => ProxyTestResult {
+            Ok(Ok((ip, country))) => ProxyTestResult {
                 ok: true,
                 protocol: proto,
                 latency_ms: started.elapsed().as_millis().max(1) as u32,
                 egress_ip: Some(ip),
+                country,
                 error: None,
             },
             Ok(Err(e)) => ProxyTestResult {
@@ -991,48 +1013,93 @@ pub async fn test_proxy_connection(cfg: &ProxyConfig) -> ProxyTestResult {
                 protocol: proto,
                 latency_ms: started.elapsed().as_millis() as u32,
                 egress_ip: None,
+                country: None,
                 error: Some(e),
             },
             Err(_) => ProxyTestResult {
                 ok: false,
                 protocol: proto,
-                latency_ms: 4000,
+                latency_ms: 5000,
                 egress_ip: None,
-                error: Some("Proxy connection timed out (4s)".to_string()),
+                country: None,
+                error: Some("Proxy connection timed out (5s)".to_string()),
             },
         }
     }
 }
 
-async fn fetch_trace_ip_direct() -> Result<String, String> {
-    let mut stream = TcpStream::connect("1.1.1.1:80")
+/// Connect to 1.1.1.1:443 with `SO_MARK = 0x1af` so the test socket routes through
+/// `wg_ihateads` (`table 198`) instead of being bypassed by `ihateadsd`'s GID 19999!
+async fn fetch_trace_via_wireguard() -> Result<(String, Option<String>), String> {
+    let sock = TcpSocket::new_v4().map_err(|e| format!("socket error: {}", e))?;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    if unsafe { libc::geteuid() } == 0 {
+        use std::os::unix::io::AsRawFd;
+        let mark: u32 = WIREGUARD_ROUTE_MARK;
+        unsafe {
+            libc::setsockopt(
+                sock.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_MARK,
+                (&mark as *const u32).cast::<libc::c_void>(),
+                std::mem::size_of::<u32>() as libc::socklen_t,
+            );
+        }
+    }
+    let target: std::net::SocketAddr = "1.1.1.1:443".parse().unwrap();
+    let stream = sock
+        .connect(target)
         .await
-        .map_err(|e| format!("connect 1.1.1.1:80: {}", e))?;
-    fetch_trace_ip_over_stream(&mut stream).await
+        .map_err(|e| format!("connect via WireGuard failed: {}", e))?;
+    let _ = stream.set_nodelay(true);
+    fetch_trace_over_tls(stream).await
 }
 
-async fn fetch_trace_ip_over_stream(stream: &mut TcpStream) -> Result<String, String> {
-    let req = "GET /cdn-cgi/trace HTTP/1.1\r\nHost: 1.1.1.1\r\nUser-Agent: ihateadsd/0.1\r\nConnection: close\r\n\r\n";
-    stream
-        .write_all(req.as_bytes())
+async fn fetch_trace_over_tls(stream: TcpStream) -> Result<(String, Option<String>), String> {
+    let mut root_store = rustls::RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let tls_cfg = rustls::ClientConfig::builder()
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+    let connector = TlsConnector::from(Arc::new(tls_cfg));
+    let sni = ServerName::try_from("cloudflare.com".to_string())
+        .map_err(|_| "invalid SNI".to_string())?;
+    let mut tls = connector
+        .connect(sni, stream)
         .await
-        .map_err(|e| format!("write error: {}", e))?;
+        .map_err(|e| format!("TLS handshake failed: {}", e))?;
+
+    let req = "GET /cdn-cgi/trace HTTP/1.1\r\nHost: cloudflare.com\r\nUser-Agent: ihateadsd/0.1\r\nConnection: close\r\n\r\n";
+    tls.write_all(req.as_bytes())
+        .await
+        .map_err(|e| format!("TLS write error: {}", e))?;
+    tls.flush().await.map_err(|e| format!("TLS flush error: {}", e))?;
+
     let mut buf = Vec::with_capacity(1024);
-    let _ = stream.read_to_end(&mut buf).await;
+    let _ = tls.read_to_end(&mut buf).await;
     let body = String::from_utf8_lossy(&buf);
-    parse_trace_ip(&body).ok_or_else(|| "could not parse egress IP from trace response".to_string())
+    parse_trace_ip_and_loc(&body)
+        .ok_or_else(|| "could not parse egress IP from HTTPS trace response".to_string())
 }
 
-fn parse_trace_ip(body: &str) -> Option<String> {
+fn parse_trace_ip_and_loc(body: &str) -> Option<(String, Option<String>)> {
+    let mut found_ip: Option<String> = None;
+    let mut found_loc: Option<String> = None;
     for line in body.lines() {
-        if let Some(ip) = line.trim().strip_prefix("ip=") {
+        let t = line.trim();
+        if let Some(ip) = t.strip_prefix("ip=") {
             let clean = ip.trim();
             if clean.parse::<IpAddr>().is_ok() {
-                return Some(clean.to_string());
+                found_ip = Some(clean.to_string());
+            }
+        } else if let Some(loc) = t.strip_prefix("loc=") {
+            let clean = loc.trim().to_ascii_uppercase();
+            if clean.len() >= 2 && clean.len() <= 4 && clean.chars().all(|c| c.is_ascii_alphabetic()) {
+                found_loc = Some(clean);
             }
         }
     }
-    None
+    found_ip.map(|ip| (ip, found_loc))
 }
 
 fn base64_encode(input: &[u8]) -> String {
@@ -1066,8 +1133,11 @@ mod tests {
 
     #[test]
     fn test_parse_trace_ip_and_base64() {
-        let sample = "HTTP/1.1 200 OK\r\n\r\nfl=123\nh=1.1.1.1\nip=203.0.113.42\nts=12345\n";
-        assert_eq!(parse_trace_ip(sample).as_deref(), Some("203.0.113.42"));
+        let sample = "HTTP/1.1 200 OK\r\n\r\nfl=123\nh=cloudflare.com\nip=203.0.113.42\nts=12345\nloc=SE\n";
+        assert_eq!(
+            parse_trace_ip_and_loc(sample),
+            Some(("203.0.113.42".to_string(), Some("SE".to_string())))
+        );
         assert_eq!(base64_encode(b"user:pass"), "dXNlcjpwYXNz");
         assert_eq!(base64_decode("dXNlcjpwYXNz").unwrap(), b"user:pass");
     }

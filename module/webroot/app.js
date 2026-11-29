@@ -14,9 +14,9 @@
   const DNS_PROVIDERS = [
     {
       id: 'adguard',
-      name: 'AdGuard DNS',
-      desc: 'Ad-blocking + Privacy',
-      tag: 'Privacy',
+      name: 'AdGuard',
+      desc: 'Blocks Ads',
+      tag: 'Adblock',
       tagCls: 'cat-privacy',
       icon: '<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.58L17 10l-6 6z"/>',
       endpoints: {
@@ -28,7 +28,7 @@
     {
       id: 'cloudflare',
       name: 'Cloudflare',
-      desc: 'Fastest Global',
+      desc: 'Fastest',
       tag: 'Speed',
       tagCls: 'cat-dns',
       icon: '<path d="M7 2v11h3v9l7-12h-4l4-8z"/>',
@@ -40,9 +40,9 @@
     },
     {
       id: 'google',
-      name: 'Google DNS',
-      desc: 'High Reliability',
-      tag: 'Reliable',
+      name: 'Google',
+      desc: 'Reliable',
+      tag: 'Stable',
       tagCls: 'cat-mobile',
       icon: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>',
       endpoints: {
@@ -54,8 +54,8 @@
     {
       id: 'quad9',
       name: 'Quad9',
-      desc: 'Malware & Security',
-      tag: 'Security',
+      desc: 'Security',
+      tag: 'Malware',
       tagCls: 'cat-security',
       icon: '<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/>',
       endpoints: {
@@ -66,9 +66,9 @@
     },
     {
       id: 'mullvad',
-      name: 'Mullvad DNS',
-      desc: 'Zero-Log Privacy',
-      tag: 'Zero-Log',
+      name: 'Mullvad',
+      desc: 'Zero-Log',
+      tag: 'Privacy',
       tagCls: 'cat-cosmetic',
       icon: '<path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/>',
       endpoints: {
@@ -79,13 +79,61 @@
     {
       id: 'custom',
       name: 'Custom',
-      desc: 'Manual Endpoint',
+      desc: 'Advanced',
       tag: 'Manual',
       tagCls: 'badge',
       icon: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 000-1.41l-2.34-2.34a.996.996 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>',
       endpoints: {},
     },
   ];
+
+  const COUNTRY_RULES = [
+    { cc: 'US', label: 'United States', re: /(^|[^a-z])(us|usa|new[-_ ]?york|nyc|miami|dallas|chicago|atlanta|los[-_ ]?angeles|seattle|denver|phoenix|ashburn|san[-_ ]?jose)([^a-z]|$)/i },
+    { cc: 'SE', label: 'Sweden', re: /(^|[^a-z])(se|sweden|stockholm|gothenburg|malmo)([^a-z]|$)/i },
+    { cc: 'GB', label: 'United Kingdom', re: /(^|[^a-z])(uk|gb|london|manchester|glasgow|britain)([^a-z]|$)/i },
+    { cc: 'DE', label: 'Germany', re: /(^|[^a-z])(de|germany|frankfurt|berlin|munich)([^a-z]|$)/i },
+    { cc: 'NL', label: 'Netherlands', re: /(^|[^a-z])(nl|netherlands|amsterdam|rotterdam)([^a-z]|$)/i },
+    { cc: 'SG', label: 'Singapore', re: /(^|[^a-z])(sg|singapore)([^a-z]|$)/i },
+    { cc: 'JP', label: 'Japan', re: /(^|[^a-z])(jp|japan|tokyo|osaka)([^a-z]|$)/i },
+    { cc: 'CA', label: 'Canada', re: /(^|[^a-z])(ca|canada|toronto|montreal|vancouver)([^a-z]|$)/i },
+    { cc: 'FR', label: 'France', re: /(^|[^a-z])(fr|france|paris|marseille)([^a-z]|$)/i },
+    { cc: 'CH', label: 'Switzerland', re: /(^|[^a-z])(ch|switzerland|zurich|geneva)([^a-z]|$)/i },
+    { cc: 'IN', label: 'India', re: /(^|[^a-z])(in|india|mumbai|delhi|chennai|bangalore)([^a-z]|$)/i },
+    { cc: 'PK', label: 'Pakistan', re: /(^|[^a-z])(pk|pakistan|karachi|lahore|islamabad)([^a-z]|$)/i },
+    { cc: 'AE', label: 'UAE', re: /(^|[^a-z])(ae|uae|dubai|abu[-_ ]?dhabi)([^a-z]|$)/i },
+    { cc: 'AU', label: 'Australia', re: /(^|[^a-z])(au|australia|sydney|melbourne|perth)([^a-z]|$)/i },
+  ];
+
+  function countryCodeToFlag(cc) {
+    const c = (cc || '').trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(c)) return '🌐';
+    return String.fromCodePoint(0x1f1e6 + c.charCodeAt(0) - 65, 0x1f1e6 + c.charCodeAt(1) - 65);
+  }
+
+  function detectProfileMeta(protocol, wgConfig, host, nameHint = '') {
+    const ep = ((wgConfig || '').match(/^\s*Endpoint\s*=\s*(.+)$/im) || [])[1]?.trim() || '';
+    const hay = `${nameHint} ${ep} ${host || ''}`;
+    let provider = protocol === 'socks5' ? 'SOCKS5' : protocol === 'http' ? 'HTTP' : 'WireGuard';
+    if (/nordhold|nordvpn/i.test(hay)) provider = 'NordVPN';
+    else if (/mullvad/i.test(hay)) provider = 'Mullvad';
+    else if (/proton/i.test(hay)) provider = 'ProtonVPN';
+    else if (/cloudflareclient|warp/i.test(hay)) provider = 'WARP';
+    else if (/surfshark/i.test(hay)) provider = 'Surfshark';
+    else if (/windscribe/i.test(hay)) provider = 'Windscribe';
+
+    let country = '';
+    let countryLabel = '';
+    for (const r of COUNTRY_RULES) {
+      if (r.re.test(hay)) {
+        country = r.cc;
+        countryLabel = r.label;
+        break;
+      }
+    }
+    const flag = country ? countryCodeToFlag(country) : '🌐';
+    const suggestedName = nameHint.trim() || (countryLabel ? `${countryLabel} ${provider}` : `${provider} Profile`);
+    return { country, flag, provider, endpoint: ep || host || '', suggestedName };
+  }
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) =>
@@ -167,6 +215,8 @@
     logFilter: 'all',
     filterCat: 'all',
     selectedProvider: 'custom',
+    proxyProfiles: [],
+    activeProxyId: '',
   };
 
   function getSelectedMode() {
@@ -201,6 +251,7 @@
           <span class="provider-tag ${p.tagCls}">${p.tag}</span>
         </div>
         <div class="provider-name">${esc(p.name)}</div>
+        <div class="provider-sub">${esc(p.desc)}</div>
       </button>`;
     }).join('');
   }
@@ -215,11 +266,19 @@
     return document.querySelector('input[name="proxy_protocol"]:checked')?.value || 'wireguard';
   }
 
+  function updateDetectedProfilePill() {
+    const proto = getProxyProtocol();
+    const meta = detectProfileMeta(proto, $('wg-config').value, $('proxy-host').value, $('prof-name').value);
+    const pill = $('prof-detected-pill');
+    if (pill) pill.textContent = `${meta.flag} ${meta.provider}`;
+  }
+
   function syncProxyPanels() {
     const proto = getProxyProtocol();
     $('panel-wg').classList.toggle('hidden', proto !== 'wireguard');
     $('panel-proxy-net').classList.toggle('hidden', proto === 'wireguard');
     $('proxy-port').placeholder = proto === 'http' ? '8080' : '1080';
+    updateDetectedProfilePill();
   }
 
   function renderWgPreview() {
@@ -227,6 +286,7 @@
     const ep = (text.match(/^\s*Endpoint\s*=\s*(.+)$/im) || [])[1]?.trim();
     const addr = (text.match(/^\s*Address\s*=\s*(.+)$/im) || [])[1]?.trim();
     const box = $('wg-preview');
+    updateDetectedProfilePill();
     if (!ep && !addr) {
       box.classList.add('hidden');
       box.innerHTML = '';
@@ -238,11 +298,49 @@
       (addr ? `<span class="ip-chip">Addr: ${esc(addr)}</span>` : '');
   }
 
+  function renderProxyProfiles() {
+    const el = $('proxy-profiles-list');
+    if (!el) return;
+    const profiles = state.proxyProfiles || [];
+    const vpnOn = $('proxy-toggle').checked;
+    if (!profiles.length) {
+      el.innerHTML = '';
+      return;
+    }
+    el.innerHTML = profiles
+      .map((p) => {
+        const meta = detectProfileMeta(p.protocol || 'wireguard', p.wg_config || '', p.host || '', p.name || '');
+        const flag = p.flag || meta.flag || '🌐';
+        const provider = p.provider || meta.provider;
+        const isActive = p.id === state.activeProxyId;
+        const isConnected = isActive && vpnOn;
+        const sub = meta.endpoint ? esc(meta.endpoint) : esc((p.protocol || 'wireguard').toUpperCase());
+        return `<div class="profile-card${isConnected ? ' active-prof' : ''}">
+          <div class="prof-left" data-prof-connect="${esc(p.id)}">
+            <span class="prof-flag" aria-hidden="true">${esc(flag)}</span>
+            <div class="prof-meta">
+              <div class="prof-title">
+                <span class="prof-name">${esc(p.name || meta.suggestedName)}</span>
+                <span class="badge cat-dns">${esc(provider)}</span>
+              </div>
+              <div class="prof-sub">${sub}</div>
+            </div>
+          </div>
+          <div class="prof-actions">
+            <button type="button" class="btn btn-xs ${isConnected ? 'btn-allow' : 'btn-primary'}" data-prof-connect="${esc(p.id)}">${
+              isConnected ? 'Active' : 'Connect'
+            }</button>
+            <button type="button" class="btn btn-danger btn-icon" data-prof-del="${esc(p.id)}" aria-label="Delete profile">${TRASH_SVG}</button>
+          </div>
+        </div>`;
+      })
+      .join('');
+  }
+
   function updateProxyStatusUI(p) {
     if (!p) return;
     const enabled = !!p.enabled;
     const active = !!p.active;
-    const protoLabel = (p.protocol || 'wireguard').toUpperCase();
     $('proxy-toggle').checked = enabled;
 
     const pill = $('proxy-status-pill');
@@ -257,15 +355,13 @@
       pill.className = 'pill pill-off';
     }
 
-    const accPill = $('acc-vpn-pill');
-    accPill.textContent = enabled ? `${protoLabel} · ${active ? 'Active' : 'On'}` : 'VPN Off';
-    accPill.className = enabled ? 'badge badge-allowed' : 'badge';
-
     if (p.wg_supported !== undefined) {
       const wgBadge = $('wg-kernel-badge');
-      wgBadge.textContent = p.wg_supported ? 'Kernel WG Ready' : 'Kernel WG Unavailable';
-      wgBadge.className = `pill ${p.wg_supported ? 'pill-on' : 'pill-warn'}`;
+      wgBadge.textContent = p.wg_supported ? 'WG Ready' : 'No Kernel WG';
+      wgBadge.className = `badge ${p.wg_supported ? 'badge-allowed' : 'ms-med'}`;
+      wgBadge.classList.remove('hidden');
     }
+    renderProxyProfiles();
   }
 
   function updateHttpsSummaryPill() {
@@ -544,8 +640,32 @@
       $('proxy-route-https').checked = p.route_https !== false;
       syncProxyPanels();
       renderWgPreview();
-      if (!state.status || !state.status.proxy) updateProxyStatusUI(p);
     }
+    state.proxyProfiles = Array.isArray(cfg.proxy_profiles) ? cfg.proxy_profiles : [];
+    state.activeProxyId = cfg.active_proxy_id || '';
+    // Auto-surface legacy single config as an in-memory profile if user had one configured
+    if (!state.proxyProfiles.length && cfg.proxy && (cfg.proxy.wg_config || cfg.proxy.host)) {
+      const meta = detectProfileMeta(cfg.proxy.protocol || 'wireguard', cfg.proxy.wg_config, cfg.proxy.host);
+      state.proxyProfiles = [
+        {
+          id: 'default-1',
+          name: meta.suggestedName,
+          country: meta.country,
+          flag: meta.flag,
+          provider: meta.provider,
+          protocol: cfg.proxy.protocol || 'wireguard',
+          host: cfg.proxy.host || '',
+          port: cfg.proxy.port || 1080,
+          username: cfg.proxy.username || '',
+          password: cfg.proxy.password || '',
+          wg_config: cfg.proxy.wg_config || '',
+        },
+      ];
+      state.activeProxyId = 'default-1';
+    }
+    if (!state.proxyProfiles.length) $('add-profile-acc').open = true;
+    renderProxyProfiles();
+    if (cfg.proxy && (!state.status || !state.status.proxy)) updateProxyStatusUI(cfg.proxy);
   }
 
   function appAvatarHue(pkg) {
@@ -984,23 +1104,33 @@
     }
   });
 
-  $('dns-provider-grid').addEventListener('click', (e) => {
+  $('dns-provider-grid').addEventListener('click', async (e) => {
     const card = e.target.closest('[data-provider]');
     if (!card) return;
     const id = card.dataset.provider;
     const p = DNS_PROVIDERS.find((x) => x.id === id);
     if (!p) return;
     state.selectedProvider = id;
-    if (id !== 'custom') {
-      let mode = getSelectedMode();
-      if (!p.endpoints[mode]) {
-        mode = Object.keys(p.endpoints)[0] || 'doh';
-        const radio = document.querySelector(`input[name="upstream_mode"][value="${mode}"]`);
-        if (radio) radio.checked = true;
-      }
-      $('upstream-dns').value = p.endpoints[mode] || '';
+    if (id === 'custom') {
+      renderProviders();
+      $('advanced-settings-acc').open = true;
+      $('upstream-dns').focus();
+      return;
     }
+    let mode = getSelectedMode();
+    if (!p.endpoints[mode]) {
+      mode = Object.keys(p.endpoints)[0] || 'doh';
+      const radio = document.querySelector(`input[name="upstream_mode"][value="${mode}"]`);
+      if (radio) radio.checked = true;
+    }
+    const endpoint = p.endpoints[mode] || '';
+    $('upstream-dns').value = endpoint;
     renderProviders();
+    try {
+      await savePartialConfig({ upstream_mode: mode, upstream_dns: endpoint }, `DNS switched to ${p.name}`);
+    } catch (err) {
+      toast(`DNS save failed: ${err.message}`);
+    }
   });
 
   document.querySelectorAll('input[name="upstream_mode"]').forEach((r) =>
@@ -1272,35 +1402,31 @@
     else if (state.tab === 'logs' && $('logs-autorefresh').checked) refreshLogs().catch(() => {});
   }, 2500);
 
-  // Settings filter pills & accordions
-  $('settings-filter-bar').addEventListener('click', (e) => {
-    const chip = e.target.closest('[data-sec]');
-    if (!chip) return;
-    const sec = chip.dataset.sec;
-    $('settings-filter-bar')
-      .querySelectorAll('[data-sec]')
-      .forEach((c) => c.classList.toggle('active', c === chip));
-    document.querySelectorAll('.acc-card').forEach((card, idx) => {
-      const show = sec === 'all' || card.dataset.cat === sec;
-      card.classList.toggle('hidden', !show);
-      if (sec === 'all') card.open = idx === 0;
-      else if (show) card.open = true;
-    });
-  });
-
-  // Root VPN / Proxy bindings
+  // Root VPN / Proxy & Saved Profiles bindings
   document.querySelectorAll('input[name="proxy_protocol"]').forEach((r) =>
     r.addEventListener('change', syncProxyPanels)
   );
 
-  $('wg-config').addEventListener('input', renderWgPreview);
+  $('prof-name').addEventListener('input', updateDetectedProfilePill);
+  $('proxy-host').addEventListener('input', updateDetectedProfilePill);
+  $('wg-config').addEventListener('input', () => {
+    renderWgPreview();
+    if (!$('prof-name').value.trim()) {
+      const meta = detectProfileMeta('wireguard', $('wg-config').value, '', '');
+      if (meta.country) $('prof-name').value = meta.suggestedName;
+    }
+  });
   $('btn-import-wg').addEventListener('click', () => $('wg-file-input').click());
   $('wg-file-input').addEventListener('change', (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      $('wg-config').value = String(reader.result || '').trim();
+      const content = String(reader.result || '').trim();
+      $('wg-config').value = content;
+      const baseName = file.name.replace(/\.(conf|txt)$/i, '');
+      const meta = detectProfileMeta('wireguard', content, '', baseName);
+      $('prof-name').value = meta.country ? `${meta.suggestedName} (${baseName})` : baseName;
       renderWgPreview();
       toast(`Imported ${file.name}`);
     };
@@ -1324,6 +1450,35 @@
     };
   }
 
+  function buildProfileFromForm() {
+    const cfg = collectProxyConfig();
+    const rawName = $('prof-name').value.trim();
+    const meta = detectProfileMeta(cfg.protocol, cfg.wg_config, cfg.host, rawName);
+    return {
+      id: `prof-${Date.now().toString(36)}`,
+      name: rawName || meta.suggestedName,
+      country: meta.country,
+      flag: meta.flag,
+      provider: meta.provider,
+      protocol: cfg.protocol,
+      host: cfg.host,
+      port: cfg.port,
+      username: cfg.username,
+      password: cfg.password,
+      wg_config: cfg.wg_config,
+    };
+  }
+
+  function clearProfileForm() {
+    $('prof-name').value = '';
+    $('wg-config').value = '';
+    $('proxy-host').value = '';
+    $('proxy-port').value = '';
+    $('proxy-user').value = '';
+    $('proxy-pass').value = '';
+    renderWgPreview();
+  }
+
   function validateWgConf(text) {
     if (!text || !text.trim()) return 'WireGuard .conf is empty. Paste or import a valid .conf file first.';
     const missing = [];
@@ -1341,21 +1496,164 @@
     bar.textContent = msg;
   }
 
+  $('btn-save-profile').addEventListener('click', async () => {
+    const prof = buildProfileFromForm();
+    if (prof.protocol === 'wireguard') {
+      const wgErr = validateWgConf(prof.wg_config);
+      if (wgErr) {
+        showProxyBanner(false, wgErr);
+        toast(wgErr, 3500);
+        return;
+      }
+    } else if (!prof.host) {
+      showProxyBanner(false, 'Enter a proxy host/IP first.');
+      return;
+    }
+    const nextProfiles = [...state.proxyProfiles, prof];
+    const activeId = state.activeProxyId || prof.id;
+    const btn = $('btn-save-profile');
+    btn.disabled = true;
+    try {
+      await savePartialConfig(
+        { proxy_profiles: nextProfiles, active_proxy_id: activeId },
+        `Saved ${prof.flag} ${prof.name}`
+      );
+      clearProfileForm();
+      $('add-profile-acc').open = false;
+    } catch (err) {
+      showProxyBanner(false, err.message);
+      toast(`Save failed: ${err.message}`, 3500);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('btn-save-proxy').addEventListener('click', async () => {
+    const prof = buildProfileFromForm();
+    if (prof.protocol === 'wireguard') {
+      const wgErr = validateWgConf(prof.wg_config);
+      if (wgErr) {
+        showProxyBanner(false, wgErr);
+        toast(wgErr, 3500);
+        return;
+      }
+    } else if (!prof.host) {
+      showProxyBanner(false, 'Enter a proxy host/IP first.');
+      return;
+    }
+    const nextProfiles = [...state.proxyProfiles, prof];
+    const proxyCfg = {
+      enabled: true,
+      protocol: prof.protocol,
+      host: prof.host,
+      port: prof.port,
+      username: prof.username,
+      password: prof.password,
+      wg_config: prof.wg_config,
+      route_dns: true,
+      route_https: $('proxy-route-https').checked,
+    };
+    const btn = $('btn-save-proxy');
+    btn.disabled = true;
+    try {
+      await savePartialConfig(
+        { proxy_profiles: nextProfiles, active_proxy_id: prof.id, proxy: proxyCfg },
+        `Connected to ${prof.flag} ${prof.name}`
+      );
+      clearProfileForm();
+      $('add-profile-acc').open = false;
+      $('proxy-test-result').classList.add('hidden');
+    } catch (err) {
+      showProxyBanner(false, err.message);
+      toast(`Connect failed: ${err.message}`, 3500);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('proxy-profiles-list').addEventListener('click', async (e) => {
+    const delBtn = e.target.closest('[data-prof-del]');
+    if (delBtn) {
+      const id = delBtn.dataset.profDel;
+      const next = state.proxyProfiles.filter((p) => p.id !== id);
+      const wasActive = state.activeProxyId === id;
+      const nextActive = wasActive ? (next[0]?.id || '') : state.activeProxyId;
+      const patch = { proxy_profiles: next, active_proxy_id: nextActive };
+      if (wasActive && $('proxy-toggle').checked) {
+        patch.proxy = { enabled: false };
+      }
+      try {
+        await savePartialConfig(patch, 'Profile removed');
+      } catch (err) {
+        toast(`Delete failed: ${err.message}`);
+      }
+      return;
+    }
+
+    const connEl = e.target.closest('[data-prof-connect]');
+    if (!connEl) return;
+    const id = connEl.dataset.profConnect;
+    const prof = state.proxyProfiles.find((p) => p.id === id);
+    if (!prof) return;
+    const proxyCfg = {
+      enabled: true,
+      protocol: prof.protocol || 'wireguard',
+      host: prof.host || '',
+      port: prof.port || 1080,
+      username: prof.username || '',
+      password: prof.password || '',
+      wg_config: prof.wg_config || '',
+      route_dns: true,
+      route_https: $('proxy-route-https').checked,
+    };
+    toast(`Connecting to ${prof.flag || '🌐'} ${prof.name}…`, 8000);
+    try {
+      await savePartialConfig(
+        { proxy_profiles: state.proxyProfiles, active_proxy_id: prof.id, proxy: proxyCfg },
+        `Connected: ${prof.flag || '🌐'} ${prof.name}`
+      );
+      $('proxy-test-result').classList.add('hidden');
+    } catch (err) {
+      showProxyBanner(false, err.message);
+      toast(`Connect failed: ${err.message}`, 3500);
+    }
+  });
+
   $('proxy-toggle').addEventListener('change', async (e) => {
     const want = e.target.checked;
-    if (want && getProxyProtocol() === 'wireguard') {
-      const wgErr = validateWgConf($('wg-config').value);
+    const activeProf =
+      state.proxyProfiles.find((p) => p.id === state.activeProxyId) || state.proxyProfiles[0] || null;
+    let payload;
+    if (activeProf) {
+      payload = {
+        enabled: want,
+        active_proxy_id: activeProf.id,
+        protocol: activeProf.protocol || 'wireguard',
+        host: activeProf.host || '',
+        port: activeProf.port || 1080,
+        username: activeProf.username || '',
+        password: activeProf.password || '',
+        wg_config: activeProf.wg_config || '',
+        route_dns: true,
+        route_https: $('proxy-route-https').checked,
+      };
+    } else {
+      payload = { ...collectProxyConfig(), enabled: want };
+    }
+    if (want && payload.protocol === 'wireguard') {
+      const wgErr = validateWgConf(payload.wg_config);
       if (wgErr) {
         e.target.checked = false;
+        $('add-profile-acc').open = true;
         showProxyBanner(false, wgErr);
         toast(wgErr, 3500);
         return;
       }
     }
     try {
-      const payload = { ...collectProxyConfig(), enabled: want };
       const res = await api('/api/proxy/toggle', { method: 'POST', body: payload, timeout: 12000 });
       $('proxy-test-result').classList.add('hidden');
+      renderProxyProfiles();
       toast(res.enabled ? 'Root VPN / Proxy enabled' : 'Root VPN / Proxy disabled');
       refreshDashboard().catch(() => {});
     } catch (err) {
@@ -1365,44 +1663,41 @@
     }
   });
 
-  $('btn-save-proxy').addEventListener('click', async () => {
-    const cfg = collectProxyConfig();
-    if (cfg.enabled && cfg.protocol === 'wireguard') {
-      const wgErr = validateWgConf(cfg.wg_config);
-      if (wgErr) {
-        showProxyBanner(false, wgErr);
-        toast(wgErr, 3500);
-        return;
-      }
-    }
-    const btn = $('btn-save-proxy');
-    btn.disabled = true;
-    try {
-      await savePartialConfig({ proxy: cfg }, 'VPN / Proxy settings saved & applied');
-      $('proxy-test-result').classList.add('hidden');
-    } catch (err) {
-      showProxyBanner(false, err.message);
-      toast(`Save failed: ${err.message}`, 3500);
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
   $('btn-test-proxy').addEventListener('click', async () => {
     const btn = $('btn-test-proxy');
     const lbl = $('proxy-test-label');
     const bar = $('proxy-test-result');
+    const activeProf =
+      state.proxyProfiles.find((p) => p.id === state.activeProxyId) || state.proxyProfiles[0] || null;
+    const testBody =
+      $('add-profile-acc').open && ($('wg-config').value.trim() || $('proxy-host').value.trim())
+        ? collectProxyConfig()
+        : activeProf
+          ? {
+              enabled: $('proxy-toggle').checked,
+              protocol: activeProf.protocol || 'wireguard',
+              host: activeProf.host || '',
+              port: activeProf.port || 1080,
+              username: activeProf.username || '',
+              password: activeProf.password || '',
+              wg_config: activeProf.wg_config || '',
+            }
+          : collectProxyConfig();
+
     btn.disabled = true;
     btn.classList.add('spinning');
     lbl.textContent = 'Testing…';
     bar.className = 'proxy-test-bar';
     bar.classList.remove('hidden');
-    bar.textContent = 'Testing proxy / VPN connection…';
+    bar.textContent = 'Checking tunnel & egress IP…';
     try {
-      const res = await api('/api/proxy/test', { method: 'POST', body: collectProxyConfig(), timeout: 10000 });
+      const res = await api('/api/proxy/test', { method: 'POST', body: testBody, timeout: 10000 });
       if (res.ok) {
+        const cc = (res.country || '').toUpperCase();
+        const flag = cc ? countryCodeToFlag(cc) : '🌐';
+        const geoTxt = cc ? `${flag} ${esc(cc)} · ` : `${flag} `;
         bar.className = 'proxy-test-bar proxy-test-ok';
-        bar.innerHTML = `<span><strong>Connected</strong> (${esc((res.protocol || getProxyProtocol()).toUpperCase())})</span><span class="ip-chip">${esc(res.egress_ip || 'OK')} · ${res.latency_ms ?? 0}ms</span>`;
+        bar.innerHTML = `<span><strong>Connected</strong> (${esc((res.protocol || testBody.protocol || 'VPN').toUpperCase())})</span><span class="ip-chip">${geoTxt}${esc(res.egress_ip || 'OK')} · ${res.latency_ms ?? 0} ms</span>`;
       } else {
         bar.className = 'proxy-test-bar proxy-test-err';
         bar.textContent = res.error || 'Connection test failed';
@@ -1413,7 +1708,7 @@
     } finally {
       btn.disabled = false;
       btn.classList.remove('spinning');
-      lbl.textContent = 'Test';
+      lbl.textContent = 'Test Connection';
     }
   });
 

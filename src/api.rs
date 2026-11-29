@@ -164,6 +164,7 @@ async fn handle_connection(
                     "protocol": cfg.proxy.protocol,
                     "active": proxy_active,
                     "wg_supported": wg_supported,
+                    "active_proxy_id": cfg.active_proxy_id,
                 },
             });
             write_json(&mut stream, 200, &payload).await?;
@@ -316,6 +317,10 @@ async fn handle_connection(
                 .and_then(|v| v.get("enabled").and_then(|b| b.as_bool()));
             next_cfg.enabled = explicit_enabled.unwrap_or(!base_cfg.enabled);
 
+            let active_id_patch = patch
+                .as_ref()
+                .and_then(|v| v.get("active_proxy_id").and_then(|s| s.as_str()).map(|s| s.to_string()));
+
             if next_cfg.enabled && next_cfg.protocol.eq_ignore_ascii_case("wireguard") {
                 if let Err(err) = crate::proxy::sync_wireguard(&next_cfg).await {
                     // Persist any updated form fields (e.g. pasted wg_config) with enabled=false
@@ -323,6 +328,9 @@ async fn handle_connection(
                     {
                         let mut cfg = config.write().await;
                         cfg.proxy = next_cfg.clone();
+                        if let Some(id) = active_id_patch {
+                            cfg.active_proxy_id = id;
+                        }
                         let _ = cfg.save();
                     }
                     write_json(
@@ -342,11 +350,15 @@ async fn handle_connection(
                 let _ = crate::proxy::sync_wireguard(&next_cfg).await;
             }
 
-            {
+            let active_proxy_id = {
                 let mut cfg = config.write().await;
                 cfg.proxy = next_cfg.clone();
+                if let Some(id) = active_id_patch {
+                    cfg.active_proxy_id = id;
+                }
                 let _ = cfg.save();
-            }
+                cfg.active_proxy_id.clone()
+            };
             write_json(
                 &mut stream,
                 200,
@@ -354,9 +366,143 @@ async fn handle_connection(
                     "ok": true,
                     "enabled": next_cfg.enabled,
                     "protocol": next_cfg.protocol,
+                    "active_proxy_id": active_proxy_id,
                 }),
             )
             .await?;
+        }
+        ("POST", "/api/proxy/profiles") => {
+            let Ok(val) = serde_json::from_slice::<serde_json::Value>(body) else {
+                write_json(&mut stream, 400, &json!({ "ok": false, "error": "invalid JSON" }))
+                    .await?;
+                return Ok(());
+            };
+            let action = val
+                .get("action")
+                .and_then(|a| a.as_str())
+                .unwrap_or("save");
+            match action {
+                "save" => {
+                    let prof_val = val.get("profile").unwrap_or(&val);
+                    let mut prof: crate::config::ProxyProfile =
+                        match serde_json::from_value(prof_val.clone()) {
+                            Ok(p) => p,
+                            Err(e) => {
+                                write_json(
+                                    &mut stream,
+                                    400,
+                                    &json!({ "ok": false, "error": format!("invalid profile: {}", e) }),
+                                )
+                                .await?;
+                                return Ok(());
+                            }
+                        };
+                    if prof.id.trim().is_empty() {
+                        prof.id = format!("p_{}", crate::stats::unix_now());
+                    }
+                    let (profiles, active_id) = {
+                        let mut cfg = config.write().await;
+                        if let Some(existing) = cfg.proxy_profiles.iter_mut().find(|p| p.id == prof.id)
+                        {
+                            *existing = prof.clone();
+                        } else {
+                            cfg.proxy_profiles.push(prof.clone());
+                        }
+                        let _ = cfg.save();
+                        (cfg.proxy_profiles.clone(), cfg.active_proxy_id.clone())
+                    };
+                    write_json(
+                        &mut stream,
+                        200,
+                        &json!({
+                            "ok": true,
+                            "profile": prof,
+                            "proxy_profiles": profiles,
+                            "active_proxy_id": active_id,
+                        }),
+                    )
+                    .await?;
+                }
+                "delete" => {
+                    let id = val.get("id").and_then(|s| s.as_str()).unwrap_or("");
+                    let (profiles, active_id) = {
+                        let mut cfg = config.write().await;
+                        cfg.proxy_profiles.retain(|p| p.id != id);
+                        if cfg.active_proxy_id == id {
+                            cfg.active_proxy_id.clear();
+                        }
+                        let _ = cfg.save();
+                        (cfg.proxy_profiles.clone(), cfg.active_proxy_id.clone())
+                    };
+                    write_json(
+                        &mut stream,
+                        200,
+                        &json!({
+                            "ok": true,
+                            "proxy_profiles": profiles,
+                            "active_proxy_id": active_id,
+                        }),
+                    )
+                    .await?;
+                }
+                "activate" => {
+                    let id = val.get("id").and_then(|s| s.as_str()).unwrap_or("");
+                    let connect = val.get("enabled").and_then(|b| b.as_bool()).unwrap_or(true);
+                    let target_prof = {
+                        let cfg = config.read().await;
+                        cfg.proxy_profiles.iter().find(|p| p.id == id).cloned()
+                    };
+                    let Some(prof) = target_prof else {
+                        write_json(
+                            &mut stream,
+                            404,
+                            &json!({ "ok": false, "error": "profile not found" }),
+                        )
+                        .await?;
+                        return Ok(());
+                    };
+                    let mut next_proxy = config.read().await.proxy.clone();
+                    next_proxy.enabled = connect;
+                    next_proxy.protocol = prof.protocol.clone();
+                    next_proxy.host = prof.host.clone();
+                    next_proxy.port = prof.port;
+                    next_proxy.username = prof.username.clone();
+                    next_proxy.password = prof.password.clone();
+                    next_proxy.wg_config = prof.wg_config.clone();
+
+                    if next_proxy.enabled && next_proxy.protocol.eq_ignore_ascii_case("wireguard") {
+                        if let Err(err) = crate::proxy::sync_wireguard(&next_proxy).await {
+                            write_json(&mut stream, 400, &json!({ "ok": false, "error": err }))
+                                .await?;
+                            return Ok(());
+                        }
+                    } else {
+                        let _ = crate::proxy::sync_wireguard(&next_proxy).await;
+                    }
+
+                    let updated = {
+                        let mut cfg = config.write().await;
+                        cfg.proxy = next_proxy;
+                        cfg.active_proxy_id = prof.id.clone();
+                        let _ = cfg.save();
+                        cfg.clone()
+                    };
+                    write_json(
+                        &mut stream,
+                        200,
+                        &json!({
+                            "ok": true,
+                            "active_proxy_id": updated.active_proxy_id,
+                            "proxy": updated.proxy,
+                        }),
+                    )
+                    .await?;
+                }
+                _ => {
+                    write_json(&mut stream, 400, &json!({ "ok": false, "error": "unknown action" }))
+                        .await?;
+                }
+            }
         }
         ("POST", "/api/proxy/test") => {
             let base_cfg = config.read().await.proxy.clone();

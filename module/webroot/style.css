@@ -706,6 +706,46 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12
 }
 
 .provider-name { font-size: 12.5px; font-weight: 650; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.provider-sub { font-size: 11px; color: var(--muted); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-12 { margin-top: 12px; }
+
+/* Saved VPN Profile Cards */
+.vpn-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
+.profile-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.profile-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  transition: border-color 0.2s var(--ease), background 0.2s var(--ease);
+}
+.profile-card.active-prof {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: linear-gradient(145deg, rgba(16, 185, 129, 0.14), rgba(6, 182, 212, 0.1));
+}
+.prof-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; cursor: pointer; }
+.prof-flag { font-size: 22px; line-height: 1; flex-shrink: 0; }
+.prof-meta { min-width: 0; flex: 1; }
+.prof-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.prof-name { font-size: 13.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prof-sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+.prof-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+.vpn-quick-bar { margin-top: 10px; display: flex; gap: 8px; }
+.vpn-quick-bar .btn { width: 100%; }
+.profile-form-acc { margin-top: 10px; }
+.profile-form-sum {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.profile-form-sum::-webkit-details-marker { display: none; }
 
 /* Settings Filter Bar & Accordions */
 .settings-pills { margin-bottom: 11px; }

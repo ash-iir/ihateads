@@ -1,5 +1,10 @@
 # IHateAds Changelog
 
+## v1.0.17
+- **WireGuard Tunnel Routing & Leak Fixes**: Added `MASQUERADE` SNAT, `TCPMSS --clamp-mss-to-pmtu`, `src_valid_mark` / `rp_filter` sysctls, IPv6 leak blocking on IPv4-only WireGuard tunnels, and HTTPS MITM tunnel routing so browsers and apps carry the exact VPN Egress IP & Country without timeouts.
+- **Multiple Saved VPN / Proxy Profiles**: Save multiple country/provider configs (NordVPN, Mullvad, ProtonVPN, WARP, SOCKS5, HTTP) with auto-detected Country Flags & 1-tap switching.
+- **Simplified Settings + `⚙️ Advanced Settings`**: Clean everyday Settings view with technical options grouped inside a collapsible Advanced Settings card, plus fixed HTTPS Egress IP + Country detection in `Test`.
+
 ## v1.0.16
 - **1-Tap WireGuard Toggle**: Flipping the Root VPN / Proxy toggle ON now automatically saves and applies the pasted/imported `.conf` (or SOCKS5/HTTP form fields) in one tap without pressing "Save & Apply" first.
 - Improved WireGuard hostname endpoint resolution and error reporting on `POST /api/proxy/toggle` and `POST /api/config`.

@@ -37,6 +37,15 @@ for cmd in iptables ip6tables; do
     while "$cmd" -w 5 -t mangle -D OUTPUT -j IHATEADS_WG 2>/dev/null; do :; done
     "$cmd" -w 5 -t mangle -F IHATEADS_WG 2>/dev/null || true
     "$cmd" -w 5 -t mangle -X IHATEADS_WG 2>/dev/null || true
+    while "$cmd" -w 5 -t mangle -D POSTROUTING -j IHATEADS_WG_MSS 2>/dev/null; do :; done
+    "$cmd" -w 5 -t mangle -F IHATEADS_WG_MSS 2>/dev/null || true
+    "$cmd" -w 5 -t mangle -X IHATEADS_WG_MSS 2>/dev/null || true
+    while "$cmd" -w 5 -t nat -D POSTROUTING -j IHATEADS_WG_NAT 2>/dev/null; do :; done
+    "$cmd" -w 5 -t nat -F IHATEADS_WG_NAT 2>/dev/null || true
+    "$cmd" -w 5 -t nat -X IHATEADS_WG_NAT 2>/dev/null || true
+    while "$cmd" -w 5 -t filter -D OUTPUT -j IHATEADS_WG6_BLK 2>/dev/null; do :; done
+    "$cmd" -w 5 -t filter -F IHATEADS_WG6_BLK 2>/dev/null || true
+    "$cmd" -w 5 -t filter -X IHATEADS_WG6_BLK 2>/dev/null || true
 done
 if command -v ip6tables >/dev/null 2>&1; then
     while ip6tables -w 5 -t mangle -D OUTPUT -j IHATEADS_DNS6M 2>/dev/null; do :; done

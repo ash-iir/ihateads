@@ -71,6 +71,32 @@ fn default_proxy_port() -> u16 {
     1080
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ProxyProfile {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub country: String,
+    #[serde(default)]
+    pub flag: String,
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default = "default_proxy_protocol")]
+    pub protocol: String,
+    #[serde(default)]
+    pub host: String,
+    #[serde(default = "default_proxy_port")]
+    pub port: u16,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub password: String,
+    #[serde(default)]
+    pub wg_config: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default = "default_true")]
@@ -113,6 +139,10 @@ pub struct Config {
     pub cache_size: usize,
     #[serde(default)]
     pub proxy: ProxyConfig,
+    #[serde(default)]
+    pub proxy_profiles: Vec<ProxyProfile>,
+    #[serde(default)]
+    pub active_proxy_id: String,
 }
 
 fn default_true() -> bool {
@@ -321,6 +351,8 @@ impl Default for Config {
             custom_allow: Vec::new(),
             cache_size: default_cache_size(),
             proxy: ProxyConfig::default(),
+            proxy_profiles: Vec::new(),
+            active_proxy_id: String::new(),
         }
     }
 }
