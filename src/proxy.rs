@@ -1,7 +1,8 @@
 use crate::config::{data_dir, ProxyConfig};
+use flate2::read::GzDecoder;
 use rustls::pki_types::ServerName;
-use serde::Serialize;
-use std::io;
+use serde::{Deserialize, Serialize};
+use std::io::{self, Read};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -626,8 +627,19 @@ pub async fn sync_wireguard(cfg: &ProxyConfig) -> Result<(), String> {
         .output()
         .await;
 
-    // 3. Resolve Endpoint IP (prefer IPv4) over real carrier/Wi-Fi now that old tunnel is down
-    let endpoint_addr = resolve_endpoint_addr(&parsed.endpoint_host, parsed.endpoint_port).await?;
+    // 3. Resolve Endpoint IP (prefer IPv4) over real carrier/Wi-Fi now that old tunnel is down.
+    // For NordVPN round-robin hostnames (*.nordhold.net / *.nordvpn.com), match the exact
+    // server IP by WireGuard PublicKey first so handshakes never hit a mismatched server!
+    let host_lower = parsed.endpoint_host.to_ascii_lowercase();
+    let endpoint_addr = if host_lower.ends_with(".nordhold.net") || host_lower.ends_with(".nordvpn.com") {
+        let pubkey_b64 = base64_encode(&parsed.public_key);
+        match resolve_nordvpn_endpoint_by_pubkey(&parsed.endpoint_host, parsed.endpoint_port, &pubkey_b64).await {
+            Some(addr) => addr,
+            None => resolve_endpoint_addr(&parsed.endpoint_host, parsed.endpoint_port).await?,
+        }
+    } else {
+        resolve_endpoint_addr(&parsed.endpoint_host, parsed.endpoint_port).await?
+    };
 
     let add_out = tokio::process::Command::new("ip")
         .args(["link", "add", "dev", WIREGUARD_IFACE, "type", "wireguard"])
@@ -712,6 +724,149 @@ async fn resolve_endpoint_addr(host: &str, port: u16) -> Result<std::net::Socket
         .into_iter()
         .next()
         .ok_or_else(|| format!("no IP resolved for WireGuard endpoint {}", host))
+}
+
+#[derive(Deserialize)]
+struct NordMeta {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    value: String,
+}
+
+#[derive(Deserialize)]
+struct NordTech {
+    #[serde(default)]
+    identifier: String,
+    #[serde(default)]
+    metadata: Vec<NordMeta>,
+}
+
+#[derive(Deserialize)]
+struct NordServer {
+    #[serde(default)]
+    hostname: String,
+    #[serde(default)]
+    station: String,
+    #[serde(default)]
+    technologies: Vec<NordTech>,
+}
+
+/// Match a NordVPN server's exact station IP from its WireGuard PublicKey using
+/// NordVPN's public servers API (fixes round-robin `*.wg.nordhold.net` mismatches).
+async fn resolve_nordvpn_endpoint_by_pubkey(
+    _host: &str,
+    port: u16,
+    pubkey_b64: &str,
+) -> Option<std::net::SocketAddr> {
+    let body = tokio::time::timeout(Duration::from_secs(5), fetch_nordvpn_servers_json())
+        .await
+        .ok()?
+        .ok()?;
+    let (hostname, ip) = find_nordvpn_station_by_pubkey(&body, pubkey_b64)?;
+    let addr = std::net::SocketAddr::new(ip, port);
+    eprintln!("[proxy] NordVPN PublicKey matched server {} ({})", hostname, addr);
+    Some(addr)
+}
+
+fn find_nordvpn_station_by_pubkey(json_bytes: &[u8], pubkey_b64: &str) -> Option<(String, IpAddr)> {
+    let servers: Vec<NordServer> = serde_json::from_slice(json_bytes).ok()?;
+    for srv in servers {
+        for tech in srv.technologies {
+            if tech.identifier == "wireguard_udp" {
+                for meta in tech.metadata {
+                    if meta.name == "public_key" && meta.value.trim() == pubkey_b64 {
+                        if let Ok(ip) = srv.station.trim().parse::<IpAddr>() {
+                            return Some((srv.hostname, ip));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+async fn fetch_nordvpn_servers_json() -> Result<Vec<u8>, String> {
+    let tcp = connect_proxy_tcp_ipv4_first("api.nordvpn.com", 443)
+        .await
+        .map_err(|e| format!("connect api.nordvpn.com: {}", e))?;
+    let mut root_store = rustls::RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let tls_cfg = rustls::ClientConfig::builder()
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+    let connector = TlsConnector::from(Arc::new(tls_cfg));
+    let sni = ServerName::try_from("api.nordvpn.com".to_string())
+        .map_err(|_| "invalid SNI".to_string())?;
+    let mut tls = connector
+        .connect(sni, tcp)
+        .await
+        .map_err(|e| format!("tls api.nordvpn.com: {}", e))?;
+
+    let req = "GET /v1/servers?filters[servers_technologies][identifier]=wireguard_udp&fields[servers.station]=1&fields[servers.hostname]=1&fields[servers.technologies]=1&limit=0 HTTP/1.1\r\nHost: api.nordvpn.com\r\nUser-Agent: ihateadsd/1.0\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n";
+    tls.write_all(req.as_bytes())
+        .await
+        .map_err(|e| format!("write error: {}", e))?;
+    tls.flush().await.map_err(|e| format!("flush error: {}", e))?;
+
+    let mut raw = Vec::with_capacity(600 * 1024);
+    tls.read_to_end(&mut raw)
+        .await
+        .map_err(|e| format!("read error: {}", e))?;
+
+    let hdr_end = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| "malformed HTTP response".to_string())?;
+    let hdr_str = String::from_utf8_lossy(&raw[..hdr_end]);
+    let is_chunked = hdr_str
+        .lines()
+        .any(|l| l.to_ascii_lowercase().starts_with("transfer-encoding:") && l.to_ascii_lowercase().contains("chunked"));
+    let is_gzip = hdr_str
+        .lines()
+        .any(|l| l.to_ascii_lowercase().starts_with("content-encoding:") && l.to_ascii_lowercase().contains("gzip"));
+
+    let body_slice = &raw[hdr_end + 4..];
+    let body = if is_chunked {
+        decode_chunked_bytes(body_slice)
+    } else {
+        body_slice.to_vec()
+    };
+
+    if is_gzip {
+        let mut gz = GzDecoder::new(&body[..]);
+        let mut out = Vec::new();
+        gz.read_to_end(&mut out)
+            .map_err(|e| format!("gzip decode error: {}", e))?;
+        Ok(out)
+    } else {
+        Ok(body)
+    }
+}
+
+fn decode_chunked_bytes(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < data.len() {
+        let Some(rel) = data[i..].windows(2).position(|w| w == b"\r\n") else {
+            break;
+        };
+        let sz_s = String::from_utf8_lossy(&data[i..i + rel]);
+        let Ok(len) = usize::from_str_radix(sz_s.split(';').next().unwrap_or("").trim(), 16) else {
+            break;
+        };
+        i += rel + 2;
+        if len == 0 || i + len > data.len() {
+            break;
+        }
+        out.extend_from_slice(&data[i..i + len]);
+        i += len;
+        if data.get(i..i + 2) == Some(b"\r\n") {
+            i += 2;
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -1265,6 +1420,23 @@ mod tests {
         assert_eq!(nord.endpoint_host, "stockholm.se.wg.nordhold.net");
         assert_eq!(nord.endpoint_port, 51820);
         assert_eq!(nord.addresses, vec!["10.5.0.2/16".to_string()]);
+    }
+
+    #[test]
+    fn test_find_nordvpn_station_by_pubkey() {
+        let sample = br#"[
+            {"hostname":"uk765.nordvpn.com","station":"89.35.28.131","technologies":[
+                {"identifier":"wireguard_udp","metadata":[{"name":"public_key","value":"AAAA"}]}
+            ]},
+            {"hostname":"us8347.nordvpn.com","station":"138.199.52.20","technologies":[
+                {"identifier":"openvpn_udp","metadata":[]},
+                {"identifier":"wireguard_udp","metadata":[{"name":"public_key","value":"MATCH_KEY_123="}]}
+            ]}
+        ]"#;
+        let matched = find_nordvpn_station_by_pubkey(sample, "MATCH_KEY_123=").unwrap();
+        assert_eq!(matched.0, "us8347.nordvpn.com");
+        assert_eq!(matched.1, "138.199.52.20".parse::<IpAddr>().unwrap());
+        assert!(find_nordvpn_station_by_pubkey(sample, "UNKNOWN").is_none());
     }
 
     #[tokio::test]

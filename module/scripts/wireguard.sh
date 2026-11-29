@@ -109,6 +109,18 @@ json_get_route_dns() {
     echo "${val:-true}"
 }
 
+json_get_wg_mtu() {
+    [ -f "$CONFIG_FILE" ] || { echo "1420"; return 0; }
+    val="$(tr -d '\r\n' < "$CONFIG_FILE" | sed -n 's/.*"wg_mtu"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')"
+    echo "${val:-1420}"
+}
+
+json_get_block_ipv6_on_v4_vpn() {
+    [ -f "$CONFIG_FILE" ] || { echo "true"; return 0; }
+    val="$(tr -d '\r\n' < "$CONFIG_FILE" | sed -n 's/.*"block_ipv6_on_v4_vpn"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
+    echo "${val:-true}"
+}
+
 # Apply GID 19999 (ihateadsd) routing policy respecting both route_dns and route_https
 apply_daemon_gid_rules() {
     cmd="$1"
@@ -308,7 +320,7 @@ apply_firewall_rules() {
         ipt6 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
 
         ipt6 -t mangle -I OUTPUT 2 -j "$WG_CHAIN" 2>/dev/null || ipt6 -t mangle -A OUTPUT -j "$WG_CHAIN"
-    elif [ "$has_v4" -eq 1 ] && command -v ip6tables >/dev/null 2>&1; then
+    elif [ "$has_v4" -eq 1 ] && [ "$(json_get_block_ipv6_on_v4_vpn)" = "true" ] && command -v ip6tables >/dev/null 2>&1; then
         # IPv4-only WireGuard tunnel: reject non-excluded IPv6 traffic so dual-stack apps/browsers
         # fall back immediately to IPv4 through wg_ihateads, WHILE preserving 5G IPv6 DNS TPROXY (0x1ad / port 53)!
         ipt6 -t filter -N "$WG_V6BLK_CHAIN" 2>/dev/null || true
@@ -365,7 +377,8 @@ up_wg() {
     ADDRS="$(wg_conf_get Address)"
     MTU="$(wg_conf_get MTU)"
     ENDPOINT="$(wg_conf_get Endpoint)"
-    [ -z "$MTU" ] && MTU="1280"
+    [ -z "$MTU" ] && MTU="$(json_get_wg_mtu)"
+    [ -z "$MTU" ] && MTU="1420"
 
     if [ -z "$ADDRS" ]; then
         echo "[ihateads-wg] ERROR: Missing Address in ${WG_CONF}" >&2

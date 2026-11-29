@@ -98,6 +98,57 @@ pub struct ProxyProfile {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TuningConfig {
+    #[serde(default = "default_wg_mtu")]
+    pub wg_mtu: u16,
+    #[serde(default = "default_true")]
+    pub tcp_bbr: bool,
+    #[serde(default = "default_true")]
+    pub tcp_fastopen: bool,
+    #[serde(default = "default_true")]
+    pub tcp_low_latency: bool,
+    #[serde(default = "default_true")]
+    pub block_ipv6_on_v4_vpn: bool,
+    #[serde(default = "default_dns_timeout_ms")]
+    pub dns_timeout_ms: u32,
+}
+
+impl Default for TuningConfig {
+    fn default() -> Self {
+        Self {
+            wg_mtu: default_wg_mtu(),
+            tcp_bbr: true,
+            tcp_fastopen: true,
+            tcp_low_latency: true,
+            block_ipv6_on_v4_vpn: true,
+            dns_timeout_ms: default_dns_timeout_ms(),
+        }
+    }
+}
+
+impl TuningConfig {
+    pub fn clamp_bounds(&mut self) {
+        self.wg_mtu = self.wg_mtu.clamp(1280, 1500);
+        self.dns_timeout_ms = self.dns_timeout_ms.clamp(1000, 8000);
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TuningStatus {
+    pub bbr_available: bool,
+    pub congestion_control: String,
+    pub tcp_fastopen: u32,
+}
+
+fn default_wg_mtu() -> u16 {
+    1420
+}
+
+fn default_dns_timeout_ms() -> u32 {
+    2500
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default = "default_true")]
     pub enabled: bool,
@@ -120,6 +171,8 @@ pub struct Config {
     pub https_mitm_enabled: bool,
     #[serde(default = "default_true")]
     pub anti_adblock_enabled: bool,
+    #[serde(default = "default_true")]
+    pub privacy_shield_enabled: bool,
     #[serde(default)]
     pub https_uids: Vec<u32>,
     /// App UIDs completely excluded from IHateAds (bypass DNS, HTTPS MITM & WireGuard VPN).
@@ -143,6 +196,8 @@ pub struct Config {
     pub proxy_profiles: Vec<ProxyProfile>,
     #[serde(default)]
     pub active_proxy_id: String,
+    #[serde(default)]
+    pub tuning: TuningConfig,
 }
 
 fn default_true() -> bool {
@@ -343,6 +398,7 @@ impl Default for Config {
             fallback_dns: default_fallback_dns(),
             https_mitm_enabled: default_true(),
             anti_adblock_enabled: default_true(),
+            privacy_shield_enabled: default_true(),
             https_uids: Vec::new(),
             excluded_uids: Vec::new(),
             https_uids_customized: false,
@@ -353,6 +409,7 @@ impl Default for Config {
             proxy: ProxyConfig::default(),
             proxy_profiles: Vec::new(),
             active_proxy_id: String::new(),
+            tuning: TuningConfig::default(),
         }
     }
 }
@@ -455,13 +512,13 @@ impl Config {
         let mut current = serde_json::to_value(&*self).map_err(|e| e.to_string())?;
         if let (Some(curr_obj), Some(patch_obj)) = (current.as_object_mut(), patch.as_object()) {
             for (k, v) in patch_obj {
-                if k == "proxy" {
-                    if let (Some(curr_p), Some(patch_p)) = (
-                        curr_obj.get_mut("proxy").and_then(|x| x.as_object_mut()),
+                if k == "proxy" || k == "tuning" {
+                    if let (Some(curr_sub), Some(patch_sub)) = (
+                        curr_obj.get_mut(k).and_then(|x| x.as_object_mut()),
                         v.as_object(),
                     ) {
-                        for (pk, pv) in patch_p {
-                            curr_p.insert(pk.clone(), pv.clone());
+                        for (pk, pv) in patch_sub {
+                            curr_sub.insert(pk.clone(), pv.clone());
                         }
                         continue;
                     }
@@ -471,9 +528,37 @@ impl Config {
         } else {
             return Err("config payload must be a JSON object".to_string());
         }
-        let updated: Config = serde_json::from_value(current).map_err(|e| e.to_string())?;
+        let mut updated: Config = serde_json::from_value(current).map_err(|e| e.to_string())?;
+        updated.tuning.clamp_bounds();
         *self = updated;
         Ok(())
+    }
+
+    /// Reset DNS, cache, protection toggles, privacy shield, anti-adblock, and tuning
+    /// to optimal defaults while optionally preserving saved VPN profiles and filter metadata.
+    pub fn reset_to_defaults(&mut self, keep_profiles: bool) {
+        let old_lists = self.filter_lists.clone();
+        let old_profiles = self.proxy_profiles.clone();
+        let old_active_id = self.active_proxy_id.clone();
+        let old_proxy = self.proxy.clone();
+
+        let mut fresh = Config::default();
+        // Preserve downloaded rule counts & timestamps for matching default lists
+        for item in &mut fresh.filter_lists {
+            if let Some(prev) = old_lists
+                .iter()
+                .find(|l| l.url.trim().eq_ignore_ascii_case(item.url.trim()))
+            {
+                item.last_updated = prev.last_updated;
+                item.rule_count = prev.rule_count;
+            }
+        }
+        if keep_profiles {
+            fresh.proxy_profiles = old_profiles;
+            fresh.active_proxy_id = old_active_id;
+            fresh.proxy = old_proxy;
+        }
+        *self = fresh;
     }
 
     /// Auto-discover installed Android browser UIDs when `https_uids` is empty and
@@ -719,6 +804,69 @@ fn format_module_description(
     }
 }
 
+pub fn read_tuning_status() -> TuningStatus {
+    let avail = std::fs::read_to_string("/proc/sys/net/ipv4/tcp_available_congestion_control")
+        .unwrap_or_default();
+    let bbr_available = avail.split_whitespace().any(|w| w == "bbr");
+    let congestion_control = std::fs::read_to_string("/proc/sys/net/ipv4/tcp_congestion_control")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_string());
+    let tcp_fastopen = std::fs::read_to_string("/proc/sys/net/ipv4/tcp_fastopen")
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or(0);
+    TuningStatus {
+        bbr_available,
+        congestion_control,
+        tcp_fastopen,
+    }
+}
+
+/// Apply safe kernel TCP/network sysctl tuning when running as root (`uid 0`).
+/// Silently skips unsupported sysctls without failing.
+pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
+    if unsafe { libc::geteuid() } != 0 {
+        return read_tuning_status();
+    }
+    let avail = std::fs::read_to_string("/proc/sys/net/ipv4/tcp_available_congestion_control")
+        .unwrap_or_default();
+    let bbr_available = avail.split_whitespace().any(|w| w == "bbr");
+
+    if t.tcp_bbr && bbr_available {
+        if std::fs::write("/proc/sys/net/core/default_qdisc", "fq").is_err() {
+            let _ = std::fs::write("/proc/sys/net/core/default_qdisc", "fq_codel");
+        }
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_congestion_control", "bbr");
+    } else {
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_congestion_control", "cubic");
+    }
+
+    let _ = std::fs::write(
+        "/proc/sys/net/ipv4/tcp_fastopen",
+        if t.tcp_fastopen { "3" } else { "1" },
+    );
+
+    if t.tcp_low_latency {
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_slow_start_after_idle", "0");
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_mtu_probing", "1");
+        let _ = std::fs::write("/proc/sys/net/core/rmem_max", "4194304");
+        let _ = std::fs::write("/proc/sys/net/core/wmem_max", "4194304");
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_rmem", "4096 87380 4194304");
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_wmem", "4096 87380 4194304");
+    } else {
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_slow_start_after_idle", "1");
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_mtu_probing", "0");
+        let _ = std::fs::write("/proc/sys/net/core/rmem_max", "212992");
+        let _ = std::fs::write("/proc/sys/net/core/wmem_max", "212992");
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_rmem", "4096 87380 1048576");
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_wmem", "4096 87380 1048576");
+    }
+
+    read_tuning_status()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -861,6 +1009,45 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert_eq!(cfg.proxy.protocol, "socks5");
         assert_eq!(cfg.proxy.host, "127.0.0.1");
         assert_eq!(cfg.proxy.port, 1080);
+    }
+
+    #[test]
+    fn test_tuning_defaults_clamping_and_reset() {
+        let mut cfg = Config::default();
+        assert_eq!(cfg.tuning.wg_mtu, 1420);
+        assert!(cfg.tuning.tcp_bbr);
+        assert!(cfg.tuning.tcp_fastopen);
+        assert!(cfg.tuning.tcp_low_latency);
+        assert!(cfg.tuning.block_ipv6_on_v4_vpn);
+        assert_eq!(cfg.tuning.dns_timeout_ms, 2500);
+
+        // Out-of-range values clamp cleanly on merge
+        let patch = serde_json::json!({
+            "tuning": { "wg_mtu": 900, "dns_timeout_ms": 99999, "tcp_bbr": false }
+        });
+        cfg.merge_json(&patch).unwrap();
+        assert_eq!(cfg.tuning.wg_mtu, 1280);
+        assert_eq!(cfg.tuning.dns_timeout_ms, 8000);
+        assert!(!cfg.tuning.tcp_bbr);
+        assert!(cfg.tuning.tcp_fastopen); // untouched by partial merge
+
+        // Reset preserves saved VPN profiles when keep_profiles=true
+        cfg.proxy_profiles.push(ProxyProfile {
+            id: "us1".to_string(),
+            name: "US NordVPN".to_string(),
+            ..ProxyProfile::default()
+        });
+        cfg.active_proxy_id = "us1".to_string();
+        cfg.cache_size = 1024;
+        cfg.reset_to_defaults(true);
+        assert_eq!(cfg.tuning.wg_mtu, 1420);
+        assert!(cfg.tuning.tcp_bbr);
+        assert_eq!(cfg.cache_size, 4096);
+        assert_eq!(cfg.proxy_profiles.len(), 1);
+        assert_eq!(cfg.active_proxy_id, "us1");
+
+        cfg.reset_to_defaults(false);
+        assert!(cfg.proxy_profiles.is_empty());
     }
 }
 

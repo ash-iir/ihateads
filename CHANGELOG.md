@@ -1,5 +1,12 @@
 # IHateAds Changelog
 
+## v1.0.22
+- **Performance & Network Tuning (`⚙️ Advanced Settings`)**:
+  - Configurable **TCP BBR** congestion control (`fq`/`fq_codel` + `bbr`), **TCP Fast Open (TFO)**, **Low-Latency 4MB Buffers** (`tcp_slow_start_after_idle=0`, `tcp_mtu_probing=1`), **WireGuard MTU** slider (`1280–1500`, default `1420`), **Block IPv6 Leak on IPv4 VPN** toggle, and **DNS Upstream Timeout** (`1000–8000 ms`).
+  - **Reset to Defaults** (`POST /api/config/reset`) preserving saved VPN profiles by default.
+- **WebRTC & Privacy Shield (ON by default)**: Blocks WebRTC IP leaks, strips `X-Client-Data` / `Sec-CH-UA-Full-Version-List`, injects `Sec-GPC: 1`, neutralizes Battery fingerprinting & `<a ping>` tracking.
+- **Automatic NordVPN Direct `.conf` Endpoint Matching**: Auto-resolves round-robin `*.wg.nordhold.net` / `*.nordvpn.com` endpoints to the exact NordVPN server IP matching your `.conf` `PublicKey`.
+
 ## v1.0.19
 - **Full QA Audit Bugfix Release (all 8 findings resolved)**:
   - Wired **SOCKS5 & HTTP CONNECT proxy chaining** directly into both the HTTPS MITM upstream dialer (`src/https.rs`) and DoH/DoT DNS upstream dialer (`src/dns.rs`) with 5s connect/handshake timeouts and IPv4-first dialing.

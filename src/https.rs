@@ -630,9 +630,9 @@ where
             format!("{}://{}{}", scheme, domain, target)
         };
 
-        let (enabled, anti_adblock_enabled) = {
+        let (enabled, anti_adblock_enabled, privacy_shield_enabled) = {
             let cfg = config.read().await;
-            (cfg.enabled, cfg.anti_adblock_enabled)
+            (cfg.enabled, cfg.anti_adblock_enabled, cfg.privacy_shield_enabled)
         };
         if enabled && !domain.is_empty() {
             let decision = filter.check_url(&domain, &full_url);
@@ -645,6 +645,11 @@ where
                 client.inner.flush().await?;
                 return Ok(());
             }
+        }
+
+        // Harden outbound request headers when Privacy Shield is enabled.
+        if enabled && privacy_shield_enabled {
+            harden_privacy_headers(&mut req.headers);
         }
 
         let is_get = method.eq_ignore_ascii_case("GET");
@@ -663,7 +668,8 @@ where
             && is_get
             && !is_range
             && !is_media
-            && (cosmetic_css.is_some() || (anti_adblock_enabled && wants_html));
+            && (cosmetic_css.is_some()
+                || ((anti_adblock_enabled || privacy_shield_enabled) && wants_html));
 
         // Request uncompressed HTML when we have cosmetic rules or anti-adblock bypass for an HTML navigation.
         if should_inject_html {
@@ -761,7 +767,8 @@ where
             && !is_range
             && !is_media
             && status == 200
-            && (cosmetic_css.is_some() || (enabled && anti_adblock_enabled))
+            && (cosmetic_css.is_some()
+                || (enabled && (anti_adblock_enabled || privacy_shield_enabled)))
             && is_html
             && is_uncompressed
             && (resp_chunked
@@ -779,8 +786,12 @@ where
             };
 
             if let Some(body) = body_opt {
-                let injected =
-                    inject_html_payload(&body, cosmetic_css.as_deref(), enabled && anti_adblock_enabled);
+                let injected = inject_html_payload(
+                    &body,
+                    cosmetic_css.as_deref(),
+                    enabled && anti_adblock_enabled,
+                    enabled && privacy_shield_enabled,
+                );
                 resp_hdrs.headers.retain(|(k, _)| {
                     !k.eq_ignore_ascii_case("content-length")
                         && !k.eq_ignore_ascii_case("transfer-encoding")
@@ -1079,34 +1090,65 @@ pub fn build_blocked_response(target: &str, accept: Option<&str>, anti_adblock: 
         .to_vec()
 }
 
+const PRIVACY_SHIELD_SCRIPTLET: &str = r#"<script data-ihateads="privacy-shield">(function(){try{var leakRe=/\btyp\s+(host|srflx)\b/i;function scrubSdp(d){if(d&&typeof d.sdp==='string'){d={type:d.type,sdp:d.sdp.split(/\r?\n/).filter(function(l){return!(l.indexOf('a=candidate:')===0&&leakRe.test(l));}).map(function(l){return l.indexOf('c=IN IP4 ')===0?'c=IN IP4 0.0.0.0':l;}).join('\r\n')};}return d;}function wrapRtc(name){var Orig=window[name];if(typeof Orig!=='function')return;function SafeRTC(cfg,constraints){var c=cfg&&typeof cfg==='object'?Object.assign({},cfg):{};c.iceServers=[];c.iceTransportPolicy='relay';var pc=constraints!==undefined?new Orig(c,constraints):new Orig(c);var origAddEL=pc.addEventListener?pc.addEventListener.bind(pc):null;if(origAddEL){pc.addEventListener=function(t,fn,opts){if(t==='icecandidate'&&typeof fn==='function'){return origAddEL(t,function(e){if(e&&e.candidate&&e.candidate.candidate&&leakRe.test(e.candidate.candidate))return;return fn.call(this,e);},opts);}return origAddEL(t,fn,opts);};}try{var onIce=null;Object.defineProperty(pc,'onicecandidate',{configurable:true,get:function(){return onIce;},set:function(fn){onIce=typeof fn==='function'?fn:null;if(origAddEL&&onIce){origAddEL('icecandidate',function(e){if(e&&e.candidate&&e.candidate.candidate&&leakRe.test(e.candidate.candidate))return;try{onIce.call(pc,e);}catch(err){}});}}});}catch(e){}if(typeof pc.createOffer==='function'){var _co=pc.createOffer.bind(pc);pc.createOffer=function(){return Promise.resolve(_co.apply(pc,arguments)).then(scrubSdp);};}if(typeof pc.createAnswer==='function'){var _ca=pc.createAnswer.bind(pc);pc.createAnswer=function(){return Promise.resolve(_ca.apply(pc,arguments)).then(scrubSdp);};}if(typeof pc.addIceCandidate==='function'){var _aic=pc.addIceCandidate.bind(pc);pc.addIceCandidate=function(cand){var s=cand&&typeof cand==='object'?String(cand.candidate||''):String(cand||'');if(leakRe.test(s))return Promise.resolve();return _aic.apply(pc,arguments);};}return pc;}SafeRTC.prototype=Orig.prototype;window[name]=SafeRTC;}['RTCPeerConnection','webkitRTCPeerConnection','mozRTCPeerConnection'].forEach(wrapRtc);if(typeof navigator==='object'&&navigator&&typeof navigator.getBattery==='function'){navigator.getBattery=function(){return Promise.resolve({charging:true,chargingTime:0,dischargingTime:Infinity,level:1,onchargingchange:null,onchargingtimechange:null,ondischargingtimechange:null,onlevelchange:null,addEventListener:function(){},removeEventListener:function(){}});};}if(typeof document==='object'&&document&&typeof document.addEventListener==='function'){var stripPing=function(e){try{var el=e&&e.target&&e.target.closest?e.target.closest('a[ping]'):null;if(el)el.removeAttribute('ping');}catch(err){}};document.addEventListener('click',stripPing,true);document.addEventListener('auxclick',stripPing,true);}}catch(e){}})();</script>"#;
+
+/// Hardens outbound HTTP/HTTPS request headers when Privacy Shield is enabled:
+/// - Strips Chrome tracking header `X-Client-Data`
+/// - Strips `Sec-CH-UA-Full-Version-List`
+/// - Injects `Sec-GPC: 1` (Global Privacy Control) if not already present.
+pub fn harden_privacy_headers(headers: &mut Vec<(String, String)>) {
+    headers.retain(|(k, _)| {
+        !k.eq_ignore_ascii_case("x-client-data")
+            && !k.eq_ignore_ascii_case("sec-ch-ua-full-version-list")
+    });
+    let has_gpc = headers
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("sec-gpc"));
+    if !has_gpc {
+        headers.push(("Sec-GPC".to_string(), "1".to_string()));
+    }
+}
+
 /// Injects `<style data-ihateads="1">...</style>` before `</head>` (case-insensitive),
 /// falling back to before `<body` or `</html>`. Leaves non-HTML fragments untouched.
 #[allow(dead_code)]
 pub fn inject_cosmetic_css(html: &[u8], css: &str) -> Vec<u8> {
-    inject_html_payload(html, if css.is_empty() { None } else { Some(css) }, false)
+    inject_html_payload(html, if css.is_empty() { None } else { Some(css) }, false, false)
 }
 
-/// Injects optional lightweight anti-adblock defuser `<script>` right after `<head>` (so it runs
-/// BEFORE any page scripts, falling back to before `</head>`/`<body`/`</html>`) and optional
-/// cosmetic `<style>` before `</head>` (falling back to `<body`/`</html>`).
-pub fn inject_html_payload(html: &[u8], css: Option<&str>, anti_adblock: bool) -> Vec<u8> {
+/// Injects optional lightweight anti-adblock & privacy-shield `<script>`s right after `<head>`
+/// (so they run BEFORE any page scripts, falling back to before `</head>`/`<body`/`</html>`)
+/// and optional cosmetic `<style>` before `</head>` (falling back to `<body`/`</html>`).
+pub fn inject_html_payload(
+    html: &[u8],
+    css: Option<&str>,
+    anti_adblock: bool,
+    privacy_shield: bool,
+) -> Vec<u8> {
     let has_css = css.map(|c| !c.is_empty()).unwrap_or(false);
-    if (!has_css && !anti_adblock) || html.is_empty() {
+    if (!has_css && !anti_adblock && !privacy_shield) || html.is_empty() {
         return html.to_vec();
     }
 
     let mut current = html.to_vec();
 
-    // 1. Inject anti-adblock defuser scriptlet right after `<head>` so it runs before page scripts.
-    if anti_adblock {
+    // 1. Inject privacy-shield and/or anti-adblock scriptlets right after `<head>` so they run before page scripts.
+    if privacy_shield || anti_adblock {
         let script_pos = find_head_open_end(&current)
             .or_else(|| find_ascii_case_insensitive(&current, b"</head>"))
             .or_else(|| find_ascii_case_insensitive(&current, b"<body"))
             .or_else(|| find_ascii_case_insensitive(&current, b"</html>"));
         if let Some(pos) = script_pos {
-            let mut next = Vec::with_capacity(current.len() + ANTI_ADBLOCK_SCRIPTLET.len());
+            let extra_len = (if privacy_shield { PRIVACY_SHIELD_SCRIPTLET.len() } else { 0 })
+                + (if anti_adblock { ANTI_ADBLOCK_SCRIPTLET.len() } else { 0 });
+            let mut next = Vec::with_capacity(current.len() + extra_len);
             next.extend_from_slice(&current[..pos]);
-            next.extend_from_slice(ANTI_ADBLOCK_SCRIPTLET.as_bytes());
+            if privacy_shield {
+                next.extend_from_slice(PRIVACY_SHIELD_SCRIPTLET.as_bytes());
+            }
+            if anti_adblock {
+                next.extend_from_slice(ANTI_ADBLOCK_SCRIPTLET.as_bytes());
+            }
             next.extend_from_slice(&current[pos..]);
             current = next;
         }
@@ -1327,6 +1369,7 @@ mod tests {
             html,
             Some(".adsbox, .ad-slot, .pub_300x250, .popup-promo { display: none !important; }"),
             true,
+            false,
         ))
         .unwrap();
         assert!(both.contains("<head><script data-ihateads=\"anti-adblock\">"));
@@ -1362,13 +1405,52 @@ mod tests {
 
         // Anti-adblock standalone (no cosmetic rules for domain) + <header> must NOT be matched as <head>
         let no_head = b"<html><header>top</header><body><main>ok</main></body></html>";
-        let only_script = String::from_utf8(inject_html_payload(no_head, None, true)).unwrap();
+        let only_script = String::from_utf8(inject_html_payload(no_head, None, true, false)).unwrap();
         assert!(!only_script.contains("<header><script"));
         assert!(only_script.contains("<script data-ihateads=\"anti-adblock\">"));
         assert!(only_script.contains("</script><body>"));
 
         // Non-HTML payload stays untouched
         let json = br#"{"status":"ok"}"#;
-        assert_eq!(inject_html_payload(json, None, true), json);
+        assert_eq!(inject_html_payload(json, None, true, true), json);
+    }
+
+    #[test]
+    fn test_privacy_shield_scriptlet_and_header_hardening() {
+        let html = b"<!doctype html><html><head><script src=\"/leak.js\"></script></head><body>ok</body></html>";
+        let injected = String::from_utf8(inject_html_payload(html, None, true, true)).unwrap();
+        assert!(injected.contains("<head><script data-ihateads=\"privacy-shield\">"));
+        assert!(injected.contains("RTCPeerConnection"));
+        assert!(injected.contains("navigator.getBattery"));
+        assert!(injected.contains("removeAttribute('ping')"));
+        let shield_idx = injected.find("<script data-ihateads=\"privacy-shield\">").unwrap();
+        let page_js_idx = injected.find("<script src=\"/leak.js\"></script>").unwrap();
+        assert!(shield_idx < page_js_idx, "privacy shield must execute before page scripts");
+
+        // Header hardening: strip X-Client-Data & Sec-CH-UA-Full-Version-List, add Sec-GPC: 1
+        let mut hdrs = vec![
+            ("Host".to_string(), "example.com".to_string()),
+            ("X-Client-Data".to_string(), "CIW2yQEIpbbJAQ==".to_string()),
+            ("sec-ch-ua-full-version-list".to_string(), "\"Chromium\";v=\"131.0.0.0\"".to_string()),
+            ("User-Agent".to_string(), "Mozilla/5.0".to_string()),
+        ];
+        harden_privacy_headers(&mut hdrs);
+        assert!(!hdrs.iter().any(|(k, _)| k.eq_ignore_ascii_case("x-client-data")));
+        assert!(!hdrs.iter().any(|(k, _)| k.eq_ignore_ascii_case("sec-ch-ua-full-version-list")));
+        assert_eq!(
+            hdrs.iter().filter(|(k, _)| k.eq_ignore_ascii_case("sec-gpc")).count(),
+            1
+        );
+        assert_eq!(
+            hdrs.iter().find(|(k, _)| k.eq_ignore_ascii_case("sec-gpc")).unwrap().1,
+            "1"
+        );
+
+        // Calling again must not duplicate Sec-GPC
+        harden_privacy_headers(&mut hdrs);
+        assert_eq!(
+            hdrs.iter().filter(|(k, _)| k.eq_ignore_ascii_case("sec-gpc")).count(),
+            1
+        );
     }
 }

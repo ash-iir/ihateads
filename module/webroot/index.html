@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1019">
+  <link rel="stylesheet" href="style.css?v=1022">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -484,6 +484,17 @@
           </label>
         </div>
 
+        <div class="setting-subrow">
+          <div class="card-title-block">
+            <span class="subrow-title">WebRTC &amp; Privacy Shield</span>
+            <p class="muted">Blocks WebRTC IP leaks, X-Client-Data, Battery fingerprinting &amp; link pings.</p>
+          </div>
+          <label class="switch" aria-label="Toggle WebRTC & Privacy Shield">
+            <input type="checkbox" id="settings-privacy-shield-toggle" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+
         <div class="dual-actions mt-12">
           <button type="button" id="btn-goto-apps" class="btn btn-subtle btn-sm">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></svg>
@@ -562,6 +573,76 @@
             <button type="submit" id="btn-save-settings" class="btn btn-primary btn-block btn-sm">Save Advanced DNS</button>
           </form>
 
+          <!-- Performance & Network Tuning -->
+          <div class="setting-subrow">
+            <span class="subrow-title">Performance &amp; Network Tuning</span>
+            <span id="tuning-cc-badge" class="badge badge-glow">TCP</span>
+          </div>
+
+          <div class="field">
+            <div class="row-between">
+              <label for="tuning-wg-mtu" class="no-margin">WireGuard MTU</label>
+              <span id="tuning-mtu-val" class="badge badge-glow">1420</span>
+            </div>
+            <div class="stepper-row">
+              <button type="button" id="btn-mtu-dec" class="btn btn-xs" aria-label="Decrease MTU">−</button>
+              <input type="range" id="tuning-wg-mtu" min="1280" max="1500" step="10" value="1420">
+              <button type="button" id="btn-mtu-inc" class="btn btn-xs" aria-label="Increase MTU">+</button>
+            </div>
+            <span class="field-hint">1420 avoids 1280 VPN tunnel detection · 1280 for strict cellular.</span>
+          </div>
+
+          <div class="row-between">
+            <div class="card-title-block">
+              <span class="subrow-title">TCP BBR Congestion Control</span>
+              <p class="muted">Higher download speeds &amp; lower latency on 5G/VPN.</p>
+            </div>
+            <label class="switch switch-sm" aria-label="Toggle TCP BBR">
+              <input type="checkbox" id="tuning-tcp-bbr" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="row-between">
+            <div class="card-title-block">
+              <span class="subrow-title">TCP Fast Open (TFO)</span>
+              <p class="muted">Cuts 1 RTT off HTTPS handshakes.</p>
+            </div>
+            <label class="switch switch-sm" aria-label="Toggle TCP Fast Open">
+              <input type="checkbox" id="tuning-tcp-fastopen" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="row-between">
+            <div class="card-title-block">
+              <span class="subrow-title">Low-Latency &amp; High-Speed Buffers</span>
+              <p class="muted">4MB TCP buffers + zero slow-start after idle.</p>
+            </div>
+            <label class="switch switch-sm" aria-label="Toggle Low-Latency TCP Buffers">
+              <input type="checkbox" id="tuning-tcp-low-latency" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="row-between">
+            <div class="card-title-block">
+              <span class="subrow-title">Block IPv6 Leak on IPv4 VPN</span>
+              <p class="muted">Prevents carrier IPv6 bypassing IPv4 WireGuard.</p>
+            </div>
+            <label class="switch switch-sm" aria-label="Toggle Block IPv6 Leak">
+              <input type="checkbox" id="tuning-block-ipv6" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="field">
+            <label for="tuning-dns-timeout">DNS Upstream Timeout (ms)</label>
+            <input type="number" id="tuning-dns-timeout" min="1000" max="8000" step="250" value="2500">
+          </div>
+
+          <button type="button" id="btn-save-tuning" class="btn btn-primary btn-block btn-sm">Save Tuning</button>
+
           <div class="ca-status-box">
             <div class="row-between">
               <span class="ca-box-title">Root CA Certificate</span>
@@ -570,10 +651,16 @@
             <p class="muted">Turn OFF <em>Chrome Secure DNS</em> and <em>Android Private DNS</em> for maximum ad blocking.</p>
           </div>
 
-          <button type="button" id="btn-settings-clear-logs" class="btn btn-danger btn-block btn-sm">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
-            Clear Query Logs
-          </button>
+          <div class="dual-actions">
+            <button type="button" id="btn-settings-clear-logs" class="btn btn-danger btn-sm">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+              Clear Logs
+            </button>
+            <button type="button" id="btn-reset-defaults" class="btn btn-danger btn-sm">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+              Reset Defaults
+            </button>
+          </div>
 
           <div class="meta-card">
             <div class="row-between"><span class="muted">API Endpoint</span><span id="meta-api" class="mono">—</span></div>
@@ -608,6 +695,6 @@
   </nav>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1019"></script>
+  <script src="app.js?v=1022"></script>
 </body>
 </html>

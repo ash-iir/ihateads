@@ -67,6 +67,14 @@ async fn async_main() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let mut cfg = Config::load();
+    let tstatus = crate::config::apply_network_tuning(&cfg.tuning);
+    eprintln!(
+        "[tuning] cc={} (bbr_avail={}) tfo={} wg_mtu={}",
+        tstatus.congestion_control,
+        tstatus.bbr_available,
+        tstatus.tcp_fastopen,
+        cfg.tuning.wg_mtu
+    );
     let filter = FilterEngine::new();
     let fstats = filter.load_from_disk(&cfg);
     eprintln!(

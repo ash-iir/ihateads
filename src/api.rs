@@ -149,6 +149,7 @@ async fn handle_connection(
                 "enabled": cfg.enabled,
                 "https_mitm_enabled": cfg.https_mitm_enabled,
                 "anti_adblock_enabled": cfg.anti_adblock_enabled,
+                "privacy_shield_enabled": cfg.privacy_shield_enabled,
                 "ca_installed": ca_installed,
                 "version": version_clean,
                 "uptime_secs": stats.uptime_secs(),
@@ -161,6 +162,7 @@ async fn handle_connection(
                 "upstream_dns": cfg.upstream_dns,
                 "rules": filter.stats(),
                 "excluded_count": cfg.excluded_uids.len(),
+                "tuning_status": crate::config::read_tuning_status(),
                 "proxy": {
                     "enabled": cfg.proxy.enabled,
                     "protocol": cfg.proxy.protocol,
@@ -215,6 +217,9 @@ async fn handle_connection(
                         fstats.total_rules,
                         process_rss_kb(),
                     );
+                    if val.get("tuning").is_some() {
+                        crate::config::apply_network_tuning(&updated.tuning);
+                    }
                     if val.get("proxy").is_some() {
                         if let Err(err) = crate::proxy::sync_wireguard(&updated.proxy).await {
                             if updated.proxy.enabled
@@ -235,7 +240,9 @@ async fn handle_connection(
                                 return Ok(());
                             }
                         }
-                    } else if val.get("excluded_uids").is_some() && crate::proxy::is_wg_active() {
+                    } else if (val.get("excluded_uids").is_some() || val.get("tuning").is_some())
+                        && crate::proxy::is_wg_active()
+                    {
                         let proxy_cfg = updated.proxy.clone();
                         tokio::spawn(async move {
                             crate::proxy::reload_wireguard_exclude(&proxy_cfg).await;
@@ -253,6 +260,30 @@ async fn handle_connection(
                     .await?;
                 }
             }
+        }
+        ("POST", "/api/config/reset") => {
+            let keep_profiles = serde_json::from_slice::<serde_json::Value>(body)
+                .ok()
+                .and_then(|v| v.get("keep_profiles").and_then(|b| b.as_bool()))
+                .unwrap_or(true);
+            let updated = {
+                let mut cfg = config.write().await;
+                cfg.reset_to_defaults(keep_profiles);
+                let _ = cfg.auto_populate_browser_uids();
+                let _ = cfg.save();
+                cfg.clone()
+            };
+            let fstats = filter.load_from_disk(&updated);
+            crate::config::apply_network_tuning(&updated.tuning);
+            crate::config::update_module_prop_status(
+                true,
+                updated.enabled,
+                updated.https_mitm_enabled,
+                fstats.total_rules,
+                process_rss_kb(),
+            );
+            trigger_iptables_reload();
+            write_json(&mut stream, 200, &json!({ "ok": true, "config": updated })).await?;
         }
         ("POST", "/api/toggle") => {
             let requested: Option<bool> = serde_json::from_slice::<serde_json::Value>(body)

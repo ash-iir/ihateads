@@ -463,6 +463,20 @@
     if (s.anti_adblock_enabled !== undefined) {
       $('settings-anti-adblock-toggle').checked = !!s.anti_adblock_enabled;
     }
+    if (s.privacy_shield_enabled !== undefined) {
+      $('settings-privacy-shield-toggle').checked = !!s.privacy_shield_enabled;
+    }
+    if (s.tuning_status) {
+      const cc = String(s.tuning_status.congestion_control || '').toLowerCase();
+      const badge = $('tuning-cc-badge');
+      if (cc === 'bbr') {
+        badge.textContent = 'BBR Active';
+        badge.className = 'badge badge-allowed';
+      } else if (cc) {
+        badge.textContent = cc.charAt(0).toUpperCase() + cc.slice(1);
+        badge.className = 'badge badge-glow';
+      }
+    }
     if (s.proxy) updateProxyStatusUI(s.proxy);
     if (s.excluded_count !== undefined && state.excludedUids.size === 0) {
       $('excluded-tab-count').textContent = s.excluded_count;
@@ -602,6 +616,12 @@
     el.innerHTML = sections.join('') || '<div class="card"><p class="empty">No lists in this category.</p></div>';
   }
 
+  function updateMtuDisplay(val) {
+    const clamped = Math.min(1500, Math.max(1280, Math.round((Number(val) || 1420) / 10) * 10));
+    $('tuning-wg-mtu').value = clamped;
+    $('tuning-mtu-val').textContent = String(clamped);
+  }
+
   function applyConfigUI(cfg) {
     state.config = cfg;
     renderFilterLists();
@@ -610,6 +630,7 @@
     $('https-toggle').checked = !!cfg.https_mitm_enabled;
     $('settings-https-toggle').checked = !!cfg.https_mitm_enabled;
     $('settings-anti-adblock-toggle').checked = cfg.anti_adblock_enabled !== false;
+    $('settings-privacy-shield-toggle').checked = cfg.privacy_shield_enabled !== false;
     state.selectedUids = new Set((cfg.https_uids || []).map(Number));
     state.excludedUids = new Set((cfg.excluded_uids || []).map(Number));
     $('selected-app-count').textContent = state.selectedUids.size;
@@ -666,6 +687,16 @@
     if (!state.proxyProfiles.length) $('add-profile-acc').open = true;
     renderProxyProfiles();
     if (cfg.proxy && (!state.status || !state.status.proxy)) updateProxyStatusUI(cfg.proxy);
+
+    if (cfg.tuning) {
+      const t = cfg.tuning;
+      updateMtuDisplay(t.wg_mtu ?? 1420);
+      $('tuning-tcp-bbr').checked = t.tcp_bbr !== false;
+      $('tuning-tcp-fastopen').checked = t.tcp_fastopen !== false;
+      $('tuning-tcp-low-latency').checked = t.tcp_low_latency !== false;
+      $('tuning-block-ipv6').checked = t.block_ipv6_on_v4_vpn !== false;
+      $('tuning-dns-timeout').value = t.dns_timeout_ms ?? 2500;
+    }
   }
 
   function appAvatarHue(pkg) {
@@ -1182,6 +1213,19 @@
       await savePartialConfig(
         { anti_adblock_enabled: want },
         want ? 'Anti-Adblock Bypass enabled' : 'Anti-Adblock Bypass disabled'
+      );
+    } catch (err) {
+      e.target.checked = !want;
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('settings-privacy-shield-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    try {
+      await savePartialConfig(
+        { privacy_shield_enabled: want },
+        want ? 'WebRTC & Privacy Shield enabled' : 'WebRTC & Privacy Shield disabled'
       );
     } catch (err) {
       e.target.checked = !want;
@@ -1711,6 +1755,52 @@
   });
 
   $('btn-check-update').addEventListener('click', () => checkForUpdates(true));
+
+  // Performance & Network Tuning + Reset Defaults
+  $('tuning-wg-mtu').addEventListener('input', (e) => updateMtuDisplay(e.target.value));
+  $('btn-mtu-dec').addEventListener('click', () => updateMtuDisplay(Number($('tuning-wg-mtu').value) - 10));
+  $('btn-mtu-inc').addEventListener('click', () => updateMtuDisplay(Number($('tuning-wg-mtu').value) + 10));
+
+  $('btn-save-tuning').addEventListener('click', async () => {
+    const btn = $('btn-save-tuning');
+    btn.disabled = true;
+    const tuning = {
+      wg_mtu: Math.min(1500, Math.max(1280, parseInt($('tuning-wg-mtu').value, 10) || 1420)),
+      tcp_bbr: $('tuning-tcp-bbr').checked,
+      tcp_fastopen: $('tuning-tcp-fastopen').checked,
+      tcp_low_latency: $('tuning-tcp-low-latency').checked,
+      block_ipv6_on_v4_vpn: $('tuning-block-ipv6').checked,
+      dns_timeout_ms: Math.min(8000, Math.max(1000, parseInt($('tuning-dns-timeout').value, 10) || 2500)),
+    };
+    try {
+      await savePartialConfig({ tuning }, 'Performance tuning applied');
+    } catch (err) {
+      toast(`Tuning failed: ${err.message}`, 3500);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('btn-reset-defaults').addEventListener('click', async () => {
+    if (!window.confirm('Reset all settings to optimal defaults? Your saved VPN profiles will be kept.')) return;
+    const btn = $('btn-reset-defaults');
+    btn.disabled = true;
+    try {
+      const res = await api('/api/config/reset', {
+        method: 'POST',
+        body: { keep_profiles: true },
+        timeout: 12000,
+      });
+      if (res.config) applyConfigUI(res.config);
+      else await loadConfig();
+      toast('Settings reset to optimal defaults (saved VPN profiles kept)', 3500);
+      refreshDashboard().catch(() => {});
+    } catch (err) {
+      toast(`Reset failed: ${err.message}`, 3500);
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   // Initial load
   renderProviders();
