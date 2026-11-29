@@ -1,0 +1,576 @@
+use crate::config::data_dir;
+use rcgen::{
+    BasicConstraints, Certificate, CertificateParams, DistinguishedName, DnType,
+    ExtendedKeyUsagePurpose, IsCa, KeyPair, KeyUsagePurpose, SanType,
+};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use rustls::ServerConfig;
+use std::collections::{HashMap, VecDeque};
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use time::{Duration, OffsetDateTime};
+
+const LEAF_CACHE_CAPACITY: usize = 512;
+const CA_COMMON_NAME: &str = "IHateAds Root CA";
+const CA_ORG_NAME: &str = "IHateAds";
+
+struct LruCertCache {
+    capacity: usize,
+    map: HashMap<String, Arc<ServerConfig>>,
+    order: VecDeque<String>,
+}
+
+impl LruCertCache {
+    fn new(capacity: usize) -> Self {
+        Self {
+            capacity: capacity.max(1),
+            map: HashMap::with_capacity(capacity.min(64)),
+            order: VecDeque::with_capacity(capacity.min(64)),
+        }
+    }
+
+    fn get(&mut self, host: &str) -> Option<Arc<ServerConfig>> {
+        let cfg = self.map.get(host)?.clone();
+        if let Some(pos) = self.order.iter().position(|k| k == host) {
+            self.order.remove(pos);
+        }
+        self.order.push_back(host.to_string());
+        Some(cfg)
+    }
+
+    fn insert(&mut self, host: String, cfg: Arc<ServerConfig>) {
+        if self.map.contains_key(&host) {
+            if let Some(pos) = self.order.iter().position(|k| k == &host) {
+                self.order.remove(pos);
+            }
+            self.order.push_back(host.clone());
+            self.map.insert(host, cfg);
+            return;
+        }
+        while self.map.len() >= self.capacity {
+            if let Some(evicted) = self.order.pop_front() {
+                self.map.remove(&evicted);
+            } else {
+                break;
+            }
+        }
+        self.order.push_back(host.clone());
+        self.map.insert(host, cfg);
+    }
+
+    fn len(&self) -> usize {
+        self.map.len()
+    }
+}
+
+pub struct CaAuthority {
+    ca_cert: Certificate,
+    ca_key: KeyPair,
+    ca_der: CertificateDer<'static>,
+    ca_pem: String,
+    subject_hash_old: String,
+    cacert_path: PathBuf,
+    cache: Mutex<LruCertCache>,
+}
+
+impl CaAuthority {
+    /// Load persistent Root CA from `<data_dir>/ca.pem` & `ca.key`, or generate a new one.
+    /// Also exports the Android-compatible `<subject_hash_old>.0` cert to `<data_dir>/cacerts/`.
+    pub fn load_or_generate() -> Result<Arc<Self>, String> {
+        Self::load_or_generate_in(&data_dir())
+    }
+
+    /// Load or generate Root CA inside an explicit directory (useful for tests).
+    pub fn load_or_generate_in(dir: &Path) -> Result<Arc<Self>, String> {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("failed to create CA dir {}: {}", dir.display(), e))?;
+
+        let ca_pem_path = dir.join("ca.pem");
+        let ca_key_path = dir.join("ca.key");
+
+        let (ca_cert, ca_key, ca_der, ca_pem) = if ca_pem_path.exists() && ca_key_path.exists() {
+            let pem_str = std::fs::read_to_string(&ca_pem_path)
+                .map_err(|e| format!("failed to read {}: {}", ca_pem_path.display(), e))?;
+            let key_str = std::fs::read_to_string(&ca_key_path)
+                .map_err(|e| format!("failed to read {}: {}", ca_key_path.display(), e))?;
+
+            let key_pair = KeyPair::from_pem(&key_str)
+                .map_err(|e| format!("failed to parse CA private key: {}", e))?;
+
+            let mut reader = std::io::Cursor::new(pem_str.as_bytes());
+            let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut reader)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| format!("failed to parse CA PEM cert: {}", e))?;
+            let ca_der = certs
+                .into_iter()
+                .next()
+                .ok_or_else(|| "ca.pem contains no certificate".to_string())?;
+
+            // Reconstruct rcgen::Certificate with identical Subject DN + KeyPair for leaf signing.
+            let params = build_ca_params();
+            let signer_cert = params
+                .self_signed(&key_pair)
+                .map_err(|e| format!("failed to rebuild CA signer: {}", e))?;
+
+            (signer_cert, key_pair, ca_der, pem_str)
+        } else {
+            let key_pair =
+                KeyPair::generate().map_err(|e| format!("failed to generate CA key: {}", e))?;
+            let params = build_ca_params();
+            let cert = params
+                .self_signed(&key_pair)
+                .map_err(|e| format!("failed to self-sign CA cert: {}", e))?;
+
+            let pem_str = cert.pem();
+            let key_str = key_pair.serialize_pem();
+            let ca_der = cert.der().clone();
+
+            std::fs::write(&ca_pem_path, pem_str.as_bytes())
+                .map_err(|e| format!("failed to write {}: {}", ca_pem_path.display(), e))?;
+            std::fs::write(&ca_key_path, key_str.as_bytes())
+                .map_err(|e| format!("failed to write {}: {}", ca_key_path.display(), e))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&ca_key_path, std::fs::Permissions::from_mode(0o600));
+                let _ = std::fs::set_permissions(&ca_pem_path, std::fs::Permissions::from_mode(0o644));
+            }
+
+            (cert, key_pair, ca_der, pem_str)
+        };
+
+        let subject_hash_old = x509_subject_hash_old(ca_der.as_ref())
+            .ok_or_else(|| "failed to compute X.509 subject_hash_old from CA DER".to_string())?;
+
+        let cacerts_dir = dir.join("cacerts");
+        std::fs::create_dir_all(&cacerts_dir)
+            .map_err(|e| format!("failed to create {}: {}", cacerts_dir.display(), e))?;
+        let cacert_path = cacerts_dir.join(format!("{}.0", subject_hash_old));
+
+        // Write Android system-trust-store compatible <hash>.0 file if missing or outdated.
+        let needs_write = match std::fs::read_to_string(&cacert_path) {
+            Ok(existing) => existing != ca_pem,
+            Err(_) => true,
+        };
+        if needs_write {
+            std::fs::write(&cacert_path, ca_pem.as_bytes())
+                .map_err(|e| format!("failed to write {}: {}", cacert_path.display(), e))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&cacert_path, std::fs::Permissions::from_mode(0o644));
+            }
+        }
+
+        Ok(Arc::new(Self {
+            ca_cert,
+            ca_key,
+            ca_der,
+            ca_pem,
+            subject_hash_old,
+            cacert_path,
+            cache: Mutex::new(LruCertCache::new(LEAF_CACHE_CAPACITY)),
+        }))
+    }
+
+    pub fn subject_hash_old(&self) -> &str {
+        &self.subject_hash_old
+    }
+
+    pub fn cacert_path(&self) -> &Path {
+        &self.cacert_path
+    }
+
+    pub fn ca_pem(&self) -> &str {
+        &self.ca_pem
+    }
+
+    pub fn ca_der(&self) -> &CertificateDer<'static> {
+        &self.ca_der
+    }
+
+    pub fn cache_len(&self) -> usize {
+        self.cache.lock().map(|c| c.len()).unwrap_or(0)
+    }
+
+    /// Returns a cached or freshly signed `rustls::ServerConfig` for `host` (DNS name or IP).
+    pub fn server_config_for_host(&self, host: &str) -> Result<Arc<ServerConfig>, String> {
+        let norm = host.trim().trim_end_matches('.').to_ascii_lowercase();
+        if norm.is_empty() {
+            return Err("empty hostname for leaf certificate".to_string());
+        }
+
+        if let Ok(mut cache) = self.cache.lock() {
+            if let Some(cfg) = cache.get(&norm) {
+                return Ok(cfg);
+            }
+        }
+
+        let (leaf_der, leaf_key_der) = self.sign_leaf_cert(&norm)?;
+        let mut server_cfg = ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![leaf_der, self.ca_der.clone()], leaf_key_der)
+            .map_err(|e| format!("failed to build rustls ServerConfig for {}: {}", norm, e))?;
+
+        // Force HTTP/1.1 over MITM TLS so clients don't upgrade to H2.
+        server_cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+        let arc_cfg = Arc::new(server_cfg);
+
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.insert(norm, arc_cfg.clone());
+        }
+
+        Ok(arc_cfg)
+    }
+
+    /// Dynamically sign a leaf X.509 certificate for `host` (DNS or IP).
+    pub fn sign_leaf_cert(
+        &self,
+        host: &str,
+    ) -> Result<(CertificateDer<'static>, PrivateKeyDer<'static>), String> {
+        let mut params = CertificateParams::default();
+        params.is_ca = IsCa::NoCa;
+        // ECDSA P-256 leaf certs MUST use DigitalSignature (RFC 5480 / BoringSSL strict mode).
+        params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+
+        let now = OffsetDateTime::now_utc();
+        params.not_before = now - Duration::days(1);
+        params.not_after = now + Duration::days(365);
+
+        let mut dn = DistinguishedName::new();
+        dn.push(DnType::CommonName, host);
+        dn.push(DnType::OrganizationName, CA_ORG_NAME);
+        params.distinguished_name = dn;
+
+        let san = if let Ok(ip) = host.parse::<IpAddr>() {
+            SanType::IpAddress(ip)
+        } else {
+            let ia5 = host
+                .try_into()
+                .map_err(|e| format!("invalid DNS SAN '{}': {}", host, e))?;
+            SanType::DnsName(ia5)
+        };
+        params.subject_alt_names = vec![san];
+
+        let leaf_key =
+            KeyPair::generate().map_err(|e| format!("failed to generate leaf key: {}", e))?;
+        let leaf_cert = params
+            .signed_by(&leaf_key, &self.ca_cert, &self.ca_key)
+            .map_err(|e| format!("failed to sign leaf cert for {}: {}", host, e))?;
+
+        let leaf_der = leaf_cert.der().clone();
+        let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(leaf_key.serialize_der()));
+        Ok((leaf_der, key_der))
+    }
+}
+
+fn build_ca_params() -> CertificateParams {
+    let mut params = CertificateParams::default();
+    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    params.key_usages = vec![
+        KeyUsagePurpose::KeyCertSign,
+        KeyUsagePurpose::CrlSign,
+        KeyUsagePurpose::DigitalSignature,
+    ];
+    let mut dn = DistinguishedName::new();
+    dn.push(DnType::CommonName, CA_COMMON_NAME);
+    dn.push(DnType::OrganizationName, CA_ORG_NAME);
+    params.distinguished_name = dn;
+
+    let now = OffsetDateTime::now_utc();
+    params.not_before = now - Duration::days(1);
+    params.not_after = now + Duration::days(3650);
+    params
+}
+
+/// Computes OpenSSL's `X509_NAME_hash_old` (used by Android `/system/etc/security/cacerts/<hash>.0`):
+/// MD5 of the DER-encoded Subject Name TLV, first 4 bytes as little-endian u32, 8 lowercase hex chars.
+pub fn x509_subject_hash_old(cert_der: &[u8]) -> Option<String> {
+    let subject_der = extract_x509_subject_der(cert_der)?;
+    let digest = md5_digest(subject_der);
+    let val = u32::from_le_bytes([digest[0], digest[1], digest[2], digest[3]]);
+    Some(format!("{:08x}", val))
+}
+
+/// Navigates ASN.1 DER of an X.509 Certificate and returns the raw TLV slice of `tbsCertificate.subject`.
+fn extract_x509_subject_der(cert_der: &[u8]) -> Option<&[u8]> {
+    // Certificate ::= SEQUENCE { tbsCertificate, signatureAlgorithm, signatureValue }
+    let (tag, cert_body, _) = parse_der_tlv(cert_der)?;
+    if tag != 0x30 {
+        return None;
+    }
+
+    // tbsCertificate ::= SEQUENCE { [0] version OPTIONAL, serialNumber, signature, issuer, validity, subject, ... }
+    let (tbs_tag, mut rest, _) = parse_der_tlv(cert_body)?;
+    if tbs_tag != 0x30 {
+        return None;
+    }
+
+    // Optional [0] EXPLICIT version (tag 0xA0)
+    if let Some((t, _, next)) = parse_der_tlv(rest) {
+        if t == 0xA0 {
+            rest = next;
+        }
+    } else {
+        return None;
+    }
+
+    // Skip serialNumber, signature, issuer, validity (4 elements)
+    for _ in 0..4 {
+        let (_, _, next) = parse_der_tlv(rest)?;
+        rest = next;
+    }
+
+    // Next element is `subject` (SEQUENCE, tag 0x30). We need its FULL TLV slice (tag + len + value).
+    let (subj_tag, _, next) = parse_der_tlv(rest)?;
+    if subj_tag != 0x30 {
+        return None;
+    }
+    let tlv_len = rest.len() - next.len();
+    Some(&rest[..tlv_len])
+}
+
+/// Parses one ASN.1 DER TLV. Returns `(tag, value_slice, remaining_slice)`.
+fn parse_der_tlv(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let &tag = input.first()?;
+    let &len_byte = input.get(1)?;
+    let (len, header_len) = if len_byte & 0x80 == 0 {
+        (len_byte as usize, 2usize)
+    } else {
+        let num_bytes = (len_byte & 0x7F) as usize;
+        if num_bytes == 0 || num_bytes > 4 || input.len() < 2 + num_bytes {
+            return None;
+        }
+        let mut len = 0usize;
+        for &b in &input[2..2 + num_bytes] {
+            len = (len << 8) | (b as usize);
+        }
+        (len, 2 + num_bytes)
+    };
+    let end = header_len.checked_add(len)?;
+    if end > input.len() {
+        return None;
+    }
+    Some((tag, &input[header_len..end], &input[end..]))
+}
+
+/// Pure-Rust RFC 1321 MD5 implementation (zero external dependencies).
+fn md5_digest(data: &[u8]) -> [u8; 16] {
+    const S: [u32; 64] = [
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+        5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+        4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+        6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+    ];
+    const K: [u32; 64] = [
+        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
+        0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
+        0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+        0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
+        0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
+        0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+        0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+        0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
+    ];
+
+    let mut msg = data.to_vec();
+    let orig_bits = (data.len() as u64).wrapping_mul(8);
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&orig_bits.to_le_bytes());
+
+    let mut a0: u32 = 0x67452301;
+    let mut b0: u32 = 0xefcdab89;
+    let mut c0: u32 = 0x98badcfe;
+    let mut d0: u32 = 0x10325476;
+
+    for chunk in msg.chunks_exact(64) {
+        let mut m = [0u32; 16];
+        for (i, w) in chunk.chunks_exact(4).enumerate() {
+            m[i] = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+        }
+
+        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
+        for i in 0..64 {
+            let (f, g) = match i {
+                0..=15 => ((b & c) | ((!b) & d), i),
+                16..=31 => ((d & b) | ((!d) & c), (5 * i + 1) % 16),
+                32..=47 => (b ^ c ^ d, (3 * i + 5) % 16),
+                _ => (c ^ (b | (!d)), (7 * i) % 16),
+            };
+            let f = f.wrapping_add(a).wrapping_add(K[i]).wrapping_add(m[g]);
+            a = d;
+            d = c;
+            c = b;
+            b = b.wrapping_add(f.rotate_left(S[i]));
+        }
+
+        a0 = a0.wrapping_add(a);
+        b0 = b0.wrapping_add(b);
+        c0 = c0.wrapping_add(c);
+        d0 = d0.wrapping_add(d);
+    }
+
+    let mut out = [0u8; 16];
+    out[0..4].copy_from_slice(&a0.to_le_bytes());
+    out[4..8].copy_from_slice(&b0.to_le_bytes());
+    out[8..12].copy_from_slice(&c0.to_le_bytes());
+    out[12..16].copy_from_slice(&d0.to_le_bytes());
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let p = std::env::temp_dir().join(format!("ihateads_ca_{}_{}", tag, nanos));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    #[test]
+    fn test_md5_rfc1321() {
+        let hex = |bytes: [u8; 16]| -> String {
+            bytes.iter().map(|b| format!("{:02x}", b)).collect()
+        };
+        assert_eq!(hex(md5_digest(b"")), "d41d8cd98f00b204e9800998ecf8427e");
+        assert_eq!(hex(md5_digest(b"abc")), "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(
+            hex(md5_digest(b"message digest")),
+            "f96b697d7cb7938d525a2f31aaf161d0"
+        );
+    }
+
+    #[test]
+    fn test_ca_generation_persistence_and_android_hash() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let dir = temp_dir("persist");
+
+        let ca1 = CaAuthority::load_or_generate_in(&dir).expect("generate CA");
+        assert!(dir.join("ca.pem").exists());
+        assert!(dir.join("ca.key").exists());
+        assert_eq!(ca1.subject_hash_old().len(), 8);
+        assert!(ca1.cacert_path().exists());
+        assert!(ca1
+            .cacert_path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .ends_with(".0"));
+
+        // Reloading from disk must keep exact same CA PEM and subject hash.
+        let ca2 = CaAuthority::load_or_generate_in(&dir).expect("reload CA");
+        assert_eq!(ca1.ca_pem(), ca2.ca_pem());
+        assert_eq!(ca1.subject_hash_old(), ca2.subject_hash_old());
+
+        // Leaf signing works after reload for both DNS and IP SANs.
+        let cfg_dns = ca2
+            .server_config_for_host("example.com")
+            .expect("sign DNS leaf");
+        let cfg_dns_cached = ca2
+            .server_config_for_host("EXAMPLE.COM.")
+            .expect("cached DNS leaf");
+        assert!(Arc::ptr_eq(&cfg_dns, &cfg_dns_cached));
+
+        let _cfg_ip = ca2
+            .server_config_for_host("1.1.1.1")
+            .expect("sign IP leaf");
+        assert_eq!(ca2.cache_len(), 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_lru_cert_cache_eviction() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let dir = temp_dir("lru");
+        let ca = CaAuthority::load_or_generate_in(&dir).expect("generate CA");
+
+        // Directly test LruCertCache with small capacity = 2
+        let mut lru = LruCertCache::new(2);
+        let c1 = ca.server_config_for_host("a.example").unwrap();
+        let c2 = ca.server_config_for_host("b.example").unwrap();
+        let c3 = ca.server_config_for_host("c.example").unwrap();
+
+        lru.insert("a.example".into(), c1.clone());
+        lru.insert("b.example".into(), c2.clone());
+        assert_eq!(lru.len(), 2);
+
+        // Touch a.example so b.example becomes LRU
+        assert!(Arc::ptr_eq(&lru.get("a.example").unwrap(), &c1));
+
+        // Insert c.example -> b.example should be evicted
+        lru.insert("c.example".into(), c3.clone());
+        assert_eq!(lru.len(), 2);
+        assert!(lru.get("b.example").is_none());
+        assert!(lru.get("a.example").is_some());
+        assert!(lru.get("c.example").is_some());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_reloaded_ca_leaf_verifies_against_original_ca_pem() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let dir = temp_dir("verify_tls");
+
+        // 1. Generate CA and persist ca.pem + ca.key
+        let ca1 = CaAuthority::load_or_generate_in(&dir).expect("generate CA");
+        let original_ca_der = ca1.ca_der().clone();
+
+        // 2. Reload CA from disk (simulating daemon restart) and sign leaf for net11.cc
+        let ca2 = CaAuthority::load_or_generate_in(&dir).expect("reload CA");
+        let server_cfg = ca2
+            .server_config_for_host("net11.cc")
+            .expect("sign leaf for net11.cc");
+
+        // 3. Build rustls ClientConfig trusting ONLY the original persisted ca.pem
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(original_ca_der).expect("add root CA");
+        let client_cfg = Arc::new(
+            rustls::ClientConfig::builder()
+                .with_root_certificates(roots)
+                .with_no_client_auth(),
+        );
+
+        // 4. Perform full in-memory TLS handshake and verify leaf cert chain succeeds
+        let server_name = rustls::pki_types::ServerName::try_from("net11.cc").unwrap();
+        let mut client = rustls::ClientConnection::new(client_cfg, server_name).unwrap();
+        let mut server = rustls::ServerConnection::new(server_cfg).unwrap();
+
+        let mut buf = Vec::new();
+        for _ in 0..16 {
+            if !client.is_handshaking() && !server.is_handshaking() {
+                break;
+            }
+            buf.clear();
+            client.write_tls(&mut buf).unwrap();
+            if !buf.is_empty() {
+                let mut rd = std::io::Cursor::new(&buf);
+                server.read_tls(&mut rd).unwrap();
+                server.process_new_packets().unwrap();
+            }
+            buf.clear();
+            server.write_tls(&mut buf).unwrap();
+            if !buf.is_empty() {
+                let mut rd = std::io::Cursor::new(&buf);
+                client.read_tls(&mut rd).unwrap();
+                client.process_new_packets().unwrap();
+            }
+        }
+        assert!(!client.is_handshaking(), "client handshake did not complete");
+        assert!(!server.is_handshaking(), "server handshake did not complete");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

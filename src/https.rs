@@ -1,0 +1,1339 @@
+use crate::ca::CaAuthority;
+use crate::config::SharedConfig;
+use crate::filter::FilterEngine;
+use crate::stats::Stats;
+use rustls::pki_types::ServerName;
+use rustls::ClientConfig;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::os::fd::AsRawFd;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio_rustls::{TlsAcceptor, TlsConnector};
+
+const SO_ORIGINAL_DST: libc::c_int = 80;
+const IP6T_SO_ORIGINAL_DST: libc::c_int = 80;
+const MAX_HEADER_BYTES: usize = 64 * 1024;
+const MAX_COSMETIC_HTML_BYTES: usize = 2 * 1024 * 1024; // 2 MiB cap for HTML CSS injection
+const IO_TIMEOUT: Duration = Duration::from_secs(30);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Runs the transparent HTTP/HTTPS MITM proxy on `127.0.0.1:<http_port>` (and `[::1]:<http_port>` best-effort).
+pub async fn run_https_proxy(
+    config: SharedConfig,
+    filter: Arc<FilterEngine>,
+    stats: Arc<Stats>,
+    ca: Arc<CaAuthority>,
+) -> std::io::Result<()> {
+    let http_port = config.read().await.http_port;
+    let client_tls = Arc::new(build_upstream_tls_config());
+
+    let v4_addr = format!("127.0.0.1:{}", http_port);
+    let v4_listener = TcpListener::bind(&v4_addr).await?;
+    eprintln!("[https] transparent proxy listening on {}", v4_addr);
+
+    // Best-effort IPv6 loopback listener (does not fail if IPv6 is disabled on device).
+    let v6_addr = format!("[::1]:{}", http_port);
+    if let Ok(v6_listener) = TcpListener::bind(&v6_addr).await {
+        eprintln!("[https] transparent proxy listening on {}", v6_addr);
+        let cfg = config.clone();
+        let flt = filter.clone();
+        let st = stats.clone();
+        let ca_ref = ca.clone();
+        let tls_ref = client_tls.clone();
+        tokio::spawn(async move {
+            accept_loop(v6_listener, cfg, flt, st, ca_ref, tls_ref).await;
+        });
+    }
+
+    accept_loop(v4_listener, config, filter, stats, ca, client_tls).await;
+    Ok(())
+}
+
+async fn accept_loop(
+    listener: TcpListener,
+    config: SharedConfig,
+    filter: Arc<FilterEngine>,
+    stats: Arc<Stats>,
+    ca: Arc<CaAuthority>,
+    client_tls: Arc<ClientConfig>,
+) {
+    loop {
+        let (stream, _peer) = match listener.accept().await {
+            Ok(pair) => pair,
+            Err(e) => {
+                eprintln!("[https] accept error: {}", e);
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
+            }
+        };
+        let _ = stream.set_nodelay(true);
+        let cfg = config.clone();
+        let flt = filter.clone();
+        let st = stats.clone();
+        let ca_ref = ca.clone();
+        let tls_ref = client_tls.clone();
+        tokio::spawn(async move {
+            let _ = handle_client(stream, cfg, flt, st, ca_ref, tls_ref).await;
+        });
+    }
+}
+
+fn build_upstream_tls_config() -> ClientConfig {
+    let mut root_store = rustls::RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let mut cfg = ClientConfig::builder()
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+    // Request HTTP/1.1 upstream so our HTTP/1.1 inspector and CSS injector work cleanly.
+    cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+    cfg
+}
+
+/// Recovers original destination IP:port redirected by iptables `REDIRECT` via `SO_ORIGINAL_DST`.
+pub fn get_original_dst(stream: &TcpStream) -> Option<SocketAddr> {
+    let fd = stream.as_raw_fd();
+
+    // Try IPv4 SO_ORIGINAL_DST first
+    unsafe {
+        let mut addr4: libc::sockaddr_in = std::mem::zeroed();
+        let mut len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+        let ret = libc::getsockopt(
+            fd,
+            libc::SOL_IP,
+            SO_ORIGINAL_DST,
+            &mut addr4 as *mut _ as *mut libc::c_void,
+            &mut len,
+        );
+        if ret == 0 && addr4.sin_family as libc::c_int == libc::AF_INET {
+            let ip = Ipv4Addr::from(u32::from_be(addr4.sin_addr.s_addr));
+            let port = u16::from_be(addr4.sin_port);
+            if port != 0 {
+                return Some(SocketAddr::new(IpAddr::V4(ip), port));
+            }
+        }
+    }
+
+    // Fallback to IPv6 IP6T_SO_ORIGINAL_DST
+    unsafe {
+        let mut addr6: libc::sockaddr_in6 = std::mem::zeroed();
+        let mut len = std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t;
+        let ret = libc::getsockopt(
+            fd,
+            libc::SOL_IPV6,
+            IP6T_SO_ORIGINAL_DST,
+            &mut addr6 as *mut _ as *mut libc::c_void,
+            &mut len,
+        );
+        if ret == 0 && addr6.sin6_family as libc::c_int == libc::AF_INET6 {
+            let ip6 = Ipv6Addr::from(addr6.sin6_addr.s6_addr);
+            let port = u16::from_be(addr6.sin6_port);
+            if port != 0 {
+                if let Some(v4) = ip6.to_ipv4_mapped() {
+                    return Some(SocketAddr::new(IpAddr::V4(v4), port));
+                }
+                return Some(SocketAddr::new(IpAddr::V6(ip6), port));
+            }
+        }
+    }
+
+    None
+}
+
+async fn handle_client(
+    client: TcpStream,
+    config: SharedConfig,
+    filter: Arc<FilterEngine>,
+    stats: Arc<Stats>,
+    ca: Arc<CaAuthority>,
+    client_tls: Arc<ClientConfig>,
+) -> std::io::Result<()> {
+    let orig_dst = get_original_dst(&client);
+    let (enabled, mitm_enabled, http_port, api_port) = {
+        let cfg = config.read().await;
+        (cfg.enabled, cfg.https_mitm_enabled, cfg.http_port, cfg.api_port)
+    };
+
+    // Guard against redirect loops back into our own ports.
+    if let Some(dst) = orig_dst {
+        if dst.ip().is_loopback() && (dst.port() == http_port || dst.port() == api_port) {
+            return Ok(());
+        }
+    }
+
+    // Peek initial bytes to distinguish TLS ClientHello vs plain HTTP vs raw TCP.
+    let mut peek_buf = [0u8; 2048];
+    let n = match tokio::time::timeout(Duration::from_secs(5), client.peek(&mut peek_buf)).await {
+        Ok(Ok(0)) => return Ok(()),
+        Ok(Ok(n)) => n,
+        _ => return Ok(()),
+    };
+    let head = &peek_buf[..n];
+
+    if is_tls_client_hello(head) {
+        let sni = parse_tls_sni(head);
+        if !enabled || !mitm_enabled {
+            return passthrough_tcp(client, orig_dst, sni.as_deref(), 443).await;
+        }
+        handle_https_mitm(client, orig_dst, sni, config, filter, stats, ca, client_tls).await
+    } else if is_http_request(head) && enabled {
+        handle_plain_http(client, orig_dst, config, filter, stats).await
+    } else {
+        passthrough_tcp(client, orig_dst, None, 80).await
+    }
+}
+
+async fn passthrough_tcp(
+    mut client: TcpStream,
+    orig_dst: Option<SocketAddr>,
+    fallback_host: Option<&str>,
+    default_port: u16,
+) -> std::io::Result<()> {
+    let mut upstream = connect_upstream_tcp(orig_dst, fallback_host, default_port).await?;
+    let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+    Ok(())
+}
+
+async fn connect_upstream_tcp(
+    orig_dst: Option<SocketAddr>,
+    fallback_host: Option<&str>,
+    default_port: u16,
+) -> std::io::Result<TcpStream> {
+    let stream = if let Some(dst) = orig_dst {
+        tokio::time::timeout(HANDSHAKE_TIMEOUT, TcpStream::connect(dst))
+            .await
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout"))??
+    } else if let Some(host) = fallback_host {
+        let addr = format!("{}:{}", host, default_port);
+        tokio::time::timeout(HANDSHAKE_TIMEOUT, TcpStream::connect(&addr))
+            .await
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout"))??
+    } else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AddrNotAvailable,
+            "no original destination or host",
+        ));
+    };
+    let _ = stream.set_nodelay(true);
+    Ok(stream)
+}
+
+async fn handle_https_mitm(
+    client: TcpStream,
+    orig_dst: Option<SocketAddr>,
+    sni: Option<String>,
+    config: SharedConfig,
+    filter: Arc<FilterEngine>,
+    stats: Arc<Stats>,
+    ca: Arc<CaAuthority>,
+    client_tls: Arc<ClientConfig>,
+) -> std::io::Result<()> {
+    let target_host = match sni {
+        Some(ref s) if !s.is_empty() => s.clone(),
+        _ => match orig_dst {
+            Some(dst) => dst.ip().to_string(),
+            None => return Ok(()),
+        },
+    };
+
+    let server_cfg = match ca.server_config_for_host(&target_host) {
+        Ok(c) => c,
+        Err(_) => {
+            // Cannot sign cert for this host; fall back to raw TCP passthrough.
+            return passthrough_tcp(client, orig_dst, Some(&target_host), 443).await;
+        }
+    };
+
+    // Terminate client TLS. If client rejects cert (certificate pinning), fail gracefully.
+    let acceptor = TlsAcceptor::from(server_cfg);
+    let client_tls_stream = match tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(client)).await {
+        Ok(Ok(s)) => s,
+        _ => return Ok(()),
+    };
+
+    // Connect upstream TLS.
+    let upstream_tcp = connect_upstream_tcp(orig_dst, Some(&target_host), 443).await?;
+    let server_name = match ServerName::try_from(target_host.clone()) {
+        Ok(sn) => sn,
+        Err(_) => return Ok(()),
+    };
+    let connector = TlsConnector::from(client_tls);
+    let upstream_tls_stream = match tokio::time::timeout(
+        HANDSHAKE_TIMEOUT,
+        connector.connect(server_name, upstream_tcp),
+    )
+    .await
+    {
+        Ok(Ok(s)) => s,
+        _ => return Ok(()),
+    };
+
+    let mut cbuf = ConnBuf::new(client_tls_stream);
+    let mut ubuf = ConnBuf::new(upstream_tls_stream);
+
+    // Inspect first decrypted bytes; if non-HTTP (e.g., H2 or custom binary protocol), passthrough cleanly.
+    if cbuf.fill_more().await? == 0 {
+        return Ok(());
+    }
+    if !is_http_request(&cbuf.buf) {
+        ubuf.inner.write_all(&cbuf.buf).await?;
+        cbuf.buf.clear();
+        let _ = tokio::io::copy_bidirectional(&mut cbuf.inner, &mut ubuf.inner).await;
+        return Ok(());
+    }
+
+    proxy_http1(&mut cbuf, &mut ubuf, "https", Some(&target_host), &config, &filter, &stats).await
+}
+
+async fn handle_plain_http(
+    client: TcpStream,
+    orig_dst: Option<SocketAddr>,
+    config: SharedConfig,
+    filter: Arc<FilterEngine>,
+    stats: Arc<Stats>,
+) -> std::io::Result<()> {
+    let mut cbuf = ConnBuf::new(client);
+    if cbuf.fill_more().await? == 0 {
+        return Ok(());
+    }
+    let fallback_host = extract_host_from_raw_http(&cbuf.buf);
+    let upstream = connect_upstream_tcp(orig_dst, fallback_host.as_deref(), 80).await?;
+    let mut ubuf = ConnBuf::new(upstream);
+
+    proxy_http1(
+        &mut cbuf,
+        &mut ubuf,
+        "http",
+        fallback_host.as_deref(),
+        &config,
+        &filter,
+        &stats,
+    )
+    .await
+}
+
+/// Lightweight buffered async stream wrapper so header parsing never loses trailing body bytes.
+struct ConnBuf<S> {
+    inner: S,
+    buf: Vec<u8>,
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
+    fn new(inner: S) -> Self {
+        Self {
+            inner,
+            buf: Vec::with_capacity(8192),
+        }
+    }
+
+    async fn fill_more(&mut self) -> std::io::Result<usize> {
+        let mut tmp = [0u8; 4096];
+        let n = tokio::time::timeout(IO_TIMEOUT, self.inner.read(&mut tmp))
+            .await
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "read timeout"))??;
+        if n > 0 {
+            self.buf.extend_from_slice(&tmp[..n]);
+        }
+        Ok(n)
+    }
+
+    /// Reads until `\r\n\r\n`, returning the header block (without `\r\n\r\n`).
+    /// Returns `Ok(None)` on clean EOF before any bytes.
+    async fn read_headers(&mut self) -> std::io::Result<Option<Vec<u8>>> {
+        loop {
+            if let Some(pos) = find_crlf2(&self.buf) {
+                let headers = self.buf[..pos].to_vec();
+                self.buf.drain(..pos + 4);
+                return Ok(Some(headers));
+            }
+            if self.buf.len() > MAX_HEADER_BYTES {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "HTTP headers too large",
+                ));
+            }
+            let n = self.fill_more().await?;
+            if n == 0 {
+                if self.buf.is_empty() {
+                    return Ok(None);
+                }
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "EOF before end of HTTP headers",
+                ));
+            }
+        }
+    }
+
+    /// Reads one CRLF-terminated line (including `\r\n`).
+    async fn read_line(&mut self) -> std::io::Result<Vec<u8>> {
+        loop {
+            if let Some(pos) = find_crlf(&self.buf) {
+                let line = self.buf[..pos + 2].to_vec();
+                self.buf.drain(..pos + 2);
+                return Ok(line);
+            }
+            if self.buf.len() > MAX_HEADER_BYTES {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "line too long",
+                ));
+            }
+            if self.fill_more().await? == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "unexpected EOF reading line",
+                ));
+            }
+        }
+    }
+
+    /// Reads exactly `len` bytes into a Vec.
+    async fn read_exact_vec(&mut self, len: usize) -> std::io::Result<Vec<u8>> {
+        let mut out = Vec::with_capacity(len.min(65536));
+        while out.len() < len {
+            let need = len - out.len();
+            if !self.buf.is_empty() {
+                let take = need.min(self.buf.len());
+                out.extend_from_slice(&self.buf[..take]);
+                self.buf.drain(..take);
+            } else if self.fill_more().await? == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "unexpected EOF reading body",
+                ));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Streams exactly `len` bytes to `dst`.
+    async fn copy_exact_to<W: AsyncWrite + Unpin>(
+        &mut self,
+        mut len: usize,
+        dst: &mut W,
+    ) -> std::io::Result<()> {
+        while len > 0 {
+            if !self.buf.is_empty() {
+                let take = len.min(self.buf.len());
+                dst.write_all(&self.buf[..take]).await?;
+                self.buf.drain(..take);
+                len -= take;
+            } else if self.fill_more().await? == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "unexpected EOF copying fixed body",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Streams a chunked transfer-encoded body verbatim to `dst`.
+    async fn copy_chunked_to<W: AsyncWrite + Unpin>(&mut self, dst: &mut W) -> std::io::Result<()> {
+        loop {
+            let size_line = self.read_line().await?;
+            dst.write_all(&size_line).await?;
+            let size_str = String::from_utf8_lossy(&size_line);
+            let hex = size_str.split(';').next().unwrap_or("").trim();
+            let chunk_size = usize::from_str_radix(hex, 16).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid chunk size")
+            })?;
+
+            if chunk_size == 0 {
+                // Forward optional trailer headers until empty line `\r\n`
+                loop {
+                    let trailer = self.read_line().await?;
+                    dst.write_all(&trailer).await?;
+                    if trailer == b"\r\n" {
+                        break;
+                    }
+                }
+                return Ok(());
+            }
+
+            // Copy chunk payload + trailing `\r\n`
+            self.copy_exact_to(chunk_size + 2, dst).await?;
+        }
+    }
+
+    /// Reads and decodes a chunked body into memory up to `max_bytes`.
+    /// Returns `Ok(Some(bytes))` if within limit, or `Ok(None)` if it exceeded `max_bytes`
+    /// (not used when streaming; callers only call this when buffering HTML for cosmetic injection).
+    async fn read_chunked_bounded(&mut self, max_bytes: usize) -> std::io::Result<Option<Vec<u8>>> {
+        let mut out = Vec::new();
+        loop {
+            let size_line = self.read_line().await?;
+            let size_str = String::from_utf8_lossy(&size_line);
+            let hex = size_str.split(';').next().unwrap_or("").trim();
+            let chunk_size = usize::from_str_radix(hex, 16).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid chunk size")
+            })?;
+
+            if chunk_size == 0 {
+                loop {
+                    let trailer = self.read_line().await?;
+                    if trailer == b"\r\n" {
+                        break;
+                    }
+                }
+                return Ok(Some(out));
+            }
+
+            if out.len().saturating_add(chunk_size) > max_bytes {
+                return Ok(None);
+            }
+            let payload = self.read_exact_vec(chunk_size).await?;
+            let _crlf = self.read_exact_vec(2).await?;
+            out.extend_from_slice(&payload);
+        }
+    }
+}
+
+struct ParsedHeaders {
+    first_line: String,
+    headers: Vec<(String, String)>,
+}
+
+impl ParsedHeaders {
+    fn parse(raw: &[u8]) -> Option<Self> {
+        let text = String::from_utf8_lossy(raw);
+        let mut lines = text.split("\r\n");
+        let first_line = lines.next()?.to_string();
+        if first_line.is_empty() {
+            return None;
+        }
+        let mut headers = Vec::new();
+        for line in lines {
+            if let Some((k, v)) = line.split_once(':') {
+                headers.push((k.trim().to_string(), v.trim().to_string()));
+            }
+        }
+        Some(Self {
+            first_line,
+            headers,
+        })
+    }
+
+    fn get(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+
+    fn is_chunked(&self) -> bool {
+        self.get("transfer-encoding")
+            .map(|v| v.to_ascii_lowercase().contains("chunked"))
+            .unwrap_or(false)
+    }
+
+    fn content_length(&self) -> Option<usize> {
+        self.get("content-length").and_then(|v| v.parse().ok())
+    }
+
+    fn wants_close(&self) -> bool {
+        self.get("connection")
+            .map(|v| v.to_ascii_lowercase().contains("close"))
+            .unwrap_or(false)
+    }
+
+    fn serialize(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(512);
+        out.extend_from_slice(self.first_line.as_bytes());
+        out.extend_from_slice(b"\r\n");
+        for (k, v) in &self.headers {
+            out.extend_from_slice(k.as_bytes());
+            out.extend_from_slice(b": ");
+            out.extend_from_slice(v.as_bytes());
+            out.extend_from_slice(b"\r\n");
+        }
+        out.extend_from_slice(b"\r\n");
+        out
+    }
+}
+
+async fn proxy_http1<C, U>(
+    client: &mut ConnBuf<C>,
+    upstream: &mut ConnBuf<U>,
+    scheme: &str,
+    default_host: Option<&str>,
+    config: &SharedConfig,
+    filter: &Arc<FilterEngine>,
+    stats: &Arc<Stats>,
+) -> std::io::Result<()>
+where
+    C: AsyncRead + AsyncWrite + Unpin,
+    U: AsyncRead + AsyncWrite + Unpin,
+{
+    loop {
+        let Some(raw_req_hdrs) = client.read_headers().await? else {
+            return Ok(());
+        };
+        let started = Instant::now();
+
+        let Some(mut req) = ParsedHeaders::parse(&raw_req_hdrs) else {
+            return Ok(());
+        };
+
+        let mut req_parts = req.first_line.split_whitespace();
+        let method = req_parts.next().unwrap_or("GET").to_string();
+        let target = req_parts.next().unwrap_or("/").to_string();
+
+        let host_hdr = req.get("host").map(|s| s.to_string());
+        let domain = host_hdr
+            .as_deref()
+            .or(default_host)
+            .unwrap_or("")
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+
+        let full_url = if target.starts_with("http://") || target.starts_with("https://") {
+            target.clone()
+        } else {
+            format!("{}://{}{}", scheme, domain, target)
+        };
+
+        let (enabled, anti_adblock_enabled) = {
+            let cfg = config.read().await;
+            (cfg.enabled, cfg.anti_adblock_enabled)
+        };
+        if enabled && !domain.is_empty() {
+            let decision = filter.check_url(&domain, &full_url);
+            if decision.blocked {
+                let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
+                stats.record_https(&domain, Some(&full_url), true, decision.reason, latency_ms);
+                let accept = req.get("accept");
+                let resp = build_blocked_response(&target, accept, anti_adblock_enabled);
+                client.inner.write_all(&resp).await?;
+                client.inner.flush().await?;
+                return Ok(());
+            }
+        }
+
+        let is_get = method.eq_ignore_ascii_case("GET");
+        let is_range = req.get("range").is_some();
+        let is_media = is_streaming_media_path(&target);
+        let cosmetic_css = if enabled && !domain.is_empty() && is_get && !is_range && !is_media {
+            filter.cosmetic_css(&domain)
+        } else {
+            None
+        };
+        let wants_html = req
+            .get("accept")
+            .map(|a| a.to_ascii_lowercase().contains("text/html"))
+            .unwrap_or(false);
+        let should_inject_html = enabled
+            && is_get
+            && !is_range
+            && !is_media
+            && (cosmetic_css.is_some() || (anti_adblock_enabled && wants_html));
+
+        // Request uncompressed HTML when we have cosmetic rules or anti-adblock bypass for an HTML navigation.
+        if should_inject_html {
+            let mut replaced = false;
+            for (k, v) in &mut req.headers {
+                if k.eq_ignore_ascii_case("accept-encoding") {
+                    *v = "identity".to_string();
+                    replaced = true;
+                }
+            }
+            if !replaced {
+                req.headers
+                    .push(("Accept-Encoding".to_string(), "identity".to_string()));
+            }
+        }
+
+        let req_close = req.wants_close();
+        let req_chunked = req.is_chunked();
+        let req_content_len = req.content_length().unwrap_or(0);
+
+        // Forward request headers + body to upstream
+        upstream.inner.write_all(&req.serialize()).await?;
+        if req_chunked {
+            client.copy_chunked_to(&mut upstream.inner).await?;
+        } else if req_content_len > 0 {
+            client.copy_exact_to(req_content_len, &mut upstream.inner).await?;
+        }
+        upstream.inner.flush().await?;
+
+        // Read upstream response headers (loop past interim 1xx except 101)
+        let resp = loop {
+            let Some(raw_resp_hdrs) = upstream.read_headers().await? else {
+                return Ok(());
+            };
+            let Some(parsed) = ParsedHeaders::parse(&raw_resp_hdrs) else {
+                return Ok(());
+            };
+            let status: u16 = parsed
+                .first_line
+                .split_whitespace()
+                .nth(1)
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            if (100..200).contains(&status) && status != 101 {
+                client.inner.write_all(&parsed.serialize()).await?;
+                client.inner.flush().await?;
+                continue;
+            }
+            break (status, parsed);
+        };
+
+        let (status, mut resp_hdrs) = resp;
+        let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
+        if !domain.is_empty() {
+            stats.record_https(&domain, Some(&full_url), false, None, latency_ms);
+        }
+
+        // Handle WebSocket / 101 Switching Protocols upgrade
+        if status == 101 {
+            client.inner.write_all(&resp_hdrs.serialize()).await?;
+            if !upstream.buf.is_empty() {
+                client.inner.write_all(&upstream.buf).await?;
+                upstream.buf.clear();
+            }
+            if !client.buf.is_empty() {
+                upstream.inner.write_all(&client.buf).await?;
+                client.buf.clear();
+            }
+            let _ = tokio::io::copy_bidirectional(&mut client.inner, &mut upstream.inner).await;
+            return Ok(());
+        }
+
+        let resp_close = resp_hdrs.wants_close();
+        let resp_chunked = resp_hdrs.is_chunked();
+        let resp_content_len = resp_hdrs.content_length();
+        let no_body = method.eq_ignore_ascii_case("HEAD")
+            || status == 204
+            || status == 304
+            || (100..200).contains(&status);
+
+        let is_html = resp_hdrs
+            .get("content-type")
+            .map(|ct| ct.to_ascii_lowercase().contains("text/html"))
+            .unwrap_or(false);
+        let is_uncompressed = resp_hdrs
+            .get("content-encoding")
+            .map(|ce| {
+                let l = ce.trim().to_ascii_lowercase();
+                l.is_empty() || l == "identity"
+            })
+            .unwrap_or(true);
+
+        let can_inject = !no_body
+            && is_get
+            && !is_range
+            && !is_media
+            && status == 200
+            && (cosmetic_css.is_some() || (enabled && anti_adblock_enabled))
+            && is_html
+            && is_uncompressed
+            && (resp_chunked
+                || resp_content_len
+                    .map(|l| l <= MAX_COSMETIC_HTML_BYTES)
+                    .unwrap_or(false));
+
+        if can_inject {
+            let body_opt = if resp_chunked {
+                upstream.read_chunked_bounded(MAX_COSMETIC_HTML_BYTES).await?
+            } else if let Some(len) = resp_content_len {
+                Some(upstream.read_exact_vec(len).await?)
+            } else {
+                None
+            };
+
+            if let Some(body) = body_opt {
+                let injected =
+                    inject_html_payload(&body, cosmetic_css.as_deref(), enabled && anti_adblock_enabled);
+                resp_hdrs.headers.retain(|(k, _)| {
+                    !k.eq_ignore_ascii_case("content-length")
+                        && !k.eq_ignore_ascii_case("transfer-encoding")
+                });
+                resp_hdrs
+                    .headers
+                    .push(("Content-Length".to_string(), injected.len().to_string()));
+                client.inner.write_all(&resp_hdrs.serialize()).await?;
+                client.inner.write_all(&injected).await?;
+                client.inner.flush().await?;
+                if req_close || resp_close {
+                    return Ok(());
+                }
+                continue;
+            }
+            // If chunked body exceeded MAX_COSMETIC_HTML_BYTES, abort cleanly rather than corrupting stream.
+            return Ok(());
+        }
+
+        // Standard streaming passthrough
+        client.inner.write_all(&resp_hdrs.serialize()).await?;
+        if no_body {
+            client.inner.flush().await?;
+        } else if resp_chunked {
+            upstream.copy_chunked_to(&mut client.inner).await?;
+            client.inner.flush().await?;
+        } else if let Some(len) = resp_content_len {
+            upstream.copy_exact_to(len, &mut client.inner).await?;
+            client.inner.flush().await?;
+        } else {
+            // Close-delimited body: copy until upstream EOF
+            if !upstream.buf.is_empty() {
+                client.inner.write_all(&upstream.buf).await?;
+                upstream.buf.clear();
+            }
+            let _ = tokio::io::copy(&mut upstream.inner, &mut client.inner).await;
+            client.inner.flush().await?;
+            return Ok(());
+        }
+
+        if req_close || resp_close {
+            return Ok(());
+        }
+    }
+}
+
+/// Returns true if `buf` begins with a TLS ClientHello record (`0x16 0x03 <minor> <len> 0x01`).
+pub fn is_tls_client_hello(buf: &[u8]) -> bool {
+    buf.len() >= 6 && buf[0] == 0x16 && buf[1] == 0x03 && buf[5] == 0x01
+}
+
+/// Returns true if `buf` starts with a standard HTTP/1.x request method.
+pub fn is_http_request(buf: &[u8]) -> bool {
+    const METHODS: &[&[u8]] = &[
+        b"GET ",
+        b"POST ",
+        b"HEAD ",
+        b"PUT ",
+        b"DELETE ",
+        b"OPTIONS ",
+        b"PATCH ",
+        b"CONNECT ",
+        b"TRACE ",
+    ];
+    METHODS.iter().any(|m| buf.starts_with(m))
+}
+
+/// Extracts the SNI (Server Name Indication) hostname from a raw TLS ClientHello record.
+pub fn parse_tls_sni(buf: &[u8]) -> Option<String> {
+    if !is_tls_client_hello(buf) {
+        return None;
+    }
+    let record_len = u16::from_be_bytes([buf[3], buf[4]]) as usize;
+    let record_end = (5 + record_len).min(buf.len());
+    let hs = &buf[5..record_end];
+    if hs.len() < 4 || hs[0] != 0x01 {
+        return None;
+    }
+    let hs_len = ((hs[1] as usize) << 16) | ((hs[2] as usize) << 8) | (hs[3] as usize);
+    let body_end = (4 + hs_len).min(hs.len());
+    let mut i = 4usize;
+
+    // ClientVersion (2) + Random (32)
+    if i + 34 > body_end {
+        return None;
+    }
+    i += 34;
+
+    // SessionID
+    if i >= body_end {
+        return None;
+    }
+    let session_id_len = hs[i] as usize;
+    i += 1 + session_id_len;
+
+    // CipherSuites
+    if i + 2 > body_end {
+        return None;
+    }
+    let cipher_suites_len = u16::from_be_bytes([hs[i], hs[i + 1]]) as usize;
+    i += 2 + cipher_suites_len;
+
+    // CompressionMethods
+    if i >= body_end {
+        return None;
+    }
+    let comp_len = hs[i] as usize;
+    i += 1 + comp_len;
+
+    // Extensions
+    if i + 2 > body_end {
+        return None;
+    }
+    let ext_total_len = u16::from_be_bytes([hs[i], hs[i + 1]]) as usize;
+    i += 2;
+    let ext_end = (i + ext_total_len).min(body_end);
+
+    while i + 4 <= ext_end {
+        let ext_type = u16::from_be_bytes([hs[i], hs[i + 1]]);
+        let ext_len = u16::from_be_bytes([hs[i + 2], hs[i + 3]]) as usize;
+        i += 4;
+        if i + ext_len > ext_end {
+            break;
+        }
+        if ext_type == 0x0000 {
+            // server_name extension
+            let sni_data = &hs[i..i + ext_len];
+            if sni_data.len() < 2 {
+                return None;
+            }
+            let list_len = u16::from_be_bytes([sni_data[0], sni_data[1]]) as usize;
+            let mut j = 2usize;
+            let list_end = (2 + list_len).min(sni_data.len());
+            while j + 3 <= list_end {
+                let name_type = sni_data[j];
+                let name_len = u16::from_be_bytes([sni_data[j + 1], sni_data[j + 2]]) as usize;
+                j += 3;
+                if j + name_len > list_end {
+                    break;
+                }
+                if name_type == 0x00 {
+                    let host = std::str::from_utf8(&sni_data[j..j + name_len]).ok()?;
+                    return Some(host.to_ascii_lowercase());
+                }
+                j += name_len;
+            }
+        }
+        i += ext_len;
+    }
+    None
+}
+
+const TRANSPARENT_GIF_1X1: &[u8] = &[
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0xFF, 0xFF, 0xFF, 0x21, 0xF9, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00, 0x3B,
+];
+
+const JS_BAIT_STUB: &[u8] = b"/* ihateads */ window.canRunAds=true;window.isAdBlockActive=false;";
+const CSS_BAIT_STUB: &[u8] = b"/* ihateads */";
+
+const ANTI_ADBLOCK_SCRIPTLET: &str = r#"<script data-ihateads="anti-adblock">(function(){try{window.canRunAds=true;window.isAdBlockActive=false;window.adBlockDetected=false;window.adblock=false;window.adsbygoogle=window.adsbygoogle||[];window.googlefc=window.googlefc||{callbackQueue:[]};window.admiral=window.admiral||function(){};var b={on:function(){return this},onDetected:function(){return this},onNotDetected:function(f){try{if(f)f()}catch(e){}return this},check:function(){return false}};window.blockAdBlock=b;window.fuckAdBlock=b;window.sniffAdBlock=b;var mediaRe=/\.(m3u8|ts|mp4|m4s|webm|vtt|srt|woff2?)(\?|$)/i;var baitRe=/(cloudfront\.net|whos\.amung\.us|monetag|adsterra|propellerads|hilltopads|exoclick|clickadu|popcash|adcash|googlesyndication|doubleclick|adservice|histats|popads|adsbygoogle|pagead|prebid|\/ads?\.js(\?|$)|ad_?block|detect)/i;function isBait(u){var s=String(u||'');return s.length>0&&!mediaRe.test(s)&&baitRe.test(s);}function isCrossOrigin(u){try{var loc=typeof location!=='undefined'?location:null;var base=loc&&loc.href?loc.href:'https://localhost/';var parsed=new URL(u,base);return!!(loc&&loc.hostname&&parsed.hostname&&parsed.hostname!==loc.hostname);}catch(e){return false;}}if(typeof window.fetch==='function'){var _f=window.fetch.bind(window);window.fetch=function(inp,init){var u='';try{u=typeof inp==='string'?inp:(inp&&inp.url?inp.url:String(inp||''));if(isBait(u)){return Promise.resolve(new Response('/* ihateads */',{status:200,statusText:'OK',headers:{'Content-Type':'application/javascript'}}));}}catch(e){}var noCors=!!((init&&init.mode==='no-cors')||(inp&&typeof inp==='object'&&inp.mode==='no-cors'));var p=_f(inp,init);if(noCors&&isCrossOrigin(u)){return p.catch(function(){return new Response('',{status:200,statusText:'OK'});});}return p;};}if(typeof navigator==='object'&&navigator&&typeof navigator.sendBeacon==='function'){var _sb=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=function(u,d){try{if(isBait(u))return true;}catch(e){}return _sb(u,d);};}if(typeof XMLHttpRequest==='function'){var _xo=XMLHttpRequest.prototype.open,_xs=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.open=function(m,u){try{this._ihaBait=isBait(u);}catch(e){}return _xo.apply(this,arguments);};XMLHttpRequest.prototype.send=function(){if(this._ihaBait){var x=this;try{['readyState','status','statusText','responseText','response'].forEach(function(k,i){Object.defineProperty(x,k,{configurable:true,get:function(){return[4,200,'OK','/* ihateads */','/* ihateads */'][i];}});});}catch(e){}setTimeout(function(){try{if(typeof x.onreadystatechange==='function')x.onreadystatechange();if(typeof x.onload==='function')x.onload(new Event('load'));if(typeof x.onloadend==='function')x.onloadend(new Event('loadend'));x.dispatchEvent(new Event('load'));}catch(e){}},0);return;}return _xs.apply(this,arguments);};}if(typeof HTMLImageElement==='function'){var idesc=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');if(idesc&&idesc.set){Object.defineProperty(HTMLImageElement.prototype,'src',{configurable:true,get:function(){return idesc.get?idesc.get.call(this):'';},set:function(v){if(isBait(v)){var img=this;try{Object.defineProperty(img,'naturalWidth',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'naturalHeight',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'width',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'height',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'complete',{configurable:true,get:function(){return true;}});}catch(e){}setTimeout(function(){try{if(typeof img.onload==='function')img.onload(new Event('load'));img.dispatchEvent(new Event('load'));}catch(e){}},0);return;}return idesc.set.call(this,v);}});}}function hookInsert(orig){return function(n){try{if(n&&n.tagName==='SCRIPT'&&n.src&&isBait(n.src)){n.removeAttribute('src');var r=orig.apply(this,arguments);setTimeout(function(){try{if(typeof n.onload==='function')n.onload(new Event('load'));n.dispatchEvent(new Event('load'));}catch(e){}},0);return r;}}catch(e){}return orig.apply(this,arguments);};}if(typeof Node==='function'){Node.prototype.appendChild=hookInsert(Node.prototype.appendChild);Node.prototype.insertBefore=hookInsert(Node.prototype.insertBefore);}var re=/adblock\s*detected|dns[- ]based\s*ad\s*blocker|adblock\s*\/\s*dns\s*blocking\s*detected/i,tm=0;function sweep(){tm=0;try{var els=document.querySelectorAll('div,section,aside,dialog');for(var i=0;i<els.length;i++){var el=els[i],st=getComputedStyle(el);if((st.position==='fixed'||st.position==='sticky')&&el.offsetWidth>=window.innerWidth*0.5&&el.offsetHeight>=window.innerHeight*0.3){var t=(el.innerText||'').slice(0,800);if(re.test(t)){el.remove();document.body&&(document.body.style.overflow='');document.documentElement&&(document.documentElement.style.overflow='');}}}}catch(e){}}function sched(){if(!tm)tm=setTimeout(sweep,150)}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',sched,{once:true})}else{sched()}new MutationObserver(sched).observe(document.documentElement||document,{childList:true,subtree:true});}catch(e){}})();</script>"#;
+
+const BAIT_CSS_TOKENS: &[&str] = &[
+    "adsbox",
+    "adbox",
+    "ad-box",
+    "pub_300x250",
+    "pub_728x90",
+    "textad",
+    "text-ad",
+    "ad-banner",
+    "ad_banner",
+    "afs_ads",
+    "banner_ad",
+    "sponsor",
+    "ad-slot",
+    "ad-unit",
+];
+
+fn is_streaming_media_path(target: &str) -> bool {
+    let path = target
+        .split(&['?', '#'][..])
+        .next()
+        .unwrap_or(target)
+        .to_ascii_lowercase();
+    path.ends_with(".m3u8")
+        || path.ends_with(".ts")
+        || path.ends_with(".mp4")
+        || path.ends_with(".m4s")
+        || path.ends_with(".webm")
+}
+
+/// Strips generic anti-adblock bait selectors (e.g. `.adsbox`, `.pub_300x250`, `.ad-banner`)
+/// from cosmetic CSS so sites checking `el.offsetHeight === 0` are not tripped.
+pub fn sanitize_cosmetic_css_for_anti_adblock(css: &str) -> Option<String> {
+    let (selectors_part, rule_body) = match css.find('{') {
+        Some(idx) => (&css[..idx], &css[idx..]),
+        None => return Some(css.to_string()),
+    };
+
+    let mut kept = Vec::new();
+    let mut start = 0usize;
+    let mut bracket_depth = 0usize;
+    let mut paren_depth = 0usize;
+    let bytes = selectors_part.as_bytes();
+
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'[' => bracket_depth += 1,
+            b']' => bracket_depth = bracket_depth.saturating_sub(1),
+            b'(' => paren_depth += 1,
+            b')' => paren_depth = paren_depth.saturating_sub(1),
+            b',' if bracket_depth == 0 && paren_depth == 0 => {
+                let sel = selectors_part[start..i].trim();
+                if !sel.is_empty() && !is_bait_css_selector(sel) {
+                    kept.push(sel);
+                }
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    let last = selectors_part[start..].trim();
+    if !last.is_empty() && !is_bait_css_selector(last) {
+        kept.push(last);
+    }
+
+    if kept.is_empty() {
+        None
+    } else {
+        Some(format!("{} {}", kept.join(", "), rule_body.trim_start()))
+    }
+}
+
+fn is_bait_css_selector(sel: &str) -> bool {
+    let lower = sel.to_ascii_lowercase();
+    BAIT_CSS_TOKENS.iter().any(|tok| lower.contains(tok))
+}
+
+/// Builds a blocked HTTP/1.1 response. When `anti_adblock` is true, returns harmless 200 OK
+/// JS/CSS/1x1-GIF bait stubs for matching asset requests so `<script>`/`<img>` `onerror`
+/// anti-adblock detectors do not trigger; otherwise returns `204 No Content`.
+pub fn build_blocked_response(target: &str, accept: Option<&str>, anti_adblock: bool) -> Vec<u8> {
+    if anti_adblock {
+        let path = target
+            .split(&['?', '#'][..])
+            .next()
+            .unwrap_or(target)
+            .to_ascii_lowercase();
+        let acc = accept.unwrap_or("").to_ascii_lowercase();
+
+        if path.ends_with(".js")
+            || path.ends_with(".mjs")
+            || acc.contains("javascript")
+            || acc.contains("ecmascript")
+        {
+            let mut out = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\nX-Blocked-By: IHateAds\r\n\r\n",
+                JS_BAIT_STUB.len()
+            )
+            .into_bytes();
+            out.extend_from_slice(JS_BAIT_STUB);
+            return out;
+        }
+
+        if path.ends_with(".css") || acc.contains("text/css") {
+            let mut out = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/css; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\nX-Blocked-By: IHateAds\r\n\r\n",
+                CSS_BAIT_STUB.len()
+            )
+            .into_bytes();
+            out.extend_from_slice(CSS_BAIT_STUB);
+            return out;
+        }
+
+        let is_img_ext = path.ends_with(".png")
+            || path.ends_with(".gif")
+            || path.ends_with(".jpg")
+            || path.ends_with(".jpeg")
+            || path.ends_with(".webp")
+            || path.ends_with(".ico");
+        let is_img_accept = acc.starts_with("image/") && !acc.contains("text/html");
+        if is_img_ext || is_img_accept {
+            let mut out = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: image/gif\r\nContent-Length: {}\r\nConnection: close\r\nX-Blocked-By: IHateAds\r\n\r\n",
+                TRANSPARENT_GIF_1X1.len()
+            )
+            .into_bytes();
+            out.extend_from_slice(TRANSPARENT_GIF_1X1);
+            return out;
+        }
+    }
+
+    b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\nX-Blocked-By: IHateAds\r\n\r\n"
+        .to_vec()
+}
+
+/// Injects `<style data-ihateads="1">...</style>` before `</head>` (case-insensitive),
+/// falling back to before `<body` or `</html>`. Leaves non-HTML fragments untouched.
+pub fn inject_cosmetic_css(html: &[u8], css: &str) -> Vec<u8> {
+    inject_html_payload(html, if css.is_empty() { None } else { Some(css) }, false)
+}
+
+/// Injects optional lightweight anti-adblock defuser `<script>` right after `<head>` (so it runs
+/// BEFORE any page scripts, falling back to before `</head>`/`<body`/`</html>`) and optional
+/// cosmetic `<style>` before `</head>` (falling back to `<body`/`</html>`).
+pub fn inject_html_payload(html: &[u8], css: Option<&str>, anti_adblock: bool) -> Vec<u8> {
+    let has_css = css.map(|c| !c.is_empty()).unwrap_or(false);
+    if (!has_css && !anti_adblock) || html.is_empty() {
+        return html.to_vec();
+    }
+
+    let mut current = html.to_vec();
+
+    // 1. Inject anti-adblock defuser scriptlet right after `<head>` so it runs before page scripts.
+    if anti_adblock {
+        let script_pos = find_head_open_end(&current)
+            .or_else(|| find_ascii_case_insensitive(&current, b"</head>"))
+            .or_else(|| find_ascii_case_insensitive(&current, b"<body"))
+            .or_else(|| find_ascii_case_insensitive(&current, b"</html>"));
+        if let Some(pos) = script_pos {
+            let mut next = Vec::with_capacity(current.len() + ANTI_ADBLOCK_SCRIPTLET.len());
+            next.extend_from_slice(&current[..pos]);
+            next.extend_from_slice(ANTI_ADBLOCK_SCRIPTLET.as_bytes());
+            next.extend_from_slice(&current[pos..]);
+            current = next;
+        }
+    }
+
+    // 2. Inject cosmetic `<style>` before `</head>` (or `<body`/`</html>`).
+    // When anti-adblock bypass is enabled, strip generic bait selectors (e.g. `.adsbox`)
+    // so `offsetHeight === 0` bait checks are never tripped.
+    let effective_css: Option<String> = match (css, anti_adblock) {
+        (Some(c), true) if !c.is_empty() => sanitize_cosmetic_css_for_anti_adblock(c),
+        (Some(c), false) if !c.is_empty() => Some(c.to_string()),
+        _ => None,
+    };
+    if let Some(c) = effective_css {
+        if !c.is_empty() {
+            let style_pos = find_ascii_case_insensitive(&current, b"</head>")
+                .or_else(|| find_ascii_case_insensitive(&current, b"<body"))
+                .or_else(|| find_ascii_case_insensitive(&current, b"</html>"));
+            if let Some(pos) = style_pos {
+                let style_tag = format!("<style data-ihateads=\"1\">{}</style>", c);
+                let mut next = Vec::with_capacity(current.len() + style_tag.len());
+                next.extend_from_slice(&current[..pos]);
+                next.extend_from_slice(style_tag.as_bytes());
+                next.extend_from_slice(&current[pos..]);
+                current = next;
+            }
+        }
+    }
+
+    current
+}
+
+/// Finds the byte index immediately after an opening `<head>` or `<head ...>` tag (case-insensitive),
+/// ensuring it does not match `<header>`.
+fn find_head_open_end(html: &[u8]) -> Option<usize> {
+    let mut offset = 0usize;
+    while offset + 6 <= html.len() {
+        let rel = find_ascii_case_insensitive(&html[offset..], b"<head")?;
+        let start = offset + rel;
+        let after_head = start + 5;
+        if let Some(&next_ch) = html.get(after_head) {
+            if next_ch == b'>' {
+                return Some(after_head + 1);
+            }
+            if next_ch.is_ascii_whitespace() {
+                if let Some(gt_rel) = html[after_head..].iter().position(|&b| b == b'>') {
+                    return Some(after_head + gt_rel + 1);
+                }
+                return None;
+            }
+        }
+        offset = after_head;
+    }
+    None
+}
+
+fn find_ascii_case_insensitive(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    haystack
+        .windows(needle.len())
+        .position(|w| w.eq_ignore_ascii_case(needle))
+}
+
+fn find_crlf2(buf: &[u8]) -> Option<usize> {
+    buf.windows(4).position(|w| w == b"\r\n\r\n")
+}
+
+fn find_crlf(buf: &[u8]) -> Option<usize> {
+    buf.windows(2).position(|w| w == b"\r\n")
+}
+
+fn extract_host_from_raw_http(buf: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(buf);
+    for line in text.split("\r\n").skip(1) {
+        if line.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = line.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("host") {
+                let host = v.trim().split(':').next().unwrap_or("").trim();
+                if !host.is_empty() {
+                    return Some(host.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Builds a minimal valid TLS 1.2/1.3 ClientHello containing an SNI extension.
+    fn build_client_hello(sni: &str) -> Vec<u8> {
+        let host_bytes = sni.as_bytes();
+        // server_name list entry: type(1)=0x00, len(2), host
+        let mut sni_ext_body = Vec::new();
+        let list_len = (1 + 2 + host_bytes.len()) as u16;
+        sni_ext_body.extend_from_slice(&list_len.to_be_bytes());
+        sni_ext_body.push(0x00);
+        sni_ext_body.extend_from_slice(&(host_bytes.len() as u16).to_be_bytes());
+        sni_ext_body.extend_from_slice(host_bytes);
+
+        let mut extensions = Vec::new();
+        // Dummy extension 0x0017 (extended_master_secret, len 0) before SNI
+        extensions.extend_from_slice(&[0x00, 0x17, 0x00, 0x00]);
+        // SNI extension 0x0000
+        extensions.extend_from_slice(&0x0000u16.to_be_bytes());
+        extensions.extend_from_slice(&(sni_ext_body.len() as u16).to_be_bytes());
+        extensions.extend_from_slice(&sni_ext_body);
+
+        let mut ch_body = Vec::new();
+        ch_body.extend_from_slice(&[0x03, 0x03]); // TLS 1.2
+        ch_body.extend_from_slice(&[0xAA; 32]); // Random
+        ch_body.push(0x00); // SessionID len = 0
+        ch_body.extend_from_slice(&[0x00, 0x02, 0x13, 0x01]); // 1 cipher suite
+        ch_body.extend_from_slice(&[0x01, 0x00]); // 1 compression method (null)
+        ch_body.extend_from_slice(&(extensions.len() as u16).to_be_bytes());
+        ch_body.extend_from_slice(&extensions);
+
+        let mut handshake = Vec::new();
+        handshake.push(0x01); // ClientHello
+        let hs_len = ch_body.len();
+        handshake.push(((hs_len >> 16) & 0xFF) as u8);
+        handshake.push(((hs_len >> 8) & 0xFF) as u8);
+        handshake.push((hs_len & 0xFF) as u8);
+        handshake.extend_from_slice(&ch_body);
+
+        let mut record = Vec::new();
+        record.push(0x16); // Handshake
+        record.extend_from_slice(&[0x03, 0x01]); // TLS 1.0 record layer
+        record.extend_from_slice(&(handshake.len() as u16).to_be_bytes());
+        record.extend_from_slice(&handshake);
+        record
+    }
+
+    #[test]
+    fn test_parse_tls_sni_valid() {
+        let pkt = build_client_hello("Ads.Example.COM");
+        assert!(is_tls_client_hello(&pkt));
+        assert_eq!(parse_tls_sni(&pkt).as_deref(), Some("ads.example.com"));
+    }
+
+    #[test]
+    fn test_parse_tls_sni_non_tls_and_truncated() {
+        assert!(!is_tls_client_hello(b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"));
+        assert!(is_http_request(b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"));
+        assert_eq!(parse_tls_sni(b"GET / HTTP/1.1\r\n"), None);
+        assert_eq!(parse_tls_sni(&[0x16, 0x03, 0x01, 0x00, 0x02, 0x01]), None);
+    }
+
+    #[test]
+    fn test_inject_cosmetic_css_before_head_case_insensitive() {
+        let html = b"<!doctype html><html><HEAD><title>Test</title></HEAD><body><div class='ad'>hi</div></body></html>";
+        let css = ".ad, #banner { display: none !important; }";
+        let res = inject_cosmetic_css(html, css);
+        let res_str = String::from_utf8(res).unwrap();
+        assert!(res_str.contains("<style data-ihateads=\"1\">.ad, #banner { display: none !important; }</style></HEAD>"));
+    }
+
+    #[test]
+    fn test_inject_cosmetic_css_fallback_to_body_and_non_html() {
+        let html_no_head = b"<html><body><div class='ad'>hi</div></body></html>";
+        let css = ".ad { display: none !important; }";
+        let res = String::from_utf8(inject_cosmetic_css(html_no_head, css)).unwrap();
+        assert!(res.contains("<style data-ihateads=\"1\">.ad { display: none !important; }</style><body>"));
+
+        let json_body = br#"{"hello":"world"}"#;
+        let unchanged = inject_cosmetic_css(json_body, css);
+        assert_eq!(unchanged, json_body);
+    }
+
+    #[test]
+    fn test_anti_adblock_bait_stubs() {
+        // JS bait stub (extension with query string)
+        let js_resp = build_blocked_response("/ads/adsbygoogle.js?client=ca-pub-123", None, true);
+        let js_str = String::from_utf8(js_resp).unwrap();
+        assert!(js_str.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(js_str.contains("Content-Type: application/javascript; charset=utf-8\r\n"));
+        assert!(js_str.contains("window.canRunAds=true;window.isAdBlockActive=false;"));
+
+        // CSS bait stub
+        let css_resp = build_blocked_response("/static/adbanner.css", None, true);
+        let css_str = String::from_utf8(css_resp).unwrap();
+        assert!(css_str.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(css_str.contains("Content-Type: text/css; charset=utf-8\r\n"));
+        assert!(css_str.ends_with("/* ihateads */"));
+
+        // 1x1 transparent GIF bait stub (43 bytes)
+        let img_resp = build_blocked_response("/pixel/track.png?id=1", None, true);
+        let hdr_end = find_crlf2(&img_resp).unwrap();
+        let hdr_str = String::from_utf8_lossy(&img_resp[..hdr_end]);
+        assert!(hdr_str.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(hdr_str.contains("Content-Type: image/gif\r\n"));
+        assert!(hdr_str.contains("Content-Length: 43\r\n"));
+        assert_eq!(&img_resp[hdr_end + 4..], TRANSPARENT_GIF_1X1);
+        assert_eq!(TRANSPARENT_GIF_1X1.len(), 43);
+
+        // Non-asset or anti_adblock disabled -> 204 No Content
+        let other = String::from_utf8(build_blocked_response("/api/track", None, true)).unwrap();
+        assert!(other.starts_with("HTTP/1.1 204 No Content\r\n"));
+
+        let disabled =
+            String::from_utf8(build_blocked_response("/ads/adsbygoogle.js", None, false)).unwrap();
+        assert!(disabled.starts_with("HTTP/1.1 204 No Content\r\n"));
+    }
+
+    #[test]
+    fn test_inject_anti_adblock_scriptlet_with_and_without_css() {
+        let html = b"<!doctype html><html><head><script src=\"/app.js\"></script><title>Stream</title></head><body><main>ok</main></body></html>";
+
+        // Anti-adblock injected right after <head> (BEFORE page scripts); bait selectors (.adsbox, .ad-slot)
+        // are stripped while safe cosmetic selectors (.popup-promo) are preserved before </head>.
+        let both = String::from_utf8(inject_html_payload(
+            html,
+            Some(".adsbox, .ad-slot, .pub_300x250, .popup-promo { display: none !important; }"),
+            true,
+        ))
+        .unwrap();
+        assert!(both.contains("<head><script data-ihateads=\"anti-adblock\">"));
+        let script_idx = both.find("<script data-ihateads=\"anti-adblock\">").unwrap();
+        let app_js_idx = both.find("<script src=\"/app.js\"></script>").unwrap();
+        assert!(script_idx < app_js_idx, "defuser must execute before page scripts");
+        assert!(both.contains("window.canRunAds=true"));
+        assert!(both.contains("window.adsbygoogle=window.adsbygoogle||[]"));
+        assert!(both.contains("window.blockAdBlock=b;window.fuckAdBlock=b"));
+        assert!(both.contains("cloudfront\\.net"));
+        assert!(both.contains("whos\\.amung\\.us"));
+        assert!(both.contains("HTMLImageElement"));
+        assert!(both.contains("window.fetch="));
+        assert!(both.contains("XMLHttpRequest.prototype.open="));
+        assert!(both.contains("MutationObserver"));
+        assert!(both.contains("<style data-ihateads=\"1\">.popup-promo { display: none !important; }</style></head>"));
+        assert!(!both.contains(".adsbox"));
+        assert!(!both.contains(".ad-slot"));
+        assert!(!both.contains(".pub_300x250"));
+
+        // If all selectors are bait selectors, omit the <style> tag completely
+        assert_eq!(
+            sanitize_cosmetic_css_for_anti_adblock(".adsbox, #ad-banner { display: none !important; }"),
+            None
+        );
+
+        // Streaming media paths are detected so they are never buffered
+        assert!(is_streaming_media_path("/hls/master.m3u8?token=abc"));
+        assert!(is_streaming_media_path("/seg/chunk_01.ts"));
+        assert!(!is_streaming_media_path("/home"));
+
+        // Anti-adblock standalone (no cosmetic rules for domain) + <header> must NOT be matched as <head>
+        let no_head = b"<html><header>top</header><body><main>ok</main></body></html>";
+        let only_script = String::from_utf8(inject_html_payload(no_head, None, true)).unwrap();
+        assert!(!only_script.contains("<header><script"));
+        assert!(only_script.contains("<script data-ihateads=\"anti-adblock\">"));
+        assert!(only_script.contains("</script><body>"));
+
+        // Non-HTML payload stays untouched
+        let json = br#"{"status":"ok"}"#;
+        assert_eq!(inject_html_payload(json, None, true), json);
+    }
+}

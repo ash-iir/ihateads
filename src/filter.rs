@@ -1,0 +1,1141 @@
+use crate::config::{data_dir, Config, SharedConfig};
+use crate::stats::unix_now;
+use flate2::read::GzDecoder;
+use rustls::pki_types::ServerName;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::io::Read;
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio_rustls::TlsConnector;
+
+const MAX_GLOBAL_COSMETIC: usize = 2000;
+const MAX_PAGE_GENERIC_COSMETIC: usize = 120;
+const MAX_PAGE_CSS_BYTES: usize = 16 * 1024;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FilterStats {
+    pub domain_rules: usize,
+    pub allow_rules: usize,
+    pub url_rules: usize,
+    pub cosmetic_rules: usize,
+    pub total_rules: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListUpdateResult {
+    pub name: String,
+    pub url: String,
+    pub ok: bool,
+    pub rule_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateSummary {
+    pub lists: Vec<ListUpdateResult>,
+    pub stats: FilterStats,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct BlockDecision {
+    pub blocked: bool,
+    pub reason: Option<&'static str>,
+}
+
+#[derive(Default)]
+struct FilterState {
+    blocked_domains: HashSet<String>,
+    allowed_domains: HashSet<String>,
+    custom_blocked_domains: HashSet<String>,
+    custom_allowed_domains: HashSet<String>,
+    url_patterns: Vec<String>,
+    global_cosmetic: Vec<String>,
+    domain_cosmetic: HashMap<String, Vec<String>>,
+    domain_cosmetic_except: HashMap<String, HashSet<String>>,
+    stats: FilterStats,
+}
+
+pub struct FilterEngine {
+    state: RwLock<FilterState>,
+}
+
+impl FilterEngine {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: RwLock::new(FilterState::default()),
+        })
+    }
+
+    pub fn lists_dir() -> PathBuf {
+        data_dir().join("lists")
+    }
+
+    pub fn load_from_disk(&self, config: &Config) -> FilterStats {
+        let mut next = FilterState::default();
+        let dir = Self::lists_dir();
+
+        for list in &config.filter_lists {
+            if !list.enabled {
+                continue;
+            }
+            let path = dir.join(sanitize_filename(&list.name));
+            if let Ok(content) = std::fs::read_to_string(&path) {
+                parse_filter_content(&content, &mut next, false);
+            }
+        }
+
+        // Custom block rules
+        for rule in &config.custom_block {
+            parse_rule_line(rule, &mut next, true, false);
+        }
+        // Custom allow rules
+        for rule in &config.custom_allow {
+            parse_rule_line(rule, &mut next, true, true);
+        }
+
+        next.url_patterns.sort();
+        next.url_patterns.dedup();
+        next.global_cosmetic.sort();
+        next.global_cosmetic.dedup();
+        if next.global_cosmetic.len() > MAX_GLOBAL_COSMETIC {
+            next.global_cosmetic.truncate(MAX_GLOBAL_COSMETIC);
+        }
+
+        // Release slack capacity to keep daemon RSS lean on Android
+        next.blocked_domains.shrink_to_fit();
+        next.allowed_domains.shrink_to_fit();
+        next.custom_blocked_domains.shrink_to_fit();
+        next.custom_allowed_domains.shrink_to_fit();
+        next.url_patterns.shrink_to_fit();
+        next.global_cosmetic.shrink_to_fit();
+        next.domain_cosmetic.shrink_to_fit();
+        next.domain_cosmetic_except.shrink_to_fit();
+
+        let cosmetic_count = next.global_cosmetic.len()
+            + next.domain_cosmetic.values().map(|v| v.len()).sum::<usize>();
+        let domain_rules = next.blocked_domains.len() + next.custom_blocked_domains.len();
+        let allow_rules = next.allowed_domains.len() + next.custom_allowed_domains.len();
+        let url_rules = next.url_patterns.len();
+
+        next.stats = FilterStats {
+            domain_rules,
+            allow_rules,
+            url_rules,
+            cosmetic_rules: cosmetic_count,
+            total_rules: domain_rules + allow_rules + url_rules + cosmetic_count,
+        };
+
+        let stats = next.stats.clone();
+        if let Ok(mut guard) = self.state.write() {
+            *guard = next;
+        }
+        stats
+    }
+
+    pub fn stats(&self) -> FilterStats {
+        self.state
+            .read()
+            .map(|s| s.stats.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn is_domain_blocked(&self, domain: &str) -> bool {
+        self.check_domain(domain).blocked
+    }
+
+    pub fn check_domain(&self, domain: &str) -> BlockDecision {
+        let norm = normalize_domain(domain);
+        if norm.is_empty() {
+            return BlockDecision {
+                blocked: false,
+                reason: None,
+            };
+        }
+
+        let guard = match self.state.read() {
+            Ok(g) => g,
+            Err(_) => {
+                return BlockDecision {
+                    blocked: false,
+                    reason: None,
+                }
+            }
+        };
+
+        if matches_domain_or_parent(&norm, &guard.custom_allowed_domains) {
+            return BlockDecision {
+                blocked: false,
+                reason: Some("custom_allow"),
+            };
+        }
+        if matches_domain_or_parent(&norm, &guard.allowed_domains) {
+            return BlockDecision {
+                blocked: false,
+                reason: Some("allow_rule"),
+            };
+        }
+        if matches_domain_or_parent(&norm, &guard.custom_blocked_domains) {
+            return BlockDecision {
+                blocked: true,
+                reason: Some("custom_block"),
+            };
+        }
+        if matches_domain_or_parent(&norm, &guard.blocked_domains) {
+            return BlockDecision {
+                blocked: true,
+                reason: Some("domain_rule"),
+            };
+        }
+
+        BlockDecision {
+            blocked: false,
+            reason: None,
+        }
+    }
+
+    pub fn is_url_blocked(&self, domain: &str, url: &str) -> bool {
+        self.check_url(domain, url).blocked
+    }
+
+    pub fn check_url(&self, domain: &str, url: &str) -> BlockDecision {
+        let norm = normalize_domain(domain);
+        let guard = match self.state.read() {
+            Ok(g) => g,
+            Err(_) => {
+                return BlockDecision {
+                    blocked: false,
+                    reason: None,
+                }
+            }
+        };
+
+        if !norm.is_empty() {
+            if matches_domain_or_parent(&norm, &guard.custom_allowed_domains) {
+                return BlockDecision {
+                    blocked: false,
+                    reason: Some("custom_allow"),
+                };
+            }
+            if matches_domain_or_parent(&norm, &guard.allowed_domains) {
+                return BlockDecision {
+                    blocked: false,
+                    reason: Some("allow_rule"),
+                };
+            }
+            if matches_domain_or_parent(&norm, &guard.custom_blocked_domains) {
+                return BlockDecision {
+                    blocked: true,
+                    reason: Some("custom_block"),
+                };
+            }
+            if matches_domain_or_parent(&norm, &guard.blocked_domains) {
+                return BlockDecision {
+                    blocked: true,
+                    reason: Some("domain_rule"),
+                };
+            }
+        }
+
+        if !guard.url_patterns.is_empty() {
+            let lower_url = url.to_ascii_lowercase();
+            for pat in &guard.url_patterns {
+                if lower_url.contains(pat.as_str()) {
+                    return BlockDecision {
+                        blocked: true,
+                        reason: Some("url_rule"),
+                    };
+                }
+            }
+        }
+
+        BlockDecision {
+            blocked: false,
+            reason: None,
+        }
+    }
+
+    /// Returns a compact, safe CSS snippet hiding cosmetic ad selectors for `domain`, or `None`.
+    pub fn cosmetic_css(&self, domain: &str) -> Option<String> {
+        let norm = normalize_domain(domain);
+        let guard = self.state.read().ok()?;
+
+        let mut excluded: HashSet<&str> = HashSet::new();
+        for cand in domain_ancestors(&norm) {
+            if let Some(exc) = guard.domain_cosmetic_except.get(cand) {
+                for s in exc {
+                    excluded.insert(s.as_str());
+                }
+            }
+        }
+
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut selectors: Vec<&str> = Vec::new();
+        let mut approx_bytes: usize = 36;
+
+        // 1. Prioritize domain-specific selectors first
+        for cand in domain_ancestors(&norm) {
+            if let Some(list) = guard.domain_cosmetic.get(cand) {
+                for s in list {
+                    let sel = s.as_str();
+                    if excluded.contains(sel) || !seen.insert(sel) {
+                        continue;
+                    }
+                    if approx_bytes + sel.len() + 2 > MAX_PAGE_CSS_BYTES {
+                        break;
+                    }
+                    approx_bytes += sel.len() + 2;
+                    selectors.push(sel);
+                }
+            }
+        }
+
+        // 2. Append bounded generic cosmetic selectors
+        let mut generic_added = 0usize;
+        for s in &guard.global_cosmetic {
+            if generic_added >= MAX_PAGE_GENERIC_COSMETIC {
+                break;
+            }
+            let sel = s.as_str();
+            if excluded.contains(sel) || !seen.insert(sel) {
+                continue;
+            }
+            if approx_bytes + sel.len() + 2 > MAX_PAGE_CSS_BYTES {
+                break;
+            }
+            approx_bytes += sel.len() + 2;
+            selectors.push(sel);
+            generic_added += 1;
+        }
+
+        if selectors.is_empty() {
+            return None;
+        }
+        Some(format!("{} {{ display: none !important; }}", selectors.join(", ")))
+    }
+
+    /// Downloads enabled filter lists concurrently, saves them to disk, updates config metadata, and reloads rules.
+    pub async fn update_lists(&self, config: &SharedConfig) -> Result<UpdateSummary, String> {
+        let lists_snapshot = {
+            let cfg = config.read().await;
+            cfg.filter_lists.clone()
+        };
+
+        let dir = Self::lists_dir();
+        if let Err(e) = tokio::fs::create_dir_all(&dir).await {
+            return Err(format!("failed to create lists dir {}: {}", dir.display(), e));
+        }
+
+        let mut handles = Vec::new();
+        for (idx, list) in lists_snapshot.into_iter().enumerate() {
+            if !list.enabled {
+                continue;
+            }
+            let dir_c = dir.clone();
+            handles.push(tokio::spawn(async move {
+                match fetch_url(&list.url, 5).await {
+                    Ok(body) => {
+                        let count = count_non_comment_lines(&body);
+                        let path = dir_c.join(sanitize_filename(&list.name));
+                        if let Err(e) = tokio::fs::write(&path, body.as_bytes()).await {
+                            (
+                                None,
+                                ListUpdateResult {
+                                    name: list.name,
+                                    url: list.url,
+                                    ok: false,
+                                    rule_count: 0,
+                                    error: Some(format!("write error: {}", e)),
+                                },
+                            )
+                        } else {
+                            let now = unix_now();
+                            (
+                                Some((idx, now, count)),
+                                ListUpdateResult {
+                                    name: list.name,
+                                    url: list.url,
+                                    ok: true,
+                                    rule_count: count,
+                                    error: None,
+                                },
+                            )
+                        }
+                    }
+                    Err(e) => (
+                        None,
+                        ListUpdateResult {
+                            name: list.name,
+                            url: list.url,
+                            ok: false,
+                            rule_count: 0,
+                            error: Some(e),
+                        },
+                    ),
+                }
+            }));
+        }
+
+        let mut results = Vec::with_capacity(handles.len());
+        let mut updates: Vec<(usize, u64, usize)> = Vec::new();
+        for h in handles {
+            if let Ok((upd, res)) = h.await {
+                if let Some(u) = upd {
+                    updates.push(u);
+                }
+                results.push(res);
+            }
+        }
+
+        let cfg_clone = {
+            let mut cfg = config.write().await;
+            for (idx, ts, cnt) in updates {
+                if let Some(item) = cfg.filter_lists.get_mut(idx) {
+                    item.last_updated = ts;
+                    item.rule_count = cnt;
+                }
+            }
+            let _ = cfg.save();
+            cfg.clone()
+        };
+
+        let stats = self.load_from_disk(&cfg_clone);
+        Ok(UpdateSummary {
+            lists: results,
+            stats,
+        })
+    }
+}
+
+fn sanitize_filename(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 4);
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+            out.push(ch.to_ascii_lowercase());
+        } else if ch == ' ' {
+            out.push('_');
+        }
+    }
+    if out.is_empty() {
+        out.push_str("list");
+    }
+    out.push_str(".txt");
+    out
+}
+
+fn normalize_domain(domain: &str) -> String {
+    domain
+        .trim()
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+}
+
+fn domain_ancestors(domain: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    if domain.is_empty() {
+        return out;
+    }
+    out.push(domain);
+    let mut rest = domain;
+    while let Some(pos) = rest.find('.') {
+        rest = &rest[pos + 1..];
+        if !rest.is_empty() {
+            out.push(rest);
+        }
+    }
+    out
+}
+
+fn matches_domain_or_parent(domain: &str, set: &HashSet<String>) -> bool {
+    if set.is_empty() {
+        return false;
+    }
+    if set.contains(domain) {
+        return true;
+    }
+    let mut rest = domain;
+    while let Some(pos) = rest.find('.') {
+        rest = &rest[pos + 1..];
+        if set.contains(rest) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_valid_domain_token(s: &str) -> bool {
+    if s.is_empty() || s.len() > 253 || !s.contains('.') {
+        return false;
+    }
+    if matches!(
+        s,
+        "localhost"
+            | "localhost.localdomain"
+            | "local"
+            | "broadcasthost"
+            | "ip6-localhost"
+            | "ip6-loopback"
+            | "0.0.0.0"
+            | "127.0.0.1"
+    ) {
+        return false;
+    }
+    s.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_')
+}
+
+fn parse_filter_content(content: &str, state: &mut FilterState, is_custom: bool) {
+    for line in content.lines() {
+        parse_rule_line(line, state, is_custom, false);
+    }
+}
+
+fn parse_rule_line(raw: &str, state: &mut FilterState, is_custom: bool, force_allow: bool) {
+    let line = raw.trim();
+    if line.is_empty()
+        || line.starts_with('!')
+        || line.starts_with('[')
+        || (line.starts_with('#') && !line.starts_with("##") && !line.starts_with("#@#"))
+    {
+        return;
+    }
+
+    // Skip extended/procedural/scriptlet/HTML filtering rules not supported in pure CSS
+    if line.contains("#?#")
+        || line.contains("#$#")
+        || line.contains("#%#")
+        || line.contains("#@?#")
+        || line.contains("#@$#")
+        || line.contains("#@%#")
+        || line.contains("$$")
+        || line.contains("$@$")
+    {
+        return;
+    }
+
+    // Cosmetic exception: domain#@#selector
+    if let Some((domains_part, selector)) = line.split_once("#@#") {
+        let sel = selector.trim();
+        if is_safe_css_selector(sel) {
+            for d in domains_part.split(',') {
+                let d = normalize_domain(d);
+                if !d.is_empty() {
+                    state
+                        .domain_cosmetic_except
+                        .entry(d)
+                        .or_default()
+                        .insert(sel.to_string());
+                }
+            }
+        }
+        return;
+    }
+
+    // Cosmetic rule: [domains]##selector
+    if let Some((domains_part, selector)) = line.split_once("##") {
+        let sel = selector.trim();
+        if !is_safe_css_selector(sel) {
+            return;
+        }
+        let domains_part = domains_part.trim();
+        if domains_part.is_empty() {
+            // Keep generic cosmetic rules compact (safe class/id/attribute selectors)
+            if state.global_cosmetic.len() < MAX_GLOBAL_COSMETIC * 2
+                && (sel.starts_with('.') || sel.starts_with('#') || sel.starts_with('['))
+            {
+                state.global_cosmetic.push(sel.to_string());
+            }
+        } else {
+            for d in domains_part.split(',') {
+                let d = d.trim();
+                if d.starts_with('~') {
+                    let exc = normalize_domain(&d[1..]);
+                    if !exc.is_empty() {
+                        state
+                            .domain_cosmetic_except
+                            .entry(exc)
+                            .or_default()
+                            .insert(sel.to_string());
+                    }
+                } else {
+                    let norm = normalize_domain(d);
+                    if !norm.is_empty() {
+                        state
+                            .domain_cosmetic
+                            .entry(norm)
+                            .or_default()
+                            .push(sel.to_string());
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    // AdGuard / ABP allow rule: @@||domain^
+    if let Some(rest) = line.strip_prefix("@@") {
+        let (rule, opts) = split_adguard_rule(rest);
+        if is_custom || is_dns_safe_options(opts) {
+            if let Some(dom) = extract_adguard_domain(rule) {
+                if is_custom || force_allow {
+                    state.custom_allowed_domains.insert(dom);
+                } else {
+                    state.allowed_domains.insert(dom);
+                }
+            }
+        }
+        return;
+    }
+
+    // AdGuard / ABP domain or URL rule: ||domain^ or ||domain/path
+    if let Some(rest) = line.strip_prefix("||") {
+        let (rule, opts) = split_adguard_rule(rest);
+        if is_custom || is_dns_safe_options(opts) {
+            if let Some(dom) = extract_adguard_domain(rule) {
+                insert_domain(state, dom, is_custom, force_allow);
+                return;
+            }
+            // URL pattern like ||example.com/ads/
+            let pat = rule.trim_end_matches('^').to_ascii_lowercase();
+            if pat.len() >= 4 && pat.contains('/') {
+                state.url_patterns.push(pat);
+            }
+        }
+        return;
+    }
+
+    // Hosts file format: "0.0.0.0 domain.com # comment" or "127.0.0.1 domain.com"
+    let no_comment = line.split('#').next().unwrap_or("").trim();
+    let mut parts = no_comment.split_whitespace();
+    if let Some(first) = parts.next() {
+        if first == "0.0.0.0" || first == "127.0.0.1" || first == "::" || first == "::1" {
+            for tok in parts {
+                let dom = normalize_domain(tok);
+                if is_valid_domain_token(&dom) {
+                    insert_domain(state, dom, is_custom, force_allow);
+                }
+            }
+            return;
+        }
+    }
+
+    // Plain domain line or wildcard *.domain.com
+    let (plain_rule, plain_opts) = split_adguard_rule(no_comment);
+    if is_custom || is_dns_safe_options(plain_opts) {
+        let trimmed = plain_rule.trim_start_matches("*.");
+        let norm = normalize_domain(trimmed);
+        if is_valid_domain_token(&norm) {
+            insert_domain(state, norm, is_custom, force_allow);
+            return;
+        }
+    }
+
+    // URL substring / path pattern (e.g. "/ads/banner.js" or "adserver.php?")
+    if (line.starts_with('/') || line.contains('/')) && !line.contains(' ') && line.len() >= 4 {
+        let (url_rule, url_opts) = split_adguard_rule(line);
+        if is_custom || is_dns_safe_options(url_opts) {
+            let pat = url_rule.to_ascii_lowercase();
+            if pat.len() >= 4 {
+                state.url_patterns.push(pat);
+            }
+        }
+    }
+}
+
+fn is_safe_css_selector(sel: &str) -> bool {
+    if sel.is_empty() || sel.len() > 120 {
+        return false;
+    }
+    // Reject HTML/CSS injection characters and procedural pseudo-classes
+    if sel.contains('{')
+        || sel.contains('}')
+        || sel.contains('<')
+        || sel.contains(';')
+        || sel.contains('\n')
+        || sel.contains('\r')
+    {
+        return false;
+    }
+    let lower = sel.to_ascii_lowercase();
+    if lower.contains(":has(")
+        || lower.contains(":has-text(")
+        || lower.contains(":xpath(")
+        || lower.contains(":matches-css(")
+        || lower.contains(":upward(")
+        || lower.contains(":remove(")
+        || lower.contains(":-abp-")
+        || lower.contains(":style(")
+        || lower.contains("+js(")
+    {
+        return false;
+    }
+    true
+}
+
+fn insert_domain(state: &mut FilterState, dom: String, is_custom: bool, force_allow: bool) {
+    if force_allow {
+        state.custom_allowed_domains.insert(dom);
+    } else if is_custom {
+        state.custom_blocked_domains.insert(dom);
+    } else {
+        state.blocked_domains.insert(dom);
+    }
+}
+
+fn split_adguard_rule(s: &str) -> (&str, Option<&str>) {
+    match s.split_once('$') {
+        Some((rule, opts)) => (rule.trim(), Some(opts.trim())),
+        None => (s.trim(), None),
+    }
+}
+
+/// Only allow unscoped / DNS-safe AdGuard options (`important`, `all`) to affect global DNS domain sets.
+/// Browser-scoped options (`domain=`, `third-party`, `script`, `badfilter`, `document`, `elemhide`, etc.)
+/// must NOT become global DNS allow or block rules.
+fn is_dns_safe_options(opts: Option<&str>) -> bool {
+    let Some(opts) = opts else {
+        return true;
+    };
+    if opts.is_empty() {
+        return true;
+    }
+    opts.split(',').all(|opt| {
+        let o = opt.trim().to_ascii_lowercase();
+        o == "important" || o == "all"
+    })
+}
+
+fn extract_adguard_domain(s: &str) -> Option<String> {
+    let stripped = s.strip_prefix("||").unwrap_or(s);
+    if stripped.contains('/') || stripped.contains('*') {
+        return None;
+    }
+    let dom = stripped.trim_end_matches('^');
+    let norm = normalize_domain(dom);
+    if is_valid_domain_token(&norm) {
+        Some(norm)
+    } else {
+        None
+    }
+}
+
+fn count_non_comment_lines(content: &str) -> usize {
+    content
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with('!'))
+        .count()
+}
+
+/// Resolve IPv4 A records directly via UDP/53 (bypassing Android `netd` so list updates
+/// never stall or loop through local DNS interception).
+async fn resolve_ipv4_udp(host: &str) -> Vec<std::net::Ipv4Addr> {
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        return vec![ip];
+    }
+    let mut query = Vec::with_capacity(64);
+    query.extend_from_slice(&[0x42, 0x19, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    for label in host.trim_end_matches('.').split('.') {
+        if label.is_empty() || label.len() > 63 {
+            return Vec::new();
+        }
+        query.push(label.len() as u8);
+        query.extend_from_slice(label.as_bytes());
+    }
+    query.push(0);
+    query.extend_from_slice(&[0x00, 0x01, 0x00, 0x01]); // QTYPE=A, QCLASS=IN
+
+    for resolver in ["8.8.8.8:53", "1.1.1.1:53"] {
+        let Ok(sock) = tokio::net::UdpSocket::bind("0.0.0.0:0").await else {
+            continue;
+        };
+        if sock.send_to(&query, resolver).await.is_err() {
+            continue;
+        }
+        let mut buf = [0u8; 512];
+        let Ok(Ok((n, _))) = tokio::time::timeout(Duration::from_secs(2), sock.recv_from(&mut buf)).await else {
+            continue;
+        };
+        if n < 12 || buf[0] != 0x42 || buf[1] != 0x19 {
+            continue;
+        }
+        let qdcount = u16::from_be_bytes([buf[4], buf[5]]) as usize;
+        let ancount = u16::from_be_bytes([buf[6], buf[7]]) as usize;
+        let mut off = 12usize;
+        // Skip questions
+        for _ in 0..qdcount {
+            off = skip_dns_name(&buf[..n], off);
+            off = off.saturating_add(4);
+        }
+        let mut ips = Vec::new();
+        for _ in 0..ancount {
+            if off >= n {
+                break;
+            }
+            off = skip_dns_name(&buf[..n], off);
+            if off + 10 > n {
+                break;
+            }
+            let rtype = u16::from_be_bytes([buf[off], buf[off + 1]]);
+            let rclass = u16::from_be_bytes([buf[off + 2], buf[off + 3]]);
+            let rdlen = u16::from_be_bytes([buf[off + 8], buf[off + 9]]) as usize;
+            off += 10;
+            if off + rdlen > n {
+                break;
+            }
+            if rtype == 1 && rclass == 1 && rdlen == 4 {
+                ips.push(std::net::Ipv4Addr::new(
+                    buf[off],
+                    buf[off + 1],
+                    buf[off + 2],
+                    buf[off + 3],
+                ));
+            }
+            off += rdlen;
+        }
+        if !ips.is_empty() {
+            return ips;
+        }
+    }
+    Vec::new()
+}
+
+fn skip_dns_name(pkt: &[u8], mut off: usize) -> usize {
+    let mut jumps = 0;
+    while off < pkt.len() && jumps < 16 {
+        let len = pkt[off];
+        if len == 0 {
+            return off + 1;
+        }
+        if (len & 0xC0) == 0xC0 {
+            return off + 2;
+        }
+        off += 1 + (len as usize);
+        jumps += 1;
+    }
+    pkt.len()
+}
+
+/// Connect preferring direct UDP/53 IPv4 resolution (immune to Android `netd` stalls)
+/// with per-address connect timeout and `lookup_host` fallback.
+async fn connect_prefer_ipv4(host: &str, port: u16) -> Result<TcpStream, String> {
+    let mut addrs: Vec<std::net::SocketAddr> = resolve_ipv4_udp(host)
+        .await
+        .into_iter()
+        .map(|ip| std::net::SocketAddr::new(std::net::IpAddr::V4(ip), port))
+        .collect();
+
+    if addrs.is_empty() {
+        addrs = tokio::time::timeout(
+            Duration::from_secs(4),
+            tokio::net::lookup_host((host, port)),
+        )
+        .await
+        .map_err(|_| format!("DNS timeout resolving {}:{}", host, port))?
+        .map_err(|e| format!("DNS error resolving {}:{}: {}", host, port, e))?
+        .collect();
+        addrs.sort_by_key(|a| if a.is_ipv4() { 0u8 } else { 1u8 });
+    }
+
+    if addrs.is_empty() {
+        return Err(format!("no addresses resolved for {}:{}", host, port));
+    }
+
+    let mut last_err = String::new();
+    for addr in addrs {
+        match tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(addr)).await {
+            Ok(Ok(stream)) => {
+                let _ = stream.set_nodelay(true);
+                return Ok(stream);
+            }
+            Ok(Err(e)) => {
+                last_err = format!("connect {}: {}", addr, e);
+            }
+            Err(_) => {
+                last_err = format!("connect timeout {}", addr);
+            }
+        }
+    }
+    Err(if last_err.is_empty() {
+        format!("failed to connect to {}:{}", host, port)
+    } else {
+        last_err
+    })
+}
+
+/// Minimal pure-Rust async HTTP/HTTPS GET client for filter list updates.
+async fn fetch_url(url: &str, max_redirects: usize) -> Result<String, String> {
+    let mut current = url.to_string();
+    for _ in 0..=max_redirects {
+        let (is_https, host, port, path) = parse_http_url(&current)?;
+        let req = format!(
+            "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: ihateadsd/0.1\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+            path, host
+        );
+
+        let raw = tokio::time::timeout(Duration::from_secs(25), async {
+            let tcp = connect_prefer_ipv4(&host, port).await?;
+            if is_https {
+                let mut root_store = rustls::RootCertStore::empty();
+                root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+                let tls_cfg = rustls::ClientConfig::builder()
+                    .with_root_certificates(root_store)
+                    .with_no_client_auth();
+                let connector = TlsConnector::from(Arc::new(tls_cfg));
+                let server_name = ServerName::try_from(host.clone())
+                    .map_err(|_| format!("invalid TLS host: {}", host))?;
+                let mut stream = connector
+                    .connect(server_name, tcp)
+                    .await
+                    .map_err(|e| format!("tls handshake {}: {}", host, e))?;
+                stream
+                    .write_all(req.as_bytes())
+                    .await
+                    .map_err(|e| format!("tls write: {}", e))?;
+                let mut buf = Vec::with_capacity(64 * 1024);
+                stream
+                    .read_to_end(&mut buf)
+                    .await
+                    .map_err(|e| format!("tls read: {}", e))?;
+                Ok::<Vec<u8>, String>(buf)
+            } else {
+                let mut stream = tcp;
+                stream
+                    .write_all(req.as_bytes())
+                    .await
+                    .map_err(|e| format!("tcp write: {}", e))?;
+                let mut buf = Vec::with_capacity(64 * 1024);
+                stream
+                    .read_to_end(&mut buf)
+                    .await
+                    .map_err(|e| format!("tcp read: {}", e))?;
+                Ok::<Vec<u8>, String>(buf)
+            }
+        })
+        .await
+        .map_err(|_| format!("timeout fetching {}", current))??;
+
+        let header_end = find_header_end(&raw)
+            .ok_or_else(|| "malformed HTTP response (missing header separator)".to_string())?;
+        let header_str = String::from_utf8_lossy(&raw[..header_end]);
+        let mut lines = header_str.lines();
+        let status_line = lines.next().unwrap_or("");
+        let status_code: u16 = status_line
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+
+        let mut location: Option<String> = None;
+        let mut is_chunked = false;
+        let mut is_gzip = false;
+        for line in lines {
+            if let Some((k, v)) = line.split_once(':') {
+                let k = k.trim().to_ascii_lowercase();
+                let v = v.trim();
+                if k == "location" {
+                    location = Some(v.to_string());
+                } else if k == "transfer-encoding" && v.to_ascii_lowercase().contains("chunked") {
+                    is_chunked = true;
+                } else if k == "content-encoding" && v.to_ascii_lowercase().contains("gzip") {
+                    is_gzip = true;
+                }
+            }
+        }
+
+        if (300..400).contains(&status_code) {
+            if let Some(loc) = location {
+                current = if loc.starts_with("http://") || loc.starts_with("https://") {
+                    loc
+                } else {
+                    let scheme = if is_https { "https" } else { "http" };
+                    format!("{}://{}{}", scheme, host, loc)
+                };
+                continue;
+            }
+        }
+
+        if !(200..300).contains(&status_code) {
+            return Err(format!("HTTP {} for {}", status_code, current));
+        }
+
+        let body_slice = &raw[header_end + 4..];
+        let decoded_body = if is_chunked {
+            decode_chunked(body_slice)
+        } else {
+            body_slice.to_vec()
+        };
+
+        let final_bytes = if is_gzip {
+            let mut gz = GzDecoder::new(&decoded_body[..]);
+            let mut out = Vec::new();
+            gz.read_to_end(&mut out)
+                .map_err(|e| format!("gzip decode error: {}", e))?;
+            out
+        } else {
+            decoded_body
+        };
+
+        return Ok(String::from_utf8_lossy(&final_bytes).into_owned());
+    }
+    Err("too many redirects".to_string())
+}
+
+fn parse_http_url(url: &str) -> Result<(bool, String, u16, String), String> {
+    let (is_https, rest, default_port) = if let Some(r) = url.strip_prefix("https://") {
+        (true, r, 443u16)
+    } else if let Some(r) = url.strip_prefix("http://") {
+        (false, r, 80u16)
+    } else {
+        return Err(format!("unsupported URL scheme: {}", url));
+    };
+
+    let (authority, path) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], rest[idx..].to_string()),
+        None => (rest, "/".to_string()),
+    };
+
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) if !h.contains(']') => {
+            let parsed = p.parse::<u16>().unwrap_or(default_port);
+            (h.to_string(), parsed)
+        }
+        _ => (authority.to_string(), default_port),
+    };
+
+    if host.is_empty() {
+        return Err(format!("empty host in URL: {}", url));
+    }
+    Ok((is_https, host, port, path))
+}
+
+fn find_header_end(buf: &[u8]) -> Option<usize> {
+    buf.windows(4).position(|w| w == b"\r\n\r\n")
+}
+
+fn decode_chunked(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < data.len() {
+        let Some(rel_end) = data[i..].windows(2).position(|w| w == b"\r\n") else {
+            break;
+        };
+        let size_line = String::from_utf8_lossy(&data[i..i + rel_end]);
+        let size_hex = size_line.split(';').next().unwrap_or("").trim();
+        let Ok(chunk_len) = usize::from_str_radix(size_hex, 16) else {
+            break;
+        };
+        i += rel_end + 2;
+        if chunk_len == 0 || i + chunk_len > data.len() {
+            break;
+        }
+        out.extend_from_slice(&data[i..i + chunk_len]);
+        i += chunk_len;
+        if data.get(i..i + 2) == Some(b"\r\n") {
+            i += 2;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_filter_rules_domains_allow_url_cosmetic() {
+        let engine = FilterEngine::new();
+        let mut state = FilterState::default();
+        let sample = "\
+# Comment
+! AdGuard comment
+0.0.0.0 ads.example.com
+127.0.0.1 tracker.net
+||doubleclick.net^
+@@||safe.doubleclick.net^
+||cdn.site.com/ads/banner
+/adserver/pixel.gif
+##.global-ad-banner
+news.example.org##.promo-box
+news.example.org#@#.global-ad-banner
+";
+        parse_filter_content(sample, &mut state, false);
+        *engine.state.write().unwrap() = state;
+
+        assert!(engine.is_domain_blocked("ads.example.com"));
+        assert!(engine.is_domain_blocked("sub.ads.example.com"));
+        assert!(engine.is_domain_blocked("tracker.net"));
+        assert!(engine.is_domain_blocked("a.b.doubleclick.net"));
+        assert!(!engine.is_domain_blocked("safe.doubleclick.net"));
+        assert!(!engine.is_domain_blocked("sub.safe.doubleclick.net"));
+        assert!(!engine.is_domain_blocked("clean.example.com"));
+
+        assert!(engine.is_url_blocked("cdn.site.com", "https://cdn.site.com/ads/banner.js"));
+        assert!(engine.is_url_blocked("clean.org", "https://clean.org/adserver/pixel.gif?id=1"));
+        assert!(!engine.is_url_blocked("clean.org", "https://clean.org/index.html"));
+
+        let css_other = engine.cosmetic_css("other.org").unwrap();
+        assert!(css_other.contains(".global-ad-banner"));
+        assert!(!css_other.contains(".promo-box"));
+
+        let css_news = engine.cosmetic_css("sub.news.example.org").unwrap();
+        assert!(css_news.contains(".promo-box"));
+        assert!(!css_news.contains(".global-ad-banner"));
+    }
+
+    #[test]
+    fn test_cosmetic_skips_procedural_and_scriptlets() {
+        let engine = FilterEngine::new();
+        let mut state = FilterState::default();
+        let sample = "\
+##.valid-ad
+###ad_slot_1
+##div:has(.sponsored)
+##div:has-text(Sponsored)
+example.com#?#div:xpath(//ad)
+example.com#%#//scriptlet('abort-on-property-read')
+example.com##.site-ad
+example.com##.bad{color:red}
+";
+        parse_filter_content(sample, &mut state, false);
+        *engine.state.write().unwrap() = state;
+
+        let css = engine.cosmetic_css("example.com").unwrap();
+        assert!(css.contains(".site-ad"));
+        assert!(css.contains(".valid-ad"));
+        assert!(css.contains("#ad_slot_1"));
+        assert!(!css.contains(":has("));
+        assert!(!css.contains(":has-text("));
+        assert!(!css.contains("xpath"));
+        assert!(!css.contains("scriptlet"));
+        assert!(!css.contains(".bad"));
+    }
+
+    #[test]
+    fn test_scoped_adguard_options_do_not_leak_to_global_dns() {
+        let engine = FilterEngine::new();
+        let mut state = FilterState::default();
+        let sample = "\
+||doubleclick.net^
+@@||doubleclick.net^$domain=example.com
+@@||doubleclick.net^$third-party,script
+||google.com^$third-party,domain=foo.com
+||cdn.example.net^$badfilter
+||ads.important.test^$important
+@@||ok.important.test^$important
+";
+        parse_filter_content(sample, &mut state, false);
+        *engine.state.write().unwrap() = state;
+
+        assert!(engine.is_domain_blocked("ad.doubleclick.net"));
+        assert!(!engine.is_domain_blocked("google.com"));
+        assert!(!engine.is_domain_blocked("cdn.example.net"));
+        assert!(engine.is_domain_blocked("ads.important.test"));
+        assert!(!engine.is_domain_blocked("ok.important.test"));
+    }
+}
+

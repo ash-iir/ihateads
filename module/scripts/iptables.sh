@@ -1,0 +1,410 @@
+#!/system/bin/sh
+# IHateAds iptables / ip6tables traffic redirection manager
+# Usage: iptables.sh {start|stop|reload|status}
+
+DATA_DIR="/data/adb/ihateads"
+CONFIG_FILE="${DATA_DIR}/config.json"
+
+DNS_CHAIN="IHATEADS_DNS"
+HTTP_CHAIN="IHATEADS_HTTP"
+DOT_CHAIN="IHATEADS_DOT"
+DNS6M_CHAIN="IHATEADS_DNS6M"
+DNS6T_CHAIN="IHATEADS_DNS6T"
+DNS6_BLK_LEGACY="IHATEADS_DNS6_BLK"
+
+TPROXY_MARK="0x1ad"
+TPROXY_TABLE="197"
+TPROXY_PREF="9999"
+
+# Defaults (overridden by config.json if present)
+ENABLED="true"
+DNS_PORT="15353"
+DNS6_PORT="15355"
+HTTP_PORT="15354"
+HTTPS_MITM_ENABLED="false"
+HTTPS_UIDS=""
+# Dedicated daemon GID bypassed to prevent redirect loops without bypassing netd (UID 0 / GID 0)
+BYPASS_GID="${IHATEADS_BYPASS_GID:-19999}"
+
+# Detect iptables wait flag support
+IPT_WAIT=""
+if iptables -w 5 -L -n >/dev/null 2>&1; then
+    IPT_WAIT="-w 5"
+fi
+
+ipt4() {
+    iptables $IPT_WAIT "$@"
+}
+
+ipt6() {
+    ip6tables $IPT_WAIT "$@"
+}
+
+has_ip6_nat() {
+    command -v ip6tables >/dev/null 2>&1 && ipt6 -t nat -L OUTPUT -n >/dev/null 2>&1
+}
+
+has_ip6_mangle() {
+    command -v ip6tables >/dev/null 2>&1 && ipt6 -t mangle -L OUTPUT -n >/dev/null 2>&1
+}
+
+has_ip6_filter() {
+    command -v ip6tables >/dev/null 2>&1 && ipt6 -t filter -L OUTPUT -n >/dev/null 2>&1
+}
+
+# Pure POSIX awk top-level JSON extractor (handles minified & pretty-printed JSON,
+# ignores nested keys like filter_lists[*].enabled by tracking brace depth == 1).
+json_get_top_scalar() {
+    key="$1"
+    [ -f "$CONFIG_FILE" ] || return 0
+    awk -v target="$key" '
+    BEGIN {
+        depth = 0; in_str = 0; esc = 0;
+        content = "";
+    }
+    { content = content $0 " "; }
+    END {
+        n = length(content);
+        i = 1;
+        while (i <= n) {
+            c = substr(content, i, 1);
+            if (in_str) {
+                if (esc) { esc = 0; }
+                else if (c == "\\") { esc = 1; }
+                else if (c == "\"") { in_str = 0; }
+                i++;
+                continue;
+            }
+            if (c == "\"") {
+                j = i + 1;
+                s = "";
+                while (j <= n) {
+                    cj = substr(content, j, 1);
+                    if (cj == "\\") { j += 2; continue; }
+                    if (cj == "\"") { break; }
+                    s = s cj;
+                    j++;
+                }
+                i = j + 1;
+                if (depth == 1 && s == target) {
+                    while (i <= n && substr(content, i, 1) ~ /[ \t\r\n]/) i++;
+                    if (substr(content, i, 1) == ":") {
+                        i++;
+                        while (i <= n && substr(content, i, 1) ~ /[ \t\r\n]/) i++;
+                        val = "";
+                        while (i <= n && substr(content, i, 1) ~ /[A-Za-z0-9_.-]/) {
+                            val = val substr(content, i, 1);
+                            i++;
+                        }
+                        print val;
+                        exit 0;
+                    }
+                }
+                continue;
+            }
+            if (c == "{") depth++;
+            else if (c == "}") depth--;
+            i++;
+        }
+    }' "$CONFIG_FILE" 2>/dev/null
+}
+
+json_get_https_uids() {
+    [ -f "$CONFIG_FILE" ] || return 0
+    tr -d '\r\n' < "$CONFIG_FILE" \
+        | sed -n 's/.*"https_uids"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' \
+        | tr ',' ' ' \
+        | tr -cd '0-9 '
+}
+
+load_config() {
+    if [ -f "$CONFIG_FILE" ]; then
+        val="$(json_get_top_scalar enabled)"
+        [ -n "$val" ] && ENABLED="$val"
+
+        val="$(json_get_top_scalar dns_port)"
+        [ -n "$val" ] && DNS_PORT="$val"
+
+        val="$(json_get_top_scalar dns6_port)"
+        [ -n "$val" ] && DNS6_PORT="$val"
+
+        val="$(json_get_top_scalar http_port)"
+        [ -n "$val" ] && HTTP_PORT="$val"
+
+        val="$(json_get_top_scalar https_mitm_enabled)"
+        [ -n "$val" ] && HTTPS_MITM_ENABLED="$val"
+
+        HTTPS_UIDS="$(json_get_https_uids)"
+    fi
+}
+
+# Remove all jumps from hook (default OUTPUT) to a chain, flush, and delete cleanly
+cleanup_chain() {
+    cmd="$1"
+    table="$2"
+    chain="$3"
+    hook="${4:-OUTPUT}"
+
+    while $cmd -t "$table" -D "$hook" -j "$chain" 2>/dev/null; do
+        :
+    done
+    $cmd -t "$table" -F "$chain" 2>/dev/null || true
+    $cmd -t "$table" -X "$chain" 2>/dev/null || true
+}
+
+stop_rules() {
+    # IPv4 teardown
+    cleanup_chain ipt4 nat "$DNS_CHAIN" OUTPUT
+    cleanup_chain ipt4 nat "$HTTP_CHAIN" OUTPUT
+    cleanup_chain ipt4 filter "$HTTP_CHAIN" OUTPUT
+    cleanup_chain ipt4 filter "$DOT_CHAIN" OUTPUT
+
+    # IPv6 teardown (including mangle TPROXY + legacy DNS6_BLK cleanup)
+    if command -v ip6tables >/dev/null 2>&1; then
+        cleanup_chain ipt6 nat "$DNS_CHAIN" OUTPUT
+        cleanup_chain ipt6 nat "$HTTP_CHAIN" OUTPUT
+        cleanup_chain ipt6 filter "$HTTP_CHAIN" OUTPUT
+        cleanup_chain ipt6 filter "$DOT_CHAIN" OUTPUT
+        cleanup_chain ipt6 filter "$DNS6_BLK_LEGACY" OUTPUT
+        cleanup_chain ipt6 mangle "$DNS6M_CHAIN" OUTPUT
+        cleanup_chain ipt6 mangle "$DNS6T_CHAIN" PREROUTING
+    fi
+
+    # IPv6 policy routing teardown
+    if command -v ip >/dev/null 2>&1; then
+        while ip -6 rule del pref "$TPROXY_PREF" 2>/dev/null; do :; done
+        ip -6 route flush table "$TPROXY_TABLE" 2>/dev/null || true
+        # Clean up legacy route from table 97 (Android local_network) without flushing table 97
+        ip -6 route del local ::/0 dev lo table 97 2>/dev/null || true
+    fi
+}
+
+start_dns_v4() {
+    ipt4 -t nat -N "$DNS_CHAIN" 2>/dev/null || true
+    ipt4 -t nat -F "$DNS_CHAIN"
+
+    # Bypass loopback to prevent redirect loops
+    ipt4 -t nat -A "$DNS_CHAIN" -o lo -j RETURN
+    ipt4 -t nat -A "$DNS_CHAIN" -d 127.0.0.0/8 -j RETURN
+
+    # Bypass ihateadsd daemon GID (19999) so netd (UID 0 / GID 0) IS intercepted
+    ipt4 -t nat -A "$DNS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+
+    # Redirect UDP & TCP DNS (port 53) to ihateadsd IPv4 DNS port
+    ipt4 -t nat -A "$DNS_CHAIN" -p udp --dport 53 -j REDIRECT --to-ports "$DNS_PORT"
+    ipt4 -t nat -A "$DNS_CHAIN" -p tcp --dport 53 -j REDIRECT --to-ports "$DNS_PORT"
+
+    # Attach chain to OUTPUT (ensure no duplicate jumps)
+    while ipt4 -t nat -D OUTPUT -j "$DNS_CHAIN" 2>/dev/null; do :; done
+    ipt4 -t nat -I OUTPUT 1 -j "$DNS_CHAIN"
+}
+
+start_dns_v6() {
+    if has_ip6_nat; then
+        ipt6 -t nat -N "$DNS_CHAIN" 2>/dev/null || true
+        ipt6 -t nat -F "$DNS_CHAIN"
+
+        # Bypass loopback
+        ipt6 -t nat -A "$DNS_CHAIN" -o lo -j RETURN
+        ipt6 -t nat -A "$DNS_CHAIN" -d ::1/128 -j RETURN
+
+        # Bypass ihateadsd daemon GID (19999)
+        ipt6 -t nat -A "$DNS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+
+        # Redirect UDP & TCP DNS (port 53) to ihateadsd IPv6 DNS port
+        ipt6 -t nat -A "$DNS_CHAIN" -p udp --dport 53 -j REDIRECT --to-ports "$DNS6_PORT"
+        ipt6 -t nat -A "$DNS_CHAIN" -p tcp --dport 53 -j REDIRECT --to-ports "$DNS6_PORT"
+
+        while ipt6 -t nat -D OUTPUT -j "$DNS_CHAIN" 2>/dev/null; do :; done
+        ipt6 -t nat -I OUTPUT 1 -j "$DNS_CHAIN"
+    elif has_ip6_mangle; then
+        # Kernel lacks ip6table_nat: use ip6tables -t mangle + TPROXY + policy routing
+        # so IPv6-only carrier DNS (e.g. 5G) is transparently intercepted by ihateadsd:[::1]:15355
+        ipt6 -t mangle -N "$DNS6M_CHAIN" 2>/dev/null || true
+        ipt6 -t mangle -F "$DNS6M_CHAIN"
+        ipt6 -t mangle -A "$DNS6M_CHAIN" -o lo -j RETURN
+        ipt6 -t mangle -A "$DNS6M_CHAIN" -d ::1/128 -j RETURN
+        ipt6 -t mangle -A "$DNS6M_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        ipt6 -t mangle -A "$DNS6M_CHAIN" -p udp --dport 53 -j MARK --set-mark "$TPROXY_MARK"
+
+        while ipt6 -t mangle -D OUTPUT -j "$DNS6M_CHAIN" 2>/dev/null; do :; done
+        ipt6 -t mangle -I OUTPUT 1 -j "$DNS6M_CHAIN"
+
+        # Route marked IPv6 DNS packets to loopback for PREROUTING TPROXY delivery
+        while ip -6 rule del pref "$TPROXY_PREF" 2>/dev/null; do :; done
+        ip -6 rule add fwmark "$TPROXY_MARK" lookup "$TPROXY_TABLE" pref "$TPROXY_PREF"
+        ip -6 route replace local ::/0 dev lo table "$TPROXY_TABLE"
+
+        ipt6 -t mangle -N "$DNS6T_CHAIN" 2>/dev/null || true
+        ipt6 -t mangle -F "$DNS6T_CHAIN"
+        ipt6 -t mangle -A "$DNS6T_CHAIN" -p udp -m mark --mark "$TPROXY_MARK" \
+            -j TPROXY --on-port "$DNS6_PORT" --tproxy-mark "$TPROXY_MARK"
+
+        while ipt6 -t mangle -D PREROUTING -j "$DNS6T_CHAIN" 2>/dev/null; do :; done
+        ipt6 -t mangle -I PREROUTING 1 -j "$DNS6T_CHAIN"
+    fi
+}
+
+# Block TCP & UDP port 853 (DoT / DoQ) so Android opportunistic Private DNS
+# falls back cleanly to port 53 -> ihateadsd DoH/DoT upstream.
+start_dot_block() {
+    # IPv4 filter
+    ipt4 -t filter -N "$DOT_CHAIN" 2>/dev/null || true
+    ipt4 -t filter -F "$DOT_CHAIN"
+    ipt4 -t filter -A "$DOT_CHAIN" -o lo -j RETURN
+    ipt4 -t filter -A "$DOT_CHAIN" -d 127.0.0.0/8 -j RETURN
+    ipt4 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+    ipt4 -t filter -A "$DOT_CHAIN" -p tcp --dport 853 -j REJECT
+    ipt4 -t filter -A "$DOT_CHAIN" -p udp --dport 853 -j REJECT
+
+    while ipt4 -t filter -D OUTPUT -j "$DOT_CHAIN" 2>/dev/null; do :; done
+    ipt4 -t filter -I OUTPUT 1 -j "$DOT_CHAIN"
+
+    # IPv6 filter
+    if has_ip6_filter; then
+        ipt6 -t filter -N "$DOT_CHAIN" 2>/dev/null || true
+        ipt6 -t filter -F "$DOT_CHAIN"
+        ipt6 -t filter -A "$DOT_CHAIN" -o lo -j RETURN
+        ipt6 -t filter -A "$DOT_CHAIN" -d ::1/128 -j RETURN
+        ipt6 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        ipt6 -t filter -A "$DOT_CHAIN" -p tcp --dport 853 -j REJECT
+        ipt6 -t filter -A "$DOT_CHAIN" -p udp --dport 853 -j REJECT
+
+        while ipt6 -t filter -D OUTPUT -j "$DOT_CHAIN" 2>/dev/null; do :; done
+        ipt6 -t filter -I OUTPUT 1 -j "$DOT_CHAIN"
+    fi
+}
+
+start_http_mitm() {
+    [ "$HTTPS_MITM_ENABLED" = "true" ] || return 0
+    [ -n "$(echo "$HTTPS_UIDS" | tr -d ' ')" ] || return 0
+
+    # --- IPv4 HTTP/HTTPS TCP redirect (nat table) ---
+    ipt4 -t nat -N "$HTTP_CHAIN" 2>/dev/null || true
+    ipt4 -t nat -F "$HTTP_CHAIN"
+    ipt4 -t nat -A "$HTTP_CHAIN" -o lo -j RETURN
+    ipt4 -t nat -A "$HTTP_CHAIN" -d 127.0.0.0/8 -j RETURN
+    ipt4 -t nat -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+
+    # --- IPv4 QUIC UDP/443 reject (filter table) ---
+    ipt4 -t filter -N "$HTTP_CHAIN" 2>/dev/null || true
+    ipt4 -t filter -F "$HTTP_CHAIN"
+    ipt4 -t filter -A "$HTTP_CHAIN" -o lo -j RETURN
+    ipt4 -t filter -A "$HTTP_CHAIN" -d 127.0.0.0/8 -j RETURN
+    ipt4 -t filter -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+
+    for uid in $HTTPS_UIDS; do
+        case "$uid" in
+            ''|*[!0-9]*) continue ;;
+        esac
+        [ "$uid" = "0" ] && continue
+        ipt4 -t nat -A "$HTTP_CHAIN" -p tcp --dport 80 -m owner --uid-owner "$uid" -j REDIRECT --to-ports "$HTTP_PORT"
+        ipt4 -t nat -A "$HTTP_CHAIN" -p tcp --dport 443 -m owner --uid-owner "$uid" -j REDIRECT --to-ports "$HTTP_PORT"
+        ipt4 -t filter -A "$HTTP_CHAIN" -p udp --dport 443 -m owner --uid-owner "$uid" -j REJECT
+    done
+
+    while ipt4 -t nat -D OUTPUT -j "$HTTP_CHAIN" 2>/dev/null; do :; done
+    ipt4 -t nat -I OUTPUT 2 -j "$HTTP_CHAIN" 2>/dev/null || ipt4 -t nat -A OUTPUT -j "$HTTP_CHAIN"
+
+    while ipt4 -t filter -D OUTPUT -j "$HTTP_CHAIN" 2>/dev/null; do :; done
+    ipt4 -t filter -I OUTPUT 1 -j "$HTTP_CHAIN"
+
+    # --- IPv6 HTTP/HTTPS TCP redirect (nat table) ---
+    if has_ip6_nat; then
+        ipt6 -t nat -N "$HTTP_CHAIN" 2>/dev/null || true
+        ipt6 -t nat -F "$HTTP_CHAIN"
+        ipt6 -t nat -A "$HTTP_CHAIN" -o lo -j RETURN
+        ipt6 -t nat -A "$HTTP_CHAIN" -d ::1/128 -j RETURN
+        ipt6 -t nat -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        for uid in $HTTPS_UIDS; do
+            case "$uid" in
+                ''|*[!0-9]*) continue ;;
+            esac
+            [ "$uid" = "0" ] && continue
+            ipt6 -t nat -A "$HTTP_CHAIN" -p tcp --dport 80 -m owner --uid-owner "$uid" -j REDIRECT --to-ports "$HTTP_PORT"
+            ipt6 -t nat -A "$HTTP_CHAIN" -p tcp --dport 443 -m owner --uid-owner "$uid" -j REDIRECT --to-ports "$HTTP_PORT"
+        done
+        while ipt6 -t nat -D OUTPUT -j "$HTTP_CHAIN" 2>/dev/null; do :; done
+        ipt6 -t nat -I OUTPUT 2 -j "$HTTP_CHAIN" 2>/dev/null || ipt6 -t nat -A OUTPUT -j "$HTTP_CHAIN"
+    fi
+
+    # --- IPv6 QUIC UDP/443 reject (filter table) ---
+    if has_ip6_filter; then
+        ipt6 -t filter -N "$HTTP_CHAIN" 2>/dev/null || true
+        ipt6 -t filter -F "$HTTP_CHAIN"
+        ipt6 -t filter -A "$HTTP_CHAIN" -o lo -j RETURN
+        ipt6 -t filter -A "$HTTP_CHAIN" -d ::1/128 -j RETURN
+        ipt6 -t filter -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        for uid in $HTTPS_UIDS; do
+            case "$uid" in
+                ''|*[!0-9]*) continue ;;
+            esac
+            [ "$uid" = "0" ] && continue
+            ipt6 -t filter -A "$HTTP_CHAIN" -p udp --dport 443 -m owner --uid-owner "$uid" -j REJECT
+        done
+        while ipt6 -t filter -D OUTPUT -j "$HTTP_CHAIN" 2>/dev/null; do :; done
+        ipt6 -t filter -I OUTPUT 1 -j "$HTTP_CHAIN"
+    fi
+}
+
+start_rules() {
+    load_config
+    stop_rules
+
+    if [ "$ENABLED" != "true" ]; then
+        echo "[ihateads-iptables] Protection disabled in config.json; rules cleared."
+        return 0
+    fi
+
+    start_dns_v4
+    start_dns_v6
+    start_dot_block
+    start_http_mitm
+    echo "[ihateads-iptables] Rules applied (dns4=${DNS_PORT}, dns6=${DNS6_PORT}, http=${HTTP_PORT}, mitm=${HTTPS_MITM_ENABLED}, bypass_gid=${BYPASS_GID})."
+}
+
+show_status() {
+    echo "=== IHateAds IPv4 NAT (${DNS_CHAIN}) ==="
+    ipt4 -t nat -L "$DNS_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
+    echo "=== IHateAds IPv4 FILTER (${DOT_CHAIN} DoT/DoQ 853 reject) ==="
+    ipt4 -t filter -L "$DOT_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
+    echo "=== IHateAds IPv4 NAT (${HTTP_CHAIN}) ==="
+    ipt4 -t nat -L "$HTTP_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
+    echo "=== IHateAds IPv4 FILTER (${HTTP_CHAIN} QUIC reject) ==="
+    ipt4 -t filter -L "$HTTP_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
+
+    if command -v ip6tables >/dev/null 2>&1; then
+        echo "=== IHateAds IPv6 NAT (${DNS_CHAIN}) ==="
+        ipt6 -t nat -L "$DNS_CHAIN" -n -v 2>/dev/null || echo "(inactive / no ip6table_nat)"
+        echo "=== IHateAds IPv6 MANGLE OUTPUT (${DNS6M_CHAIN} mark) ==="
+        ipt6 -t mangle -L "$DNS6M_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
+        echo "=== IHateAds IPv6 MANGLE PREROUTING (${DNS6T_CHAIN} TPROXY) ==="
+        ipt6 -t mangle -L "$DNS6T_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
+        echo "=== IHateAds IPv6 FILTER (${DOT_CHAIN} DoT/DoQ 853 reject) ==="
+        ipt6 -t filter -L "$DOT_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
+        echo "=== IHateAds IPv6 NAT (${HTTP_CHAIN}) ==="
+        ipt6 -t nat -L "$HTTP_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
+        echo "=== IHateAds IPv6 FILTER (${HTTP_CHAIN} QUIC reject) ==="
+        ipt6 -t filter -L "$HTTP_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
+    fi
+}
+
+case "${1:-status}" in
+    start)
+        start_rules
+        ;;
+    stop)
+        stop_rules
+        echo "[ihateads-iptables] Rules stopped and flushed."
+        ;;
+    reload)
+        start_rules
+        ;;
+    status)
+        show_status
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|reload|status}" >&2
+        exit 1
+        ;;
+esac

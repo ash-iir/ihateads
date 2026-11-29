@@ -1,0 +1,58 @@
+#!/system/bin/sh
+# IHateAds uninstall cleanup script
+
+MODDIR="${0%/*}"
+DATA_DIR="/data/adb/ihateads"
+PID_FILE="${DATA_DIR}/ihateadsd.pid"
+
+# 1. Stop ihateadsd daemon cleanly
+if [ -f "$PID_FILE" ]; then
+    PID="$(cat "$PID_FILE" 2>/dev/null)"
+    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+        kill "$PID" 2>/dev/null || true
+        sleep 1
+        kill -9 "$PID" 2>/dev/null || true
+    fi
+fi
+pkill -x ihateadsd 2>/dev/null || killall ihateadsd 2>/dev/null || true
+
+# 2. Flush and remove all IHateAds iptables/ip6tables rules
+if [ -f "$MODDIR/scripts/iptables.sh" ]; then
+    sh "$MODDIR/scripts/iptables.sh" stop 2>/dev/null || true
+fi
+
+# Fallback inline teardown in case scripts/iptables.sh was already removed
+for cmd in iptables ip6tables; do
+    command -v "$cmd" >/dev/null 2>&1 || continue
+    for table in nat filter; do
+        for chain in IHATEADS_DNS IHATEADS_HTTP IHATEADS_DOT IHATEADS_DNS6_BLK; do
+            while "$cmd" -w 5 -t "$table" -D OUTPUT -j "$chain" 2>/dev/null; do :; done
+            "$cmd" -w 5 -t "$table" -F "$chain" 2>/dev/null || true
+            "$cmd" -w 5 -t "$table" -X "$chain" 2>/dev/null || true
+        done
+    done
+done
+if command -v ip6tables >/dev/null 2>&1; then
+    while ip6tables -w 5 -t mangle -D OUTPUT -j IHATEADS_DNS6M 2>/dev/null; do :; done
+    ip6tables -w 5 -t mangle -F IHATEADS_DNS6M 2>/dev/null || true
+    ip6tables -w 5 -t mangle -X IHATEADS_DNS6M 2>/dev/null || true
+    while ip6tables -w 5 -t mangle -D PREROUTING -j IHATEADS_DNS6T 2>/dev/null; do :; done
+    ip6tables -w 5 -t mangle -F IHATEADS_DNS6T 2>/dev/null || true
+    ip6tables -w 5 -t mangle -X IHATEADS_DNS6T 2>/dev/null || true
+fi
+if command -v ip >/dev/null 2>&1; then
+    while ip -6 rule del pref 9999 2>/dev/null; do :; done
+    ip -6 route flush table 197 2>/dev/null || true
+    ip -6 route del local ::/0 dev lo table 97 2>/dev/null || true
+fi
+
+# 3. Remove synced IHateAds CA cert(s) from Android user cert store
+if [ -d "${DATA_DIR}/cacerts" ] && [ -d "/data/misc/user/0/cacerts-added" ]; then
+    for cert in "${DATA_DIR}/cacerts"/*.0; do
+        [ -f "$cert" ] || continue
+        rm -f "/data/misc/user/0/cacerts-added/$(basename "$cert")"
+    done
+fi
+
+# 4. Remove persistent data directory
+rm -rf "$DATA_DIR"

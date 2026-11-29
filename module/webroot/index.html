@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#06090f">
+  <title>IHateAds</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="state-on">
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-wrap">
+        <svg class="logo" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.58L17 10l-6 6z"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>IHateAds</h1>
+        <span id="status-pill" class="pill pill-offline">Connecting…</span>
+      </div>
+    </div>
+    <span id="rules-badge" class="badge badge-glow">0 rules</span>
+  </header>
+
+  <div id="offline-banner" class="banner hidden" role="alert">
+    <svg class="ico banner-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>
+    <div class="banner-text">
+      <strong>Daemon Offline</strong>
+      <span id="offline-msg">Cannot reach ihateadsd API. Make sure the module service is running.</span>
+    </div>
+    <button id="btn-retry" class="btn btn-sm">Retry</button>
+  </div>
+
+  <main class="content">
+    <!-- DASHBOARD -->
+    <section id="tab-dashboard" class="tab active">
+      <div class="card hero-card">
+        <div class="hero-top">
+          <div class="hero-ring-wrap">
+            <svg class="progress-ring" viewBox="0 0 120 120" aria-hidden="true">
+              <defs>
+                <linearGradient id="ring-grad-on" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#10b981"/>
+                  <stop offset="100%" stop-color="#06b6d4"/>
+                </linearGradient>
+                <linearGradient id="ring-grad-off" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#f59e0b"/>
+                  <stop offset="100%" stop-color="#ef4444"/>
+                </linearGradient>
+              </defs>
+              <circle class="ring-track" cx="60" cy="60" r="50"/>
+              <circle id="ring-progress" class="ring-fill" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16"/>
+            </svg>
+            <div class="ring-center">
+              <strong id="hero-rate">0.0%</strong>
+              <span>BLOCKED</span>
+            </div>
+          </div>
+
+          <div class="hero-info">
+            <span id="hero-status-badge" class="pill pill-offline pill-pulse">Connecting…</span>
+            <div class="hero-counts">
+              <span id="hero-blocked-num" class="hero-big">0</span>
+              <span class="hero-sep">/</span>
+              <span id="hero-total-num" class="hero-sub">0 queries</span>
+            </div>
+            <p id="hero-mode-line" class="muted">DoH · Waiting for daemon</p>
+          </div>
+
+          <button type="button" id="master-power" class="power-btn" aria-label="Toggle Protection" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42A6.92 6.92 0 0119 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17A8.932 8.932 0 003 12a9 9 0 0018 0c0-2.74-1.23-5.18-3.17-6.83z"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="card stat-card accent-red">
+          <div class="stat-head">
+            <span class="stat-label">Blocked</span>
+            <svg class="stat-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8 0-1.85.63-3.55 1.69-4.9L16.9 18.31A7.902 7.902 0 0112 20zm6.31-3.1L7.1 5.69A7.902 7.902 0 0112 4c4.42 0 8 3.58 8 8 0 1.85-.63 3.55-1.69 4.9z"/></svg>
+          </div>
+          <strong id="stat-blocked" class="stat-value">0</strong>
+          <span id="stat-blocked-pct" class="stat-sub">0.0% of queries</span>
+        </div>
+
+        <div class="card stat-card accent-cyan">
+          <div class="stat-head">
+            <span class="stat-label">Queries</span>
+            <svg class="stat-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/></svg>
+          </div>
+          <strong id="stat-total" class="stat-value">0</strong>
+          <span id="stat-breakdown" class="stat-sub">0 DNS · 0 HTTPS</span>
+        </div>
+
+        <div class="card stat-card accent-emerald">
+          <div class="stat-head">
+            <span class="stat-label">Cache Hit</span>
+            <svg class="stat-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg>
+          </div>
+          <strong id="stat-cache" class="stat-value">0%</strong>
+          <span id="stat-cache-sub" class="stat-sub">0 cached</span>
+        </div>
+
+        <div class="card stat-card accent-violet">
+          <div class="stat-head">
+            <span class="stat-label">RAM &amp; Uptime</span>
+            <svg class="stat-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 9H9v6h6V9zm-2 4h-2v-2h2v2zm8-2V9h-2V7c0-1.1-.9-2-2-2h-2V3h-2v2h-2V3H9v2H7c-1.1 0-2 .9-2 2v2H3v2h2v2H3v2h2v2c0 1.1.9 2 2 2h2v2h2v-2h2v2h2v-2h2c1.1 0 2-.9 2-2v-2h2v-2h-2v-2h2zm-4 6H7V7h10v10z"/></svg>
+          </div>
+          <strong id="stat-ram" class="stat-value">0 MB</strong>
+          <span id="stat-uptime" class="stat-sub">Up 0m</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9.2h3V19H5V9.2zM10.6 5h2.8v14h-2.8V5zm5.6 8H19v6h-2.8v-6z"/></svg>
+            <h2>Top Blocked Domains</h2>
+          </div>
+          <span id="top-blocked-badge" class="badge">Live</span>
+        </div>
+        <div id="top-blocked-list" class="bar-list">
+          <p class="empty">No blocked domains yet.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- FILTERS -->
+    <section id="tab-filters" class="tab">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg>
+            <h2>Filter Lists</h2>
+          </div>
+          <button id="btn-update-lists" class="btn btn-primary btn-sm">
+            <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+            <span id="update-lists-label">Update Lists</span>
+          </button>
+        </div>
+        <div id="filter-lists" class="item-list">
+          <p class="empty">No filter lists configured.</p>
+        </div>
+        <form id="add-list-form" class="add-form">
+          <input type="text" id="new-list-name" placeholder="List name (e.g. OISD)" required>
+          <input type="url" id="new-list-url" placeholder="https://example.com/filter.txt" required>
+          <button type="submit" class="btn btn-primary">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+            Add
+          </button>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 000-1.41l-2.34-2.34a.996.996 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+            <h2>Custom Rules</h2>
+          </div>
+          <button id="btn-save-rules" class="btn btn-primary btn-sm">Save Rules</button>
+        </div>
+        <div class="field">
+          <label for="custom-block">Custom Block (one domain, AdGuard rule, or cosmetic rule per line)</label>
+          <textarea id="custom-block" rows="5" spellcheck="false" placeholder="ads.example.com&#10;||tracker.net^&#10;example.com##.ad-banner"></textarea>
+        </div>
+        <div class="field">
+          <label for="custom-allow">Custom Allow / Whitelist (one domain per line)</label>
+          <textarea id="custom-allow" rows="4" spellcheck="false" placeholder="safe.example.com"></textarea>
+        </div>
+      </div>
+    </section>
+
+    <!-- HTTPS MITM -->
+    <section id="tab-https" class="tab">
+      <div class="card">
+        <div class="row-between">
+          <div class="card-title-block">
+            <div class="card-title">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/></svg>
+              <h2>HTTPS Filtering (MITM)</h2>
+            </div>
+            <p class="muted">Inspect URL paths &amp; inject cosmetic CSS inside HTTPS traffic for selected apps.</p>
+          </div>
+          <label class="switch" aria-label="Toggle HTTPS MITM">
+            <input type="checkbox" id="https-toggle">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="ca-status-row">
+          <span class="muted">System Root CA Trust</span>
+          <span id="ca-badge" class="pill pill-warn">Unknown</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></svg>
+            <h2>Per-App Selection</h2>
+          </div>
+          <button id="btn-save-apps" class="btn btn-primary btn-sm">Save Apps</button>
+        </div>
+        <div class="toolbar">
+          <div class="search-wrap">
+            <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+            <input type="search" id="app-search" placeholder="Search package or UID…">
+          </div>
+          <div class="chips">
+            <button type="button" class="chip active" data-app-filter="all">All (<span id="total-app-count">0</span>)</button>
+            <button type="button" class="chip" data-app-filter="selected">Selected (<span id="selected-app-count">0</span>)</button>
+          </div>
+        </div>
+        <div id="app-list" class="app-list">
+          <p class="empty">Loading installed apps…</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIVE LOGS -->
+    <section id="tab-logs" class="tab">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
+            <h2>Live Query Logs</h2>
+          </div>
+          <div class="list-actions">
+            <label class="inline-toggle">
+              <span>Live</span>
+              <label class="switch switch-sm">
+                <input type="checkbox" id="logs-autorefresh" checked>
+                <span class="slider"></span>
+              </label>
+            </label>
+            <button id="btn-clear-logs" class="btn btn-xs" title="Clear Logs">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+              Clear
+            </button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <div class="search-wrap">
+            <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+            <input type="search" id="log-search" placeholder="Search domain, URL, or protocol…">
+          </div>
+          <div class="chips">
+            <button type="button" class="chip active" data-log-filter="all">All</button>
+            <button type="button" class="chip" data-log-filter="blocked">Blocked</button>
+            <button type="button" class="chip" data-log-filter="allowed">Allowed</button>
+            <button type="button" class="chip" data-log-filter="cached">Cached</button>
+          </div>
+        </div>
+        <div id="log-list" class="log-list">
+          <p class="empty">Waiting for queries…</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-settings" class="tab">
+      <form id="settings-form">
+        <!-- DNS & Privacy -->
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+              <h2>DNS &amp; Privacy</h2>
+            </div>
+            <span id="active-provider-badge" class="badge badge-glow">Custom</span>
+          </div>
+          <p class="setting-desc">Choose an encrypted upstream resolver. Switching protocol automatically updates the endpoint.</p>
+
+          <div id="dns-provider-grid" class="provider-grid" role="radiogroup" aria-label="DNS Provider"></div>
+
+          <div class="field">
+            <label>Transport Protocol</label>
+            <div class="segmented" role="radiogroup" aria-label="Upstream DNS Mode">
+              <input type="radio" name="upstream_mode" id="mode-doh" value="doh" checked>
+              <label for="mode-doh">DoH</label>
+              <input type="radio" name="upstream_mode" id="mode-dot" value="dot">
+              <label for="mode-dot">DoT</label>
+              <input type="radio" name="upstream_mode" id="mode-plain" value="plain">
+              <label for="mode-plain">Plain</label>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="upstream-dns">Upstream Endpoint</label>
+            <input type="text" id="upstream-dns" placeholder="https://dns.google/dns-query" required>
+            <span class="field-hint">Auto-filled by provider card, or edit manually for custom servers.</span>
+          </div>
+
+          <div class="field">
+            <label for="fallback-dns">Fallback DNS (Bootstrap &amp; Failover)</label>
+            <input type="text" id="fallback-dns" placeholder="1.1.1.1:53">
+            <div class="presets">
+              <button type="button" class="preset" data-fallback="1.1.1.1:53">Cloudflare 1.1.1.1:53</button>
+              <button type="button" class="preset" data-fallback="8.8.8.8:53">Google 8.8.8.8:53</button>
+              <button type="button" class="preset" data-fallback="9.9.9.9:53">Quad9 9.9.9.9:53</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="row-between">
+              <label for="cache-size" class="no-margin">DNS Cache Size</label>
+              <span id="cache-size-val" class="badge badge-glow">4,096 entries</span>
+            </div>
+            <div class="stepper-row">
+              <button type="button" id="btn-cache-dec" class="btn btn-xs" aria-label="Decrease cache size">−</button>
+              <input type="range" id="cache-size" min="1024" max="16384" step="512" value="4096">
+              <button type="button" id="btn-cache-inc" class="btn btn-xs" aria-label="Increase cache size">+</button>
+            </div>
+            <span class="field-hint">Larger cache speeds up repeat lookups with minimal RAM (~1–3 MB).</span>
+          </div>
+        </div>
+
+        <!-- DNS Benchmark -->
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.38 8.57l-1.23 1.85a8 8 0 01-.22 7.58H5.07A8 8 0 0115.58 6.85l1.85-1.23A10 10 0 003.35 19a2 2 0 001.72 1h13.85a2 2 0 001.74-1 10 10 0 00-.27-10.44zm-9.79 6.84a2 2 0 002.83 0l5.66-8.49-8.49 5.66a2 2 0 000 2.83z"/></svg>
+              <h2>DNS Benchmark</h2>
+            </div>
+            <button type="button" id="btn-run-bench" class="btn btn-primary btn-sm">
+              <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+              <span id="bench-btn-label">Run Benchmark</span>
+            </button>
+          </div>
+          <p class="setting-desc">Tests live latency of top resolvers using the selected protocol and lets you apply the fastest in one tap.</p>
+          <div id="bench-results" class="diag-list">
+            <p class="empty">Tap Run Benchmark to compare DNS speeds.</p>
+          </div>
+        </div>
+
+        <!-- DNS Leak Test -->
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>
+              <h2>DNS Leak Test</h2>
+            </div>
+            <button type="button" id="btn-run-leak" class="btn btn-primary btn-sm">
+              <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+              <span id="leak-btn-label">Run Leak Test</span>
+            </button>
+          </div>
+          <p class="setting-desc">Verifies your egress DNS resolver IPs, IPv4/IPv6 interception, and DoT bypass protection.</p>
+          <div id="leak-results" class="diag-list">
+            <p class="empty">Tap Run Leak Test to inspect your active DNS protection.</p>
+          </div>
+        </div>
+
+        <!-- HTTPS & Cosmetic Filtering -->
+        <div class="card">
+          <div class="row-between">
+            <div class="card-title-block">
+              <div class="card-title">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/></svg>
+                <h2>HTTPS &amp; Cosmetic Filtering</h2>
+              </div>
+              <p class="muted">Enables URL-path blocking &amp; cosmetic CSS element hiding inside browsers.</p>
+            </div>
+            <label class="switch" aria-label="Quick Toggle HTTPS Filtering">
+              <input type="checkbox" id="settings-https-toggle">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-subrow">
+            <div class="card-title-block">
+              <span class="subrow-title">Anti-Adblock Bypass</span>
+              <p class="muted">Defuses 'AdBlock / DNS Blocking detected' popups on streaming &amp; web sites (requires HTTPS MITM for your browser).</p>
+            </div>
+            <label class="switch" aria-label="Toggle Anti-Adblock Bypass">
+              <input type="checkbox" id="settings-anti-adblock-toggle" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="ca-status-box">
+            <div class="row-between">
+              <span class="ca-box-title">Root CA Certificate</span>
+              <span id="settings-ca-badge" class="pill pill-warn">Unknown</span>
+            </div>
+            <p class="muted">Mounted into system &amp; Conscrypt trust stores automatically so selected apps trust local HTTPS filtering without warnings.</p>
+          </div>
+          <button type="button" id="btn-goto-apps" class="btn btn-block btn-subtle">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></svg>
+            Manage Per-App HTTPS Selection
+          </button>
+        </div>
+
+        <!-- Quick Setup Tips -->
+        <details class="card tip-card">
+          <summary class="tip-summary">
+            <div class="card-title">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z"/></svg>
+              <h2>Quick Setup Tips (Maximum Blocking)</h2>
+            </div>
+            <svg class="ico tip-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
+          </summary>
+          <div class="tip-body">
+            <div class="tip-item">
+              <strong>Turn OFF Chrome Secure DNS</strong>
+              <p>In Chrome: <em>Settings → Privacy and security → Use secure DNS → Off</em>. Otherwise Chrome bypasses local DNS adblocking via its own DoH.</p>
+            </div>
+            <div class="tip-item">
+              <strong>Turn OFF Android Private DNS</strong>
+              <p>In Android: <em>Settings → Network &amp; internet → Private DNS → Off</em> so all apps route through IHateAds's encrypted DoH/DoT engine.</p>
+            </div>
+          </div>
+        </details>
+
+        <!-- Actions & Maintenance -->
+        <div class="card action-bar-card">
+          <button type="submit" id="btn-save-settings" class="btn btn-primary btn-block">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3H5a2 2 0 00-2 2v14a2 2 0 002 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"/></svg>
+            Save &amp; Apply Settings
+          </button>
+          <button type="button" id="btn-settings-clear-logs" class="btn btn-danger btn-block">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+            Clear Query Logs
+          </button>
+        </div>
+      </form>
+
+      <div class="card meta-card">
+        <div class="row-between"><span class="muted">Daemon Version</span><span id="meta-version" class="mono">—</span></div>
+        <div class="row-between"><span class="muted">API Endpoint</span><span id="meta-api" class="mono">—</span></div>
+        <div class="row-between"><span class="muted">DNS / HTTPS Ports</span><span id="meta-ports" class="mono">—</span></div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="Main Navigation">
+    <button class="nav-btn active" data-tab="dashboard">
+      <svg viewBox="0 0 24 24"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>
+      <span>Dashboard</span>
+    </button>
+    <button class="nav-btn" data-tab="filters">
+      <svg viewBox="0 0 24 24"><path d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg>
+      <span>Filters</span>
+    </button>
+    <button class="nav-btn" data-tab="https">
+      <svg viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/></svg>
+      <span>HTTPS</span>
+    </button>
+    <button class="nav-btn" data-tab="logs">
+      <svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
+      <span>Logs</span>
+    </button>
+    <button class="nav-btn" data-tab="settings">
+      <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96a7.03 7.03 0 00-1.62-.94l-.36-2.54a.48.48 0 00-.48-.41h-3.84a.48.48 0 00-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.59.22L2.74 8.87a.48.48 0 00.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 00-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1115.6 12 3.61 3.61 0 0112 15.6z"/></svg>
+      <span>Settings</span>
+    </button>
+  </nav>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

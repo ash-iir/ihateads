@@ -1,0 +1,942 @@
+(() => {
+  'use strict';
+
+  const API_BASE =
+    location.protocol.startsWith('http') &&
+    (location.hostname === '127.0.0.1' || location.hostname === 'localhost' || location.port === '15380')
+      ? ''
+      : 'http://127.0.0.1:15380';
+
+  const RING_CIRC = 2 * Math.PI * 50; // 314.16
+  const TRASH_SVG =
+    '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
+
+  const DNS_PROVIDERS = [
+    {
+      id: 'adguard',
+      name: 'AdGuard DNS',
+      desc: 'Ad-blocking + Privacy',
+      tag: 'Privacy',
+      tagCls: 'cat-privacy',
+      icon: '<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.58L17 10l-6 6z"/>',
+      endpoints: {
+        doh: 'https://dns.adguard-dns.com/dns-query',
+        dot: 'tls://dns.adguard-dns.com:853',
+        plain: '94.140.14.14:53',
+      },
+    },
+    {
+      id: 'cloudflare',
+      name: 'Cloudflare',
+      desc: 'Fastest Global',
+      tag: 'Speed',
+      tagCls: 'cat-dns',
+      icon: '<path d="M7 2v11h3v9l7-12h-4l4-8z"/>',
+      endpoints: {
+        doh: 'https://cloudflare-dns.com/dns-query',
+        dot: 'tls://1.1.1.1:853',
+        plain: '1.1.1.1:53',
+      },
+    },
+    {
+      id: 'google',
+      name: 'Google DNS',
+      desc: 'High Reliability',
+      tag: 'Reliable',
+      tagCls: 'cat-mobile',
+      icon: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>',
+      endpoints: {
+        doh: 'https://dns.google/dns-query',
+        dot: 'tls://dns.google:853',
+        plain: '8.8.8.8:53',
+      },
+    },
+    {
+      id: 'quad9',
+      name: 'Quad9',
+      desc: 'Malware & Security',
+      tag: 'Security',
+      tagCls: 'cat-security',
+      icon: '<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/>',
+      endpoints: {
+        doh: 'https://dns.quad9.net/dns-query',
+        dot: 'tls://dns.quad9.net:853',
+        plain: '9.9.9.9:53',
+      },
+    },
+    {
+      id: 'mullvad',
+      name: 'Mullvad DNS',
+      desc: 'Zero-Log Privacy',
+      tag: 'Zero-Log',
+      tagCls: 'cat-cosmetic',
+      icon: '<path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/>',
+      endpoints: {
+        doh: 'https://adblock.dns.mullvad.net/dns-query',
+        dot: 'tls://adblock.dns.mullvad.net:853',
+      },
+    },
+    {
+      id: 'custom',
+      name: 'Custom',
+      desc: 'Manual Endpoint',
+      tag: 'Manual',
+      tagCls: 'badge',
+      icon: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 000-1.41l-2.34-2.34a.996.996 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>',
+      endpoints: {},
+    },
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) =>
+    String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (n) => Number(n || 0).toLocaleString();
+
+  function fmtUptime(secs) {
+    secs = Math.max(0, Math.floor(secs || 0));
+    const d = Math.floor(secs / 86400);
+    const h = Math.floor((secs % 86400) / 3600);
+    const m = Math.floor((secs % 3600) / 60);
+    if (d > 0) return `${d}d ${h}h`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m ${secs % 60}s`;
+  }
+
+  function fmtTime(ts) {
+    if (!ts) return '';
+    const d = new Date(ts > 1e12 ? ts : ts * 1000);
+    return d.toTimeString().slice(0, 8);
+  }
+
+  function fmtRelative(ts) {
+    if (!ts) return 'Never updated';
+    const ms = ts > 1e12 ? ts : ts * 1000;
+    const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diff < 60) return 'Just now';
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    return `${Math.floor(diff / 86400)}d ago`;
+  }
+
+  function inferCategory(list) {
+    const s = `${list.name || ''} ${list.url || ''}`.toLowerCase();
+    if (s.includes('cosmetic') || s.includes('easylist') || s.includes('annoyance') || s.includes('base') || s.includes('filters/2')) {
+      return { label: 'Cosmetic', cls: 'cat-cosmetic' };
+    }
+    if (s.includes('mobile') || s.includes('filters/11')) {
+      return { label: 'Mobile', cls: 'cat-mobile' };
+    }
+    if (s.includes('track') || s.includes('privacy') || s.includes('telemetry')) {
+      return { label: 'Privacy', cls: 'cat-privacy' };
+    }
+    if (s.includes('tif') || s.includes('threat') || s.includes('malware') || s.includes('phish')) {
+      return { label: 'Security', cls: 'cat-security' };
+    }
+    return { label: 'DNS', cls: 'cat-dns' };
+  }
+
+  let toastTimer = null;
+  function toast(msg, duration = 2600) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), duration);
+  }
+
+  const state = {
+    tab: 'dashboard',
+    online: false,
+    enabled: true,
+    status: null,
+    config: null,
+    apps: null,
+    selectedUids: new Set(),
+    appFilter: 'all',
+    logs: [],
+    logFilter: 'all',
+    selectedProvider: 'custom',
+  };
+
+  function getSelectedMode() {
+    return document.querySelector('input[name="upstream_mode"]:checked')?.value || 'doh';
+  }
+
+  function detectProvider(endpoint) {
+    const clean = (endpoint || '').trim().toLowerCase().replace(/^tls:\/\//, '');
+    for (const p of DNS_PROVIDERS) {
+      if (p.id === 'custom') continue;
+      for (const val of Object.values(p.endpoints)) {
+        if (val.toLowerCase() === (endpoint || '').trim().toLowerCase() || val.toLowerCase().replace(/^tls:\/\//, '') === clean) {
+          return p.id;
+        }
+      }
+    }
+    return 'custom';
+  }
+
+  function renderProviders() {
+    const grid = $('dns-provider-grid');
+    if (!grid) return;
+    const cur = DNS_PROVIDERS.find((p) => p.id === state.selectedProvider) || DNS_PROVIDERS[DNS_PROVIDERS.length - 1];
+    $('active-provider-badge').textContent = cur.name;
+    grid.innerHTML = DNS_PROVIDERS.map((p) => {
+      const sel = p.id === state.selectedProvider;
+      const protos =
+        p.id === 'custom'
+          ? ['DoH', 'DoT', 'Plain']
+          : Object.keys(p.endpoints).map((k) => (k === 'doh' ? 'DoH' : k === 'dot' ? 'DoT' : 'Plain'));
+      return `<button type="button" class="provider-card${sel ? ' selected' : ''}" data-provider="${p.id}" role="radio" aria-checked="${sel}">
+        <div class="provider-head">
+          <span class="provider-ico"><svg viewBox="0 0 24 24" aria-hidden="true">${p.icon}</svg></span>
+          <span class="provider-tag ${p.tagCls}">${p.tag}</span>
+        </div>
+        <div class="provider-name">${esc(p.name)}</div>
+        <div class="provider-desc">${esc(p.desc)}</div>
+        <div class="provider-protos">${protos.map((pr) => `<span class="proto-pill">${pr}</span>`).join('')}</div>
+      </button>`;
+    }).join('');
+  }
+
+  function updateCacheDisplay(val) {
+    const clamped = Math.min(16384, Math.max(1024, Math.round((Number(val) || 4096) / 512) * 512));
+    $('cache-size').value = clamped;
+    $('cache-size-val').textContent = `${fmt(clamped)} entries`;
+  }
+
+  function applyThemeState() {
+    document.body.classList.remove('state-on', 'state-off', 'state-offline');
+    if (!state.online) document.body.classList.add('state-offline');
+    else document.body.classList.add(state.enabled ? 'state-on' : 'state-off');
+  }
+
+  async function api(path, opts = {}) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), opts.timeout || 7000);
+    try {
+      const init = {
+        method: opts.method || 'GET',
+        signal: ctrl.signal,
+        headers: {},
+      };
+      if (opts.body !== undefined) {
+        init.headers['Content-Type'] = 'application/json';
+        init.body = JSON.stringify(opts.body);
+      }
+      const res = await fetch(API_BASE + path, init);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setOnline(true);
+      return data;
+    } catch (err) {
+      if (err.name === 'AbortError' || err instanceof TypeError) {
+        setOnline(false, err.name === 'AbortError' ? 'Request timed out.' : 'Cannot reach ihateadsd API.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function setOnline(ok, msg) {
+    state.online = ok;
+    $('offline-banner').classList.toggle('hidden', ok);
+    if (!ok) {
+      $('offline-msg').textContent = msg || 'Cannot reach ihateadsd API. Make sure the service is running.';
+      $('status-pill').textContent = 'Offline';
+      $('status-pill').className = 'pill pill-offline';
+      $('hero-status-badge').textContent = 'Offline';
+      $('hero-status-badge').className = 'pill pill-offline';
+    }
+    applyThemeState();
+  }
+
+  function setProtectionUI(enabled) {
+    state.enabled = !!enabled;
+    $('master-power').setAttribute('aria-pressed', String(state.enabled));
+    const txt = state.enabled ? 'Protected' : 'Paused';
+    const cls = state.enabled ? 'pill-on' : 'pill-off';
+    $('status-pill').textContent = txt;
+    $('status-pill').className = `pill ${cls}`;
+    $('hero-status-badge').textContent = txt;
+    $('hero-status-badge').className = `pill ${cls}${state.enabled ? ' pill-pulse' : ''}`;
+    applyThemeState();
+  }
+
+  function updateStatusUI(s) {
+    state.status = s;
+    setProtectionUI(s.enabled);
+
+    const totalRules = s.rules ? s.rules.total_rules : 0;
+    $('rules-badge').textContent = `${fmt(totalRules)} rules`;
+
+    const mode = (s.upstream_mode || 'doh').toUpperCase();
+    const mitm = s.https_mitm_enabled ? 'MITM On' : 'DNS Only';
+    $('hero-mode-line').textContent = `${mode} · ${mitm} · ${fmt(totalRules)} rules`;
+
+    const caTxt = s.ca_installed ? 'CA Installed' : 'Not Installed';
+    const caCls = `pill ${s.ca_installed ? 'pill-on' : 'pill-warn'}`;
+    const ca = $('ca-badge');
+    ca.textContent = caTxt;
+    ca.className = caCls;
+    const sca = $('settings-ca-badge');
+    sca.textContent = caTxt;
+    sca.className = caCls;
+
+    $('https-toggle').checked = !!s.https_mitm_enabled;
+    $('settings-https-toggle').checked = !!s.https_mitm_enabled;
+    if (s.anti_adblock_enabled !== undefined) {
+      $('settings-anti-adblock-toggle').checked = !!s.anti_adblock_enabled;
+    }
+    $('meta-version').textContent = `v${s.version || '1.0.4'}`;
+    $('meta-api').textContent = API_BASE || location.origin;
+    $('meta-ports').textContent = `DNS ${s.dns_port}/${s.dns6_port} · HTTPS ${s.http_port}`;
+  }
+
+  function updateStatsUI(st) {
+    const blocked = (st.dns_blocked || 0) + (st.https_blocked || 0);
+    const total = (st.dns_total || 0) + (st.https_total || 0);
+    const rate = Math.max(0, Math.min(100, Number(st.block_rate_pct || 0)));
+    const cachePct = st.dns_total > 0 ? ((st.dns_cached / st.dns_total) * 100).toFixed(1) : '0.0';
+
+    // Hero circular ring
+    $('ring-progress').style.strokeDashoffset = (RING_CIRC * (1 - rate / 100)).toFixed(2);
+    $('hero-rate').textContent = `${rate.toFixed(1)}%`;
+    $('hero-blocked-num').textContent = fmt(blocked);
+    $('hero-total-num').textContent = `${fmt(total)} queries`;
+
+    // 2x2 stat cards
+    $('stat-blocked').textContent = fmt(blocked);
+    $('stat-blocked-pct').textContent = `${rate.toFixed(1)}% of queries`;
+    $('stat-total').textContent = fmt(total);
+    $('stat-breakdown').textContent = `${fmt(st.dns_total)} DNS · ${fmt(st.https_total)} HTTPS`;
+    $('stat-cache').textContent = `${cachePct}%`;
+    $('stat-cache-sub').textContent = `${fmt(st.dns_cached)} cached`;
+    $('stat-ram').textContent = `${((st.rss_kb || 0) / 1024).toFixed(1)} MB`;
+    $('stat-uptime').textContent = `Up ${fmtUptime(st.uptime_secs)}`;
+
+    const list = $('top-blocked-list');
+    const items = st.top_blocked || [];
+    $('top-blocked-badge').textContent = items.length ? `Top ${items.length}` : 'Live';
+    if (!items.length) {
+      list.innerHTML = '<p class="empty">No blocked domains yet.</p>';
+      return;
+    }
+    const max = Math.max(1, items[0].count || 1);
+    list.innerHTML = items
+      .map((item, idx) => {
+        const w = Math.max(5, Math.round((item.count / max) * 100));
+        return `<div class="bar-row">
+          <div class="bar-meta">
+            <div class="bar-left"><span class="bar-rank">#${idx + 1}</span><span class="bar-domain">${esc(item.domain)}</span></div>
+            <span class="bar-count">${fmt(item.count)}</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  function renderFilterLists() {
+    const el = $('filter-lists');
+    const lists = (state.config && state.config.filter_lists) || [];
+    if (!lists.length) {
+      el.innerHTML = '<p class="empty">No filter lists configured.</p>';
+      return;
+    }
+    el.innerHTML = lists
+      .map((l, i) => {
+        const cat = inferCategory(l);
+        return `<div class="list-item">
+          <div class="list-info">
+            <div class="list-top">
+              <span class="list-name">${esc(l.name)}</span>
+              <span class="badge ${cat.cls}">${cat.label}</span>
+            </div>
+            <div class="list-url">${esc(l.url)}</div>
+            <div class="list-meta">
+              <span class="badge">${fmt(l.rule_count)} rules</span>
+              <span>${fmtRelative(l.last_updated)}</span>
+            </div>
+          </div>
+          <div class="list-actions">
+            <label class="switch switch-sm">
+              <input type="checkbox" data-list-toggle="${i}" ${l.enabled ? 'checked' : ''}>
+              <span class="slider"></span>
+            </label>
+            <button type="button" class="btn btn-danger btn-icon" data-list-del="${i}" aria-label="Remove list">${TRASH_SVG}</button>
+          </div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  function applyConfigUI(cfg) {
+    state.config = cfg;
+    renderFilterLists();
+    $('custom-block').value = (cfg.custom_block || []).join('\n');
+    $('custom-allow').value = (cfg.custom_allow || []).join('\n');
+    $('https-toggle').checked = !!cfg.https_mitm_enabled;
+    $('settings-https-toggle').checked = !!cfg.https_mitm_enabled;
+    $('settings-anti-adblock-toggle').checked = cfg.anti_adblock_enabled !== false;
+    state.selectedUids = new Set((cfg.https_uids || []).map(Number));
+    $('selected-app-count').textContent = state.selectedUids.size;
+
+    const mode = cfg.upstream_mode || 'doh';
+    const radio = document.querySelector(`input[name="upstream_mode"][value="${mode}"]`);
+    if (radio) radio.checked = true;
+    $('upstream-dns').value = cfg.upstream_dns || '';
+    $('fallback-dns').value = cfg.fallback_dns || '';
+    updateCacheDisplay(cfg.cache_size ?? 4096);
+    state.selectedProvider = detectProvider(cfg.upstream_dns);
+    renderProviders();
+  }
+
+  function renderApps() {
+    const el = $('app-list');
+    if (!state.apps) {
+      el.innerHTML = '<p class="empty">Loading installed apps…</p>';
+      return;
+    }
+    $('total-app-count').textContent = state.apps.length;
+    $('selected-app-count').textContent = state.selectedUids.size;
+    const q = $('app-search').value.trim().toLowerCase();
+    const filtered = state.apps.filter((a) => {
+      if (state.appFilter === 'selected' && !state.selectedUids.has(a.uid)) return false;
+      if (!q) return true;
+      return a.package.toLowerCase().includes(q) || String(a.uid).includes(q);
+    });
+    if (!filtered.length) {
+      el.innerHTML = '<p class="empty">No matching apps found.</p>';
+      return;
+    }
+    el.innerHTML = filtered
+      .map((a) => {
+        const checked = state.selectedUids.has(a.uid);
+        return `<label class="app-row${checked ? ' checked' : ''}">
+          <input type="checkbox" data-uid="${a.uid}" ${checked ? 'checked' : ''}>
+          <span class="app-pkg">${esc(a.package)}</span>
+          <span class="app-uid">UID ${a.uid}</span>
+        </label>`;
+      })
+      .join('');
+  }
+
+  function renderLogs() {
+    const el = $('log-list');
+    const q = $('log-search').value.trim().toLowerCase();
+    const filtered = state.logs.filter((l) => {
+      if (state.logFilter === 'blocked' && !l.blocked) return false;
+      if (state.logFilter === 'cached' && (!l.cached || l.blocked)) return false;
+      if (state.logFilter === 'allowed' && (l.blocked || l.cached)) return false;
+      if (!q) return true;
+      return (
+        (l.domain || '').toLowerCase().includes(q) ||
+        (l.kind || '').toLowerCase().includes(q) ||
+        (l.url || '').toLowerCase().includes(q)
+      );
+    });
+    if (!filtered.length) {
+      el.innerHTML = '<p class="empty">No matching log entries.</p>';
+      return;
+    }
+    el.innerHTML = filtered
+      .slice(0, 150)
+      .map((l) => {
+        const badgeCls = l.blocked ? 'badge-blocked' : l.cached ? 'badge-cached' : 'badge-allowed';
+        const badgeTxt = l.blocked ? 'BLOCKED' : l.cached ? 'CACHED' : 'ALLOWED';
+        const act = l.blocked ? 'allow' : 'block';
+        const actTxt = l.blocked ? 'Allow' : 'Block';
+        const btnCls = l.blocked ? 'btn-allow' : 'btn-danger';
+        return `<div class="log-row">
+          <div class="log-main">
+            <div class="log-domain" title="${esc(l.url || l.domain)}">${esc(l.domain)}</div>
+            <div class="log-meta">
+              <span class="badge ${badgeCls}">${badgeTxt}</span>
+              <span class="badge badge-proto">${esc((l.kind || 'dns').toUpperCase())}</span>
+              <span>${fmtTime(l.timestamp)}</span>
+              <span>${l.latency_ms ?? 0}ms</span>
+              ${l.reason ? `<span>${esc(l.reason)}</span>` : ''}
+            </div>
+          </div>
+          <button type="button" class="btn btn-xs ${btnCls}" data-quick="${act}" data-domain="${esc(l.domain)}">${actTxt}</button>
+        </div>`;
+      })
+      .join('');
+  }
+
+  async function refreshDashboard() {
+    const [status, stats] = await Promise.all([api('/api/status'), api('/api/stats')]);
+    updateStatusUI(status);
+    updateStatsUI(stats);
+  }
+
+  async function loadConfig() {
+    const cfg = await api('/api/config');
+    applyConfigUI(cfg);
+  }
+
+  async function loadApps() {
+    try {
+      const data = await api('/api/apps', { timeout: 10000 });
+      state.apps = data.apps || [];
+      renderApps();
+    } catch {
+      $('app-list').innerHTML = '<p class="empty">Failed to load installed apps.</p>';
+    }
+  }
+
+  async function refreshLogs() {
+    const data = await api('/api/logs?limit=200');
+    state.logs = data.logs || [];
+    renderLogs();
+  }
+
+  async function savePartialConfig(patch, okMsg) {
+    const res = await api('/api/config', { method: 'POST', body: patch });
+    if (res.config) applyConfigUI(res.config);
+    if (okMsg) toast(okMsg);
+    refreshDashboard().catch(() => {});
+  }
+
+  async function quickRule(domain, action) {
+    if (!state.config) await loadConfig();
+    const block = new Set(state.config.custom_block || []);
+    const allow = new Set(state.config.custom_allow || []);
+    if (action === 'allow') {
+      block.delete(domain);
+      allow.add(domain);
+    } else {
+      allow.delete(domain);
+      block.add(domain);
+    }
+    await savePartialConfig(
+      { custom_block: [...block], custom_allow: [...allow] },
+      action === 'allow' ? `Allowed ${domain}` : `Blocked ${domain}`
+    );
+  }
+
+  function switchTab(tab) {
+    state.tab = tab;
+    document.querySelectorAll('.tab').forEach((s) => s.classList.toggle('active', s.id === `tab-${tab}`));
+    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    if (tab === 'dashboard') refreshDashboard().catch(() => {});
+    if (tab === 'filters' || tab === 'settings') loadConfig().catch(() => {});
+    if (tab === 'https') {
+      loadConfig().then(() => (state.apps ? renderApps() : loadApps())).catch(() => {});
+    }
+    if (tab === 'logs') refreshLogs().catch(() => {});
+  }
+
+  // Event bindings
+  document.querySelectorAll('.nav-btn').forEach((btn) =>
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab))
+  );
+
+  $('btn-retry').addEventListener('click', () => {
+    refreshDashboard().then(() => loadConfig()).catch(() => toast('Still offline'));
+  });
+
+  $('master-power').addEventListener('click', async () => {
+    const want = !state.enabled;
+    const btn = $('master-power');
+    btn.disabled = true;
+    try {
+      const res = await api('/api/toggle', { method: 'POST', body: { enabled: want } });
+      if (state.status) state.status.enabled = res.enabled;
+      setProtectionUI(res.enabled);
+      toast(res.enabled ? 'Protection enabled' : 'Protection paused');
+    } catch (err) {
+      toast(`Toggle failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('filter-lists').addEventListener('change', async (e) => {
+    const idx = e.target.dataset.listToggle;
+    if (idx === undefined || !state.config) return;
+    const lists = state.config.filter_lists.map((l, i) => (i === Number(idx) ? { ...l, enabled: e.target.checked } : l));
+    try {
+      await savePartialConfig({ filter_lists: lists }, 'Filter list updated');
+    } catch (err) {
+      e.target.checked = !e.target.checked;
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('filter-lists').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-list-del]');
+    if (!btn || !state.config) return;
+    const idx = Number(btn.dataset.listDel);
+    const lists = state.config.filter_lists.filter((_, i) => i !== idx);
+    try {
+      await savePartialConfig({ filter_lists: lists }, 'Filter list removed');
+    } catch (err) {
+      toast(`Remove failed: ${err.message}`);
+    }
+  });
+
+  $('add-list-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!state.config) await loadConfig();
+    const name = $('new-list-name').value.trim();
+    const url = $('new-list-url').value.trim();
+    if (!name || !url) return;
+    const lists = [...(state.config.filter_lists || []), { name, url, enabled: true, last_updated: 0, rule_count: 0 }];
+    try {
+      await savePartialConfig({ filter_lists: lists }, `Added "${name}"`);
+      $('new-list-name').value = '';
+      $('new-list-url').value = '';
+    } catch (err) {
+      toast(`Add failed: ${err.message}`);
+    }
+  });
+
+  $('btn-update-lists').addEventListener('click', async () => {
+    const btn = $('btn-update-lists');
+    const lbl = $('update-lists-label');
+    btn.disabled = true;
+    btn.classList.add('spinning');
+    lbl.textContent = 'Updating…';
+    toast('Downloading filter lists…', 15000);
+    try {
+      const res = await api('/api/lists/update', { method: 'POST', timeout: 90000 });
+      const items = (res.summary && res.summary.lists) || [];
+      const okCount = items.filter((i) => i.ok).length;
+      const totalRules = res.summary && res.summary.stats ? res.summary.stats.total_rules : null;
+      toast(
+        totalRules !== null
+          ? `Updated ${okCount}/${items.length} lists (${fmt(totalRules)} rules)`
+          : `Updated ${okCount}/${items.length} lists`,
+        3500
+      );
+      await Promise.all([loadConfig(), refreshDashboard()]);
+    } catch (err) {
+      toast(`Update failed: ${err.message}`, 3500);
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove('spinning');
+      lbl.textContent = 'Update Lists';
+    }
+  });
+
+  $('btn-save-rules').addEventListener('click', async () => {
+    const parse = (id) => $(id).value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    try {
+      await savePartialConfig({ custom_block: parse('custom-block'), custom_allow: parse('custom-allow') }, 'Custom rules saved');
+    } catch (err) {
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('https-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    try {
+      await savePartialConfig({ https_mitm_enabled: want }, want ? 'HTTPS MITM enabled' : 'HTTPS MITM disabled');
+    } catch (err) {
+      e.target.checked = !want;
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('app-search').addEventListener('input', renderApps);
+  document.querySelectorAll('[data-app-filter]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      state.appFilter = btn.dataset.appFilter;
+      document.querySelectorAll('[data-app-filter]').forEach((c) => c.classList.toggle('active', c === btn));
+      renderApps();
+    })
+  );
+
+  $('app-list').addEventListener('change', (e) => {
+    const uid = e.target.dataset.uid;
+    if (uid === undefined) return;
+    if (e.target.checked) state.selectedUids.add(Number(uid));
+    else state.selectedUids.delete(Number(uid));
+    const row = e.target.closest('.app-row');
+    if (row) row.classList.toggle('checked', e.target.checked);
+    $('selected-app-count').textContent = state.selectedUids.size;
+  });
+
+  $('btn-save-apps').addEventListener('click', async () => {
+    try {
+      await savePartialConfig({ https_uids: [...state.selectedUids].sort((a, b) => a - b) }, `Saved ${state.selectedUids.size} MITM apps`);
+    } catch (err) {
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('log-search').addEventListener('input', renderLogs);
+  document.querySelectorAll('[data-log-filter]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      state.logFilter = btn.dataset.logFilter;
+      document.querySelectorAll('[data-log-filter]').forEach((c) => c.classList.toggle('active', c === btn));
+      renderLogs();
+    })
+  );
+
+  $('log-list').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-quick]');
+    if (!btn) return;
+    btn.disabled = true;
+    try {
+      await quickRule(btn.dataset.domain, btn.dataset.quick);
+    } catch (err) {
+      toast(`Rule failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('btn-clear-logs').addEventListener('click', async () => {
+    try {
+      await api('/api/logs', { method: 'DELETE' });
+      state.logs = [];
+      renderLogs();
+      toast('Logs cleared');
+    } catch (err) {
+      toast(`Clear failed: ${err.message}`);
+    }
+  });
+
+  $('dns-provider-grid').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-provider]');
+    if (!card) return;
+    const id = card.dataset.provider;
+    const p = DNS_PROVIDERS.find((x) => x.id === id);
+    if (!p) return;
+    state.selectedProvider = id;
+    if (id !== 'custom') {
+      let mode = getSelectedMode();
+      if (!p.endpoints[mode]) {
+        mode = Object.keys(p.endpoints)[0] || 'doh';
+        const radio = document.querySelector(`input[name="upstream_mode"][value="${mode}"]`);
+        if (radio) radio.checked = true;
+      }
+      $('upstream-dns').value = p.endpoints[mode] || '';
+    }
+    renderProviders();
+  });
+
+  document.querySelectorAll('input[name="upstream_mode"]').forEach((r) =>
+    r.addEventListener('change', () => {
+      const p = DNS_PROVIDERS.find((x) => x.id === state.selectedProvider);
+      if (!p || p.id === 'custom') return;
+      const mode = getSelectedMode();
+      if (p.endpoints[mode]) {
+        $('upstream-dns').value = p.endpoints[mode];
+      } else {
+        state.selectedProvider = 'custom';
+        renderProviders();
+      }
+    })
+  );
+
+  $('upstream-dns').addEventListener('input', (e) => {
+    const detected = detectProvider(e.target.value);
+    if (detected !== state.selectedProvider) {
+      state.selectedProvider = detected;
+      renderProviders();
+    }
+  });
+
+  document.querySelectorAll('[data-fallback]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      $('fallback-dns').value = btn.dataset.fallback;
+    })
+  );
+
+  $('cache-size').addEventListener('input', (e) => updateCacheDisplay(e.target.value));
+  $('btn-cache-dec').addEventListener('click', () => updateCacheDisplay(Number($('cache-size').value) - 512));
+  $('btn-cache-inc').addEventListener('click', () => updateCacheDisplay(Number($('cache-size').value) + 512));
+
+  $('settings-https-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    try {
+      await savePartialConfig({ https_mitm_enabled: want }, want ? 'HTTPS MITM enabled' : 'HTTPS MITM disabled');
+    } catch (err) {
+      e.target.checked = !want;
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('settings-anti-adblock-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    try {
+      await savePartialConfig(
+        { anti_adblock_enabled: want },
+        want ? 'Anti-Adblock Bypass enabled' : 'Anti-Adblock Bypass disabled'
+      );
+    } catch (err) {
+      e.target.checked = !want;
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('btn-goto-apps').addEventListener('click', () => switchTab('https'));
+
+  const SHIELD_SVG =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>';
+  const CHECK_OK_SVG =
+    '<svg class="ico check-ico-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>';
+  const CHECK_FAIL_SVG =
+    '<svg class="ico check-ico-fail" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.47 2 2 6.47 2 12s4.47 10 10 10 10-4.47 10-10S17.53 2 12 2zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59z"/></svg>';
+
+  $('btn-run-bench').addEventListener('click', async () => {
+    const btn = $('btn-run-bench');
+    const lbl = $('bench-btn-label');
+    const out = $('bench-results');
+    const mode = getSelectedMode();
+    btn.disabled = true;
+    btn.classList.add('spinning');
+    lbl.textContent = 'Testing…';
+    out.innerHTML = `<p class="empty">Benchmarking ${esc(mode.toUpperCase())} providers…</p>`;
+    try {
+      const res = await api('/api/dns/benchmark', { method: 'POST', body: { mode }, timeout: 30000 });
+      const rows = res.results || [];
+      if (!rows.length) {
+        out.innerHTML = '<p class="empty">No benchmark results returned.</p>';
+        return;
+      }
+      const maxMs = Math.max(80, ...rows.filter((r) => r.ok).map((r) => Number(r.avg_ms || 0)));
+      const resMode = res.mode || mode;
+      out.innerHTML = rows
+        .map((r) => {
+          const avg = Math.round(Number(r.avg_ms || 0));
+          const tier = !r.ok ? 'slow' : avg < 60 ? 'fast' : avg <= 150 ? 'med' : 'slow';
+          const pct = r.ok ? Math.max(8, Math.min(100, Math.round((avg / maxMs) * 100))) : 100;
+          return `<div class="bench-row${r.recommended ? ' recommended' : ''}">
+            <div class="bench-top">
+              <div class="bench-left">
+                <span class="bench-name">${esc(r.name)}</span>
+                ${r.recommended ? '<span class="badge ms-fast">Fastest</span>' : ''}
+              </div>
+              <div class="bench-right">
+                <span class="badge ms-${tier}">${r.ok ? `${avg} ms` : 'Failed'}</span>
+                ${
+                  r.ok
+                    ? `<button type="button" class="btn btn-xs btn-allow" data-bench-mode="${esc(resMode)}" data-bench-endpoint="${esc(r.endpoint)}" data-bench-id="${esc(r.id)}">Apply</button>`
+                    : ''
+                }
+              </div>
+            </div>
+            <div class="bench-bar-track"><div class="bench-bar-fill bar-${tier}" style="width:${pct}%"></div></div>
+          </div>`;
+        })
+        .join('');
+    } catch (err) {
+      out.innerHTML = `<p class="empty">Benchmark failed: ${esc(err.message)}</p>`;
+      toast(`Benchmark failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove('spinning');
+      lbl.textContent = 'Run Benchmark';
+    }
+  });
+
+  $('bench-results').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-bench-endpoint]');
+    if (!btn) return;
+    const mode = btn.dataset.benchMode || getSelectedMode();
+    const endpoint = btn.dataset.benchEndpoint;
+    const id = btn.dataset.benchId;
+    btn.disabled = true;
+    try {
+      const radio = document.querySelector(`input[name="upstream_mode"][value="${mode}"]`);
+      if (radio) radio.checked = true;
+      $('upstream-dns').value = endpoint;
+      state.selectedProvider = DNS_PROVIDERS.some((p) => p.id === id) ? id : detectProvider(endpoint);
+      renderProviders();
+      await savePartialConfig({ upstream_mode: mode, upstream_dns: endpoint }, `Applied ${endpoint}`);
+    } catch (err) {
+      toast(`Apply failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('btn-run-leak').addEventListener('click', async () => {
+    const btn = $('btn-run-leak');
+    const lbl = $('leak-btn-label');
+    const out = $('leak-results');
+    btn.disabled = true;
+    btn.classList.add('spinning');
+    lbl.textContent = 'Testing…';
+    out.innerHTML = '<p class="empty">Running DNS leak &amp; firewall diagnostics…</p>';
+    try {
+      const res = await api('/api/dns/leak-test', { method: 'POST', timeout: 25000 });
+      const st = res.status === 'protected' || res.status === 'warning' ? res.status : 'leaking';
+      const title =
+        st === 'protected'
+          ? 'No DNS Leak — Protected'
+          : st === 'warning'
+            ? 'Partial Protection — Warning'
+            : 'DNS Leaking';
+      const ips = res.resolver_ips || [];
+      const checks = res.checks || [];
+      out.innerHTML = `
+        <div class="leak-banner leak-banner-${st}">
+          ${SHIELD_SVG}
+          <div class="leak-banner-text">
+            <strong>${title}</strong>
+            <span>${esc((res.upstream_mode || 'doh').toUpperCase())} · ${esc(res.upstream_dns || '—')}</span>
+          </div>
+        </div>
+        <div class="ip-chips">
+          <span class="muted">Egress Resolver:</span>
+          ${ips.length ? ips.map((ip) => `<span class="ip-chip">${esc(ip)}</span>`).join('') : '<span class="badge ms-med">None detected</span>'}
+        </div>
+        ${checks
+          .map(
+            (c) => `<div class="check-row">
+              <div class="check-left">${c.ok ? CHECK_OK_SVG : CHECK_FAIL_SVG}<span class="check-name">${esc(c.name)}</span></div>
+              <span class="check-detail" title="${esc(c.detail)}">${esc(c.detail)}</span>
+            </div>`
+          )
+          .join('')}`;
+    } catch (err) {
+      out.innerHTML = `<p class="empty">Leak test failed: ${esc(err.message)}</p>`;
+      toast(`Leak test failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove('spinning');
+      lbl.textContent = 'Run Leak Test';
+    }
+  });
+
+  $('btn-settings-clear-logs').addEventListener('click', async () => {
+    try {
+      await api('/api/logs', { method: 'DELETE' });
+      state.logs = [];
+      renderLogs();
+      toast('Query logs cleared');
+    } catch (err) {
+      toast(`Clear failed: ${err.message}`);
+    }
+  });
+
+  $('settings-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const mode = getSelectedMode();
+    const upstream_dns = $('upstream-dns').value.trim();
+    const fallback_dns = $('fallback-dns').value.trim();
+    const cache_size = Math.max(0, parseInt($('cache-size').value, 10) || 4096);
+    try {
+      await savePartialConfig({ upstream_mode: mode, upstream_dns, fallback_dns, cache_size }, 'Settings saved & applied');
+    } catch (err) {
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  // Periodic polling
+  setInterval(() => {
+    if (document.hidden) return;
+    if (state.tab === 'dashboard') refreshDashboard().catch(() => {});
+    else if (state.tab === 'logs' && $('logs-autorefresh').checked) refreshLogs().catch(() => {});
+  }, 2500);
+
+  // Initial load
+  renderProviders();
+  Promise.all([refreshDashboard(), loadConfig()]).catch(() => {});
+})();
