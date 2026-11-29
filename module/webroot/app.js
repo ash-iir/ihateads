@@ -1353,7 +1353,8 @@
       }
     }
     try {
-      const res = await api('/api/proxy/toggle', { method: 'POST', body: { enabled: want } });
+      const payload = { ...collectProxyConfig(), enabled: want };
+      const res = await api('/api/proxy/toggle', { method: 'POST', body: payload, timeout: 12000 });
       $('proxy-test-result').classList.add('hidden');
       toast(res.enabled ? 'Root VPN / Proxy enabled' : 'Root VPN / Proxy disabled');
       refreshDashboard().catch(() => {});

@@ -1,5 +1,9 @@
 # IHateAds Changelog
 
+## v1.0.16
+- **1-Tap WireGuard Toggle**: Flipping the Root VPN / Proxy toggle ON now automatically saves and applies the pasted/imported `.conf` (or SOCKS5/HTTP form fields) in one tap without pressing "Save & Apply" first.
+- Improved WireGuard hostname endpoint resolution and error reporting on `POST /api/proxy/toggle` and `POST /api/config`.
+
 ## v1.0.15
 - **18 Categorized Filter Presets** across `DNS`, `Cosmetic`, `Annoyances` (Cookie Notices, Popups, Mobile App Banners), and `Privacy` (HaGeZi TIF, AdGuard Tracking, Peter Lowe), with browser/cosmetic lists strictly isolated from global DNS.
 - **Automatic Online Filter Download on Fresh Install & 24h Refresh**: Enabled filter lists download automatically on startup with zero manual setup.

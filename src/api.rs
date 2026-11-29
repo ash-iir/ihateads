@@ -209,10 +209,22 @@ async fn handle_connection(
                         process_rss_kb(),
                     );
                     if val.get("proxy").is_some() {
-                        let proxy_cfg = updated.proxy.clone();
-                        tokio::spawn(async move {
-                            let _ = crate::proxy::sync_wireguard(&proxy_cfg).await;
-                        });
+                        if let Err(err) = crate::proxy::sync_wireguard(&updated.proxy).await {
+                            if updated.proxy.enabled
+                                && updated.proxy.protocol.eq_ignore_ascii_case("wireguard")
+                            {
+                                let mut cfg = config.write().await;
+                                cfg.proxy.enabled = false;
+                                let _ = cfg.save();
+                                write_json(
+                                    &mut stream,
+                                    400,
+                                    &json!({ "ok": false, "error": err }),
+                                )
+                                .await?;
+                                return Ok(());
+                            }
+                        }
                     } else if val.get("excluded_uids").is_some() && crate::proxy::is_wg_active() {
                         let proxy_cfg = updated.proxy.clone();
                         tokio::spawn(async move {
@@ -293,14 +305,26 @@ async fn handle_connection(
             write_json(&mut stream, 200, &report).await?;
         }
         ("POST", "/api/proxy/toggle") => {
-            let requested: Option<bool> = serde_json::from_slice::<serde_json::Value>(body)
-                .ok()
+            let patch = serde_json::from_slice::<serde_json::Value>(body).ok();
+            let base_cfg = config.read().await.proxy.clone();
+            let mut next_cfg = match &patch {
+                Some(v) => merge_proxy_patch(&base_cfg, v),
+                None => base_cfg.clone(),
+            };
+            let explicit_enabled = patch
+                .as_ref()
                 .and_then(|v| v.get("enabled").and_then(|b| b.as_bool()));
-            let mut next_cfg = config.read().await.proxy.clone();
-            next_cfg.enabled = requested.unwrap_or(!next_cfg.enabled);
+            next_cfg.enabled = explicit_enabled.unwrap_or(!base_cfg.enabled);
 
             if next_cfg.enabled && next_cfg.protocol.eq_ignore_ascii_case("wireguard") {
                 if let Err(err) = crate::proxy::sync_wireguard(&next_cfg).await {
+                    // Persist any updated form fields (e.g. pasted wg_config) with enabled=false
+                    next_cfg.enabled = false;
+                    {
+                        let mut cfg = config.write().await;
+                        cfg.proxy = next_cfg.clone();
+                        let _ = cfg.save();
+                    }
                     write_json(
                         &mut stream,
                         400,
@@ -320,7 +344,7 @@ async fn handle_connection(
 
             {
                 let mut cfg = config.write().await;
-                cfg.proxy.enabled = next_cfg.enabled;
+                cfg.proxy = next_cfg.clone();
                 let _ = cfg.save();
             }
             write_json(
@@ -335,19 +359,11 @@ async fn handle_connection(
             .await?;
         }
         ("POST", "/api/proxy/test") => {
-            let mut test_cfg = config.read().await.proxy.clone();
-            if let Ok(patch) = serde_json::from_slice::<serde_json::Value>(body) {
-                if let Ok(mut curr_val) = serde_json::to_value(&test_cfg) {
-                    if let (Some(co), Some(po)) = (curr_val.as_object_mut(), patch.as_object()) {
-                        for (k, v) in po {
-                            co.insert(k.clone(), v.clone());
-                        }
-                    }
-                    if let Ok(merged) = serde_json::from_value(curr_val) {
-                        test_cfg = merged;
-                    }
-                }
-            }
+            let base_cfg = config.read().await.proxy.clone();
+            let test_cfg = match serde_json::from_slice::<serde_json::Value>(body) {
+                Ok(patch) => merge_proxy_patch(&base_cfg, &patch),
+                Err(_) => base_cfg,
+            };
             let res = crate::proxy::test_proxy_connection(&test_cfg).await;
             write_json(&mut stream, 200, &res).await?;
         }
@@ -390,6 +406,23 @@ async fn handle_connection(
     }
 
     Ok(())
+}
+
+fn merge_proxy_patch(
+    base: &crate::config::ProxyConfig,
+    patch: &serde_json::Value,
+) -> crate::config::ProxyConfig {
+    if let Ok(mut curr_val) = serde_json::to_value(base) {
+        if let (Some(co), Some(po)) = (curr_val.as_object_mut(), patch.as_object()) {
+            for (k, v) in po {
+                co.insert(k.clone(), v.clone());
+            }
+        }
+        if let Ok(merged) = serde_json::from_value(curr_val) {
+            return merged;
+        }
+    }
+    base.clone()
 }
 
 /// Best-effort async reload of module iptables rules when running as root on Android.
@@ -1727,6 +1760,21 @@ mod tests {
         assert!(is_newer_version("v1.0.9", "v1.0.10"));
         assert!(!is_newer_version("v1.0.14", "v1.0.14"));
         assert!(!is_newer_version("v1.1.0", "v1.0.99"));
+    }
+
+    #[test]
+    fn test_merge_proxy_patch_for_toggle() {
+        let base = crate::config::ProxyConfig::default();
+        let patch = serde_json::json!({
+            "enabled": true,
+            "protocol": "wireguard",
+            "wg_config": "[Interface]\nPrivateKey = AAAA\n"
+        });
+        let merged = merge_proxy_patch(&base, &patch);
+        assert!(merged.enabled);
+        assert_eq!(merged.protocol, "wireguard");
+        assert!(merged.wg_config.contains("PrivateKey = AAAA"));
+        assert_eq!(merged.port, 1080);
     }
 
     #[test]

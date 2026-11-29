@@ -636,22 +636,25 @@ fn configure_wg_netlink(
     const CTRL_ATTR_FAMILY_NAME: u16 = 2;
 
     const WG_CMD_SET_DEVICE: u8 = 1;
+    // include/uapi/linux/wireguard.h -> enum wgdevice_attribute
     const WGDEVICE_A_IFNAME: u16 = 2;
-    const WGDEVICE_A_FLAGS: u16 = 3;
-    const WGDEVICE_A_PRIVATE_KEY: u16 = 4;
-    const WGDEVICE_A_LISTEN_PORT: u16 = 5;
-    const WGDEVICE_A_FWMARK: u16 = 6;
-    const WGDEVICE_A_PEERS: u16 = 7;
+    const WGDEVICE_A_PRIVATE_KEY: u16 = 3;
+    const WGDEVICE_A_FLAGS: u16 = 5;
+    const WGDEVICE_A_LISTEN_PORT: u16 = 6;
+    const WGDEVICE_A_FWMARK: u16 = 7;
+    const WGDEVICE_A_PEERS: u16 = 8;
     const WGDEVICE_F_REPLACE_PEERS: u32 = 1;
 
+    // include/uapi/linux/wireguard.h -> enum wgpeer_attribute
     const WGPEER_A_PUBLIC_KEY: u16 = 1;
     const WGPEER_A_PRESHARED_KEY: u16 = 2;
     const WGPEER_A_FLAGS: u16 = 3;
     const WGPEER_A_ENDPOINT: u16 = 4;
     const WGPEER_A_PERSISTENT_KEEPALIVE_INTERVAL: u16 = 5;
-    const WGPEER_A_ALLOWEDIPS: u16 = 6;
+    const WGPEER_A_ALLOWEDIPS: u16 = 9;
     const WGPEER_F_REPLACE_ALLOWEDIPS: u32 = 2;
 
+    // include/uapi/linux/wireguard.h -> enum wgallowedip_attribute
     const WGALLOWEDIP_A_FAMILY: u16 = 1;
     const WGALLOWEDIP_A_IPADDR: u16 = 2;
     const WGALLOWEDIP_A_CIDR_MASK: u16 = 3;
@@ -1090,6 +1093,16 @@ mod tests {
 
         // Missing PrivateKey must fail cleanly
         assert!(parse_wg_config("[Interface]\nAddress = 10.0.0.2/32\n").is_err());
+
+        // NordVPN-style CRLF + hostname endpoint + inline comment + spaces around '='
+        let nord_conf = format!(
+            "[Interface]\r\nPrivateKey   =   {} # my key\r\nAddress = 10.5.0.2/16\r\n\r\n[Peer]\r\nPublicKey = {}\r\nEndpoint = stockholm.se.wg.nordhold.net:51820 # SE\r\nAllowedIPs = 0.0.0.0/0\r\n",
+            key_a, key_b
+        );
+        let nord = parse_wg_config(&nord_conf).unwrap();
+        assert_eq!(nord.endpoint_host, "stockholm.se.wg.nordhold.net");
+        assert_eq!(nord.endpoint_port, 51820);
+        assert_eq!(nord.addresses, vec!["10.5.0.2/16".to_string()]);
     }
 
     #[tokio::test]
