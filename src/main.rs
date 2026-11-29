@@ -4,6 +4,7 @@ mod config;
 mod dns;
 mod filter;
 mod https;
+mod proxy;
 mod stats;
 
 use crate::ca::CaAuthority;
@@ -116,6 +117,14 @@ async fn async_main() {
         fstats.total_rules,
         crate::stats::process_rss_kb(),
     );
+
+    // Start WireGuard tunnel on boot if enabled (Zero Android VPN Slot)
+    if cfg.proxy.enabled && cfg.proxy.protocol.eq_ignore_ascii_case("wireguard") {
+        let wg_cfg = cfg.proxy.clone();
+        tokio::spawn(async move {
+            proxy::sync_wireguard(&wg_cfg).await;
+        });
+    }
 
     let shared_config = Arc::new(RwLock::new(cfg));
     let stats = Stats::new();

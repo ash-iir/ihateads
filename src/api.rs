@@ -110,8 +110,16 @@ async fn handle_connection(
 
     match (method, path) {
         ("GET", "/api/status") => {
-            let cfg = config.read().await;
+            let cfg = config.read().await.clone();
             let ca_installed = crate::config::data_dir().join("ca.pem").exists();
+            let wg_supported = crate::proxy::is_wg_supported().await;
+            let proxy_active = if !cfg.proxy.enabled {
+                false
+            } else if cfg.proxy.protocol.eq_ignore_ascii_case("wireguard") {
+                crate::proxy::is_wg_active()
+            } else {
+                !cfg.proxy.host.trim().is_empty() && cfg.proxy.port > 0
+            };
             let payload = json!({
                 "enabled": cfg.enabled,
                 "https_mitm_enabled": cfg.https_mitm_enabled,
@@ -127,6 +135,12 @@ async fn handle_connection(
                 "upstream_mode": cfg.upstream_mode,
                 "upstream_dns": cfg.upstream_dns,
                 "rules": filter.stats(),
+                "proxy": {
+                    "enabled": cfg.proxy.enabled,
+                    "protocol": cfg.proxy.protocol,
+                    "active": proxy_active,
+                    "wg_supported": wg_supported,
+                },
             });
             write_json(&mut stream, 200, &payload).await?;
         }
@@ -170,6 +184,12 @@ async fn handle_connection(
                         fstats.total_rules,
                         process_rss_kb(),
                     );
+                    if val.get("proxy").is_some() {
+                        let proxy_cfg = updated.proxy.clone();
+                        tokio::spawn(async move {
+                            crate::proxy::sync_wireguard(&proxy_cfg).await;
+                        });
+                    }
                     trigger_iptables_reload();
                     write_json(&mut stream, 200, &json!({ "ok": true, "config": updated })).await?;
                 }
@@ -242,6 +262,48 @@ async fn handle_connection(
             let cfg = config.read().await.clone();
             let report = run_dns_leak_test(&cfg).await;
             write_json(&mut stream, 200, &report).await?;
+        }
+        ("POST", "/api/proxy/toggle") => {
+            let requested: Option<bool> = serde_json::from_slice::<serde_json::Value>(body)
+                .ok()
+                .and_then(|v| v.get("enabled").and_then(|b| b.as_bool()));
+            let proxy_cfg = {
+                let mut cfg = config.write().await;
+                cfg.proxy.enabled = requested.unwrap_or(!cfg.proxy.enabled);
+                let _ = cfg.save();
+                cfg.proxy.clone()
+            };
+            let sync_cfg = proxy_cfg.clone();
+            tokio::spawn(async move {
+                crate::proxy::sync_wireguard(&sync_cfg).await;
+            });
+            write_json(
+                &mut stream,
+                200,
+                &json!({
+                    "ok": true,
+                    "enabled": proxy_cfg.enabled,
+                    "protocol": proxy_cfg.protocol,
+                }),
+            )
+            .await?;
+        }
+        ("POST", "/api/proxy/test") => {
+            let mut test_cfg = config.read().await.proxy.clone();
+            if let Ok(patch) = serde_json::from_slice::<serde_json::Value>(body) {
+                if let Ok(mut curr_val) = serde_json::to_value(&test_cfg) {
+                    if let (Some(co), Some(po)) = (curr_val.as_object_mut(), patch.as_object()) {
+                        for (k, v) in po {
+                            co.insert(k.clone(), v.clone());
+                        }
+                    }
+                    if let Ok(merged) = serde_json::from_value(curr_val) {
+                        test_cfg = merged;
+                    }
+                }
+            }
+            let res = crate::proxy::test_proxy_connection(&test_cfg).await;
+            write_json(&mut stream, 200, &res).await?;
         }
         ("GET", "/api/apps") => {
             let mitm_uids: HashSet<u32> = config.read().await.https_uids.iter().copied().collect();

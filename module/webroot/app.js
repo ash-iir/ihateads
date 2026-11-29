@@ -179,21 +179,17 @@
     const grid = $('dns-provider-grid');
     if (!grid) return;
     const cur = DNS_PROVIDERS.find((p) => p.id === state.selectedProvider) || DNS_PROVIDERS[DNS_PROVIDERS.length - 1];
-    $('active-provider-badge').textContent = cur.name;
+    const mode = getSelectedMode().toUpperCase();
+    const dnsPill = $('acc-dns-pill');
+    if (dnsPill) dnsPill.textContent = `${cur.name} · ${mode}`;
     grid.innerHTML = DNS_PROVIDERS.map((p) => {
       const sel = p.id === state.selectedProvider;
-      const protos =
-        p.id === 'custom'
-          ? ['DoH', 'DoT', 'Plain']
-          : Object.keys(p.endpoints).map((k) => (k === 'doh' ? 'DoH' : k === 'dot' ? 'DoT' : 'Plain'));
       return `<button type="button" class="provider-card${sel ? ' selected' : ''}" data-provider="${p.id}" role="radio" aria-checked="${sel}">
         <div class="provider-head">
           <span class="provider-ico"><svg viewBox="0 0 24 24" aria-hidden="true">${p.icon}</svg></span>
           <span class="provider-tag ${p.tagCls}">${p.tag}</span>
         </div>
         <div class="provider-name">${esc(p.name)}</div>
-        <div class="provider-desc">${esc(p.desc)}</div>
-        <div class="provider-protos">${protos.map((pr) => `<span class="proto-pill">${pr}</span>`).join('')}</div>
       </button>`;
     }).join('');
   }
@@ -201,7 +197,79 @@
   function updateCacheDisplay(val) {
     const clamped = Math.min(16384, Math.max(1024, Math.round((Number(val) || 4096) / 512) * 512));
     $('cache-size').value = clamped;
-    $('cache-size-val').textContent = `${fmt(clamped)} entries`;
+    $('cache-size-val').textContent = fmt(clamped);
+  }
+
+  function getProxyProtocol() {
+    return document.querySelector('input[name="proxy_protocol"]:checked')?.value || 'wireguard';
+  }
+
+  function syncProxyPanels() {
+    const proto = getProxyProtocol();
+    $('panel-wg').classList.toggle('hidden', proto !== 'wireguard');
+    $('panel-proxy-net').classList.toggle('hidden', proto === 'wireguard');
+    $('proxy-port').placeholder = proto === 'http' ? '8080' : '1080';
+  }
+
+  function renderWgPreview() {
+    const text = $('wg-config').value || '';
+    const ep = (text.match(/^\s*Endpoint\s*=\s*(.+)$/im) || [])[1]?.trim();
+    const addr = (text.match(/^\s*Address\s*=\s*(.+)$/im) || [])[1]?.trim();
+    const box = $('wg-preview');
+    if (!ep && !addr) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+    box.classList.remove('hidden');
+    box.innerHTML =
+      (ep ? `<span class="ip-chip">Endpoint: ${esc(ep)}</span>` : '') +
+      (addr ? `<span class="ip-chip">Addr: ${esc(addr)}</span>` : '');
+  }
+
+  function updateProxyStatusUI(p) {
+    if (!p) return;
+    const enabled = !!p.enabled;
+    const active = !!p.active;
+    const protoLabel = (p.protocol || 'wireguard').toUpperCase();
+    $('proxy-toggle').checked = enabled;
+
+    const pill = $('proxy-status-pill');
+    if (enabled && active) {
+      pill.textContent = p.egress_ip ? `Connected · ${p.egress_ip}` : 'Connected';
+      pill.className = 'pill pill-on';
+    } else if (enabled) {
+      pill.textContent = 'Enabled';
+      pill.className = 'pill pill-on';
+    } else {
+      pill.textContent = 'Off';
+      pill.className = 'pill pill-off';
+    }
+
+    const accPill = $('acc-vpn-pill');
+    accPill.textContent = enabled ? `${protoLabel} · ${active ? 'Active' : 'On'}` : 'VPN Off';
+    accPill.className = enabled ? 'badge badge-allowed' : 'badge';
+
+    if (p.wg_supported !== undefined) {
+      const wgBadge = $('wg-kernel-badge');
+      wgBadge.textContent = p.wg_supported ? 'Kernel WG Ready' : 'Kernel WG Unavailable';
+      wgBadge.className = `pill ${p.wg_supported ? 'pill-on' : 'pill-warn'}`;
+    }
+  }
+
+  function updateHttpsSummaryPill() {
+    const pill = $('acc-https-pill');
+    if (!pill) return;
+    const on = $('settings-https-toggle').checked;
+    const anti = $('settings-anti-adblock-toggle').checked;
+    const n = state.selectedUids.size;
+    if (!on) {
+      pill.textContent = 'Off';
+      pill.className = 'badge';
+    } else {
+      pill.textContent = `${n} ${n === 1 ? 'App' : 'Apps'} · Anti-Adblock ${anti ? 'ON' : 'OFF'}`;
+      pill.className = 'badge badge-glow';
+    }
   }
 
   function applyThemeState() {
@@ -288,7 +356,9 @@
     if (s.anti_adblock_enabled !== undefined) {
       $('settings-anti-adblock-toggle').checked = !!s.anti_adblock_enabled;
     }
-    $('meta-version').textContent = `v${s.version || '1.0.4'}`;
+    if (s.proxy) updateProxyStatusUI(s.proxy);
+    updateHttpsSummaryPill();
+    $('meta-version').textContent = `v${s.version || '1.0.12'}`;
     $('meta-api').textContent = API_BASE || location.origin;
     $('meta-ports').textContent = `DNS ${s.dns_port}/${s.dns6_port} · HTTPS ${s.http_port}`;
   }
@@ -390,6 +460,23 @@
     updateCacheDisplay(cfg.cache_size ?? 4096);
     state.selectedProvider = detectProvider(cfg.upstream_dns);
     renderProviders();
+    updateHttpsSummaryPill();
+
+    if (cfg.proxy) {
+      const p = cfg.proxy;
+      $('proxy-toggle').checked = !!p.enabled;
+      const pRadio = document.querySelector(`input[name="proxy_protocol"][value="${p.protocol || 'wireguard'}"]`);
+      if (pRadio) pRadio.checked = true;
+      $('wg-config').value = p.wg_config || '';
+      $('proxy-host').value = p.host || '';
+      $('proxy-port').value = p.port || '';
+      $('proxy-user').value = p.username || '';
+      $('proxy-pass').value = p.password || '';
+      $('proxy-route-https').checked = p.route_https !== false;
+      syncProxyPanels();
+      renderWgPreview();
+      if (!state.status || !state.status.proxy) updateProxyStatusUI(p);
+    }
   }
 
   function renderApps() {
@@ -722,14 +809,15 @@
   document.querySelectorAll('input[name="upstream_mode"]').forEach((r) =>
     r.addEventListener('change', () => {
       const p = DNS_PROVIDERS.find((x) => x.id === state.selectedProvider);
-      if (!p || p.id === 'custom') return;
-      const mode = getSelectedMode();
-      if (p.endpoints[mode]) {
-        $('upstream-dns').value = p.endpoints[mode];
-      } else {
-        state.selectedProvider = 'custom';
-        renderProviders();
+      if (p && p.id !== 'custom') {
+        const mode = getSelectedMode();
+        if (p.endpoints[mode]) {
+          $('upstream-dns').value = p.endpoints[mode];
+        } else {
+          state.selectedProvider = 'custom';
+        }
       }
+      renderProviders();
     })
   );
 
@@ -791,6 +879,7 @@
     btn.disabled = true;
     btn.classList.add('spinning');
     lbl.textContent = 'Testing…';
+    out.classList.remove('hidden');
     out.innerHTML = `<p class="empty">Benchmarking ${esc(mode.toUpperCase())} providers…</p>`;
     try {
       const res = await api('/api/dns/benchmark', { method: 'POST', body: { mode }, timeout: 30000 });
@@ -863,6 +952,7 @@
     btn.disabled = true;
     btn.classList.add('spinning');
     lbl.textContent = 'Testing…';
+    out.classList.remove('hidden');
     out.innerHTML = '<p class="empty">Running DNS leak &amp; firewall diagnostics…</p>';
     try {
       const res = await api('/api/dns/leak-test', { method: 'POST', timeout: 25000 });
@@ -936,7 +1026,113 @@
     else if (state.tab === 'logs' && $('logs-autorefresh').checked) refreshLogs().catch(() => {});
   }, 2500);
 
+  // Settings filter pills & accordions
+  $('settings-filter-bar').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-sec]');
+    if (!chip) return;
+    const sec = chip.dataset.sec;
+    $('settings-filter-bar')
+      .querySelectorAll('[data-sec]')
+      .forEach((c) => c.classList.toggle('active', c === chip));
+    document.querySelectorAll('.acc-card').forEach((card, idx) => {
+      const show = sec === 'all' || card.dataset.cat === sec;
+      card.classList.toggle('hidden', !show);
+      if (sec === 'all') card.open = idx === 0;
+      else if (show) card.open = true;
+    });
+  });
+
+  // Root VPN / Proxy bindings
+  document.querySelectorAll('input[name="proxy_protocol"]').forEach((r) =>
+    r.addEventListener('change', syncProxyPanels)
+  );
+
+  $('wg-config').addEventListener('input', renderWgPreview);
+  $('btn-import-wg').addEventListener('click', () => $('wg-file-input').click());
+  $('wg-file-input').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      $('wg-config').value = String(reader.result || '').trim();
+      renderWgPreview();
+      toast(`Imported ${file.name}`);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+
+  function collectProxyConfig() {
+    const protocol = getProxyProtocol();
+    const defaultPort = protocol === 'http' ? 8080 : 1080;
+    return {
+      enabled: $('proxy-toggle').checked,
+      protocol,
+      host: $('proxy-host').value.trim(),
+      port: Math.max(1, Math.min(65535, parseInt($('proxy-port').value, 10) || defaultPort)),
+      username: $('proxy-user').value.trim(),
+      password: $('proxy-pass').value,
+      wg_config: $('wg-config').value.trim(),
+      route_dns: true,
+      route_https: $('proxy-route-https').checked,
+    };
+  }
+
+  $('proxy-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    try {
+      const res = await api('/api/proxy/toggle', { method: 'POST', body: { enabled: want } });
+      toast(res.enabled ? 'Root VPN / Proxy enabled' : 'Root VPN / Proxy disabled');
+      refreshDashboard().catch(() => {});
+    } catch (err) {
+      e.target.checked = !want;
+      toast(`Toggle failed: ${err.message}`);
+    }
+  });
+
+  $('btn-save-proxy').addEventListener('click', async () => {
+    const btn = $('btn-save-proxy');
+    btn.disabled = true;
+    try {
+      await savePartialConfig({ proxy: collectProxyConfig() }, 'VPN / Proxy settings saved & applied');
+    } catch (err) {
+      toast(`Save failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('btn-test-proxy').addEventListener('click', async () => {
+    const btn = $('btn-test-proxy');
+    const lbl = $('proxy-test-label');
+    const bar = $('proxy-test-result');
+    btn.disabled = true;
+    btn.classList.add('spinning');
+    lbl.textContent = 'Testing…';
+    bar.className = 'proxy-test-bar';
+    bar.classList.remove('hidden');
+    bar.textContent = 'Testing proxy / VPN connection…';
+    try {
+      const res = await api('/api/proxy/test', { method: 'POST', body: collectProxyConfig(), timeout: 10000 });
+      if (res.ok) {
+        bar.className = 'proxy-test-bar proxy-test-ok';
+        bar.innerHTML = `<span><strong>Connected</strong> (${esc((res.protocol || getProxyProtocol()).toUpperCase())})</span><span class="ip-chip">${esc(res.egress_ip || 'OK')} · ${res.latency_ms ?? 0}ms</span>`;
+      } else {
+        bar.className = 'proxy-test-bar proxy-test-err';
+        bar.textContent = res.error || 'Connection test failed';
+      }
+    } catch (err) {
+      bar.className = 'proxy-test-bar proxy-test-err';
+      bar.textContent = `Test failed: ${err.message}`;
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove('spinning');
+      lbl.textContent = 'Test';
+    }
+  });
+
   // Initial load
   renderProviders();
+  syncProxyPanels();
   Promise.all([refreshDashboard(), loadConfig()]).catch(() => {});
 })();

@@ -16,12 +16,15 @@ if [ -f "$PID_FILE" ]; then
 fi
 pkill -x ihateadsd 2>/dev/null || killall ihateadsd 2>/dev/null || true
 
-# 2. Flush and remove all IHateAds iptables/ip6tables rules
+# 2. Stop WireGuard tunnel & flush all IHateAds iptables/ip6tables rules
+if [ -f "$MODDIR/scripts/wireguard.sh" ]; then
+    sh "$MODDIR/scripts/wireguard.sh" stop 2>/dev/null || true
+fi
 if [ -f "$MODDIR/scripts/iptables.sh" ]; then
     sh "$MODDIR/scripts/iptables.sh" stop 2>/dev/null || true
 fi
 
-# Fallback inline teardown in case scripts/iptables.sh was already removed
+# Fallback inline teardown in case scripts/ were already removed
 for cmd in iptables ip6tables; do
     command -v "$cmd" >/dev/null 2>&1 || continue
     for table in nat filter; do
@@ -31,6 +34,9 @@ for cmd in iptables ip6tables; do
             "$cmd" -w 5 -t "$table" -X "$chain" 2>/dev/null || true
         done
     done
+    while "$cmd" -w 5 -t mangle -D OUTPUT -j IHATEADS_WG 2>/dev/null; do :; done
+    "$cmd" -w 5 -t mangle -F IHATEADS_WG 2>/dev/null || true
+    "$cmd" -w 5 -t mangle -X IHATEADS_WG 2>/dev/null || true
 done
 if command -v ip6tables >/dev/null 2>&1; then
     while ip6tables -w 5 -t mangle -D OUTPUT -j IHATEADS_DNS6M 2>/dev/null; do :; done
@@ -41,6 +47,11 @@ if command -v ip6tables >/dev/null 2>&1; then
     ip6tables -w 5 -t mangle -X IHATEADS_DNS6T 2>/dev/null || true
 fi
 if command -v ip >/dev/null 2>&1; then
+    while ip rule del pref 9998 2>/dev/null; do :; done
+    ip route flush table 198 2>/dev/null || true
+    while ip -6 rule del pref 9998 2>/dev/null; do :; done
+    ip -6 route flush table 198 2>/dev/null || true
+    ip link del dev wg_ihateads 2>/dev/null || true
     while ip -6 rule del pref 9999 2>/dev/null; do :; done
     ip -6 route flush table 197 2>/dev/null || true
     ip -6 route del local ::/0 dev lo table 97 2>/dev/null || true

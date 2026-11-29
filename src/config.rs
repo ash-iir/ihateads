@@ -22,6 +22,53 @@ pub struct FilterList {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProxyConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Upstream proxy/VPN protocol: "wireguard" | "socks5" | "http"
+    #[serde(default = "default_proxy_protocol")]
+    pub protocol: String,
+    #[serde(default)]
+    pub host: String,
+    #[serde(default = "default_proxy_port")]
+    pub port: u16,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub password: String,
+    #[serde(default)]
+    pub wg_config: String,
+    #[serde(default = "default_true")]
+    pub route_dns: bool,
+    #[serde(default = "default_true")]
+    pub route_https: bool,
+}
+
+impl Default for ProxyConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            protocol: default_proxy_protocol(),
+            host: String::new(),
+            port: default_proxy_port(),
+            username: String::new(),
+            password: String::new(),
+            wg_config: String::new(),
+            route_dns: true,
+            route_https: true,
+        }
+    }
+}
+
+fn default_proxy_protocol() -> String {
+    "wireguard".to_string()
+}
+
+fn default_proxy_port() -> u16 {
+    1080
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default = "default_true")]
     pub enabled: bool,
@@ -58,6 +105,8 @@ pub struct Config {
     pub custom_allow: Vec<String>,
     #[serde(default = "default_cache_size")]
     pub cache_size: usize,
+    #[serde(default)]
+    pub proxy: ProxyConfig,
 }
 
 fn default_true() -> bool {
@@ -184,6 +233,7 @@ impl Default for Config {
             custom_block: Vec::new(),
             custom_allow: Vec::new(),
             cache_size: default_cache_size(),
+            proxy: ProxyConfig::default(),
         }
     }
 }
@@ -280,6 +330,17 @@ impl Config {
         let mut current = serde_json::to_value(&*self).map_err(|e| e.to_string())?;
         if let (Some(curr_obj), Some(patch_obj)) = (current.as_object_mut(), patch.as_object()) {
             for (k, v) in patch_obj {
+                if k == "proxy" {
+                    if let (Some(curr_p), Some(patch_p)) = (
+                        curr_obj.get_mut("proxy").and_then(|x| x.as_object_mut()),
+                        v.as_object(),
+                    ) {
+                        for (pk, pv) in patch_p {
+                            curr_p.insert(pk.clone(), pv.clone());
+                        }
+                        continue;
+                    }
+                }
                 curr_obj.insert(k.clone(), v.clone());
             }
         } else {
