@@ -2,8 +2,12 @@
 # IHateAds Zero-VPN-Slot Root WireGuard routing manager
 # Expects ihateadsd to create & configure wg_ihateads via Linux Generic Netlink (fwmark 0x1ae)
 # BEFORE calling `wireguard.sh up <endpoint_ip>`.
-# Includes MASQUERADE SNAT, TCPMSS PMTU clamping, src_valid_mark/rp_filter sysctls,
-# IPv6 leak protection on IPv4-only tunnels, and excluded_uids split-tunneling.
+# Includes:
+# - Active Android network table detection (pref 9995/9996/9997) so fwmark 0x1ae outer WG UDP
+#   packets never hit Android's `20000: fwmark 0x0/0x10000 lookup local_network` blackhole
+# - MASQUERADE SNAT + TCPMSS PMTU clamping + src_valid_mark/rp_filter sysctls
+# - IPv6 leak block on IPv4-only tunnels (preserving 0x1ad / port 53 IPv6 DNS TPROXY)
+# - Per-UID split-tunneling (`excluded_uids`)
 # Usage: wireguard.sh {up|reload-exclude|stop|status|check}
 
 DATA_DIR="/data/adb/ihateads"
@@ -17,6 +21,9 @@ WG_V6BLK_CHAIN="IHATEADS_WG6_BLK"
 WG_TABLE="198"
 WG_SELF_MARK="0x1ae"
 WG_ROUTE_MARK="0x1af"
+WG_EXCL_PREF="9995"
+WG_EP_PREF="9996"
+WG_SELF_PREF="9997"
 WG_PREF="9998"
 BYPASS_GID="${IHATEADS_BYPASS_GID:-19999}"
 
@@ -41,6 +48,24 @@ check_kernel_wg() {
         return 0
     fi
     return 1
+}
+
+# Detect Android's active default IPv4 internet routing table (e.g. rmnet_data5, wlan0)
+# Avoids Android 14-17's `32000: from all unreachable` trap by inspecting default fwmark 0x0/0xffff rules first.
+get_active_net_table() {
+    t="$(ip rule show 2>/dev/null | awk '/fwmark 0x0\/0xffff .*lookup / && $NF != "unreachable" && $NF != "local_network" && $NF != "198" { tbl=$NF } END { if (tbl != "") print tbl }')"
+    if [ -z "$t" ]; then
+        t="$(ip route show table all 2>/dev/null | awk '/^default via .* dev (wlan|rmnet|eth|ccmni)/{for(i=1;i<=NF;i++) if($i=="table" && $(i+1) != "198"){print $(i+1); exit}}')"
+    fi
+    echo "${t:-main}"
+}
+
+get_active_net6_table() {
+    t="$(ip -6 rule show 2>/dev/null | awk '/fwmark 0x0\/0xffff .*lookup / && $NF != "unreachable" && $NF != "local_network" && $NF != "197" && $NF != "198" { tbl=$NF } END { if (tbl != "") print tbl }')"
+    if [ -z "$t" ]; then
+        t="$(ip -6 route show table all 2>/dev/null | awk '/^default via .* dev (wlan|rmnet|eth|ccmni)/{for(i=1;i<=NF;i++) if($i=="table" && $(i+1) != "197" && $(i+1) != "198"){print $(i+1); exit}}')"
+    fi
+    echo "${t:-main}"
 }
 
 wg_conf_get() {
@@ -101,19 +126,65 @@ cleanup_firewall() {
     fi
 }
 
+cleanup_policy_rules() {
+    if command -v ip >/dev/null 2>&1; then
+        for p in "$WG_EXCL_PREF" "$WG_EP_PREF" "$WG_SELF_PREF" "$WG_PREF"; do
+            while ip rule del pref "$p" 2>/dev/null; do :; done
+            while ip -6 rule del pref "$p" 2>/dev/null; do :; done
+        done
+    fi
+}
+
 stop_wg() {
     cleanup_firewall
+    cleanup_policy_rules
 
     if command -v ip >/dev/null 2>&1; then
-        while ip rule del pref "$WG_PREF" 2>/dev/null; do :; done
         ip route flush table "$WG_TABLE" 2>/dev/null || true
-        while ip -6 rule del pref "$WG_PREF" 2>/dev/null; do :; done
         ip -6 route flush table "$WG_TABLE" 2>/dev/null || true
         ip link set dev "$WG_IF" down 2>/dev/null || true
         ip link del dev "$WG_IF" 2>/dev/null || true
     fi
 
     echo "[ihateads-wg] WireGuard stopped and cleaned up."
+}
+
+apply_policy_rules() {
+    has_v4="$1"
+    has_v6="$2"
+    ep_host="$3"
+    excluded_uids="$(json_get_excluded_uids)"
+    active_v4="$(get_active_net_table)"
+    active_v6="$(get_active_net6_table)"
+
+    cleanup_policy_rules
+
+    # Always route WireGuard's own outer encrypted UDP packets (fwmark 0x1ae) & endpoint IP
+    # directly via Android's active network table BEFORE pref 20000 (`local_network` blackhole).
+    ip rule add fwmark "$WG_SELF_MARK" lookup "$active_v4" pref "$WG_SELF_PREF" 2>/dev/null || true
+    ip -6 rule add fwmark "$WG_SELF_MARK" lookup "$active_v6" pref "$WG_SELF_PREF" 2>/dev/null || true
+
+    case "$ep_host" in
+        [0-9]*.[0-9]*.[0-9]*.[0-9]*)
+            ip rule add to "${ep_host}/32" lookup "$active_v4" pref "$WG_EP_PREF" 2>/dev/null || true
+            ;;
+        *:*)
+            ip -6 rule add to "${ep_host}/128" lookup "$active_v6" pref "$WG_EP_PREF" 2>/dev/null || true
+            ;;
+    esac
+
+    for uid in $excluded_uids; do
+        case "$uid" in ''|*[!0-9]*) continue ;; esac
+        ip rule add uidrange "${uid}-${uid}" lookup "$active_v4" pref "$WG_EXCL_PREF" 2>/dev/null || true
+        ip -6 rule add uidrange "${uid}-${uid}" lookup "$active_v6" pref "$WG_EXCL_PREF" 2>/dev/null || true
+    done
+
+    if [ "$has_v4" -eq 1 ]; then
+        ip rule add fwmark "$WG_ROUTE_MARK" lookup "$WG_TABLE" pref "$WG_PREF"
+    fi
+    if [ "$has_v6" -eq 1 ]; then
+        ip -6 rule add fwmark "$WG_ROUTE_MARK" lookup "$WG_TABLE" pref "$WG_PREF" 2>/dev/null || true
+    fi
 }
 
 apply_firewall_rules() {
@@ -206,7 +277,7 @@ apply_firewall_rules() {
         ipt6 -t mangle -I OUTPUT 2 -j "$WG_CHAIN" 2>/dev/null || ipt6 -t mangle -A OUTPUT -j "$WG_CHAIN"
     elif [ "$has_v4" -eq 1 ] && command -v ip6tables >/dev/null 2>&1; then
         # IPv4-only WireGuard tunnel: reject non-excluded IPv6 traffic so dual-stack apps/browsers
-        # fall back immediately to IPv4 through wg_ihateads without IPv6 IP leaks or stalls.
+        # fall back immediately to IPv4 through wg_ihateads, WHILE preserving 5G IPv6 DNS TPROXY (0x1ad / port 53)!
         ipt6 -t filter -N "$WG_V6BLK_CHAIN" 2>/dev/null || true
         ipt6 -t filter -F "$WG_V6BLK_CHAIN"
         ipt6 -t filter -A "$WG_V6BLK_CHAIN" -o lo -j RETURN
@@ -214,6 +285,10 @@ apply_firewall_rules() {
         ipt6 -t filter -A "$WG_V6BLK_CHAIN" -d fe80::/10 -j RETURN
         ipt6 -t filter -A "$WG_V6BLK_CHAIN" -d fc00::/7 -j RETURN
         ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
+        # Allow IPv6 DNS (netd UDP/TCP 53 & TPROXY 0x1ad) so 5G IPv6-only carrier DNS continues to reach ihateadsd!
+        ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m mark --mark 0x1ad -j RETURN
+        ipt6 -t filter -A "$WG_V6BLK_CHAIN" -p udp --dport 53 -j RETURN
+        ipt6 -t filter -A "$WG_V6BLK_CHAIN" -p tcp --dport 53 -j RETURN
         case "$ep_host" in
             *:*)
                 ipt6 -t filter -A "$WG_V6BLK_CHAIN" -d "${ep_host}/128" -j RETURN
@@ -296,27 +371,23 @@ up_wg() {
     ip link set mtu "$MTU" dev "$WG_IF" 2>/dev/null || true
     ip link set dev "$WG_IF" up
 
-    # Ensure kernel accepts incoming WireGuard replies under fwmark policy routing (rp_filter / src_valid_mark)
     sysctl -w net.ipv4.conf.all.src_valid_mark=1 >/dev/null 2>&1 || true
     sysctl -w "net.ipv4.conf.${WG_IF}.rp_filter=0" >/dev/null 2>&1 || true
 
     if [ "$HAS_V4" -eq 1 ]; then
         ip route replace default dev "$WG_IF" table "$WG_TABLE"
-        while ip rule del pref "$WG_PREF" 2>/dev/null; do :; done
-        ip rule add fwmark "$WG_ROUTE_MARK" lookup "$WG_TABLE" pref "$WG_PREF"
     fi
-
     if [ "$HAS_V6" -eq 1 ]; then
         ip -6 route replace default dev "$WG_IF" table "$WG_TABLE" 2>/dev/null || true
-        while ip -6 rule del pref "$WG_PREF" 2>/dev/null; do :; done
-        ip -6 rule add fwmark "$WG_ROUTE_MARK" lookup "$WG_TABLE" pref "$WG_PREF" 2>/dev/null || true
     fi
 
     EP_HOST="${1:-}"
     [ -z "$EP_HOST" ] && EP_HOST="$(extract_endpoint_host "$ENDPOINT")"
+
+    apply_policy_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
     apply_firewall_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
 
-    echo "[ihateads-wg] WireGuard ${WG_IF} active (table=${WG_TABLE}, mtu=${MTU}, v4=${HAS_V4}, v6=${HAS_V6}, ep=${EP_HOST})."
+    echo "[ihateads-wg] WireGuard ${WG_IF} active (table=${WG_TABLE}, net=$(get_active_net_table), mtu=${MTU}, v4=${HAS_V4}, v6=${HAS_V6}, ep=${EP_HOST})."
 }
 
 reload_exclude() {
@@ -329,8 +400,9 @@ reload_exclude() {
     ip -6 addr show dev "$WG_IF" 2>/dev/null | grep -q 'inet6 ' && HAS_V6=1
     ENDPOINT="$(wg_conf_get Endpoint)"
     EP_HOST="${1:-$(extract_endpoint_host "$ENDPOINT")}"
+    apply_policy_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
     apply_firewall_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
-    echo "[ihateads-wg] Reloaded WireGuard firewall & excluded UIDs."
+    echo "[ihateads-wg] Reloaded WireGuard policy & firewall rules."
 }
 
 show_status() {

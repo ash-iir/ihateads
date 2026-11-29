@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1017">
+  <link rel="stylesheet" href="style.css?v=1018">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -334,6 +334,19 @@
         </div>
         <p class="setting-desc">Tap any provider to switch encrypted DNS immediately.</p>
         <div id="dns-provider-grid" class="provider-grid" role="radiogroup" aria-label="DNS Provider"></div>
+
+        <div class="dual-actions">
+          <button type="button" id="btn-run-bench" class="btn btn-primary btn-sm">
+            <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+            <span id="bench-btn-label">DNS Benchmark</span>
+          </button>
+          <button type="button" id="btn-run-leak" class="btn btn-subtle btn-sm">
+            <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
+            <span id="leak-btn-label">DNS Leak Test</span>
+          </button>
+        </div>
+        <div id="bench-results" class="diag-list dns-diag-out hidden"></div>
+        <div id="leak-results" class="diag-list dns-diag-out hidden"></div>
       </div>
 
       <!-- 2. Root VPN / Proxy + Saved Profiles Card -->
@@ -549,22 +562,6 @@
             <button type="submit" id="btn-save-settings" class="btn btn-primary btn-block btn-sm">Save Advanced DNS</button>
           </form>
 
-          <div class="setting-subrow">
-            <span class="subrow-title">DNS Diagnostics</span>
-          </div>
-          <div class="dual-actions">
-            <button type="button" id="btn-run-bench" class="btn btn-primary btn-sm">
-              <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-              <span id="bench-btn-label">DNS Benchmark</span>
-            </button>
-            <button type="button" id="btn-run-leak" class="btn btn-subtle btn-sm">
-              <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
-              <span id="leak-btn-label">DNS Leak Test</span>
-            </button>
-          </div>
-          <div id="bench-results" class="diag-list hidden"></div>
-          <div id="leak-results" class="diag-list hidden"></div>
-
           <div class="ca-status-box">
             <div class="row-between">
               <span class="ca-box-title">Root CA Certificate</span>
@@ -611,6 +608,6 @@
   </nav>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1017"></script>
+  <script src="app.js?v=1018"></script>
 </body>
 </html>

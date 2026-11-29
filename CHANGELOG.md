@@ -1,5 +1,10 @@
 # IHateAds Changelog
 
+## v1.0.18
+- **Android `netd` WireGuard Handshake Fix (`pref 9996/9997`)**: Routes WireGuard's outer encrypted UDP packets (`fwmark 0x1ae`) and endpoint IP directly over Android's active network table (`rmnet_data*` / `wlan0`), bypassing Android's `20000: fwmark 0x0/0x10000 lookup local_network` blackhole so handshakes, browsing, and WhatsApp work immediately.
+- **5G IPv6 DNS TPROXY Compatibility with WireGuard**: `IHATEADS_WG6_BLK` now preserves `0x1ad` / port `53` IPv6 DNS TPROXY while blocking non-DNS IPv6 leaks.
+- **DNS Benchmark & Leak Test Restored to Main DNS Card**: Quick access right below the DNS provider selector without opening Advanced Settings.
+
 ## v1.0.17
 - **WireGuard Tunnel Routing & Leak Fixes**: Added `MASQUERADE` SNAT, `TCPMSS --clamp-mss-to-pmtu`, `src_valid_mark` / `rp_filter` sysctls, IPv6 leak blocking on IPv4-only WireGuard tunnels, and HTTPS MITM tunnel routing so browsers and apps carry the exact VPN Egress IP & Country without timeouts.
 - **Multiple Saved VPN / Proxy Profiles**: Save multiple country/provider configs (NordVPN, Mullvad, ProtonVPN, WARP, SOCKS5, HTTP) with auto-detected Country Flags & 1-tap switching.

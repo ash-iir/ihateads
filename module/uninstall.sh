@@ -56,9 +56,11 @@ if command -v ip6tables >/dev/null 2>&1; then
     ip6tables -w 5 -t mangle -X IHATEADS_DNS6T 2>/dev/null || true
 fi
 if command -v ip >/dev/null 2>&1; then
-    while ip rule del pref 9998 2>/dev/null; do :; done
+    for p in 9995 9996 9997 9998; do
+        while ip rule del pref "$p" 2>/dev/null; do :; done
+        while ip -6 rule del pref "$p" 2>/dev/null; do :; done
+    done
     ip route flush table 198 2>/dev/null || true
-    while ip -6 rule del pref 9998 2>/dev/null; do :; done
     ip -6 route flush table 198 2>/dev/null || true
     ip link del dev wg_ihateads 2>/dev/null || true
     while ip -6 rule del pref 9999 2>/dev/null; do :; done
