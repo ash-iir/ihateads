@@ -1595,24 +1595,22 @@
     const id = connEl.dataset.profConnect;
     const prof = state.proxyProfiles.find((p) => p.id === id);
     if (!prof) return;
-    const proxyCfg = {
-      enabled: true,
-      protocol: prof.protocol || 'wireguard',
-      host: prof.host || '',
-      port: prof.port || 1080,
-      username: prof.username || '',
-      password: prof.password || '',
-      wg_config: prof.wg_config || '',
-      route_dns: true,
-      route_https: $('proxy-route-https').checked,
-    };
     toast(`Connecting to ${prof.flag || '🌐'} ${prof.name}…`, 8000);
     try {
-      await savePartialConfig(
-        { proxy_profiles: state.proxyProfiles, active_proxy_id: prof.id, proxy: proxyCfg },
-        `Connected: ${prof.flag || '🌐'} ${prof.name}`
-      );
+      const persisted = Array.isArray(state.config?.proxy_profiles) && state.config.proxy_profiles.some((p) => p.id === id);
+      if (!persisted) {
+        await api('/api/proxy/profiles', { method: 'POST', body: { action: 'save', profile: prof }, timeout: 10000 });
+      }
+      const res = await api('/api/proxy/profiles', {
+        method: 'POST',
+        body: { action: 'activate', id: prof.id },
+        timeout: 15000,
+      });
+      if (res.config) applyConfigUI(res.config);
+      else await loadConfig();
       $('proxy-test-result').classList.add('hidden');
+      toast(`Connected: ${prof.flag || '🌐'} ${prof.name}`);
+      refreshDashboard().catch(() => {});
     } catch (err) {
       showProxyBanner(false, err.message);
       toast(`Connect failed: ${err.message}`, 3500);

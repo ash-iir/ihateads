@@ -59,6 +59,7 @@ impl LruCertCache {
         self.map.insert(host, cfg);
     }
 
+    #[allow(dead_code)]
     fn len(&self) -> usize {
         self.map.len()
     }
@@ -68,6 +69,7 @@ pub struct CaAuthority {
     ca_cert: Certificate,
     ca_key: KeyPair,
     ca_der: CertificateDer<'static>,
+    #[allow(dead_code)]
     ca_pem: String,
     subject_hash_old: String,
     cacert_path: PathBuf,
@@ -182,14 +184,17 @@ impl CaAuthority {
         &self.cacert_path
     }
 
+    #[allow(dead_code)]
     pub fn ca_pem(&self) -> &str {
         &self.ca_pem
     }
 
+    #[allow(dead_code)]
     pub fn ca_der(&self) -> &CertificateDer<'static> {
         &self.ca_der
     }
 
+    #[allow(dead_code)]
     pub fn cache_len(&self) -> usize {
         self.cache.lock().map(|c| c.len()).unwrap_or(0)
     }

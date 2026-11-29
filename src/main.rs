@@ -212,6 +212,43 @@ async fn async_main() {
         });
     }
 
+    // Background Wi-Fi <-> 5G network-change watcher for active WireGuard tunnel (Bug #4)
+    {
+        let net_cfg = shared_config.clone();
+        tokio::spawn(async move {
+            let mut last_table: Option<String> = None;
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+                let wg_active_cfg = {
+                    let c = net_cfg.read().await;
+                    c.proxy.enabled && c.proxy.protocol.eq_ignore_ascii_case("wireguard")
+                };
+                if !wg_active_cfg || !proxy::is_wg_active() {
+                    last_table = None;
+                    continue;
+                }
+                if let Some(curr_table) = detect_active_net_table().await {
+                    if let Some(ref prev) = last_table {
+                        if prev != &curr_table {
+                            eprintln!(
+                                "[proxy] network table changed ({} -> {}); refreshing WireGuard routes",
+                                prev, curr_table
+                            );
+                            let _ = tokio::process::Command::new("sh")
+                                .args([
+                                    "/data/adb/modules/ihateads/scripts/wireguard.sh",
+                                    "reload-exclude",
+                                ])
+                                .output()
+                                .await;
+                        }
+                    }
+                    last_table = Some(curr_table);
+                }
+            }
+        });
+    }
+
     let shutdown = async {
         #[cfg(unix)]
         {
@@ -240,4 +277,26 @@ async fn async_main() {
             crate::config::update_module_prop_status(false, false, false, 0, 0);
         }
     }
+}
+
+async fn detect_active_net_table() -> Option<String> {
+    let out = tokio::process::Command::new("ip")
+        .args(["rule", "show"])
+        .output()
+        .await
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    for line in stdout.lines() {
+        if line.starts_with("32000:") {
+            if let Some(tbl) = line.split_whitespace().last() {
+                if !tbl.is_empty() {
+                    return Some(tbl.to_string());
+                }
+            }
+        }
+    }
+    None
 }

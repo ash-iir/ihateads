@@ -232,6 +232,7 @@ impl FilterEngine {
         false
     }
 
+    #[allow(dead_code)]
     pub fn is_domain_blocked(&self, domain: &str) -> bool {
         self.check_domain(domain).blocked
     }
@@ -286,6 +287,7 @@ impl FilterEngine {
         }
     }
 
+    #[allow(dead_code)]
     pub fn is_url_blocked(&self, domain: &str, url: &str) -> bool {
         self.check_url(domain, url).blocked
     }

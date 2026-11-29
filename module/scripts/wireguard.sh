@@ -103,6 +103,38 @@ json_get_route_https() {
     echo "${val:-true}"
 }
 
+json_get_route_dns() {
+    [ -f "$CONFIG_FILE" ] || { echo "true"; return 0; }
+    val="$(tr -d '\r\n' < "$CONFIG_FILE" | sed -n 's/.*"route_dns"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
+    echo "${val:-true}"
+}
+
+# Apply GID 19999 (ihateadsd) routing policy respecting both route_dns and route_https
+apply_daemon_gid_rules() {
+    cmd="$1"
+    table="$2"
+    chain="$3"
+    r_dns="$4"
+    r_https="$5"
+
+    if [ "$r_dns" = "false" ] && [ "$r_https" = "false" ]; then
+        $cmd -t "$table" -A "$chain" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+    elif [ "$r_dns" = "false" ]; then
+        $cmd -t "$table" -A "$chain" -m owner --gid-owner "$BYPASS_GID" -p udp --dport 53 -j RETURN
+        $cmd -t "$table" -A "$chain" -m owner --gid-owner "$BYPASS_GID" -p tcp --dport 53 -j RETURN
+        $cmd -t "$table" -A "$chain" -m owner --gid-owner "$BYPASS_GID" -p tcp --dport 853 -j RETURN
+        $cmd -t "$table" -A "$chain" -m owner --gid-owner "$BYPASS_GID" -p udp --dport 853 -j RETURN
+    elif [ "$r_https" = "false" ] && [ "$table" = "mangle" ]; then
+        $cmd -t "$table" -A "$chain" -m owner --gid-owner "$BYPASS_GID" -p udp --dport 53 -j MARK --set-mark "$WG_ROUTE_MARK"
+        $cmd -t "$table" -A "$chain" -m owner --gid-owner "$BYPASS_GID" -p tcp --dport 53 -j MARK --set-mark "$WG_ROUTE_MARK"
+        $cmd -t "$table" -A "$chain" -m owner --gid-owner "$BYPASS_GID" -p tcp --dport 853 -j MARK --set-mark "$WG_ROUTE_MARK"
+        $cmd -t "$table" -A "$chain" -m owner --gid-owner "$BYPASS_GID" -p udp --dport 853 -j MARK --set-mark "$WG_ROUTE_MARK"
+        $cmd -t "$table" -A "$chain" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+    elif [ "$r_https" = "false" ]; then
+        $cmd -t "$table" -A "$chain" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+    fi
+}
+
 cleanup_chain() {
     cmd="$1"
     table="$2"
@@ -193,6 +225,7 @@ apply_firewall_rules() {
     ep_host="$3"
     excluded_uids="$(json_get_excluded_uids)"
     route_https="$(json_get_route_https)"
+    route_dns="$(json_get_route_dns)"
 
     cleanup_firewall
 
@@ -231,9 +264,7 @@ apply_firewall_rules() {
             case "$uid" in ''|*[!0-9]*) continue ;; esac
             ipt4 -t mangle -A "$WG_CHAIN" -m owner --uid-owner "$uid" -j RETURN
         done
-        if [ "$route_https" = "false" ]; then
-            ipt4 -t mangle -A "$WG_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
-        fi
+        apply_daemon_gid_rules ipt4 mangle "$WG_CHAIN" "$route_dns" "$route_https"
         ipt4 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
 
         ipt4 -t mangle -I OUTPUT 1 -j "$WG_CHAIN"
@@ -259,6 +290,10 @@ apply_firewall_rules() {
         ipt6 -t mangle -A "$WG_CHAIN" -d fe80::/10 -j RETURN
         ipt6 -t mangle -A "$WG_CHAIN" -d fc00::/7 -j RETURN
         ipt6 -t mangle -A "$WG_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
+        # Preserve 5G IPv6 DNS TPROXY (0x1ad / port 53) so dual-stack WireGuard never overwrites 0x1ad -> 0x1af
+        ipt6 -t mangle -A "$WG_CHAIN" -m mark --mark 0x1ad -j RETURN
+        ipt6 -t mangle -A "$WG_CHAIN" -p udp --dport 53 -j RETURN
+        ipt6 -t mangle -A "$WG_CHAIN" -p tcp --dport 53 -j RETURN
         case "$ep_host" in
             *:*)
                 ipt6 -t mangle -A "$WG_CHAIN" -d "${ep_host}/128" -j RETURN
@@ -269,9 +304,7 @@ apply_firewall_rules() {
             case "$uid" in ''|*[!0-9]*) continue ;; esac
             ipt6 -t mangle -A "$WG_CHAIN" -m owner --uid-owner "$uid" -j RETURN
         done
-        if [ "$route_https" = "false" ]; then
-            ipt6 -t mangle -A "$WG_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
-        fi
+        apply_daemon_gid_rules ipt6 mangle "$WG_CHAIN" "$route_dns" "$route_https"
         ipt6 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
 
         ipt6 -t mangle -I OUTPUT 2 -j "$WG_CHAIN" 2>/dev/null || ipt6 -t mangle -A OUTPUT -j "$WG_CHAIN"
@@ -298,9 +331,7 @@ apply_firewall_rules() {
             case "$uid" in ''|*[!0-9]*) continue ;; esac
             ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m owner --uid-owner "$uid" -j RETURN
         done
-        if [ "$route_https" = "false" ]; then
-            ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
-        fi
+        apply_daemon_gid_rules ipt6 filter "$WG_V6BLK_CHAIN" "$route_dns" "$route_https"
         ipt6 -t filter -A "$WG_V6BLK_CHAIN" -j REJECT
 
         ipt6 -t filter -I OUTPUT 1 -j "$WG_V6BLK_CHAIN"

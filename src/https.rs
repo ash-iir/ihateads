@@ -174,33 +174,65 @@ async fn handle_client(
     if is_tls_client_hello(head) {
         let sni = parse_tls_sni(head);
         if !enabled || !mitm_enabled {
-            return passthrough_tcp(client, orig_dst, sni.as_deref(), 443).await;
+            return passthrough_tcp(client, &config, orig_dst, sni.as_deref(), 443).await;
         }
         handle_https_mitm(client, orig_dst, sni, config, filter, stats, ca, client_tls).await
     } else if is_http_request(head) && enabled {
         handle_plain_http(client, orig_dst, config, filter, stats).await
     } else {
-        passthrough_tcp(client, orig_dst, None, 80).await
+        passthrough_tcp(client, &config, orig_dst, None, 80).await
     }
 }
 
 async fn passthrough_tcp(
     mut client: TcpStream,
+    config: &SharedConfig,
     orig_dst: Option<SocketAddr>,
     fallback_host: Option<&str>,
     default_port: u16,
 ) -> std::io::Result<()> {
-    let mut upstream = connect_upstream_tcp(orig_dst, fallback_host, default_port).await?;
+    let mut upstream = connect_upstream_tcp(config, orig_dst, fallback_host, default_port).await?;
     let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
     Ok(())
 }
 
 async fn connect_upstream_tcp(
+    config: &SharedConfig,
     orig_dst: Option<SocketAddr>,
     fallback_host: Option<&str>,
     default_port: u16,
 ) -> std::io::Result<TcpStream> {
-    let stream = if let Some(dst) = orig_dst {
+    let proxy_cfg = {
+        let cfg = config.read().await;
+        let proto = cfg.proxy.protocol.to_ascii_lowercase();
+        if cfg.proxy.enabled && cfg.proxy.route_https && (proto == "socks5" || proto == "http") {
+            Some(cfg.proxy.clone())
+        } else {
+            None
+        }
+    };
+
+    let stream = if let Some(ref pcfg) = proxy_cfg {
+        let target_port = orig_dst.map(|d| d.port()).unwrap_or(default_port);
+        let target_host = match fallback_host {
+            Some(h) if !h.trim().is_empty() => h.trim().to_string(),
+            _ => match orig_dst {
+                Some(dst) => dst.ip().to_string(),
+                None => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::AddrNotAvailable,
+                        "no original destination or host",
+                    ));
+                }
+            },
+        };
+        tokio::time::timeout(
+            HANDSHAKE_TIMEOUT,
+            crate::proxy::connect_via_proxy(pcfg, &target_host, target_port),
+        )
+        .await
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "proxy connect timeout"))??
+    } else if let Some(dst) = orig_dst {
         tokio::time::timeout(HANDSHAKE_TIMEOUT, TcpStream::connect(dst))
             .await
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout"))??
@@ -241,7 +273,7 @@ async fn handle_https_mitm(
         Ok(c) => c,
         Err(_) => {
             // Cannot sign cert for this host; fall back to raw TCP passthrough.
-            return passthrough_tcp(client, orig_dst, Some(&target_host), 443).await;
+            return passthrough_tcp(client, &config, orig_dst, Some(&target_host), 443).await;
         }
     };
 
@@ -252,8 +284,8 @@ async fn handle_https_mitm(
         _ => return Ok(()),
     };
 
-    // Connect upstream TLS.
-    let upstream_tcp = connect_upstream_tcp(orig_dst, Some(&target_host), 443).await?;
+    // Connect upstream TLS (via SOCKS5/HTTP proxy if enabled, else direct).
+    let upstream_tcp = connect_upstream_tcp(&config, orig_dst, Some(&target_host), 443).await?;
     let server_name = match ServerName::try_from(target_host.clone()) {
         Ok(sn) => sn,
         Err(_) => return Ok(()),
@@ -298,7 +330,7 @@ async fn handle_plain_http(
         return Ok(());
     }
     let fallback_host = extract_host_from_raw_http(&cbuf.buf);
-    let upstream = connect_upstream_tcp(orig_dst, fallback_host.as_deref(), 80).await?;
+    let upstream = connect_upstream_tcp(&config, orig_dst, fallback_host.as_deref(), 80).await?;
     let mut ubuf = ConnBuf::new(upstream);
 
     proxy_http1(
@@ -1049,6 +1081,7 @@ pub fn build_blocked_response(target: &str, accept: Option<&str>, anti_adblock: 
 
 /// Injects `<style data-ihateads="1">...</style>` before `</head>` (case-insensitive),
 /// falling back to before `<body` or `</html>`. Leaves non-HTML fragments untouched.
+#[allow(dead_code)]
 pub fn inject_cosmetic_css(html: &[u8], css: &str) -> Vec<u8> {
     inject_html_payload(html, if css.is_empty() { None } else { Some(css) }, false)
 }

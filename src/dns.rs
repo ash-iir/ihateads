@@ -1,4 +1,4 @@
-use crate::config::SharedConfig;
+use crate::config::{ProxyConfig, SharedConfig};
 use crate::filter::FilterEngine;
 use crate::stats::Stats;
 use rustls::pki_types::ServerName;
@@ -845,12 +845,13 @@ impl DnsContext {
 
     /// Pre-warm 2 persistent TLS connections to the configured DoH/DoT upstream on startup.
     pub async fn prewarm_upstream(&self) {
-        let (mode, upstream, fallback) = {
+        let (mode, upstream, fallback, proxy) = {
             let cfg = self.config.read().await;
             (
                 cfg.upstream_mode.clone(),
                 cfg.upstream_dns.clone(),
                 cfg.fallback_dns.clone(),
+                cfg.proxy.clone(),
             )
         };
         let mode_lower = mode.to_ascii_lowercase();
@@ -862,12 +863,11 @@ impl DnsContext {
         let Some((proto, host, port)) = target else {
             return;
         };
-        let pool_key = format!("{}:{}:{}", proto, host, port);
+        let tcp_proxy = active_tcp_proxy(&proxy);
+        let pool_key = tls_pool_key(proto, &host, port, tcp_proxy);
         for _ in 0..2 {
-            if let Ok(ip) = self.resolve_bootstrap(&host, &fallback).await {
-                if let Ok(stream) = self.connect_tls(&host, ip, port).await {
-                    self.tls_pool.checkin(pool_key.clone(), stream);
-                }
+            if let Ok(stream) = self.connect_tls(&host, port, &fallback, tcp_proxy).await {
+                self.tls_pool.checkin(pool_key.clone(), stream);
             }
         }
     }
@@ -875,13 +875,21 @@ impl DnsContext {
     async fn connect_tls(
         &self,
         host: &str,
-        ip: IpAddr,
         port: u16,
+        fallback: &str,
+        proxy: Option<&ProxyConfig>,
     ) -> Result<TlsStream<TcpStream>, String> {
-        let addr = SocketAddr::new(ip, port);
-        let tcp = TcpStream::connect(addr)
-            .await
-            .map_err(|e| format!("tcp connect {}: {}", addr, e))?;
+        let tcp = if let Some(pcfg) = proxy {
+            crate::proxy::connect_via_proxy(pcfg, host, port)
+                .await
+                .map_err(|e| format!("proxy connect {}:{}: {}", host, port, e))?
+        } else {
+            let ip = self.resolve_bootstrap(host, fallback).await?;
+            let addr = SocketAddr::new(ip, port);
+            TcpStream::connect(addr)
+                .await
+                .map_err(|e| format!("tcp connect {}: {}", addr, e))?
+        };
         let _ = tcp.set_nodelay(true);
         let server_name = ServerName::try_from(host.to_string())
             .map_err(|_| format!("invalid TLS server name: {}", host))?;
@@ -899,7 +907,7 @@ impl DnsContext {
             Err(_) => return None,
         };
 
-        let (enabled, upstream_mode, upstream_dns, fallback_dns, cache_size) = {
+        let (enabled, upstream_mode, upstream_dns, fallback_dns, cache_size, proxy) = {
             let cfg = self.config.read().await;
             (
                 cfg.enabled,
@@ -907,6 +915,7 @@ impl DnsContext {
                 cfg.upstream_dns.clone(),
                 cfg.fallback_dns.clone(),
                 cfg.cache_size,
+                cfg.proxy.clone(),
             )
         };
 
@@ -953,7 +962,7 @@ impl DnsContext {
 
         // 3. Forward to upstream (persistent DoH / DoT / Plain), with fast fallback.
         let upstream_res = self
-            .forward_upstream(query, &upstream_mode, &upstream_dns, &fallback_dns)
+            .forward_upstream(query, &upstream_mode, &upstream_dns, &fallback_dns, &proxy)
             .await;
 
         let resp = match upstream_res {
@@ -992,10 +1001,12 @@ impl DnsContext {
         mode: &str,
         upstream: &str,
         fallback: &str,
+        proxy: &ProxyConfig,
     ) -> Result<Vec<u8>, String> {
+        let tcp_proxy = active_tcp_proxy(proxy);
         let primary_res = match mode.to_ascii_lowercase().as_str() {
-            "doh" => self.forward_doh(query, upstream, fallback).await,
-            "dot" => self.forward_dot(query, upstream, fallback).await,
+            "doh" => self.forward_doh(query, upstream, fallback, tcp_proxy).await,
+            "dot" => self.forward_dot(query, upstream, fallback, tcp_proxy).await,
             _ => self.forward_plain(query, upstream, UPSTREAM_TIMEOUT).await,
         };
 
@@ -1091,9 +1102,10 @@ impl DnsContext {
         query: &[u8],
         upstream: &str,
         fallback: &str,
+        proxy: Option<&ProxyConfig>,
     ) -> Result<Vec<u8>, String> {
         let (host, port) = parse_dot_target(upstream)?;
-        let pool_key = format!("dot:{}:{}", host, port);
+        let pool_key = tls_pool_key("dot", &host, port, proxy);
 
         // Try pooled keep-alive connection first
         if let Some(mut tls) = self.tls_pool.checkout(&pool_key) {
@@ -1114,9 +1126,8 @@ impl DnsContext {
             // Stale pooled connection: drop it and reconnect fresh below.
         }
 
-        let ip = self.resolve_bootstrap(&host, fallback).await?;
         tokio::time::timeout(UPSTREAM_TIMEOUT, async {
-            let mut tls = self.connect_tls(&host, ip, port).await?;
+            let mut tls = self.connect_tls(&host, port, fallback, proxy).await?;
             write_tcp_dns_frame(&mut tls, query)
                 .await
                 .map_err(|e| format!("dot write: {}", e))?;
@@ -1137,9 +1148,10 @@ impl DnsContext {
         query: &[u8],
         upstream: &str,
         fallback: &str,
+        proxy: Option<&ProxyConfig>,
     ) -> Result<Vec<u8>, String> {
         let (host, port, path) = parse_doh_url(upstream)?;
-        let pool_key = format!("doh:{}:{}", host, port);
+        let pool_key = tls_pool_key("doh", &host, port, proxy);
 
         let host_header = if port == 443 {
             host.clone()
@@ -1177,9 +1189,8 @@ impl DnsContext {
         }
 
         // 2. Fresh connection path (then store in pool for subsequent queries)
-        let ip = self.resolve_bootstrap(&host, fallback).await?;
         tokio::time::timeout(UPSTREAM_TIMEOUT, async {
-            let mut tls = self.connect_tls(&host, ip, port).await?;
+            let mut tls = self.connect_tls(&host, port, fallback, proxy).await?;
             let (dns_bytes, keep_alive) =
                 send_and_read_doh_exchange(&mut tls, header.as_bytes(), query).await?;
             if keep_alive {
@@ -1251,6 +1262,35 @@ impl DnsContext {
             );
         }
         Ok(ip)
+    }
+}
+
+/// Returns `Some(proxy)` when DNS TCP traffic (DoH/DoT) should be chained through SOCKS5/HTTP.
+fn active_tcp_proxy(proxy: &ProxyConfig) -> Option<&ProxyConfig> {
+    if !proxy.enabled || !proxy.route_dns {
+        return None;
+    }
+    let proto = proxy.protocol.to_ascii_lowercase();
+    if proto == "socks5" || proto == "http" {
+        Some(proxy)
+    } else {
+        None
+    }
+}
+
+/// Separate direct and proxied TLS pool keys so toggling or switching proxies never reuses a stale direct/proxied socket.
+fn tls_pool_key(proto: &str, host: &str, port: u16, proxy: Option<&ProxyConfig>) -> String {
+    match proxy {
+        Some(p) => format!(
+            "{}:{}:{}:via:{}:{}:{}",
+            proto,
+            host,
+            port,
+            p.protocol.to_ascii_lowercase(),
+            p.host.trim(),
+            p.port
+        ),
+        None => format!("{}:{}:{}", proto, host, port),
     }
 }
 
@@ -1902,7 +1942,8 @@ fn bind_ipv6_tproxy_udp(port: u16) -> std::io::Result<(AsyncFd<OwnedFd>, u16, bo
         port
     };
 
-    let async_fd = AsyncFd::new(owned)?;
+    // SAFETY: `owned` is an `OwnedFd` moved into `AsyncFd`, guaranteeing the fd remains valid for the lifetime of the registration.
+    let async_fd = unsafe { AsyncFd::register(owned) }?;
     Ok((async_fd, actual_port, transparent))
 }
 
@@ -2436,5 +2477,35 @@ mod tests {
         );
 
         server.abort();
+    }
+
+    #[test]
+    fn test_tcp_proxy_selection_and_pool_key_isolation() {
+        let mut p = ProxyConfig::default();
+        // Disabled -> None
+        assert!(active_tcp_proxy(&p).is_none());
+        assert_eq!(tls_pool_key("doh", "dns.google", 443, None), "doh:dns.google:443");
+
+        // WireGuard enabled -> None (handled at kernel routing level, not TCP proxy)
+        p.enabled = true;
+        p.protocol = "wireguard".to_string();
+        assert!(active_tcp_proxy(&p).is_none());
+
+        // SOCKS5 enabled + route_dns=true -> Some, distinct pool key
+        p.protocol = "socks5".to_string();
+        p.host = "127.0.0.1".to_string();
+        p.port = 1080;
+        p.route_dns = true;
+        let sel = active_tcp_proxy(&p);
+        assert!(sel.is_some());
+        assert_eq!(
+            tls_pool_key("doh", "dns.google", 443, sel),
+            "doh:dns.google:443:via:socks5:127.0.0.1:1080"
+        );
+
+        // HTTP enabled + route_dns=false -> None
+        p.protocol = "http".to_string();
+        p.route_dns = false;
+        assert!(active_tcp_proxy(&p).is_none());
     }
 }

@@ -1,5 +1,13 @@
 # IHateAds Changelog
 
+## v1.0.19
+- **Full QA Audit Bugfix Release (all 8 findings resolved)**:
+  - Wired **SOCKS5 & HTTP CONNECT proxy chaining** directly into both the HTTPS MITM upstream dialer (`src/https.rs`) and DoH/DoT DNS upstream dialer (`src/dns.rs`) with 5s connect/handshake timeouts and IPv4-first dialing.
+  - Fixed **Dual-Stack WireGuard** (WARP / Mullvad / ProtonVPN) overwriting 5G IPv6 DNS TPROXY mark `0x1ad` -> `0x1af` in `wireguard.sh`, and added full `route_dns` + `route_https` support.
+  - Fixed **WireGuard profile switch deadlock** by tearing down any existing `wg_ihateads` before resolving hostname endpoints, plus clean full rollback on failed profile switch.
+  - Added **Wi-Fi <-> 5G auto-recovery watcher** so active WireGuard tunnels automatically refresh Android policy routing (`pref 9995..9997`) on network changes.
+  - Synced `/api/status` & WebUI version display to real `module.prop` version (`v1.0.19`) and eliminated all Rust compiler warnings.
+
 ## v1.0.18
 - **Android `netd` WireGuard Handshake Fix (`pref 9996/9997`)**: Routes WireGuard's outer encrypted UDP packets (`fwmark 0x1ae`) and endpoint IP directly over Android's active network table (`rmnet_data*` / `wlan0`), bypassing Android's `20000: fwmark 0x0/0x10000 lookup local_network` blackhole so handshakes, browsing, and WhatsApp work immediately.
 - **5G IPv6 DNS TPROXY Compatibility with WireGuard**: `IHATEADS_WG6_BLK` now preserves `0x1ad` / port `53` IPv6 DNS TPROXY while blocking non-DNS IPv6 leaks.

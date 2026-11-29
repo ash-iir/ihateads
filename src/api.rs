@@ -143,12 +143,14 @@ async fn handle_connection(
             } else {
                 !cfg.proxy.host.trim().is_empty() && cfg.proxy.port > 0
             };
+            let installed_ver = read_installed_module_version();
+            let version_clean = installed_ver.trim_start_matches(['v', 'V']).to_string();
             let payload = json!({
                 "enabled": cfg.enabled,
                 "https_mitm_enabled": cfg.https_mitm_enabled,
                 "anti_adblock_enabled": cfg.anti_adblock_enabled,
                 "ca_installed": ca_installed,
-                "version": env!("CARGO_PKG_VERSION"),
+                "version": version_clean,
                 "uptime_secs": stats.uptime_secs(),
                 "rss_kb": process_rss_kb(),
                 "dns_port": cfg.dns_port,
@@ -189,6 +191,10 @@ async fn handle_connection(
         ("POST", "/api/config") => {
             match serde_json::from_slice::<serde_json::Value>(body) {
                 Ok(val) => {
+                    let prev_snapshot = {
+                        let cfg = config.read().await;
+                        (cfg.proxy.clone(), cfg.active_proxy_id.clone())
+                    };
                     let updated = {
                         let mut cfg = config.write().await;
                         if let Err(e) = cfg.merge_json(&val) {
@@ -214,7 +220,10 @@ async fn handle_connection(
                             if updated.proxy.enabled
                                 && updated.proxy.protocol.eq_ignore_ascii_case("wireguard")
                             {
+                                // Roll back both proxy and active_proxy_id cleanly to previous snapshot
                                 let mut cfg = config.write().await;
+                                cfg.proxy = prev_snapshot.0;
+                                cfg.active_proxy_id = prev_snapshot.1;
                                 cfg.proxy.enabled = false;
                                 let _ = cfg.save();
                                 write_json(

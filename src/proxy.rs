@@ -25,6 +25,7 @@ pub struct WgAllowedIp {
 pub struct ParsedWgConfig {
     pub private_key: [u8; 32],
     pub listen_port: u16,
+    #[allow(dead_code)]
     pub addresses: Vec<String>,
     pub public_key: [u8; 32],
     pub preshared_key: Option<[u8; 32]>,
@@ -252,6 +253,53 @@ pub async fn connect_via_proxy(
     }
 }
 
+/// Dial proxy server preferring IPv4 addresses with a 5s connect timeout.
+async fn connect_proxy_tcp_ipv4_first(host: &str, port: u16) -> io::Result<TcpStream> {
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        let stream = tokio::time::timeout(
+            Duration::from_secs(5),
+            TcpStream::connect(std::net::SocketAddr::new(ip, port)),
+        )
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "proxy TCP connect timed out"))??;
+        let _ = stream.set_nodelay(true);
+        return Ok(stream);
+    }
+
+    let mut addrs: Vec<std::net::SocketAddr> = tokio::time::timeout(
+        Duration::from_secs(4),
+        tokio::net::lookup_host((host, port)),
+    )
+    .await
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "proxy DNS lookup timed out"))??
+    .collect();
+    if addrs.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::AddrNotAvailable,
+            format!("no addresses resolved for {}:{}", host, port),
+        ));
+    }
+    addrs.sort_by_key(|a| if a.is_ipv4() { 0u8 } else { 1u8 });
+
+    let mut last_err = None;
+    for addr in addrs {
+        match tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(addr)).await {
+            Ok(Ok(stream)) => {
+                let _ = stream.set_nodelay(true);
+                return Ok(stream);
+            }
+            Ok(Err(e)) => last_err = Some(e),
+            Err(_) => {
+                last_err = Some(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("connect timeout {}", addr),
+                ))
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "proxy connect failed")))
+}
+
 pub async fn connect_socks5(
     proxy_host: &str,
     proxy_port: u16,
@@ -260,8 +308,30 @@ pub async fn connect_socks5(
     target_host: &str,
     target_port: u16,
 ) -> io::Result<TcpStream> {
-    let mut stream = TcpStream::connect((proxy_host, proxy_port)).await?;
-    let _ = stream.set_nodelay(true);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        connect_socks5_inner(
+            proxy_host,
+            proxy_port,
+            username,
+            password,
+            target_host,
+            target_port,
+        )
+        .await
+    })
+    .await
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "SOCKS5 handshake timed out (5s)"))?
+}
+
+async fn connect_socks5_inner(
+    proxy_host: &str,
+    proxy_port: u16,
+    username: &str,
+    password: &str,
+    target_host: &str,
+    target_port: u16,
+) -> io::Result<TcpStream> {
+    let mut stream = connect_proxy_tcp_ipv4_first(proxy_host, proxy_port).await?;
 
     let has_auth = !username.is_empty() || !password.is_empty();
     if has_auth {
@@ -391,8 +461,30 @@ pub async fn connect_http_proxy(
     target_host: &str,
     target_port: u16,
 ) -> io::Result<TcpStream> {
-    let mut stream = TcpStream::connect((proxy_host, proxy_port)).await?;
-    let _ = stream.set_nodelay(true);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        connect_http_proxy_inner(
+            proxy_host,
+            proxy_port,
+            username,
+            password,
+            target_host,
+            target_port,
+        )
+        .await
+    })
+    .await
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "HTTP CONNECT handshake timed out (5s)"))?
+}
+
+async fn connect_http_proxy_inner(
+    proxy_host: &str,
+    proxy_port: u16,
+    username: &str,
+    password: &str,
+    target_host: &str,
+    target_port: u16,
+) -> io::Result<TcpStream> {
+    let mut stream = connect_proxy_tcp_ipv4_first(proxy_host, proxy_port).await?;
 
     let auth_header = if !username.is_empty() || !password.is_empty() {
         let cred = format!("{}:{}", username, password);
@@ -521,11 +613,8 @@ pub async fn sync_wireguard(cfg: &ProxyConfig) -> Result<(), String> {
     // 1. Validate & parse WireGuard .conf BEFORE touching any interface or route!
     let parsed = parse_wg_config(&cfg.wg_config)?;
 
-    // 2. Resolve Endpoint IP (prefer IPv4)
-    let endpoint_addr = resolve_endpoint_addr(&parsed.endpoint_host, parsed.endpoint_port).await?;
-
-    // 3. Tear down any previous wg_ihateads cleanly (both script + link del) so switching
-    // between country profiles never leaves stale peers or routes!
+    // 2. ALWAYS tear down any previous wg_ihateads cleanly BEFORE resolving hostname endpoints!
+    // Otherwise switching from a stale/dead tunnel to a hostname endpoint deadlocks DNS into the dead tunnel.
     if script.exists() {
         let _ = tokio::process::Command::new("sh")
             .args([WIREGUARD_SCRIPT, "stop"])
@@ -536,6 +625,9 @@ pub async fn sync_wireguard(cfg: &ProxyConfig) -> Result<(), String> {
         .args(["link", "del", WIREGUARD_IFACE])
         .output()
         .await;
+
+    // 3. Resolve Endpoint IP (prefer IPv4) over real carrier/Wi-Fi now that old tunnel is down
+    let endpoint_addr = resolve_endpoint_addr(&parsed.endpoint_host, parsed.endpoint_port).await?;
 
     let add_out = tokio::process::Command::new("ip")
         .args(["link", "add", "dev", WIREGUARD_IFACE, "type", "wireguard"])
