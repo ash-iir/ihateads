@@ -20,6 +20,7 @@ struct AppInfo {
     package: String,
     uid: u32,
     mitm: bool,
+    excluded: bool,
 }
 
 pub async fn run_api_server(
@@ -135,6 +136,7 @@ async fn handle_connection(
                 "upstream_mode": cfg.upstream_mode,
                 "upstream_dns": cfg.upstream_dns,
                 "rules": filter.stats(),
+                "excluded_count": cfg.excluded_uids.len(),
                 "proxy": {
                     "enabled": cfg.proxy.enabled,
                     "protocol": cfg.proxy.protocol,
@@ -187,7 +189,12 @@ async fn handle_connection(
                     if val.get("proxy").is_some() {
                         let proxy_cfg = updated.proxy.clone();
                         tokio::spawn(async move {
-                            crate::proxy::sync_wireguard(&proxy_cfg).await;
+                            let _ = crate::proxy::sync_wireguard(&proxy_cfg).await;
+                        });
+                    } else if val.get("excluded_uids").is_some() && crate::proxy::is_wg_active() {
+                        let proxy_cfg = updated.proxy.clone();
+                        tokio::spawn(async move {
+                            crate::proxy::reload_wireguard_exclude(&proxy_cfg).await;
                         });
                     }
                     trigger_iptables_reload();
@@ -267,23 +274,40 @@ async fn handle_connection(
             let requested: Option<bool> = serde_json::from_slice::<serde_json::Value>(body)
                 .ok()
                 .and_then(|v| v.get("enabled").and_then(|b| b.as_bool()));
-            let proxy_cfg = {
+            let mut next_cfg = config.read().await.proxy.clone();
+            next_cfg.enabled = requested.unwrap_or(!next_cfg.enabled);
+
+            if next_cfg.enabled && next_cfg.protocol.eq_ignore_ascii_case("wireguard") {
+                if let Err(err) = crate::proxy::sync_wireguard(&next_cfg).await {
+                    write_json(
+                        &mut stream,
+                        400,
+                        &json!({
+                            "ok": false,
+                            "enabled": false,
+                            "protocol": next_cfg.protocol,
+                            "error": err,
+                        }),
+                    )
+                    .await?;
+                    return Ok(());
+                }
+            } else {
+                let _ = crate::proxy::sync_wireguard(&next_cfg).await;
+            }
+
+            {
                 let mut cfg = config.write().await;
-                cfg.proxy.enabled = requested.unwrap_or(!cfg.proxy.enabled);
+                cfg.proxy.enabled = next_cfg.enabled;
                 let _ = cfg.save();
-                cfg.proxy.clone()
-            };
-            let sync_cfg = proxy_cfg.clone();
-            tokio::spawn(async move {
-                crate::proxy::sync_wireguard(&sync_cfg).await;
-            });
+            }
             write_json(
                 &mut stream,
                 200,
                 &json!({
                     "ok": true,
-                    "enabled": proxy_cfg.enabled,
-                    "protocol": proxy_cfg.protocol,
+                    "enabled": next_cfg.enabled,
+                    "protocol": next_cfg.protocol,
                 }),
             )
             .await?;
@@ -306,8 +330,14 @@ async fn handle_connection(
             write_json(&mut stream, 200, &res).await?;
         }
         ("GET", "/api/apps") => {
-            let mitm_uids: HashSet<u32> = config.read().await.https_uids.iter().copied().collect();
-            let apps = list_android_apps(&mitm_uids).await;
+            let (mitm_uids, excluded_uids) = {
+                let cfg = config.read().await;
+                (
+                    cfg.https_uids.iter().copied().collect::<HashSet<u32>>(),
+                    cfg.excluded_uids.iter().copied().collect::<HashSet<u32>>(),
+                )
+            };
+            let apps = list_android_apps(&mitm_uids, &excluded_uids).await;
             write_json(&mut stream, 200, &json!({ "apps": apps })).await?;
         }
         ("GET", _) => {
@@ -338,7 +368,7 @@ pub(crate) fn trigger_iptables_reload() {
     });
 }
 
-async fn list_android_apps(mitm_uids: &HashSet<u32>) -> Vec<AppInfo> {
+async fn list_android_apps(mitm_uids: &HashSet<u32>, excluded_uids: &HashSet<u32>) -> Vec<AppInfo> {
     let output = tokio::process::Command::new("pm")
         .args(["list", "packages", "-U"])
         .output()
@@ -364,6 +394,7 @@ async fn list_android_apps(mitm_uids: &HashSet<u32>) -> Vec<AppInfo> {
                     package,
                     uid: u,
                     mitm: mitm_uids.contains(&u),
+                    excluded: excluded_uids.contains(&u),
                 });
             }
         }

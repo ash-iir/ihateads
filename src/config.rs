@@ -93,6 +93,9 @@ pub struct Config {
     pub anti_adblock_enabled: bool,
     #[serde(default)]
     pub https_uids: Vec<u32>,
+    /// App UIDs completely excluded from IHateAds (bypass DNS, HTTPS MITM & WireGuard VPN).
+    #[serde(default)]
+    pub excluded_uids: Vec<u32>,
     /// Set to `true` once the user manually edits `https_uids` or `https_mitm_enabled`
     /// so startup auto-discovery never overrides manual choices.
     #[serde(default)]
@@ -228,6 +231,7 @@ impl Default for Config {
             https_mitm_enabled: default_true(),
             anti_adblock_enabled: default_true(),
             https_uids: Vec::new(),
+            excluded_uids: Vec::new(),
             https_uids_customized: false,
             filter_lists: default_filter_lists(),
             custom_block: Vec::new(),
@@ -716,6 +720,24 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(stopped.contains("author=ihateads\n"));
 
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn test_excluded_uids_and_proxy_deep_merge() {
+        let mut cfg = Config::default();
+        cfg.proxy.host = "127.0.0.1".to_string();
+        cfg.proxy.port = 1080;
+
+        let patch = serde_json::json!({
+            "excluded_uids": [10189, 10431],
+            "proxy": { "enabled": true, "protocol": "socks5" }
+        });
+        cfg.merge_json(&patch).unwrap();
+        assert_eq!(cfg.excluded_uids, vec![10189, 10431]);
+        assert!(cfg.proxy.enabled);
+        assert_eq!(cfg.proxy.protocol, "socks5");
+        assert_eq!(cfg.proxy.host, "127.0.0.1");
+        assert_eq!(cfg.proxy.port, 1080);
     }
 }
 

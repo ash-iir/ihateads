@@ -569,6 +569,22 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12
 
 .segmented input:checked + label { background: linear-gradient(135deg, #0ea5e9, #10b981); color: #fff; }
 
+.apps-mode-bar { grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
+.seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  padding: 8.5px 10px;
+  border-radius: 8.5px;
+  font: inherit;
+  font-weight: 650;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.2s var(--ease), color 0.2s;
+}
+.seg-btn.active { background: linear-gradient(135deg, #0ea5e9, #10b981); color: #fff; }
+.app-row.excluded-checked { border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.08); }
+
 .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .preset {
   border: 1px solid var(--border);

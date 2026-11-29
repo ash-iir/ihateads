@@ -122,7 +122,9 @@ async fn async_main() {
     if cfg.proxy.enabled && cfg.proxy.protocol.eq_ignore_ascii_case("wireguard") {
         let wg_cfg = cfg.proxy.clone();
         tokio::spawn(async move {
-            proxy::sync_wireguard(&wg_cfg).await;
+            if let Err(e) = proxy::sync_wireguard(&wg_cfg).await {
+                eprintln!("[proxy] boot WireGuard start skipped: {}", e);
+            }
         });
     }
 

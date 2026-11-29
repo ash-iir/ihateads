@@ -10,6 +10,186 @@ use tokio::net::TcpStream;
 
 const WIREGUARD_IFACE: &str = "wg_ihateads";
 const WIREGUARD_SCRIPT: &str = "/data/adb/modules/ihateads/scripts/wireguard.sh";
+const WIREGUARD_FWMARK: u32 = 0x1ae;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WgAllowedIp {
+    pub ip: IpAddr,
+    pub cidr: u8,
+}
+
+#[derive(Debug, Clone)]
+pub struct ParsedWgConfig {
+    pub private_key: [u8; 32],
+    pub listen_port: u16,
+    pub addresses: Vec<String>,
+    pub public_key: [u8; 32],
+    pub preshared_key: Option<[u8; 32]>,
+    pub endpoint_host: String,
+    pub endpoint_port: u16,
+    pub allowed_ips: Vec<WgAllowedIp>,
+    pub persistent_keepalive: u16,
+}
+
+pub fn decode_wg_key_base64(input: &str) -> Result<[u8; 32], String> {
+    let bytes = base64_decode(input.trim())?;
+    if bytes.len() != 32 {
+        return Err(format!("expected 32-byte WireGuard key, got {} bytes", bytes.len()));
+    }
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&bytes);
+    Ok(out)
+}
+
+fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity((input.len() * 3) / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'=' {
+            break;
+        }
+        let val: u32 = match b {
+            b'A'..=b'Z' => (b - b'A') as u32,
+            b'a'..=b'z' => (b - b'a' + 26) as u32,
+            b'0'..=b'9' => (b - b'0' + 52) as u32,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return Err(format!("invalid base64 character '{}'", b as char)),
+        };
+        buf = (buf << 6) | val;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
+}
+
+pub fn parse_wg_config(raw: &str) -> Result<ParsedWgConfig, String> {
+    let mut section = "";
+    let mut private_key: Option<[u8; 32]> = None;
+    let mut listen_port: u16 = 0;
+    let mut addresses: Vec<String> = Vec::new();
+    let mut public_key: Option<[u8; 32]> = None;
+    let mut preshared_key: Option<[u8; 32]> = None;
+    let mut endpoint_raw: Option<String> = None;
+    let mut allowed_ips: Vec<WgAllowedIp> = Vec::new();
+    let mut persistent_keepalive: u16 = 0;
+
+    for line in raw.lines() {
+        let stripped = line.split('#').next().unwrap_or("").trim();
+        if stripped.is_empty() {
+            continue;
+        }
+        if stripped.starts_with('[') && stripped.ends_with(']') {
+            section = stripped[1..stripped.len() - 1].trim();
+            continue;
+        }
+        let Some((k, v)) = stripped.split_once('=') else {
+            continue;
+        };
+        let key = k.trim().to_ascii_lowercase();
+        let val = v.trim();
+        if section.eq_ignore_ascii_case("interface") {
+            match key.as_str() {
+                "privatekey" => private_key = Some(decode_wg_key_base64(val)?),
+                "listenport" => listen_port = val.parse().unwrap_or(0),
+                "address" => {
+                    for part in val.split(',') {
+                        let p = part.trim();
+                        if !p.is_empty() {
+                            addresses.push(p.to_string());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        } else if section.eq_ignore_ascii_case("peer") {
+            match key.as_str() {
+                "publickey" => public_key = Some(decode_wg_key_base64(val)?),
+                "presharedkey" => preshared_key = Some(decode_wg_key_base64(val)?),
+                "endpoint" => endpoint_raw = Some(val.to_string()),
+                "persistentkeepalive" => persistent_keepalive = val.parse().unwrap_or(0),
+                "allowedips" => {
+                    for part in val.split(',') {
+                        let p = part.trim();
+                        if p.is_empty() {
+                            continue;
+                        }
+                        if let Some((ip_s, cidr_s)) = p.split_once('/') {
+                            if let (Ok(ip), Ok(cidr)) = (ip_s.trim().parse::<IpAddr>(), cidr_s.trim().parse::<u8>()) {
+                                allowed_ips.push(WgAllowedIp { ip, cidr });
+                            }
+                        } else if let Ok(ip) = p.parse::<IpAddr>() {
+                            let cidr = match ip {
+                                IpAddr::V4(_) => 32,
+                                IpAddr::V6(_) => 128,
+                            };
+                            allowed_ips.push(WgAllowedIp { ip, cidr });
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let private_key = private_key.ok_or_else(|| "missing [Interface] PrivateKey".to_string())?;
+    if addresses.is_empty() {
+        return Err("missing [Interface] Address".to_string());
+    }
+    let public_key = public_key.ok_or_else(|| "missing [Peer] PublicKey".to_string())?;
+    let ep = endpoint_raw.ok_or_else(|| "missing [Peer] Endpoint".to_string())?;
+    let (endpoint_host, endpoint_port) = parse_endpoint_host_port(&ep)?;
+
+    if allowed_ips.is_empty() {
+        allowed_ips.push(WgAllowedIp {
+            ip: IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED),
+            cidr: 0,
+        });
+    }
+
+    Ok(ParsedWgConfig {
+        private_key,
+        listen_port,
+        addresses,
+        public_key,
+        preshared_key,
+        endpoint_host,
+        endpoint_port,
+        allowed_ips,
+        persistent_keepalive,
+    })
+}
+
+fn parse_endpoint_host_port(ep: &str) -> Result<(String, u16), String> {
+    let ep = ep.trim();
+    if let Some(rest) = ep.strip_prefix('[') {
+        let (h, p_part) = rest
+            .split_once("]:")
+            .ok_or_else(|| format!("invalid IPv6 Endpoint '{}'", ep))?;
+        let port = p_part
+            .parse::<u16>()
+            .map_err(|_| format!("invalid Endpoint port '{}'", p_part))?;
+        Ok((h.to_string(), port))
+    } else {
+        let (h, p_part) = ep
+            .rsplit_once(':')
+            .ok_or_else(|| format!("invalid Endpoint '{}' (expected host:port)", ep))?;
+        let port = p_part
+            .parse::<u16>()
+            .map_err(|_| format!("invalid Endpoint port '{}'", p_part))?;
+        if h.is_empty() {
+            return Err("empty Endpoint host".to_string());
+        }
+        Ok((h.to_string(), port))
+    }
+}
 
 static WG_SUPPORTED_CACHE: OnceLock<bool> = OnceLock::new();
 
@@ -312,32 +492,423 @@ pub async fn is_wg_supported() -> bool {
     supported
 }
 
-pub async fn sync_wireguard(cfg: &ProxyConfig) {
+pub async fn sync_wireguard(cfg: &ProxyConfig) -> Result<(), String> {
     if unsafe { libc::geteuid() } != 0 {
+        return Err("WireGuard requires root (uid 0)".to_string());
+    }
+    let script = Path::new(WIREGUARD_SCRIPT);
+    let want_wg = cfg.enabled && cfg.protocol.eq_ignore_ascii_case("wireguard");
+    if !want_wg {
+        if script.exists() {
+            let _ = tokio::process::Command::new("sh")
+                .args([WIREGUARD_SCRIPT, "stop"])
+                .output()
+                .await;
+        } else {
+            let _ = tokio::process::Command::new("ip")
+                .args(["link", "del", WIREGUARD_IFACE])
+                .output()
+                .await;
+        }
+        return Ok(());
+    }
+
+    // 1. Validate & parse WireGuard .conf BEFORE touching any interface or route!
+    let parsed = parse_wg_config(&cfg.wg_config)?;
+
+    // 2. Resolve Endpoint IP (prefer IPv4)
+    let endpoint_addr = resolve_endpoint_addr(&parsed.endpoint_host, parsed.endpoint_port).await?;
+
+    // 3. Tear down any previous wg_ihateads cleanly, then create fresh interface
+    if script.exists() {
+        let _ = tokio::process::Command::new("sh")
+            .args([WIREGUARD_SCRIPT, "stop"])
+            .output()
+            .await;
+    } else {
+        let _ = tokio::process::Command::new("ip")
+            .args(["link", "del", WIREGUARD_IFACE])
+            .output()
+            .await;
+    }
+
+    let add_out = tokio::process::Command::new("ip")
+        .args(["link", "add", "dev", WIREGUARD_IFACE, "type", "wireguard"])
+        .output()
+        .await
+        .map_err(|e| format!("failed to run ip link add: {}", e))?;
+    if !add_out.status.success() {
+        return Err(format!(
+            "ip link add {} failed: {}",
+            WIREGUARD_IFACE,
+            String::from_utf8_lossy(&add_out.stderr).trim()
+        ));
+    }
+
+    // 4. Configure WireGuard interface directly in kernel via Generic Netlink (NO `wg` binary needed!)
+    if let Err(e) = configure_wg_netlink(WIREGUARD_IFACE, &parsed, endpoint_addr) {
+        let _ = tokio::process::Command::new("ip")
+            .args(["link", "del", WIREGUARD_IFACE])
+            .output()
+            .await;
+        return Err(format!("WireGuard netlink configuration failed: {}", e));
+    }
+
+    // 5. Persist wg0.conf (0600) and invoke wireguard.sh up (assigns IP/MTU + policy routing)
+    write_wg_config(&cfg.wg_config).map_err(|e| format!("failed to write wg0.conf: {}", e))?;
+    if script.exists() {
+        let up_out = tokio::process::Command::new("sh")
+            .args([WIREGUARD_SCRIPT, "up", &endpoint_addr.ip().to_string()])
+            .output()
+            .await
+            .map_err(|e| format!("failed to run wireguard.sh up: {}", e))?;
+        if !up_out.status.success() {
+            let _ = tokio::process::Command::new("sh")
+                .args([WIREGUARD_SCRIPT, "stop"])
+                .output()
+                .await;
+            return Err(format!(
+                "wireguard.sh up failed: {}",
+                String::from_utf8_lossy(&up_out.stderr).trim()
+            ));
+        }
+    }
+    eprintln!(
+        "[proxy] WireGuard {} configured via Generic Netlink (endpoint={})",
+        WIREGUARD_IFACE, endpoint_addr
+    );
+    Ok(())
+}
+
+pub async fn reload_wireguard_exclude(cfg: &ProxyConfig) {
+    if unsafe { libc::geteuid() } != 0 || !is_wg_active() {
         return;
     }
     let script = Path::new(WIREGUARD_SCRIPT);
     if !script.exists() {
         return;
     }
-    let want_wg = cfg.enabled
-        && cfg.protocol.eq_ignore_ascii_case("wireguard")
-        && !cfg.wg_config.trim().is_empty();
-    if want_wg {
-        if let Err(e) = write_wg_config(&cfg.wg_config) {
-            eprintln!("[proxy] failed to write wg0.conf: {}", e);
-            return;
+    if let Ok(parsed) = parse_wg_config(&cfg.wg_config) {
+        if let Ok(ep) = resolve_endpoint_addr(&parsed.endpoint_host, parsed.endpoint_port).await {
+            let _ = tokio::process::Command::new("sh")
+                .args([WIREGUARD_SCRIPT, "up", &ep.ip().to_string()])
+                .output()
+                .await;
         }
-        let _ = tokio::process::Command::new("sh")
-            .args([WIREGUARD_SCRIPT, "start"])
-            .output()
-            .await;
-    } else {
-        let _ = tokio::process::Command::new("sh")
-            .args([WIREGUARD_SCRIPT, "stop"])
-            .output()
-            .await;
     }
+}
+
+async fn resolve_endpoint_addr(host: &str, port: u16) -> Result<std::net::SocketAddr, String> {
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return Ok(std::net::SocketAddr::new(ip, port));
+    }
+    let mut addrs: Vec<std::net::SocketAddr> = tokio::time::timeout(
+        Duration::from_secs(4),
+        tokio::net::lookup_host((host, port)),
+    )
+    .await
+    .map_err(|_| format!("DNS timeout resolving WireGuard endpoint {}", host))?
+    .map_err(|e| format!("DNS error resolving WireGuard endpoint {}: {}", host, e))?
+    .collect();
+    addrs.sort_by_key(|a| if a.is_ipv4() { 0u8 } else { 1u8 });
+    addrs
+        .into_iter()
+        .next()
+        .ok_or_else(|| format!("no IP resolved for WireGuard endpoint {}", host))
+}
+
+// ---------------------------------------------------------------------------
+// Pure-Rust Linux Generic Netlink (NETLINK_GENERIC -> "wireguard" WG_CMD_SET_DEVICE)
+// ---------------------------------------------------------------------------
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn configure_wg_netlink(
+    ifname: &str,
+    cfg: &ParsedWgConfig,
+    endpoint: std::net::SocketAddr,
+) -> Result<(), String> {
+    const NETLINK_GENERIC: libc::c_int = 16;
+    const NLM_F_REQUEST: u16 = 0x01;
+    const NLM_F_ACK: u16 = 0x04;
+    const GENL_ID_CTRL: u16 = 0x10;
+    const CTRL_CMD_GETFAMILY: u8 = 3;
+    const CTRL_ATTR_FAMILY_ID: u16 = 1;
+    const CTRL_ATTR_FAMILY_NAME: u16 = 2;
+
+    const WG_CMD_SET_DEVICE: u8 = 1;
+    const WGDEVICE_A_IFNAME: u16 = 2;
+    const WGDEVICE_A_FLAGS: u16 = 3;
+    const WGDEVICE_A_PRIVATE_KEY: u16 = 4;
+    const WGDEVICE_A_LISTEN_PORT: u16 = 5;
+    const WGDEVICE_A_FWMARK: u16 = 6;
+    const WGDEVICE_A_PEERS: u16 = 7;
+    const WGDEVICE_F_REPLACE_PEERS: u32 = 1;
+
+    const WGPEER_A_PUBLIC_KEY: u16 = 1;
+    const WGPEER_A_PRESHARED_KEY: u16 = 2;
+    const WGPEER_A_FLAGS: u16 = 3;
+    const WGPEER_A_ENDPOINT: u16 = 4;
+    const WGPEER_A_PERSISTENT_KEEPALIVE_INTERVAL: u16 = 5;
+    const WGPEER_A_ALLOWEDIPS: u16 = 6;
+    const WGPEER_F_REPLACE_ALLOWEDIPS: u32 = 2;
+
+    const WGALLOWEDIP_A_FAMILY: u16 = 1;
+    const WGALLOWEDIP_A_IPADDR: u16 = 2;
+    const WGALLOWEDIP_A_CIDR_MASK: u16 = 3;
+
+    let fd = unsafe {
+        libc::socket(
+            libc::AF_NETLINK,
+            libc::SOCK_RAW | libc::SOCK_CLOEXEC,
+            NETLINK_GENERIC,
+        )
+    };
+    if fd < 0 {
+        return Err(format!(
+            "socket(AF_NETLINK) failed: {}",
+            io::Error::last_os_error()
+        ));
+    }
+
+    struct FdGuard(libc::c_int);
+    impl Drop for FdGuard {
+        fn drop(&mut self) {
+            unsafe {
+                libc::close(self.0);
+            }
+        }
+    }
+    let _guard = FdGuard(fd);
+
+    // Bind netlink socket
+    let mut sa: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
+    sa.nl_family = libc::AF_NETLINK as libc::sa_family_t;
+    let bind_rc = unsafe {
+        libc::bind(
+            fd,
+            (&sa as *const libc::sockaddr_nl).cast::<libc::sockaddr>(),
+            std::mem::size_of::<libc::sockaddr_nl>() as libc::socklen_t,
+        )
+    };
+    if bind_rc != 0 {
+        return Err(format!(
+            "bind(AF_NETLINK) failed: {}",
+            io::Error::last_os_error()
+        ));
+    }
+
+    // 1. Resolve "wireguard" Generic Netlink family ID
+    let mut fam_attrs = Vec::new();
+    put_nla(&mut fam_attrs, CTRL_ATTR_FAMILY_NAME, b"wireguard\0");
+    let get_fam_msg = build_genl_msg(GENL_ID_CTRL, NLM_F_REQUEST, 1, CTRL_CMD_GETFAMILY, 1, &fam_attrs);
+    let fam_reply = netlink_exchange(fd, &get_fam_msg)?;
+    let wg_family_id = parse_genl_family_id(&fam_reply, CTRL_ATTR_FAMILY_ID)
+        .ok_or_else(|| "kernel did not return wireguard genl family ID".to_string())?;
+
+    // 2. Build WG_CMD_SET_DEVICE payload
+    let mut allowed_list = Vec::new();
+    for (idx, aip) in cfg.allowed_ips.iter().enumerate() {
+        let mut entry = Vec::new();
+        match aip.ip {
+            IpAddr::V4(v4) => {
+                put_nla(&mut entry, WGALLOWEDIP_A_FAMILY, &(libc::AF_INET as u16).to_ne_bytes());
+                put_nla(&mut entry, WGALLOWEDIP_A_IPADDR, &v4.octets());
+            }
+            IpAddr::V6(v6) => {
+                put_nla(&mut entry, WGALLOWEDIP_A_FAMILY, &(libc::AF_INET6 as u16).to_ne_bytes());
+                put_nla(&mut entry, WGALLOWEDIP_A_IPADDR, &v6.octets());
+            }
+        }
+        put_nla(&mut entry, WGALLOWEDIP_A_CIDR_MASK, &[aip.cidr]);
+        put_nla_nested(&mut allowed_list, idx as u16, &entry);
+    }
+
+    let mut peer = Vec::new();
+    put_nla(&mut peer, WGPEER_A_PUBLIC_KEY, &cfg.public_key);
+    if let Some(psk) = &cfg.preshared_key {
+        put_nla(&mut peer, WGPEER_A_PRESHARED_KEY, psk);
+    }
+    put_nla(&mut peer, WGPEER_A_FLAGS, &WGPEER_F_REPLACE_ALLOWEDIPS.to_ne_bytes());
+    let ep_bytes = encode_sockaddr(endpoint);
+    put_nla(&mut peer, WGPEER_A_ENDPOINT, &ep_bytes);
+    if cfg.persistent_keepalive > 0 {
+        put_nla(
+            &mut peer,
+            WGPEER_A_PERSISTENT_KEEPALIVE_INTERVAL,
+            &cfg.persistent_keepalive.to_ne_bytes(),
+        );
+    }
+    put_nla_nested(&mut peer, WGPEER_A_ALLOWEDIPS, &allowed_list);
+
+    let mut peers_list = Vec::new();
+    put_nla_nested(&mut peers_list, 0, &peer);
+
+    let mut dev_attrs = Vec::new();
+    let mut ifname_nul = ifname.as_bytes().to_vec();
+    ifname_nul.push(0);
+    put_nla(&mut dev_attrs, WGDEVICE_A_IFNAME, &ifname_nul);
+    put_nla(&mut dev_attrs, WGDEVICE_A_FLAGS, &WGDEVICE_F_REPLACE_PEERS.to_ne_bytes());
+    put_nla(&mut dev_attrs, WGDEVICE_A_PRIVATE_KEY, &cfg.private_key);
+    if cfg.listen_port > 0 {
+        put_nla(&mut dev_attrs, WGDEVICE_A_LISTEN_PORT, &cfg.listen_port.to_ne_bytes());
+    }
+    put_nla(&mut dev_attrs, WGDEVICE_A_FWMARK, &WIREGUARD_FWMARK.to_ne_bytes());
+    put_nla_nested(&mut dev_attrs, WGDEVICE_A_PEERS, &peers_list);
+
+    let set_msg = build_genl_msg(
+        wg_family_id,
+        NLM_F_REQUEST | NLM_F_ACK,
+        2,
+        WG_CMD_SET_DEVICE,
+        1,
+        &dev_attrs,
+    );
+    let _ack = netlink_exchange(fd, &set_msg)?;
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn configure_wg_netlink(
+    _ifname: &str,
+    _cfg: &ParsedWgConfig,
+    _endpoint: std::net::SocketAddr,
+) -> Result<(), String> {
+    Err("WireGuard netlink is only supported on Linux/Android".to_string())
+}
+
+fn put_nla(buf: &mut Vec<u8>, nla_type: u16, payload: &[u8]) {
+    let nla_len = (4 + payload.len()) as u16;
+    buf.extend_from_slice(&nla_len.to_ne_bytes());
+    buf.extend_from_slice(&nla_type.to_ne_bytes());
+    buf.extend_from_slice(payload);
+    let pad = (4 - (buf.len() % 4)) % 4;
+    for _ in 0..pad {
+        buf.push(0);
+    }
+}
+
+fn put_nla_nested(buf: &mut Vec<u8>, nla_type: u16, payload: &[u8]) {
+    const NLA_F_NESTED: u16 = 0x8000;
+    put_nla(buf, nla_type | NLA_F_NESTED, payload);
+}
+
+fn build_genl_msg(
+    nlmsg_type: u16,
+    nlmsg_flags: u16,
+    nlmsg_seq: u32,
+    genl_cmd: u8,
+    genl_version: u8,
+    attrs: &[u8],
+) -> Vec<u8> {
+    let total_len = (16 + 4 + attrs.len()) as u32;
+    let mut msg = Vec::with_capacity(total_len as usize);
+    msg.extend_from_slice(&total_len.to_ne_bytes());
+    msg.extend_from_slice(&nlmsg_type.to_ne_bytes());
+    msg.extend_from_slice(&nlmsg_flags.to_ne_bytes());
+    msg.extend_from_slice(&nlmsg_seq.to_ne_bytes());
+    msg.extend_from_slice(&0u32.to_ne_bytes()); // nlmsg_pid
+    msg.push(genl_cmd);
+    msg.push(genl_version);
+    msg.extend_from_slice(&0u16.to_ne_bytes()); // reserved
+    msg.extend_from_slice(attrs);
+    msg
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn encode_sockaddr(addr: std::net::SocketAddr) -> Vec<u8> {
+    match addr {
+        std::net::SocketAddr::V4(v4) => {
+            let mut sa: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+            sa.sin_family = libc::AF_INET as libc::sa_family_t;
+            sa.sin_port = v4.port().to_be();
+            sa.sin_addr = libc::in_addr {
+                s_addr: u32::from_ne_bytes(v4.ip().octets()),
+            };
+            let slice = unsafe {
+                std::slice::from_raw_parts(
+                    (&sa as *const libc::sockaddr_in).cast::<u8>(),
+                    std::mem::size_of::<libc::sockaddr_in>(),
+                )
+            };
+            slice.to_vec()
+        }
+        std::net::SocketAddr::V6(v6) => {
+            let mut sa: libc::sockaddr_in6 = unsafe { std::mem::zeroed() };
+            sa.sin6_family = libc::AF_INET6 as libc::sa_family_t;
+            sa.sin6_port = v6.port().to_be();
+            sa.sin6_addr = libc::in6_addr {
+                s6_addr: v6.ip().octets(),
+            };
+            let slice = unsafe {
+                std::slice::from_raw_parts(
+                    (&sa as *const libc::sockaddr_in6).cast::<u8>(),
+                    std::mem::size_of::<libc::sockaddr_in6>(),
+                )
+            };
+            slice.to_vec()
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn netlink_exchange(fd: libc::c_int, msg: &[u8]) -> Result<Vec<u8>, String> {
+    let mut dst: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
+    dst.nl_family = libc::AF_NETLINK as libc::sa_family_t;
+    let sent = unsafe {
+        libc::sendto(
+            fd,
+            msg.as_ptr().cast::<libc::c_void>(),
+            msg.len(),
+            0,
+            (&dst as *const libc::sockaddr_nl).cast::<libc::sockaddr>(),
+            std::mem::size_of::<libc::sockaddr_nl>() as libc::socklen_t,
+        )
+    };
+    if sent < 0 {
+        return Err(format!("netlink sendto failed: {}", io::Error::last_os_error()));
+    }
+
+    let mut buf = vec![0u8; 4096];
+    let n = unsafe { libc::recv(fd, buf.as_mut_ptr().cast::<libc::c_void>(), buf.len(), 0) };
+    if n < 16 {
+        return Err(format!("netlink recv failed: {}", io::Error::last_os_error()));
+    }
+    let n = n as usize;
+    buf.truncate(n);
+
+    let nlmsg_type = u16::from_ne_bytes([buf[4], buf[5]]);
+    if nlmsg_type == 2 {
+        // NLMSG_ERROR
+        if n >= 20 {
+            let err_code = i32::from_ne_bytes([buf[16], buf[17], buf[18], buf[19]]);
+            if err_code != 0 {
+                return Err(format!(
+                    "netlink error: {}",
+                    io::Error::from_raw_os_error(-err_code)
+                ));
+            }
+        }
+    }
+    Ok(buf)
+}
+
+fn parse_genl_family_id(reply: &[u8], target_attr: u16) -> Option<u16> {
+    if reply.len() < 20 {
+        return None;
+    }
+    let mut off = 20usize;
+    while off + 4 <= reply.len() {
+        let nla_len = u16::from_ne_bytes([reply[off], reply[off + 1]]) as usize;
+        let nla_type = u16::from_ne_bytes([reply[off + 2], reply[off + 3]]) & 0x3FFF;
+        if nla_len < 4 || off + nla_len > reply.len() {
+            break;
+        }
+        if nla_type == target_attr && nla_len >= 6 {
+            return Some(u16::from_ne_bytes([reply[off + 4], reply[off + 5]]));
+        }
+        off += (nla_len + 3) & !3;
+    }
+    None
 }
 
 pub async fn test_proxy_connection(cfg: &ProxyConfig) -> ProxyTestResult {
@@ -495,6 +1066,30 @@ mod tests {
         let sample = "HTTP/1.1 200 OK\r\n\r\nfl=123\nh=1.1.1.1\nip=203.0.113.42\nts=12345\n";
         assert_eq!(parse_trace_ip(sample).as_deref(), Some("203.0.113.42"));
         assert_eq!(base64_encode(b"user:pass"), "dXNlcjpwYXNz");
+        assert_eq!(base64_decode("dXNlcjpwYXNz").unwrap(), b"user:pass");
+    }
+
+    #[test]
+    fn test_parse_wg_config_and_key_decode() {
+        let key_a = base64_encode(&[0x11u8; 32]);
+        let key_b = base64_encode(&[0x22u8; 32]);
+        let psk = base64_encode(&[0x33u8; 32]);
+        let conf = format!(
+            "[Interface]\nPrivateKey = {}\nAddress = 10.66.0.2/32, fd00::2/128\nListenPort = 51820\n\n[Peer]\nPublicKey = {}\nPresharedKey = {}\nEndpoint = 162.159.192.1:2408\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n",
+            key_a, key_b, psk
+        );
+        let parsed = parse_wg_config(&conf).unwrap();
+        assert_eq!(parsed.private_key, [0x11u8; 32]);
+        assert_eq!(parsed.public_key, [0x22u8; 32]);
+        assert_eq!(parsed.preshared_key, Some([0x33u8; 32]));
+        assert_eq!(parsed.listen_port, 51820);
+        assert_eq!(parsed.endpoint_host, "162.159.192.1");
+        assert_eq!(parsed.endpoint_port, 2408);
+        assert_eq!(parsed.persistent_keepalive, 25);
+        assert_eq!(parsed.allowed_ips.len(), 2);
+
+        // Missing PrivateKey must fail cleanly
+        assert!(parse_wg_config("[Interface]\nAddress = 10.0.0.2/32\n").is_err());
     }
 
     #[tokio::test]

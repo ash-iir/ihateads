@@ -173,48 +173,81 @@
       </div>
     </section>
 
-    <!-- HTTPS MITM -->
+    <!-- HTTPS MITM & EXCLUDED APPS -->
     <section id="tab-https" class="tab">
-      <div class="card">
-        <div class="row-between">
-          <div class="card-title-block">
-            <div class="card-title">
-              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/></svg>
-              <h2>HTTPS Filtering (MITM)</h2>
+      <div id="apps-mode-bar" class="segmented apps-mode-bar" role="tablist" aria-label="App Management Mode">
+        <button type="button" class="seg-btn active" data-apps-mode="mitm">HTTPS Filtering</button>
+        <button type="button" class="seg-btn" data-apps-mode="exclude">Excluded Apps (<span id="excluded-tab-count">0</span>)</button>
+      </div>
+
+      <div id="apps-pane-mitm">
+        <div class="card">
+          <div class="row-between">
+            <div class="card-title-block">
+              <div class="card-title">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/></svg>
+                <h2>HTTPS Filtering (MITM)</h2>
+              </div>
+              <p class="muted">Inspect URL paths &amp; inject cosmetic CSS inside HTTPS traffic for selected apps.</p>
             </div>
-            <p class="muted">Inspect URL paths &amp; inject cosmetic CSS inside HTTPS traffic for selected apps.</p>
+            <label class="switch" aria-label="Toggle HTTPS MITM">
+              <input type="checkbox" id="https-toggle">
+              <span class="slider"></span>
+            </label>
           </div>
-          <label class="switch" aria-label="Toggle HTTPS MITM">
-            <input type="checkbox" id="https-toggle">
-            <span class="slider"></span>
-          </label>
+          <div class="ca-status-row">
+            <span class="muted">System Root CA Trust</span>
+            <span id="ca-badge" class="pill pill-warn">Unknown</span>
+          </div>
         </div>
-        <div class="ca-status-row">
-          <span class="muted">System Root CA Trust</span>
-          <span id="ca-badge" class="pill pill-warn">Unknown</span>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></svg>
+              <h2>Per-App Selection</h2>
+            </div>
+            <button id="btn-save-apps" class="btn btn-primary btn-sm">Save Apps</button>
+          </div>
+          <div class="toolbar">
+            <div class="search-wrap">
+              <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+              <input type="search" id="app-search" placeholder="Search package or UID…">
+            </div>
+            <div class="chips">
+              <button type="button" class="chip active" data-app-filter="all">All (<span id="total-app-count">0</span>)</button>
+              <button type="button" class="chip" data-app-filter="selected">Selected (<span id="selected-app-count">0</span>)</button>
+            </div>
+          </div>
+          <div id="app-list" class="app-list">
+            <p class="empty">Loading installed apps…</p>
+          </div>
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-head">
-          <div class="card-title">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></svg>
-            <h2>Per-App Selection</h2>
+      <div id="apps-pane-exclude" class="hidden">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9A7.902 7.902 0 014 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1A7.902 7.902 0 0120 12c0 4.42-3.58 8-8 8z"/></svg>
+              <h2>Excluded Apps (Bypass)</h2>
+            </div>
+            <span id="excl-save-badge" class="badge badge-glow">Auto-Save</span>
           </div>
-          <button id="btn-save-apps" class="btn btn-primary btn-sm">Save Apps</button>
-        </div>
-        <div class="toolbar">
-          <div class="search-wrap">
-            <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-            <input type="search" id="app-search" placeholder="Search package or UID…">
+          <p class="setting-desc">Excluded apps completely bypass IHateAds (DNS, HTTPS &amp; WireGuard VPN).</p>
+          <div class="toolbar">
+            <div class="search-wrap">
+              <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+              <input type="search" id="excl-search" placeholder="Search app to exclude (e.g. banking, UPI)…">
+            </div>
+            <div class="chips">
+              <button type="button" class="chip active" data-excl-filter="all">All (<span id="excl-total-count">0</span>)</button>
+              <button type="button" class="chip" data-excl-filter="excluded">Excluded (<span id="excluded-app-count">0</span>)</button>
+            </div>
           </div>
-          <div class="chips">
-            <button type="button" class="chip active" data-app-filter="all">All (<span id="total-app-count">0</span>)</button>
-            <button type="button" class="chip" data-app-filter="selected">Selected (<span id="selected-app-count">0</span>)</button>
+          <div id="excl-list" class="app-list">
+            <p class="empty">Loading installed apps…</p>
           </div>
-        </div>
-        <div id="app-list" class="app-list">
-          <p class="empty">Loading installed apps…</p>
         </div>
       </div>
     </section>
@@ -471,10 +504,16 @@
               </div>
               <p class="muted">Mounted into system &amp; Conscrypt trust stores so selected apps trust local HTTPS filtering.</p>
             </div>
-            <button type="button" id="btn-goto-apps" class="btn btn-block btn-subtle">
-              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></svg>
-              Manage Per-App HTTPS Selection
-            </button>
+            <div class="dual-actions">
+              <button type="button" id="btn-goto-apps" class="btn btn-subtle btn-sm">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></svg>
+                HTTPS Apps
+              </button>
+              <button type="button" id="btn-goto-excluded" class="btn btn-subtle btn-sm">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9A7.902 7.902 0 014 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1A7.902 7.902 0 0120 12c0 4.42-3.58 8-8 8z"/></svg>
+                Excluded (<span id="settings-excluded-pill">0</span>)
+              </button>
+            </div>
           </div>
         </details>
 

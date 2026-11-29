@@ -1,16 +1,17 @@
 #!/system/bin/sh
-# IHateAds Zero-VPN-Slot Root WireGuard manager
-# Uses kernel WireGuard (wg_ihateads) + mangle policy routing (table 198) without touching Android's VPN slot.
-# Usage: wireguard.sh {start|stop|reload|status|check}
+# IHateAds Zero-VPN-Slot Root WireGuard routing manager
+# Expects ihateadsd to create & configure wg_ihateads via Linux Generic Netlink (fwmark 0x1ae)
+# BEFORE calling `wireguard.sh up`, so internet is NEVER blackholed by an unconfigured interface.
+# Usage: wireguard.sh {up|reload-exclude|stop|status|check}
 
 DATA_DIR="/data/adb/ihateads"
+CONFIG_FILE="${DATA_DIR}/config.json"
 WG_CONF="${DATA_DIR}/wg0.conf"
-WG_STRIPPED="${DATA_DIR}/.wg0.stripped.conf"
 WG_IF="wg_ihateads"
 WG_CHAIN="IHATEADS_WG"
 WG_TABLE="198"
-WG_MARK="0x1ae"
-WG_SELF_MARK="0x1af"
+WG_SELF_MARK="0x1ae"
+WG_ROUTE_MARK="0x1af"
 WG_PREF="9998"
 BYPASS_GID="${IHATEADS_BYPASS_GID:-19999}"
 
@@ -21,21 +22,6 @@ fi
 
 ipt4() { iptables $IPT_WAIT "$@"; }
 ipt6() { ip6tables $IPT_WAIT "$@"; }
-
-find_wg_bin() {
-    for p in \
-        "$(command -v wg 2>/dev/null || true)" \
-        /data/adb/modules/ihateads/bin/wg \
-        /data/adb/ksu/bin/wg \
-        /data/adb/ap/bin/wg \
-        /data/adb/magisk/wg \
-        /system/bin/wg \
-        /system/xbin/wg \
-        /data/user/0/com.agy/files/usr/bin/wg; do
-        [ -n "$p" ] && [ -x "$p" ] && { echo "$p"; return 0; }
-    done
-    return 1
-}
 
 check_kernel_wg() {
     if ip link show dev "$WG_IF" >/dev/null 2>&1; then
@@ -48,7 +34,6 @@ check_kernel_wg() {
     return 1
 }
 
-# Extract a key value from wg0.conf (case-insensitive key, trimmed)
 wg_conf_get() {
     key="$1"
     [ -f "$WG_CONF" ] || return 0
@@ -70,25 +55,12 @@ wg_conf_get() {
     }' "$WG_CONF" 2>/dev/null
 }
 
-# Build a wg-setconf-compatible config (strips Address, DNS, MTU, Table, PreUp/PostUp/etc.)
-write_stripped_conf() {
-    awk '
-    /^[[:space:]]*[#;]/ { next }
-    /^[[:space:]]*\[/ { print; next }
-    /^[[:space:]]*$/ { next }
-    {
-        idx = index($0, "=")
-        if (idx == 0) next
-        lhs = substr($0, 1, idx - 1)
-        gsub(/^[[:space:]]+|[[:space:]]+$/, "", lhs)
-        kl = tolower(lhs)
-        if (kl == "privatekey" || kl == "listenport" || kl == "fwmark" ||
-            kl == "publickey" || kl == "presharedkey" || kl == "endpoint" ||
-            kl == "allowedips" || kl == "persistentkeepalive") {
-            print
-        }
-    }' "$WG_CONF" > "$WG_STRIPPED"
-    chmod 0600 "$WG_STRIPPED"
+json_get_excluded_uids() {
+    [ -f "$CONFIG_FILE" ] || return 0
+    tr -d '\r\n' < "$CONFIG_FILE" \
+        | sed -n 's/.*"excluded_uids"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' \
+        | tr ',' ' ' \
+        | tr -cd '0-9 '
 }
 
 cleanup_mangle() {
@@ -115,52 +87,106 @@ stop_wg() {
         ip link del dev "$WG_IF" 2>/dev/null || true
     fi
 
-    rm -f "$WG_STRIPPED"
     echo "[ihateads-wg] WireGuard stopped and cleaned up."
 }
 
-start_wg() {
+apply_mangle_rules() {
+    has_v4="$1"
+    has_v6="$2"
+    ep_host="$3"
+    excluded_uids="$(json_get_excluded_uids)"
+
+    cleanup_mangle
+
+    if [ "$has_v4" -eq 1 ]; then
+        ipt4 -t mangle -N "$WG_CHAIN" 2>/dev/null || true
+        ipt4 -t mangle -F "$WG_CHAIN"
+        ipt4 -t mangle -A "$WG_CHAIN" -o lo -j RETURN
+        ipt4 -t mangle -A "$WG_CHAIN" -d 127.0.0.0/8 -j RETURN
+        ipt4 -t mangle -A "$WG_CHAIN" -d 10.0.0.0/8 -j RETURN
+        ipt4 -t mangle -A "$WG_CHAIN" -d 172.16.0.0/12 -j RETURN
+        ipt4 -t mangle -A "$WG_CHAIN" -d 192.168.0.0/16 -j RETURN
+        ipt4 -t mangle -A "$WG_CHAIN" -d 169.254.0.0/16 -j RETURN
+        # Bypass WireGuard's own encrypted UDP packets (fwmark 0x1ae set by Rust Generic Netlink)
+        ipt4 -t mangle -A "$WG_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
+        ipt4 -t mangle -A "$WG_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        case "$ep_host" in
+            [0-9]*.[0-9]*.[0-9]*.[0-9]*)
+                ipt4 -t mangle -A "$WG_CHAIN" -d "${ep_host}/32" -j RETURN
+                ;;
+        esac
+        for uid in $excluded_uids; do
+            case "$uid" in ''|*[!0-9]*) continue ;; esac
+            ipt4 -t mangle -A "$WG_CHAIN" -m owner --uid-owner "$uid" -j RETURN
+        done
+        ipt4 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
+
+        while ipt4 -t mangle -D OUTPUT -j "$WG_CHAIN" 2>/dev/null; do :; done
+        ipt4 -t mangle -I OUTPUT 1 -j "$WG_CHAIN"
+    fi
+
+    if [ "$has_v6" -eq 1 ] && command -v ip6tables >/dev/null 2>&1; then
+        ipt6 -t mangle -N "$WG_CHAIN" 2>/dev/null || true
+        ipt6 -t mangle -F "$WG_CHAIN"
+        ipt6 -t mangle -A "$WG_CHAIN" -o lo -j RETURN
+        ipt6 -t mangle -A "$WG_CHAIN" -d ::1/128 -j RETURN
+        ipt6 -t mangle -A "$WG_CHAIN" -d fe80::/10 -j RETURN
+        ipt6 -t mangle -A "$WG_CHAIN" -d fc00::/7 -j RETURN
+        ipt6 -t mangle -A "$WG_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
+        ipt6 -t mangle -A "$WG_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        case "$ep_host" in
+            *:*)
+                ipt6 -t mangle -A "$WG_CHAIN" -d "${ep_host}/128" -j RETURN
+                ;;
+        esac
+        for uid in $excluded_uids; do
+            case "$uid" in ''|*[!0-9]*) continue ;; esac
+            ipt6 -t mangle -A "$WG_CHAIN" -m owner --uid-owner "$uid" -j RETURN
+        done
+        ipt6 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
+
+        while ipt6 -t mangle -D OUTPUT -j "$WG_CHAIN" 2>/dev/null; do :; done
+        ipt6 -t mangle -I OUTPUT 2 -j "$WG_CHAIN" 2>/dev/null || ipt6 -t mangle -A OUTPUT -j "$WG_CHAIN"
+    fi
+}
+
+extract_endpoint_host() {
+    ep="$1"
+    if [ -n "$ep" ]; then
+        case "$ep" in
+            \[*\]:*)
+                echo "$ep" | sed -n 's/^\[\([^]]*\)\]:.*/\1/p'
+                ;;
+            *)
+                echo "${ep%:*}"
+                ;;
+        esac
+    fi
+}
+
+up_wg() {
+    # Safety check: NEVER route traffic unless ihateadsd already created & configured wg_ihateads
+    if ! ip link show dev "$WG_IF" >/dev/null 2>&1; then
+        echo "[ihateads-wg] ERROR: Interface ${WG_IF} does not exist (must be configured via netlink first)." >&2
+        exit 1
+    fi
     if [ ! -f "$WG_CONF" ]; then
         echo "[ihateads-wg] ERROR: Config not found at ${WG_CONF}" >&2
         exit 1
     fi
 
-    if ! check_kernel_wg; then
-        echo "[ihateads-wg] ERROR: Kernel does not support WireGuard interfaces." >&2
-        exit 1
-    fi
-
-    WG_BIN="$(find_wg_bin || true)"
-    if [ -z "$WG_BIN" ]; then
-        echo "[ihateads-wg] ERROR: 'wg' CLI tool not found (required to load WireGuard keys into kernel)." >&2
-        exit 1
-    fi
-
-    stop_wg >/dev/null 2>&1 || true
-
     ADDRS="$(wg_conf_get Address)"
     MTU="$(wg_conf_get MTU)"
     ENDPOINT="$(wg_conf_get Endpoint)"
-    ALLOWED="$(wg_conf_get AllowedIPs)"
     [ -z "$MTU" ] && MTU="1280"
-    [ -z "$ALLOWED" ] && ALLOWED="0.0.0.0/0, ::/0"
 
-    if ! ip link add dev "$WG_IF" type wireguard; then
-        echo "[ihateads-wg] ERROR: Failed to create ${WG_IF}" >&2
+    if [ -z "$ADDRS" ]; then
+        echo "[ihateads-wg] ERROR: Missing Address in ${WG_CONF}" >&2
         exit 1
     fi
 
-    write_stripped_conf
-    if ! "$WG_BIN" setconf "$WG_IF" "$WG_STRIPPED"; then
-        echo "[ihateads-wg] ERROR: wg setconf failed on ${WG_CONF}" >&2
-        stop_wg >/dev/null 2>&1 || true
-        exit 1
-    fi
-
-    # Mark WireGuard's own encrypted UDP packets so they never loop back into table 198
-    "$WG_BIN" set "$WG_IF" fwmark "$WG_SELF_MARK" 2>/dev/null || true
-
-    # Assign interface IPv4 / IPv6 addresses
+    # Flush old addresses on wg_ihateads and assign configured IPv4/IPv6 addresses
+    ip addr flush dev "$WG_IF" 2>/dev/null || true
     HAS_V4=0
     HAS_V6=0
     OLD_IFS="$IFS"
@@ -181,83 +207,53 @@ start_wg() {
     done
     IFS="$OLD_IFS"
 
+    if [ "$HAS_V4" -eq 0 ] && [ "$HAS_V6" -eq 0 ]; then
+        echo "[ihateads-wg] ERROR: Failed to assign any IP address to ${WG_IF}" >&2
+        stop_wg >/dev/null 2>&1 || true
+        exit 1
+    fi
+
     ip link set mtu "$MTU" dev "$WG_IF" 2>/dev/null || true
     ip link set dev "$WG_IF" up
 
-    # Extract endpoint host/IP to exclude from tunnel routing (prevents routing loop)
-    EP_HOST=""
-    if [ -n "$ENDPOINT" ]; then
-        case "$ENDPOINT" in
-            \[*\]:*)
-                EP_HOST="$(echo "$ENDPOINT" | sed -n 's/^\[\([^]]*\)\]:.*/\1/p')"
-                ;;
-            *)
-                EP_HOST="${ENDPOINT%:*}"
-                ;;
-        esac
-    fi
-
-    # Configure IPv4 policy routing (table 198) + mangle mark (Zero Android VPN slot!)
     if [ "$HAS_V4" -eq 1 ]; then
         ip route replace default dev "$WG_IF" table "$WG_TABLE"
         while ip rule del pref "$WG_PREF" 2>/dev/null; do :; done
-        ip rule add fwmark "$WG_MARK" lookup "$WG_TABLE" pref "$WG_PREF"
-
-        ipt4 -t mangle -N "$WG_CHAIN" 2>/dev/null || true
-        ipt4 -t mangle -F "$WG_CHAIN"
-        ipt4 -t mangle -A "$WG_CHAIN" -o lo -j RETURN
-        ipt4 -t mangle -A "$WG_CHAIN" -d 127.0.0.0/8 -j RETURN
-        ipt4 -t mangle -A "$WG_CHAIN" -d 10.0.0.0/8 -j RETURN
-        ipt4 -t mangle -A "$WG_CHAIN" -d 172.16.0.0/12 -j RETURN
-        ipt4 -t mangle -A "$WG_CHAIN" -d 192.168.0.0/16 -j RETURN
-        ipt4 -t mangle -A "$WG_CHAIN" -d 169.254.0.0/16 -j RETURN
-        ipt4 -t mangle -A "$WG_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
-        ipt4 -t mangle -A "$WG_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
-        case "$EP_HOST" in
-            [0-9]*.[0-9]*.[0-9]*.[0-9]*)
-                ipt4 -t mangle -A "$WG_CHAIN" -d "${EP_HOST}/32" -j RETURN
-                ;;
-        esac
-        ipt4 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_MARK"
-
-        while ipt4 -t mangle -D OUTPUT -j "$WG_CHAIN" 2>/dev/null; do :; done
-        ipt4 -t mangle -I OUTPUT 1 -j "$WG_CHAIN"
+        ip rule add fwmark "$WG_ROUTE_MARK" lookup "$WG_TABLE" pref "$WG_PREF"
     fi
 
-    # Configure IPv6 policy routing (table 198) when IPv6 address is present
-    if [ "$HAS_V6" -eq 1 ] && command -v ip6tables >/dev/null 2>&1; then
+    if [ "$HAS_V6" -eq 1 ]; then
         ip -6 route replace default dev "$WG_IF" table "$WG_TABLE" 2>/dev/null || true
         while ip -6 rule del pref "$WG_PREF" 2>/dev/null; do :; done
-        ip -6 rule add fwmark "$WG_MARK" lookup "$WG_TABLE" pref "$WG_PREF" 2>/dev/null || true
-
-        ipt6 -t mangle -N "$WG_CHAIN" 2>/dev/null || true
-        ipt6 -t mangle -F "$WG_CHAIN"
-        ipt6 -t mangle -A "$WG_CHAIN" -o lo -j RETURN
-        ipt6 -t mangle -A "$WG_CHAIN" -d ::1/128 -j RETURN
-        ipt6 -t mangle -A "$WG_CHAIN" -d fe80::/10 -j RETURN
-        ipt6 -t mangle -A "$WG_CHAIN" -d fc00::/7 -j RETURN
-        ipt6 -t mangle -A "$WG_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
-        ipt6 -t mangle -A "$WG_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
-        case "$EP_HOST" in
-            *:*)
-                ipt6 -t mangle -A "$WG_CHAIN" -d "${EP_HOST}/128" -j RETURN
-                ;;
-        esac
-        ipt6 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_MARK"
-
-        while ipt6 -t mangle -D OUTPUT -j "$WG_CHAIN" 2>/dev/null; do :; done
-        ipt6 -t mangle -I OUTPUT 2 -j "$WG_CHAIN" 2>/dev/null || ipt6 -t mangle -A OUTPUT -j "$WG_CHAIN"
+        ip -6 rule add fwmark "$WG_ROUTE_MARK" lookup "$WG_TABLE" pref "$WG_PREF" 2>/dev/null || true
     fi
 
+    EP_HOST="${1:-}"
+    [ -z "$EP_HOST" ] && EP_HOST="$(extract_endpoint_host "$ENDPOINT")"
+    apply_mangle_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
+
     echo "[ihateads-wg] WireGuard ${WG_IF} active (table=${WG_TABLE}, mtu=${MTU}, v4=${HAS_V4}, v6=${HAS_V6})."
+}
+
+reload_exclude() {
+    if ! ip link show dev "$WG_IF" >/dev/null 2>&1; then
+        return 0
+    fi
+    HAS_V4=0
+    HAS_V6=0
+    ip -4 addr show dev "$WG_IF" 2>/dev/null | grep -q 'inet ' && HAS_V4=1
+    ip -6 addr show dev "$WG_IF" 2>/dev/null | grep -q 'inet6 ' && HAS_V6=1
+    ENDPOINT="$(wg_conf_get Endpoint)"
+    EP_HOST="${1:-}"
+    [ -z "$EP_HOST" ] && EP_HOST="$(extract_endpoint_host "$ENDPOINT")"
+    apply_mangle_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
+    echo "[ihateads-wg] Reloaded WireGuard excluded UIDs."
 }
 
 show_status() {
     if ip link show dev "$WG_IF" >/dev/null 2>&1; then
         echo "status=active"
         ip addr show dev "$WG_IF"
-        WG_BIN="$(find_wg_bin || true)"
-        [ -n "$WG_BIN" ] && "$WG_BIN" show "$WG_IF" 2>/dev/null || true
         return 0
     else
         echo "status=inactive"
@@ -266,14 +262,14 @@ show_status() {
 }
 
 case "${1:-status}" in
-    start)
-        start_wg
+    up|start)
+        up_wg "${2:-}"
+        ;;
+    reload-exclude)
+        reload_exclude
         ;;
     stop)
         stop_wg
-        ;;
-    reload)
-        start_wg
         ;;
     status)
         show_status
@@ -288,7 +284,7 @@ case "${1:-status}" in
         fi
         ;;
     *)
-        echo "Usage: $0 {start|stop|reload|status|check}" >&2
+        echo "Usage: $0 {up|reload-exclude|stop|status|check}" >&2
         exit 1
         ;;
 esac

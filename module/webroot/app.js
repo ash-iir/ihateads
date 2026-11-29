@@ -152,7 +152,10 @@
     config: null,
     apps: null,
     selectedUids: new Set(),
+    excludedUids: new Set(),
     appFilter: 'all',
+    exclFilter: 'all',
+    appsMode: 'mitm',
     logs: [],
     logFilter: 'all',
     selectedProvider: 'custom',
@@ -357,8 +360,12 @@
       $('settings-anti-adblock-toggle').checked = !!s.anti_adblock_enabled;
     }
     if (s.proxy) updateProxyStatusUI(s.proxy);
+    if (s.excluded_count !== undefined && state.excludedUids.size === 0) {
+      $('excluded-tab-count').textContent = s.excluded_count;
+      $('settings-excluded-pill').textContent = s.excluded_count;
+    }
     updateHttpsSummaryPill();
-    $('meta-version').textContent = `v${s.version || '1.0.12'}`;
+    $('meta-version').textContent = `v${s.version || '1.0.13'}`;
     $('meta-api').textContent = API_BASE || location.origin;
     $('meta-ports').textContent = `DNS ${s.dns_port}/${s.dns6_port} · HTTPS ${s.http_port}`;
   }
@@ -450,7 +457,11 @@
     $('settings-https-toggle').checked = !!cfg.https_mitm_enabled;
     $('settings-anti-adblock-toggle').checked = cfg.anti_adblock_enabled !== false;
     state.selectedUids = new Set((cfg.https_uids || []).map(Number));
+    state.excludedUids = new Set((cfg.excluded_uids || []).map(Number));
     $('selected-app-count').textContent = state.selectedUids.size;
+    $('excluded-app-count').textContent = state.excludedUids.size;
+    $('excluded-tab-count').textContent = state.excludedUids.size;
+    $('settings-excluded-pill').textContent = state.excludedUids.size;
 
     const mode = cfg.upstream_mode || 'doh';
     const radio = document.querySelector(`input[name="upstream_mode"][value="${mode}"]`);
@@ -507,6 +518,52 @@
         </label>`;
       })
       .join('');
+    renderExcludedApps();
+  }
+
+  function renderExcludedApps() {
+    const el = $('excl-list');
+    if (!state.apps) {
+      el.innerHTML = '<p class="empty">Loading installed apps…</p>';
+      return;
+    }
+    $('excl-total-count').textContent = state.apps.length;
+    $('excluded-app-count').textContent = state.excludedUids.size;
+    $('excluded-tab-count').textContent = state.excludedUids.size;
+    $('settings-excluded-pill').textContent = state.excludedUids.size;
+    const q = $('excl-search').value.trim().toLowerCase();
+    const filtered = state.apps.filter((a) => {
+      if (state.exclFilter === 'excluded' && !state.excludedUids.has(a.uid)) return false;
+      if (!q) return true;
+      return a.package.toLowerCase().includes(q) || String(a.uid).includes(q);
+    });
+    if (!filtered.length) {
+      el.innerHTML = '<p class="empty">No matching apps found.</p>';
+      return;
+    }
+    el.innerHTML = filtered
+      .map((a) => {
+        const checked = state.excludedUids.has(a.uid);
+        return `<label class="app-row${checked ? ' excluded-checked' : ''}">
+          <input type="checkbox" data-excl-uid="${a.uid}" ${checked ? 'checked' : ''}>
+          <span class="app-pkg">${esc(a.package)}</span>
+          <span class="app-uid">UID ${a.uid}</span>
+        </label>`;
+      })
+      .join('');
+  }
+
+  function switchAppsMode(mode) {
+    state.appsMode = mode;
+    $('apps-pane-mitm').classList.toggle('hidden', mode !== 'mitm');
+    $('apps-pane-exclude').classList.toggle('hidden', mode !== 'exclude');
+    $('apps-mode-bar')
+      .querySelectorAll('[data-apps-mode]')
+      .forEach((b) => b.classList.toggle('active', b.dataset.appsMode === mode));
+    if (state.apps) {
+      if (mode === 'exclude') renderExcludedApps();
+      else renderApps();
+    }
   }
 
   function renderLogs() {
@@ -862,7 +919,56 @@
     }
   });
 
-  $('btn-goto-apps').addEventListener('click', () => switchTab('https'));
+  $('btn-goto-apps').addEventListener('click', () => {
+    switchAppsMode('mitm');
+    switchTab('https');
+  });
+
+  $('btn-goto-excluded').addEventListener('click', () => {
+    switchAppsMode('exclude');
+    switchTab('https');
+  });
+
+  $('apps-mode-bar').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-apps-mode]');
+    if (btn) switchAppsMode(btn.dataset.appsMode);
+  });
+
+  $('excl-search').addEventListener('input', renderExcludedApps);
+  document.querySelectorAll('[data-excl-filter]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      state.exclFilter = btn.dataset.exclFilter;
+      document.querySelectorAll('[data-excl-filter]').forEach((c) => c.classList.toggle('active', c === btn));
+      renderExcludedApps();
+    })
+  );
+
+  let exclSaveTimer = null;
+  $('excl-list').addEventListener('change', (e) => {
+    const uid = e.target.dataset.exclUid;
+    if (uid === undefined) return;
+    if (e.target.checked) state.excludedUids.add(Number(uid));
+    else state.excludedUids.delete(Number(uid));
+    const row = e.target.closest('.app-row');
+    if (row) row.classList.toggle('excluded-checked', e.target.checked);
+    $('excluded-app-count').textContent = state.excludedUids.size;
+    $('excluded-tab-count').textContent = state.excludedUids.size;
+    $('settings-excluded-pill').textContent = state.excludedUids.size;
+    $('excl-save-badge').textContent = 'Saving…';
+    clearTimeout(exclSaveTimer);
+    exclSaveTimer = setTimeout(async () => {
+      try {
+        await savePartialConfig(
+          { excluded_uids: [...state.excludedUids].sort((a, b) => a - b) },
+          `Excluded ${state.excludedUids.size} apps`
+        );
+        $('excl-save-badge').textContent = 'Saved';
+      } catch (err) {
+        $('excl-save-badge').textContent = 'Save Failed';
+        toast(`Save failed: ${err.message}`);
+      }
+    }, 350);
+  });
 
   const SHIELD_SVG =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>';
@@ -1078,25 +1184,64 @@
     };
   }
 
+  function validateWgConf(text) {
+    if (!text || !text.trim()) return 'WireGuard .conf is empty. Paste or import a valid .conf file first.';
+    const missing = [];
+    if (!/^\s*PrivateKey\s*=\s*\S+/im.test(text)) missing.push('PrivateKey');
+    if (!/^\s*PublicKey\s*=\s*\S+/im.test(text)) missing.push('PublicKey');
+    if (!/^\s*Endpoint\s*=\s*\S+/im.test(text)) missing.push('Endpoint');
+    if (!/^\s*Address\s*=\s*\S+/im.test(text)) missing.push('Address');
+    return missing.length ? `Invalid WireGuard .conf — missing: ${missing.join(', ')}` : null;
+  }
+
+  function showProxyBanner(ok, msg) {
+    const bar = $('proxy-test-result');
+    bar.className = `proxy-test-bar ${ok ? 'proxy-test-ok' : 'proxy-test-err'}`;
+    bar.classList.remove('hidden');
+    bar.textContent = msg;
+  }
+
   $('proxy-toggle').addEventListener('change', async (e) => {
     const want = e.target.checked;
+    if (want && getProxyProtocol() === 'wireguard') {
+      const wgErr = validateWgConf($('wg-config').value);
+      if (wgErr) {
+        e.target.checked = false;
+        showProxyBanner(false, wgErr);
+        toast(wgErr, 3500);
+        return;
+      }
+    }
     try {
       const res = await api('/api/proxy/toggle', { method: 'POST', body: { enabled: want } });
+      $('proxy-test-result').classList.add('hidden');
       toast(res.enabled ? 'Root VPN / Proxy enabled' : 'Root VPN / Proxy disabled');
       refreshDashboard().catch(() => {});
     } catch (err) {
       e.target.checked = !want;
-      toast(`Toggle failed: ${err.message}`);
+      showProxyBanner(false, err.message);
+      toast(`Toggle failed: ${err.message}`, 3500);
     }
   });
 
   $('btn-save-proxy').addEventListener('click', async () => {
+    const cfg = collectProxyConfig();
+    if (cfg.enabled && cfg.protocol === 'wireguard') {
+      const wgErr = validateWgConf(cfg.wg_config);
+      if (wgErr) {
+        showProxyBanner(false, wgErr);
+        toast(wgErr, 3500);
+        return;
+      }
+    }
     const btn = $('btn-save-proxy');
     btn.disabled = true;
     try {
-      await savePartialConfig({ proxy: collectProxyConfig() }, 'VPN / Proxy settings saved & applied');
+      await savePartialConfig({ proxy: cfg }, 'VPN / Proxy settings saved & applied');
+      $('proxy-test-result').classList.add('hidden');
     } catch (err) {
-      toast(`Save failed: ${err.message}`);
+      showProxyBanner(false, err.message);
+      toast(`Save failed: ${err.message}`, 3500);
     } finally {
       btn.disabled = false;
     }

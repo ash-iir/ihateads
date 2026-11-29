@@ -23,6 +23,7 @@ DNS6_PORT="15355"
 HTTP_PORT="15354"
 HTTPS_MITM_ENABLED="false"
 HTTPS_UIDS=""
+EXCLUDED_UIDS=""
 # Dedicated daemon GID bypassed to prevent redirect loops without bypassing netd (UID 0 / GID 0)
 BYPASS_GID="${IHATEADS_BYPASS_GID:-19999}"
 
@@ -109,10 +110,11 @@ json_get_top_scalar() {
     }' "$CONFIG_FILE" 2>/dev/null
 }
 
-json_get_https_uids() {
+json_get_uint_array() {
+    key="$1"
     [ -f "$CONFIG_FILE" ] || return 0
     tr -d '\r\n' < "$CONFIG_FILE" \
-        | sed -n 's/.*"https_uids"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' \
+        | sed -n 's/.*"'"$key"'"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' \
         | tr ',' ' ' \
         | tr -cd '0-9 '
 }
@@ -134,8 +136,20 @@ load_config() {
         val="$(json_get_top_scalar https_mitm_enabled)"
         [ -n "$val" ] && HTTPS_MITM_ENABLED="$val"
 
-        HTTPS_UIDS="$(json_get_https_uids)"
+        HTTPS_UIDS="$(json_get_uint_array https_uids)"
+        EXCLUDED_UIDS="$(json_get_uint_array excluded_uids)"
     fi
+}
+
+# Helper to add RETURN rules for all excluded_uids in a chain
+add_excluded_returns() {
+    cmd="$1"
+    table="$2"
+    chain="$3"
+    for uid in $EXCLUDED_UIDS; do
+        case "$uid" in ''|*[!0-9]*) continue ;; esac
+        $cmd -t "$table" -A "$chain" -m owner --uid-owner "$uid" -j RETURN
+    done
 }
 
 # Remove all jumps from hook (default OUTPUT) to a chain, flush, and delete cleanly
@@ -189,6 +203,7 @@ start_dns_v4() {
 
     # Bypass ihateadsd daemon GID (19999) so netd (UID 0 / GID 0) IS intercepted
     ipt4 -t nat -A "$DNS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+    add_excluded_returns ipt4 nat "$DNS_CHAIN"
 
     # Redirect UDP & TCP DNS (port 53) to ihateadsd IPv4 DNS port
     ipt4 -t nat -A "$DNS_CHAIN" -p udp --dport 53 -j REDIRECT --to-ports "$DNS_PORT"
@@ -210,6 +225,7 @@ start_dns_v6() {
 
         # Bypass ihateadsd daemon GID (19999)
         ipt6 -t nat -A "$DNS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        add_excluded_returns ipt6 nat "$DNS_CHAIN"
 
         # Redirect UDP & TCP DNS (port 53) to ihateadsd IPv6 DNS port
         ipt6 -t nat -A "$DNS_CHAIN" -p udp --dport 53 -j REDIRECT --to-ports "$DNS6_PORT"
@@ -225,6 +241,7 @@ start_dns_v6() {
         ipt6 -t mangle -A "$DNS6M_CHAIN" -o lo -j RETURN
         ipt6 -t mangle -A "$DNS6M_CHAIN" -d ::1/128 -j RETURN
         ipt6 -t mangle -A "$DNS6M_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        add_excluded_returns ipt6 mangle "$DNS6M_CHAIN"
         ipt6 -t mangle -A "$DNS6M_CHAIN" -p udp --dport 53 -j MARK --set-mark "$TPROXY_MARK"
 
         while ipt6 -t mangle -D OUTPUT -j "$DNS6M_CHAIN" 2>/dev/null; do :; done
@@ -254,6 +271,7 @@ start_dot_block() {
     ipt4 -t filter -A "$DOT_CHAIN" -o lo -j RETURN
     ipt4 -t filter -A "$DOT_CHAIN" -d 127.0.0.0/8 -j RETURN
     ipt4 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+    add_excluded_returns ipt4 filter "$DOT_CHAIN"
     ipt4 -t filter -A "$DOT_CHAIN" -p tcp --dport 853 -j REJECT
     ipt4 -t filter -A "$DOT_CHAIN" -p udp --dport 853 -j REJECT
 
@@ -267,6 +285,7 @@ start_dot_block() {
         ipt6 -t filter -A "$DOT_CHAIN" -o lo -j RETURN
         ipt6 -t filter -A "$DOT_CHAIN" -d ::1/128 -j RETURN
         ipt6 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        add_excluded_returns ipt6 filter "$DOT_CHAIN"
         ipt6 -t filter -A "$DOT_CHAIN" -p tcp --dport 853 -j REJECT
         ipt6 -t filter -A "$DOT_CHAIN" -p udp --dport 853 -j REJECT
 
@@ -285,6 +304,7 @@ start_http_mitm() {
     ipt4 -t nat -A "$HTTP_CHAIN" -o lo -j RETURN
     ipt4 -t nat -A "$HTTP_CHAIN" -d 127.0.0.0/8 -j RETURN
     ipt4 -t nat -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+    add_excluded_returns ipt4 nat "$HTTP_CHAIN"
 
     # --- IPv4 QUIC UDP/443 reject (filter table) ---
     ipt4 -t filter -N "$HTTP_CHAIN" 2>/dev/null || true
@@ -292,6 +312,7 @@ start_http_mitm() {
     ipt4 -t filter -A "$HTTP_CHAIN" -o lo -j RETURN
     ipt4 -t filter -A "$HTTP_CHAIN" -d 127.0.0.0/8 -j RETURN
     ipt4 -t filter -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+    add_excluded_returns ipt4 filter "$HTTP_CHAIN"
 
     for uid in $HTTPS_UIDS; do
         case "$uid" in
@@ -316,6 +337,7 @@ start_http_mitm() {
         ipt6 -t nat -A "$HTTP_CHAIN" -o lo -j RETURN
         ipt6 -t nat -A "$HTTP_CHAIN" -d ::1/128 -j RETURN
         ipt6 -t nat -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        add_excluded_returns ipt6 nat "$HTTP_CHAIN"
         for uid in $HTTPS_UIDS; do
             case "$uid" in
                 ''|*[!0-9]*) continue ;;
@@ -335,6 +357,7 @@ start_http_mitm() {
         ipt6 -t filter -A "$HTTP_CHAIN" -o lo -j RETURN
         ipt6 -t filter -A "$HTTP_CHAIN" -d ::1/128 -j RETURN
         ipt6 -t filter -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        add_excluded_returns ipt6 filter "$HTTP_CHAIN"
         for uid in $HTTPS_UIDS; do
             case "$uid" in
                 ''|*[!0-9]*) continue ;;
