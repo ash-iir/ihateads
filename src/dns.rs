@@ -20,6 +20,7 @@ const MAX_UDP_PACKET: usize = 4096;
 const STANDARD_UDP_LIMIT: usize = 512;
 const MAX_TCP_PACKET: usize = 65535;
 const BLOCKED_TTL: u32 = 60;
+const SAFESEARCH_TTL: u32 = 300;
 const MIN_CACHE_TTL: u32 = 10;
 const MAX_CACHE_TTL: u32 = 3600;
 const DEFAULT_NEGATIVE_TTL: u32 = 60;
@@ -359,6 +360,234 @@ pub fn build_servfail_response(query: &[u8], parsed: &DnsQuestion) -> Vec<u8> {
     out.extend_from_slice(&0u16.to_be_bytes());
     out.extend_from_slice(question_bytes);
     out
+}
+
+/// Build a synthetic A / AAAA / NODATA DNS response with a custom IPv4/IPv6 VIP and TTL.
+fn build_synthetic_ip_response(
+    query: &[u8],
+    parsed: &DnsQuestion,
+    v4: Option<Ipv4Addr>,
+    v6: Option<Ipv6Addr>,
+    ttl: u32,
+) -> Vec<u8> {
+    let rd = parsed.flags & FLAG_RD;
+    let resp_flags = FLAG_QR | rd | FLAG_RA | RCODE_NOERROR;
+    let question_bytes = &query[DNS_HEADER_LEN..parsed.question_end];
+
+    let (ancount, nscount): (u16, u16) = match (parsed.qtype, v4, v6) {
+        (QTYPE_A, Some(_), _) | (QTYPE_AAAA, _, Some(_)) => (1, 0),
+        _ => (0, 1),
+    };
+    let arcount: u16 = if parsed.edns_udp_size.is_some() { 1 } else { 0 };
+
+    let mut out = Vec::with_capacity(DNS_HEADER_LEN + question_bytes.len() + 80);
+    out.extend_from_slice(&parsed.id.to_be_bytes());
+    out.extend_from_slice(&resp_flags.to_be_bytes());
+    out.extend_from_slice(&1u16.to_be_bytes());
+    out.extend_from_slice(&ancount.to_be_bytes());
+    out.extend_from_slice(&nscount.to_be_bytes());
+    out.extend_from_slice(&arcount.to_be_bytes());
+    out.extend_from_slice(question_bytes);
+
+    match (parsed.qtype, v4, v6) {
+        (QTYPE_A, Some(ip), _) => {
+            out.extend_from_slice(&[0xC0, 0x0C]);
+            out.extend_from_slice(&QTYPE_A.to_be_bytes());
+            out.extend_from_slice(&QCLASS_IN.to_be_bytes());
+            out.extend_from_slice(&ttl.to_be_bytes());
+            out.extend_from_slice(&4u16.to_be_bytes());
+            out.extend_from_slice(&ip.octets());
+        }
+        (QTYPE_AAAA, _, Some(ip)) => {
+            out.extend_from_slice(&[0xC0, 0x0C]);
+            out.extend_from_slice(&QTYPE_AAAA.to_be_bytes());
+            out.extend_from_slice(&QCLASS_IN.to_be_bytes());
+            out.extend_from_slice(&ttl.to_be_bytes());
+            out.extend_from_slice(&16u16.to_be_bytes());
+            out.extend_from_slice(&ip.octets());
+        }
+        _ => {
+            // NODATA with minimal SOA so IPv6-capable clients fall back to SafeSearch A VIP
+            out.extend_from_slice(&[0xC0, 0x0C]);
+            out.extend_from_slice(&QTYPE_SOA.to_be_bytes());
+            out.extend_from_slice(&QCLASS_IN.to_be_bytes());
+            out.extend_from_slice(&ttl.to_be_bytes());
+            let rdata_len: u16 = 2 + 20;
+            out.extend_from_slice(&rdata_len.to_be_bytes());
+            out.push(0x00);
+            out.push(0x00);
+            out.extend_from_slice(&1u32.to_be_bytes());
+            out.extend_from_slice(&ttl.to_be_bytes());
+            out.extend_from_slice(&ttl.to_be_bytes());
+            out.extend_from_slice(&ttl.to_be_bytes());
+            out.extend_from_slice(&ttl.to_be_bytes());
+        }
+    }
+
+    if arcount == 1 {
+        out.push(0x00);
+        out.extend_from_slice(&QTYPE_OPT.to_be_bytes());
+        out.extend_from_slice(&1232u16.to_be_bytes());
+        out.extend_from_slice(&0u32.to_be_bytes());
+        out.extend_from_slice(&0u16.to_be_bytes());
+    }
+
+    out
+}
+
+/// SafeSearch VIP enforcement for Google, YouTube, Bing, and DuckDuckGo (`A` and `AAAA`).
+pub fn build_safesearch_response(query: &[u8], parsed: &DnsQuestion) -> Option<Vec<u8>> {
+    if parsed.qtype != QTYPE_A && parsed.qtype != QTYPE_AAAA {
+        return None;
+    }
+    let dom = parsed.qname.as_str();
+
+    let is_google = dom == "google.com"
+        || dom == "www.google.com"
+        || is_google_cc_domain(dom);
+    let is_youtube = matches!(
+        dom,
+        "youtube.com"
+            | "www.youtube.com"
+            | "m.youtube.com"
+            | "youtubei.googleapis.com"
+            | "youtube.googleapis.com"
+    );
+    if is_google || is_youtube {
+        let v4 = Some(Ipv4Addr::new(216, 239, 38, 120));
+        let v6 = Some(Ipv6Addr::new(0x2001, 0x4860, 0x4802, 0x0032, 0, 0, 0, 0x0078));
+        return Some(build_synthetic_ip_response(query, parsed, v4, v6, SAFESEARCH_TTL));
+    }
+
+    if dom == "bing.com" || dom == "www.bing.com" {
+        let v4 = Some(Ipv4Addr::new(204, 79, 197, 220));
+        return Some(build_synthetic_ip_response(query, parsed, v4, None, SAFESEARCH_TTL));
+    }
+
+    if dom == "duckduckgo.com" || dom == "www.duckduckgo.com" {
+        let v4 = Some(Ipv4Addr::new(52, 149, 247, 1));
+        return Some(build_synthetic_ip_response(query, parsed, v4, None, SAFESEARCH_TTL));
+    }
+
+    None
+}
+
+fn is_google_cc_domain(dom: &str) -> bool {
+    let rest = dom.strip_prefix("www.").unwrap_or(dom);
+    let Some(tld) = rest.strip_prefix("google.") else {
+        return false;
+    };
+    matches!(
+        tld,
+        "co.uk"
+            | "co.in"
+            | "co.jp"
+            | "ca"
+            | "de"
+            | "fr"
+            | "es"
+            | "it"
+            | "nl"
+            | "com.au"
+            | "com.br"
+            | "com.pk"
+            | "ae"
+    )
+}
+
+/// Returns `true` if the queried hostname is a local/private name exempt from DNS rebinding checks.
+pub fn is_local_or_private_domain(domain: &str) -> bool {
+    let d = domain.trim_end_matches('.');
+    if d.is_empty() || !d.contains('.') {
+        return true;
+    }
+    d == "localhost"
+        || d.ends_with(".localhost")
+        || d.ends_with(".local")
+        || d.ends_with(".lan")
+        || d.ends_with(".home")
+        || d.ends_with(".internal")
+        || d.ends_with(".arpa")
+}
+
+fn is_private_or_non_global_v4(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    o[0] == 0 // 0.0.0.0/8 ("this" network)
+        || o[0] == 10 // 10.0.0.0/8 (RFC 1918)
+        || o[0] == 127 // 127.0.0.0/8 (loopback)
+        || (o[0] == 169 && o[1] == 254) // 169.254.0.0/16 (link-local)
+        || (o[0] == 172 && (16..=31).contains(&o[1])) // 172.16.0.0/12 (RFC 1918)
+        || (o[0] == 192 && o[1] == 168) // 192.168.0.0/16 (RFC 1918)
+}
+
+fn is_private_or_non_global_v6(ip: Ipv6Addr) -> bool {
+    if ip.is_unspecified() || ip.is_loopback() {
+        return true;
+    }
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_private_or_non_global_v4(v4);
+    }
+    let seg0 = ip.segments()[0];
+    // fc00::/7 (Unique Local) or fe80::/10 (Link-Local)
+    (seg0 & 0xFE00) == 0xFC00 || (seg0 & 0xFFC0) == 0xFE80
+}
+
+/// Inspect Answer RRs of an upstream `NOERROR` response for private/non-global A or AAAA records
+/// (DNS rebinding attack indicator).
+pub fn has_dns_rebinding_answer(resp: &[u8]) -> bool {
+    if resp.len() < DNS_HEADER_LEN {
+        return false;
+    }
+    let flags = u16::from_be_bytes([resp[2], resp[3]]);
+    if (flags & 0x000F) != RCODE_NOERROR {
+        return false;
+    }
+    let qdcount = u16::from_be_bytes([resp[4], resp[5]]) as usize;
+    let ancount = u16::from_be_bytes([resp[6], resp[7]]) as usize;
+    if ancount == 0 {
+        return false;
+    }
+
+    let mut pos = DNS_HEADER_LEN;
+    for _ in 0..qdcount {
+        let Some(next) = skip_dns_name(resp, pos) else {
+            return false;
+        };
+        pos = next + 4;
+        if pos > resp.len() {
+            return false;
+        }
+    }
+
+    for _ in 0..ancount {
+        let Some(next) = skip_dns_name(resp, pos) else {
+            return false;
+        };
+        pos = next;
+        if pos + 10 > resp.len() {
+            return false;
+        }
+        let rtype = u16::from_be_bytes([resp[pos], resp[pos + 1]]);
+        let rdlen = u16::from_be_bytes([resp[pos + 8], resp[pos + 9]]) as usize;
+        pos += 10;
+        if pos + rdlen > resp.len() {
+            return false;
+        }
+        if rtype == QTYPE_A && rdlen == 4 {
+            let ip = Ipv4Addr::new(resp[pos], resp[pos + 1], resp[pos + 2], resp[pos + 3]);
+            if is_private_or_non_global_v4(ip) {
+                return true;
+            }
+        } else if rtype == QTYPE_AAAA && rdlen == 16 {
+            let mut octets = [0u8; 16];
+            octets.copy_from_slice(&resp[pos..pos + 16]);
+            if is_private_or_non_global_v6(Ipv6Addr::from(octets)) {
+                return true;
+            }
+        }
+        pos += rdlen;
+    }
+    false
 }
 
 /// Build a clean RFC 1035 truncated (TC=1) response containing only header + question,
@@ -963,7 +1192,16 @@ impl DnsContext {
             Err(_) => return None,
         };
 
-        let (enabled, upstream_mode, upstream_dns, fallback_dns, cache_size, proxy) = {
+        let (
+            enabled,
+            upstream_mode,
+            upstream_dns,
+            fallback_dns,
+            cache_size,
+            proxy,
+            dns_rebinding_protection,
+            safe_search_enabled,
+        ) = {
             let cfg = self.config.read().await;
             (
                 cfg.enabled,
@@ -972,6 +1210,8 @@ impl DnsContext {
                 cfg.fallback_dns.clone(),
                 cfg.cache_size,
                 cfg.proxy.clone(),
+                cfg.dns_rebinding_protection,
+                cfg.safe_search_enabled,
             )
         };
 
@@ -987,6 +1227,16 @@ impl DnsContext {
                 return Some(resp);
             }
             decision_reason = decision.reason;
+
+            // 1b. SafeSearch enforcement (Google, YouTube, Bing, DuckDuckGo)
+            if safe_search_enabled {
+                if let Some(ss_resp) = build_safesearch_response(query, &parsed) {
+                    let ms = started.elapsed().as_millis() as u32;
+                    self.stats
+                        .record_dns(&parsed.qname, false, false, Some("safesearch"), ms);
+                    return Some(enforce_udp_limit(ss_resp, query, &parsed, is_tcp));
+                }
+            }
         }
 
         // 2. Check in-memory LRU cache (lock released immediately, never held across .await).
@@ -1028,6 +1278,18 @@ impl DnsContext {
                     let id_b = parsed.id.to_be_bytes();
                     raw_resp[0] = id_b[0];
                     raw_resp[1] = id_b[1];
+                }
+                // 3b. DNS Rebinding Protection: reject private/non-global IPs returned for public domains
+                if enabled
+                    && dns_rebinding_protection
+                    && !is_local_or_private_domain(&parsed.qname)
+                    && has_dns_rebinding_answer(&raw_resp)
+                {
+                    let blocked_resp = build_blocked_response(query, &parsed);
+                    let ms = started.elapsed().as_millis() as u32;
+                    self.stats
+                        .record_dns(&parsed.qname, true, false, Some("rebinding"), ms);
+                    return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
                 }
                 if cache_size > 0 {
                     if let Some(ttl) = extract_response_ttl(&raw_resp) {
@@ -2624,5 +2886,123 @@ mod tests {
         assert!(is_transient_net_io_err(&enetunreach));
         assert!(is_transient_net_io_err(&econnaborted));
         assert!(!is_transient_net_io_err(&einval));
+    }
+
+    #[test]
+    fn test_dns_rebinding_protection_v4_v6_and_local_exemptions() {
+        // Local/private domains are exempt
+        assert!(is_local_or_private_domain("localhost"));
+        assert!(is_local_or_private_domain("router.local"));
+        assert!(is_local_or_private_domain("nas.lan"));
+        assert!(is_local_or_private_domain("printer.home"));
+        assert!(is_local_or_private_domain("corp.internal"));
+        assert!(is_local_or_private_domain("singlelabel"));
+        assert!(!is_local_or_private_domain("evil.rebind.example.com"));
+
+        // Private IPv4 answer -> detected
+        let q4 = make_query(0x1010, "rebind.example.com", QTYPE_A);
+        let p4 = parse_dns_query(&q4).unwrap();
+        let resp_private_v4 = build_synthetic_ip_response(
+            &q4,
+            &p4,
+            Some(Ipv4Addr::new(192, 168, 1, 1)),
+            None,
+            60,
+        );
+        assert!(has_dns_rebinding_answer(&resp_private_v4));
+
+        // Loopback IPv4 answer -> detected
+        let resp_loop_v4 = build_synthetic_ip_response(
+            &q4,
+            &p4,
+            Some(Ipv4Addr::new(127, 0, 0, 1)),
+            None,
+            60,
+        );
+        assert!(has_dns_rebinding_answer(&resp_loop_v4));
+
+        // Public IPv4 answer -> allowed
+        let resp_pub_v4 = build_synthetic_ip_response(
+            &q4,
+            &p4,
+            Some(Ipv4Addr::new(93, 184, 216, 34)),
+            None,
+            60,
+        );
+        assert!(!has_dns_rebinding_answer(&resp_pub_v4));
+
+        // Private IPv6 (fc00::/7, fe80::/10, ::1) -> detected; global 2001:4860:: -> allowed
+        let q6 = make_query(0x2020, "rebind6.example.com", QTYPE_AAAA);
+        let p6 = parse_dns_query(&q6).unwrap();
+        let resp_ula = build_synthetic_ip_response(
+            &q6,
+            &p6,
+            None,
+            Some(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1)),
+            60,
+        );
+        assert!(has_dns_rebinding_answer(&resp_ula));
+
+        let resp_pub_v6 = build_synthetic_ip_response(
+            &q6,
+            &p6,
+            None,
+            Some(Ipv6Addr::new(0x2606, 0x2800, 0x0220, 1, 0, 0, 0, 0)),
+            60,
+        );
+        assert!(!has_dns_rebinding_answer(&resp_pub_v6));
+    }
+
+    #[tokio::test]
+    async fn test_safesearch_synthesis_and_stats() {
+        let mut cfg = Config::default();
+        cfg.filter_lists.clear();
+        cfg.safe_search_enabled = true;
+        let filter = FilterEngine::new();
+        filter.load_from_disk(&cfg);
+        let stats = Stats::new();
+        let ctx = DnsContext::new(Arc::new(RwLock::new(cfg)), filter, stats.clone(), 64);
+
+        // Google A -> 216.239.38.120
+        let q_g = make_query(0x3001, "www.google.com", QTYPE_A);
+        let r_g = ctx.handle_query(&q_g, false).await.unwrap();
+        assert_eq!(
+            extract_first_a_record(&r_g),
+            Some(IpAddr::V4(Ipv4Addr::new(216, 239, 38, 120)))
+        );
+
+        // YouTube A -> 216.239.38.120
+        let q_yt = make_query(0x3002, "m.youtube.com", QTYPE_A);
+        let r_yt = ctx.handle_query(&q_yt, false).await.unwrap();
+        assert_eq!(
+            extract_first_a_record(&r_yt),
+            Some(IpAddr::V4(Ipv4Addr::new(216, 239, 38, 120)))
+        );
+
+        // Bing A -> 204.79.197.220, AAAA -> NODATA (forces IPv4 SafeSearch VIP)
+        let q_b = make_query(0x3003, "www.bing.com", QTYPE_A);
+        let r_b = ctx.handle_query(&q_b, false).await.unwrap();
+        assert_eq!(
+            extract_first_a_record(&r_b),
+            Some(IpAddr::V4(Ipv4Addr::new(204, 79, 197, 220)))
+        );
+        let q_b6 = make_query(0x3004, "www.bing.com", QTYPE_AAAA);
+        let r_b6 = ctx.handle_query(&q_b6, false).await.unwrap();
+        assert_eq!(u16::from_be_bytes([r_b6[6], r_b6[7]]), 0); // ANCOUNT=0 NODATA
+
+        // DuckDuckGo A -> 52.149.247.1
+        let q_ddg = make_query(0x3005, "duckduckgo.com", QTYPE_A);
+        let r_ddg = ctx.handle_query(&q_ddg, false).await.unwrap();
+        assert_eq!(
+            extract_first_a_record(&r_ddg),
+            Some(IpAddr::V4(Ipv4Addr::new(52, 149, 247, 1)))
+        );
+
+        // Logged as safesearch, NOT counted as ad-blocked
+        let snap = stats.snapshot(5);
+        assert_eq!(snap.dns_total, 5);
+        assert_eq!(snap.dns_blocked, 0);
+        let logs = stats.recent_logs(5);
+        assert_eq!(logs[0].reason.as_deref(), Some("safesearch"));
     }
 }

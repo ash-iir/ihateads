@@ -40,7 +40,7 @@ fi
 for cmd in iptables ip6tables; do
     command -v "$cmd" >/dev/null 2>&1 || continue
     for table in nat filter; do
-        for chain in IHATEADS_DNS IHATEADS_HTTP IHATEADS_DOT IHATEADS_DNS6_BLK; do
+        for chain in IHATEADS_DNS IHATEADS_HTTP IHATEADS_DOT IHATEADS_FW IHATEADS_DNS6_BLK IHATEADS_WG_KS; do
             while "$cmd" -w 5 -t "$table" -D OUTPUT -j "$chain" 2>/dev/null; do :; done
             "$cmd" -w 5 -t "$table" -F "$chain" 2>/dev/null || true
             "$cmd" -w 5 -t "$table" -X "$chain" 2>/dev/null || true

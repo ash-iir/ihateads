@@ -1,3 +1,18 @@
+## [1.0.37] - 2026-11-30
+
+### Added
+- **Privacy & Security (DNS + HTTPS)**:
+  - **DNS Rebinding Protection** (`dns_rebinding_protection`, default ON): blocks upstream answers for public domains resolving to private/non-global IPv4/IPv6 ranges (`rebinding`), while exempting `.local`, `.lan`, `.home`, `.internal`, `.arpa`, and `localhost`.
+  - **SafeSearch Enforcement** (`safe_search_enabled`, default OFF): synthesizes ForceSafeSearch / Restricted VIPs for Google, YouTube, Bing, and DuckDuckGo.
+  - **URL Tracking Parameter Stripper** (`strip_tracking_params`, default ON): strips `utm_*`, `fbclid`, `gclid`, `dclid`, `gbraid`, `wbraid`, `msclkid`, `yclid`, `mc_cid`, `mc_eid`, `igshid`, `si`, `_hsenc`, `_hsmi`, `ref_src`, `ref_url`, `spm` from proxied `GET`/`HEAD` requests.
+- **Per-App Firewall, VPN Routing & Stats**:
+  - **Per-App Firewall (`IHATEADS_FW`)**: block Wi-Fi (`wlan+`) and/or Mobile data (`rmnet+` / `ccmni+`) per app UID in `iptables`/`ip6tables` `filter OUTPUT`.
+  - **VPN Kill Switch (`IHATEADS_WG_KS`) & Include Mode**: reject non-tunnel traffic if `wg_ihateads` drops (`proxy.kill_switch`) and support per-app `include` routing (`proxy.vpn_mode`, `proxy.vpn_include_uids`).
+  - **Per-App Tracker Attribution (`top_apps`)**: attributes redirected HTTPS requests to client app UIDs via `/proc/net/tcp{,6}` and displays **Top Apps** in the Dashboard.
+- **UserScripts & Gaming Low-Latency Bypass**:
+  - **UserScripts Engine**: domain-matched JS injection on HTML responses with 3 built-in presets (`yt-shorts-hider`, `reddit-nag-remover`, `scroll-unlock`) plus custom script management in WebUI.
+  - **Gaming Bypass (`gaming_uids`)**: skips `IHATEADS_HTTP` MITM/QUIC-reject rules for selected gaming UIDs for zero TLS proxy jitter.
+
 ## [1.0.36] - 2026-11-30
 
 ### Improved

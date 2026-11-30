@@ -685,6 +685,27 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12
 .segmented input:checked + label { background: linear-gradient(135deg, #0ea5e9, #10b981); color: #fff; }
 
 .apps-mode-bar { grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
+.apps-mode-bar-3 { grid-template-columns: repeat(3, 1fr); margin-bottom: 12px; }
+.segmented-2 { grid-template-columns: 1fr 1fr; }
+.fw-toggles { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.fw-chip {
+  border: 1px solid var(--border-hi);
+  background: rgba(15, 23, 42, 0.65);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 4px 8.5px;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s, border-color 0.16s, color 0.16s;
+}
+.fw-chip.fw-on { background: var(--red-bg); border-color: rgba(244, 63, 94, 0.45); color: #fda4af; }
+.fw-chip.game-on { background: var(--emerald-bg); border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7; }
+.fw-chip.vpn-on { background: var(--cyan-bg); border-color: rgba(6, 182, 212, 0.45); color: #67e8f9; }
+.us-add-form { padding-top: 8px; border-top: 1px solid var(--border); }
+.top-app-ico { width: 22px; height: 22px; border-radius: 6px; object-fit: cover; flex-shrink: 0; background: rgba(15, 23, 42, 0.65); }
+.top-app-ico.letter { display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: 11px; font-weight: 750; }
 .seg-btn {
   border: none;
   background: transparent;

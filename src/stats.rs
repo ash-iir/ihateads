@@ -61,6 +61,13 @@ pub struct DomainCount {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppStatEntry {
+    pub uid: u32,
+    pub blocked: u64,
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StatsSnapshot {
     pub dns_total: u64,
     pub dns_blocked: u64,
@@ -71,6 +78,8 @@ pub struct StatsSnapshot {
     pub rss_kb: u64,
     pub uptime_secs: u64,
     pub top_blocked: Vec<DomainCount>,
+    #[serde(default)]
+    pub top_apps: Vec<AppStatEntry>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -82,6 +91,8 @@ pub struct StatsPersist {
     pub https_blocked: u64,
     #[serde(default)]
     pub blocked_domains: HashMap<String, u64>,
+    #[serde(default)]
+    pub app_stats: HashMap<u32, (u64, u64)>,
     #[serde(default)]
     pub logs: Vec<QueryLog>,
     pub saved_at: u64,
@@ -101,6 +112,7 @@ pub struct Stats {
     started_at: Instant,
     logs: Mutex<VecDeque<QueryLog>>,
     blocked_domains: Mutex<HashMap<String, u64>>,
+    app_stats: Mutex<HashMap<u32, (u64, u64)>>,
 }
 
 impl Stats {
@@ -114,6 +126,7 @@ impl Stats {
             started_at: Instant::now(),
             logs: Mutex::new(VecDeque::with_capacity(MAX_LOG_ENTRIES)),
             blocked_domains: Mutex::new(HashMap::new()),
+            app_stats: Mutex::new(HashMap::new()),
         })
     }
 
@@ -129,6 +142,9 @@ impl Stats {
                 s.https_blocked.store(p.https_blocked, Ordering::Relaxed);
                 if let Ok(mut map) = s.blocked_domains.lock() {
                     *map = p.blocked_domains;
+                }
+                if let Ok(mut amap) = s.app_stats.lock() {
+                    *amap = p.app_stats;
                 }
                 if let Ok(mut logs) = s.logs.lock() {
                     *logs = p.logs.into();
@@ -148,6 +164,11 @@ impl Stats {
             https_blocked: self.https_blocked.load(Ordering::Relaxed),
             blocked_domains: self
                 .blocked_domains
+                .lock()
+                .map(|m| m.clone())
+                .unwrap_or_default(),
+            app_stats: self
+                .app_stats
                 .lock()
                 .map(|m| m.clone())
                 .unwrap_or_default(),
@@ -247,6 +268,45 @@ impl Stats {
         });
     }
 
+    pub fn record_app_hit(&self, uid: u32, blocked: bool) {
+        if uid == 0 {
+            return;
+        }
+        if let Ok(mut map) = self.app_stats.lock() {
+            if let Some(entry) = map.get_mut(&uid) {
+                entry.1 += 1;
+                if blocked {
+                    entry.0 += 1;
+                }
+            } else if map.len() < 1024 {
+                map.insert(uid, (if blocked { 1 } else { 0 }, 1));
+            }
+        }
+    }
+
+    pub fn top_apps(&self, top_n: usize) -> Vec<AppStatEntry> {
+        if let Ok(map) = self.app_stats.lock() {
+            let mut items: Vec<AppStatEntry> = map
+                .iter()
+                .map(|(&uid, &(blocked, total))| AppStatEntry {
+                    uid,
+                    blocked,
+                    total,
+                })
+                .collect();
+            items.sort_by(|a, b| {
+                b.blocked
+                    .cmp(&a.blocked)
+                    .then_with(|| b.total.cmp(&a.total))
+                    .then_with(|| a.uid.cmp(&b.uid))
+            });
+            items.truncate(top_n);
+            items
+        } else {
+            Vec::new()
+        }
+    }
+
     fn bump_blocked_domain(&self, domain: &str) {
         if let Ok(mut map) = self.blocked_domains.lock() {
             if let Some(cnt) = map.get_mut(domain) {
@@ -336,6 +396,7 @@ impl Stats {
             rss_kb: process_rss_kb(),
             uptime_secs: self.uptime_secs(),
             top_blocked: self.top_blocked(top_n),
+            top_apps: self.top_apps(top_n),
         }
     }
 }
@@ -387,5 +448,15 @@ mod tests {
         let logs = stats.recent_logs(10);
         assert_eq!(logs.len(), 4);
         assert_eq!(logs[0].domain, "tracker.io");
+
+        stats.record_app_hit(10189, true);
+        stats.record_app_hit(10189, false);
+        stats.record_app_hit(10431, true);
+        stats.record_app_hit(10431, true);
+        let snap2 = stats.snapshot(5);
+        assert_eq!(snap2.top_apps.len(), 2);
+        assert_eq!(snap2.top_apps[0].uid, 10431);
+        assert_eq!(snap2.top_apps[0].blocked, 2);
+        assert_eq!(snap2.top_apps[0].total, 2);
     }
 }
