@@ -1,3 +1,8 @@
+## [1.0.45] - 2026-11-30
+
+### Fixed
+- **5G IPv6 HTTPS MITM Bypass Fix (`iptables.sh`)**: On Android kernels without `ip6tables -t nat`, `ip6tables -t filter IHATEADS_HTTP` now also rejects IPv6 TCP ports `80` and `443` with `--reject-with tcp-reset` for MITM UIDs (skipping `excluded_uids` and `gaming_uids`), triggering `< 1ms` RFC 8305 Happy Eyeballs fallback to IPv4 TCP/443 so browsers on 5G IPv6 are cleanly intercepted by `ihateadsd:15354`.
+
 ## [1.0.44] - 2026-11-30
 
 ### Improved
