@@ -13,6 +13,64 @@ use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
 const MAX_GLOBAL_COSMETIC: usize = 2000;
+
+/// Always-on cosmetic selectors for the biggest consent-management platforms (CMPs).
+/// Applied first in cosmetic_css() so cookie / privacy dialogs are never crowded out
+/// by the bounded generic selector cap, and keep working even if every list is
+/// disabled. User exception rules (@@##) still unhide them.
+const BUILTIN_CMP_SELECTORS: &[&str] = &[
+    // OneTrust (used by livescience.com and most news sites)
+    "#onetrust-consent-sdk",
+    "#onetrust-banner-sdk",
+    ".onetrust-pc-dark-filter",
+    // Cookiebot
+    "#CybotCookiebotDialog",
+    "#CybotCookiebotDialogBodyUnderlay",
+    // CookieYes / WebToffee
+    ".cky-consent-container",
+    ".cky-overlay",
+    "#cookie-law-info-bar",
+    "#cookie-notice",
+    ".cookie-notice",
+    // Didomi
+    "#didomi-host",
+    // Usercentrics
+    "#usercentrics-root",
+    // Quantcast Choice
+    "#qc-cmp2",
+    "#qc-cmp2-container",
+    "#qc-cmp2-ui",
+    // Sourcepoint
+    ".sp_message_container",
+    ".sp-fancybox-outer",
+    "#sp_privacy_manager_container",
+    // TrustArc / Evidon
+    "#truste-consent-track",
+    "#consent_blackbar",
+    // Osano
+    "#osano-cmp-dom",
+    // Klaro!
+    "#klaro",
+    ".klaro",
+    // WordPress CMP plugins
+    "#cmplz-cookiebanner",
+    "#BorlabsCookieBox",
+    "#moove_gdpr_cookie_info_bar",
+    // tarteaucitron
+    "#tarteaucitronRoot",
+    "#tarteaucitronAlertBig",
+    // iubenda
+    "#iubenda-cs-banner",
+    // Cookie-Script
+    "#cookiescript_injected",
+    // Common generic wrappers
+    "#cookie-banner",
+    ".cookie-banner",
+    ".cookie-consent",
+    "#cookie-consent",
+    ".cc-window",
+    ".cc-banner",
+];
 const MAX_PAGE_GENERIC_COSMETIC: usize = 120;
 const MAX_PAGE_CSS_BYTES: usize = 16 * 1024;
 
@@ -72,6 +130,7 @@ fn is_cosmetic_only_list(name: &str, url: &str) -> bool {
         || n.contains("mobile ads")
         || n.contains("annoyances")
         || n.contains("cookie notices")
+        || n.contains("cookie")
         || n.contains("popups filter")
         || n.contains("app banners")
         || n.contains("social media")
@@ -366,6 +425,20 @@ impl FilterEngine {
         let mut seen: HashSet<&str> = HashSet::new();
         let mut selectors: Vec<&str> = Vec::new();
         let mut approx_bytes: usize = 36;
+
+        // 0. Built-in CMP selectors first so consent dialogs are never crowded
+        //    out by the bounded generic selector cap.
+        for s in BUILTIN_CMP_SELECTORS {
+            let sel = *s;
+            if excluded.contains(sel) || !seen.insert(sel) {
+                continue;
+            }
+            if approx_bytes + sel.len() + 2 > MAX_PAGE_CSS_BYTES {
+                break;
+            }
+            approx_bytes += sel.len() + 2;
+            selectors.push(sel);
+        }
 
         // 1. Prioritize domain-specific selectors first
         for cand in domain_ancestors(&norm) {
