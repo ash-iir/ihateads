@@ -1,3 +1,9 @@
+## [1.0.29] - 2026-11-30
+
+### Fixed
+
+- CORS preflight now actually allows the X-WebUI-Token header. The v1.0.28 release claimed this change but it was never applied to api.rs, so the WebUI opened through the root manager (cross-origin) still failed the token preflight while opening http://127.0.0.1:15380 directly in a browser worked.
+
 ## [1.0.28] - 2026-11-30
 ### Fixed
 - WebUI could not reach the API after v1.0.26: CORS preflight now allows the X-WebUI-Token header
