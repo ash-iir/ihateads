@@ -307,10 +307,16 @@ fn default_filter_lists() -> Vec<FilterList> {
             false,
             "cosmetic",
         ),
-        // Annoyances & Popups (4)
+        // Annoyances & Popups (5)
         mk(
             "AdGuard Cookie Notices",
             "https://filters.adtidy.org/android/filters/18_optimized.txt",
+            true,
+            "annoyances",
+        ),
+        mk(
+            "EasyList Cookie",
+            "https://easylist.to/easylist/easylist-cookie.txt",
             true,
             "annoyances",
         ),
