@@ -1,3 +1,8 @@
+## [1.0.28] - 2026-11-30
+### Fixed
+- WebUI could not reach the API after v1.0.26: CORS preflight now allows the X-WebUI-Token header
+- WebUI now picks up its API token itself when opened through the root manager (token no longer depends on the daemon serving the page)
+
 ## [1.0.27] - 2026-11-30
 
 ### Added
