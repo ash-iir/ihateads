@@ -914,6 +914,27 @@
   }
 
   let updateInfo = null;
+  const DISMISSED_UPDATE_KEY = 'ihateads_dismissed_update_ver';
+
+  function openUpdateModal(res) {
+    if (!res || !res.update_available || !res.latest_version) return;
+    const cur = res.current_version || 'current';
+    $('update-modal-versions').textContent = `${cur} → ${res.latest_version}`;
+    const rawNotes = (res.notes || '').trim();
+    $('update-modal-notes').textContent = rawNotes || `IHateAds ${res.latest_version} is ready to install.`;
+    $('modal-download-link').href = res.download_url || res.release_url || '#';
+    $('modal-notes-link').href = res.release_url || '#';
+    $('update-modal').classList.remove('hidden');
+  }
+
+  function closeUpdateModal(rememberDismiss = false) {
+    $('update-modal').classList.add('hidden');
+    if (rememberDismiss && updateInfo && updateInfo.latest_version) {
+      try {
+        sessionStorage.setItem(DISMISSED_UPDATE_KEY, updateInfo.latest_version);
+      } catch {}
+    }
+  }
 
   async function checkForUpdates(force = false) {
     const btn = $('btn-check-update');
@@ -937,9 +958,17 @@
         pill.textContent = `${res.latest_version} available`;
         pill.className = 'badge badge-glow';
         pill.classList.remove('hidden');
+        let dismissed = '';
+        try {
+          dismissed = sessionStorage.getItem(DISMISSED_UPDATE_KEY) || '';
+        } catch {}
+        if (force || dismissed !== res.latest_version) {
+          openUpdateModal(res);
+        }
         if (force) toast(`Update available: ${res.latest_version}`, 3200);
       } else {
         banner.classList.add('hidden');
+        closeUpdateModal(false);
         pill.textContent = 'Up to date';
         pill.className = 'badge badge-allowed';
         pill.classList.remove('hidden');
@@ -951,7 +980,7 @@
       if (force && btn) {
         btn.disabled = false;
         btn.classList.remove('spinning');
-        lbl.textContent = 'Check for Updates';
+        lbl.textContent = 'Check Updates';
       }
     }
   }
@@ -1808,41 +1837,44 @@
   $('btn-check-update').addEventListener('click', () => checkForUpdates(true));
 
   async function applyUpdate() {
-    const btn = $('btn-apply-update');
-    const lbl = $('apply-update-label');
-    const bar = $('update-progress-bar');
-    const wrap = $('update-progress');
-    const st = $('update-status-text');
+    const btns = [$('btn-apply-update'), $('btn-modal-apply-update')];
+    const lbls = [$('apply-update-label'), $('modal-apply-update-label')];
+    const bars = [$('update-progress-bar'), $('modal-update-progress-bar')];
+    const wraps = [$('update-progress'), $('modal-update-progress')];
+    const sts = [$('update-status-text'), $('modal-update-status-text')];
     if (!updateInfo || !updateInfo.update_available) { toast('No update available'); return; }
-    btn.disabled = true;
-    btn.classList.add('spinning');
-    lbl.textContent = 'Updating…';
-    wrap.classList.remove('hidden');
-    st.classList.remove('hidden');
-    bar.style.width = '0%';
-    st.textContent = 'Starting download...';
+    const setBusy = (busy) => {
+      btns.forEach((b) => { if (b) { b.disabled = busy; b.classList.toggle('spinning', busy); } });
+      lbls.forEach((l) => { if (l) l.textContent = busy ? 'Updating…' : 'Update Now'; });
+    };
+    const showProgress = (visible) => {
+      wraps.forEach((w) => { if (w) w.classList.toggle('hidden', !visible); });
+      sts.forEach((s) => { if (s) s.classList.toggle('hidden', !visible); });
+    };
+    const setProgress = (pct, msg) => {
+      if (pct !== null) bars.forEach((b) => { if (b) b.style.width = `${pct}%`; });
+      if (msg !== null) sts.forEach((s) => { if (s) s.textContent = msg; });
+    };
+    setBusy(true);
+    showProgress(true);
+    setProgress(0, 'Starting download...');
     try {
       const res = await api('/api/update/apply', { method: 'POST', timeout: 10000 });
       if (!res.ok) throw new Error(res.error || 'failed to start update');
     } catch (err) {
       toast(`Update failed: ${err.message}`, 3500);
-      btn.disabled = false;
-      btn.classList.remove('spinning');
-      lbl.textContent = 'Update Now';
-      wrap.classList.add('hidden');
-      st.classList.add('hidden');
+      setBusy(false);
+      showProgress(false);
       return;
     }
     const deadline = Date.now() + 180000;
     let restartSeen = false;
     const finish = async (ok, msg) => {
       toast(msg, 4000);
-      wrap.classList.add('hidden');
-      st.classList.add('hidden');
-      btn.disabled = false;
-      btn.classList.remove('spinning');
-      lbl.textContent = 'Update Now';
+      showProgress(false);
+      setBusy(false);
       if (ok) {
+        closeUpdateModal(false);
         await checkForUpdates(true).catch(() => {});
         refreshDashboard().catch(() => {});
       }
@@ -1860,35 +1892,36 @@
       } catch {
         if (!restartSeen) {
           restartSeen = true;
-          bar.style.width = '100%';
-          st.textContent = 'Installed. Module restarting, waiting for it to come back...';
+          setProgress(100, 'Installed. Module restarting, waiting for it to come back...');
         }
         continue;
       }
       if (job.state === 'failed') { await finish(false, `Update failed: ${job.message || 'unknown error'}`); return; }
-      if (job.state === 'installing') { st.textContent = 'Installing module...'; bar.style.width = '100%'; continue; }
+      if (job.state === 'installing') { setProgress(100, 'Installing module...'); continue; }
       if (job.state === 'downloading') {
         const pct = job.total ? Math.round((job.downloaded / job.total) * 100) : 0;
-        st.textContent = `Downloading... ${pct}%`;
-        bar.style.width = pct + '%';
+        setProgress(pct, `Downloading... ${pct}%`);
         continue;
       }
       if (job.state === 'done') {
         if (!restartSeen) {
           restartSeen = true;
-          st.textContent = 'Installed. Restarting module...';
-          bar.style.width = '100%';
+          setProgress(100, 'Installed. Restarting module...');
         }
         continue;
       }
     }
-    st.textContent = 'Still working... reload the WebUI in a minute to verify.';
-    btn.disabled = false;
-    btn.classList.remove('spinning');
-    lbl.textContent = 'Update Now';
+    setProgress(null, 'Still working... reload the WebUI in a minute to verify.');
+    setBusy(false);
   }
 
   $('btn-apply-update').addEventListener('click', applyUpdate);
+  $('btn-modal-apply-update').addEventListener('click', applyUpdate);
+  $('btn-update-modal-close').addEventListener('click', () => closeUpdateModal(true));
+  $('btn-update-modal-later').addEventListener('click', () => closeUpdateModal(true));
+  $('update-modal').addEventListener('click', (e) => {
+    if (e.target === $('update-modal')) closeUpdateModal(true);
+  });
 
   // Performance & Network Tuning + Reset Defaults
   $('tuning-wg-mtu').addEventListener('input', (e) => updateMtuDisplay(e.target.value));
