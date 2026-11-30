@@ -1,3 +1,8 @@
+## [1.0.33] - 2026-11-30
+
+### Fixed
+- **In-app updater on rooted devices**: `Update Now` failed with "no module manager found" because the daemon's PATH does not include the manager binaries. The installer now also probes the well-known locations (`/data/adb/magisk/magisk`, `/data/adb/ksu/bin/ksud`, `/data/adb/ap/bin/apd`), elevates through `su` when the daemon runs without root, and points to the Download ZIP fallback in the final error.
+
 ## [1.0.32] - 2026-11-30
 
 ### Improved
