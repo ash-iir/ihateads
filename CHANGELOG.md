@@ -1,3 +1,13 @@
+## [1.0.36] - 2026-11-30
+
+### Improved
+- **Decluttered WebUI with Collapsed-by-Default Accordions**:
+  - **Settings tab**: All 4 top-level sections (`DNS Server`, `Root VPN / Proxy`, `Protection & Updates`, `Advanced Settings`) start collapsed as compact summary rows with live status pills and auto-accordion behavior (opening one closes siblings).
+  - **Filters tab**: All filter category groups and custom rule sections start collapsed with `active/total` and rule-count pills; tapping a top-bar category pill expands that category directly.
+- **Visual Polish & Dashboard Number Accuracy**:
+  - Fixed `animateNum()` integer interpolation flicker (`fmtInt`), added finite/bounds clamping (`[0, 100]`) for block rate and cache hit percentage, and verified Dashboard counters against `/api/status` & `/api/stats`.
+  - Made **Top Blocked Domains** collapsible and refined card/pill radii, typography hierarchy, and chevron/tap transitions (`?v=1036`).
+
 ## [1.0.35] - 2026-11-30
 
 ### Fixed

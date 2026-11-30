@@ -159,6 +159,7 @@
   const esc = (s) =>
     String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (n) => Number(n || 0).toLocaleString();
+  const fmtInt = (n) => Math.round(Number(n || 0)).toLocaleString();
 
   // Smoothly counts a numeric display from its previous value to the new one.
   function animateNum(el, target, format) {
@@ -206,11 +207,11 @@
   }
 
   const FILTER_CATS = [
-    { id: 'dns', label: 'DNS & Ad Blocking', pill: 'DNS', defaultOpen: true, icon: '<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.58L17 10l-6 6z"/>' },
-    { id: 'cosmetic', label: 'Cosmetic & Mobile', pill: 'Cosmetic', defaultOpen: true, icon: '<path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8z"/>' },
-    { id: 'annoyances', label: 'Annoyances & Popups', pill: 'Annoyances', defaultOpen: true, icon: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>' },
+    { id: 'dns', label: 'DNS & Ad Blocking', pill: 'DNS', defaultOpen: false, icon: '<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.58L17 10l-6 6z"/>' },
+    { id: 'cosmetic', label: 'Cosmetic & Mobile', pill: 'Cosmetic', defaultOpen: false, icon: '<path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8z"/>' },
+    { id: 'annoyances', label: 'Annoyances & Popups', pill: 'Annoyances', defaultOpen: false, icon: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>' },
     { id: 'privacy', label: 'Privacy & Security', pill: 'Privacy', defaultOpen: false, icon: '<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/>' },
-    { id: 'custom', label: 'Custom Lists', pill: 'Custom', defaultOpen: true, icon: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z"/>' },
+    { id: 'custom', label: 'Custom Lists', pill: 'Custom', defaultOpen: false, icon: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z"/>' },
   ];
 
   function resolveListCategory(list) {
@@ -383,15 +384,20 @@
     $('proxy-toggle').checked = enabled;
 
     const pill = $('proxy-status-pill');
+    const accVpn = $('acc-vpn-pill');
+    const protoLabel = (p.protocol || 'wireguard').toUpperCase();
     if (enabled && active) {
       pill.textContent = p.egress_ip ? `Connected · ${p.egress_ip}` : 'Connected';
       pill.className = 'pill pill-on';
+      if (accVpn) { accVpn.textContent = `${protoLabel} · Connected`; accVpn.className = 'badge badge-allowed'; }
     } else if (enabled) {
       pill.textContent = 'Enabled';
       pill.className = 'pill pill-on';
+      if (accVpn) { accVpn.textContent = `${protoLabel} · On`; accVpn.className = 'badge badge-glow'; }
     } else {
       pill.textContent = 'Off';
       pill.className = 'pill pill-off';
+      if (accVpn) { accVpn.textContent = 'VPN Off'; accVpn.className = 'badge'; }
     }
 
     if (p.wg_supported !== undefined) {
@@ -510,13 +516,17 @@
     if (s.tuning_status) {
       const cc = String(s.tuning_status.congestion_control || '').toLowerCase();
       const badge = $('tuning-cc-badge');
+      const ccLabel = cc === 'bbr' ? 'BBR' : cc ? cc.charAt(0).toUpperCase() + cc.slice(1) : 'TCP';
       if (cc === 'bbr') {
         badge.textContent = 'BBR Active';
         badge.className = 'badge badge-allowed';
       } else if (cc) {
-        badge.textContent = cc.charAt(0).toUpperCase() + cc.slice(1);
+        badge.textContent = ccLabel;
         badge.className = 'badge badge-glow';
       }
+      const advPill = $('acc-adv-pill');
+      const mtu = $('tuning-wg-mtu')?.value || '1420';
+      if (advPill) advPill.textContent = `${ccLabel} · MTU ${mtu}`;
     }
     if (s.proxy) updateProxyStatusUI(s.proxy);
     if (s.excluded_count !== undefined && state.excludedUids.size === 0) {
@@ -534,19 +544,24 @@
   function updateStatsUI(st) {
     const blocked = (st.dns_blocked || 0) + (st.https_blocked || 0);
     const total = (st.dns_total || 0) + (st.https_total || 0);
-    const rate = Math.max(0, Math.min(100, Number(st.block_rate_pct || 0)));
-    const cachePctNum = st.dns_total > 0 ? (st.dns_cached / st.dns_total) * 100 : 0;
+    const rawRate = Number.isFinite(Number(st.block_rate_pct))
+      ? Number(st.block_rate_pct)
+      : total > 0
+        ? (blocked / total) * 100
+        : 0;
+    const rate = total > 0 ? Math.max(0, Math.min(100, rawRate)) : 0;
+    const cachePctNum = st.dns_total > 0 ? Math.max(0, Math.min(100, (st.dns_cached / st.dns_total) * 100)) : 0;
 
     // Hero circular ring
     $('ring-progress').style.strokeDashoffset = (RING_CIRC * (1 - rate / 100)).toFixed(2);
     animateNum($('hero-rate'), rate, (v) => `${v.toFixed(1)}%`);
-    animateNum($('hero-blocked-num'), blocked, fmt);
-    animateNum($('hero-total-num'), total, (v) => `${fmt(v)} queries`);
+    animateNum($('hero-blocked-num'), blocked, fmtInt);
+    animateNum($('hero-total-num'), total, (v) => `${fmtInt(v)} queries`);
 
     // 2x2 stat cards
-    animateNum($('stat-blocked'), blocked, fmt);
+    animateNum($('stat-blocked'), blocked, fmtInt);
     $('stat-blocked-pct').textContent = `${rate.toFixed(1)}% of queries`;
-    animateNum($('stat-total'), total, fmt);
+    animateNum($('stat-total'), total, fmtInt);
     $('stat-breakdown').textContent = `${fmt(st.dns_total)} DNS · ${fmt(st.https_total)} HTTPS`;
     animateNum($('stat-cache'), cachePctNum, (v) => `${v.toFixed(1)}%`);
     $('stat-cache-sub').textContent = `${fmt(st.dns_cached)} cached`;
@@ -638,6 +653,8 @@
       if (!items.length) return;
       if (state.filterCat !== 'all' && state.filterCat !== c.id) return;
       const onCount = items.filter((x) => x.list.enabled).length;
+      const catRules = items.reduce((sum, x) => sum + (x.list.enabled ? Number(x.list.rule_count || 0) : 0), 0);
+      const rulesBadge = catRules >= 1000 ? `${(catRules / 1000).toFixed(catRules >= 100000 ? 0 : 1)}k` : fmt(catRules);
       const isOpen = state.filterCat !== 'all' ? true : c.defaultOpen;
       const rowsHtml = items
         .map(({ list: l, idx }) => {
@@ -670,6 +687,7 @@
             <h2>${c.label}</h2>
           </div>
           <div class="acc-right">
+            ${catRules > 0 ? `<span class="badge">${rulesBadge}</span>` : ''}
             <span class="badge${onCount ? ' badge-glow' : ''}">${onCount}/${items.length}</span>
             <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
           </div>
@@ -687,6 +705,12 @@
     const clamped = Math.min(1500, Math.max(1280, Math.round((Number(val) || 1420) / 10) * 10));
     $('tuning-wg-mtu').value = clamped;
     $('tuning-mtu-val').textContent = String(clamped);
+    const advPill = $('acc-adv-pill');
+    if (advPill) {
+      const cc = state.status?.tuning_status?.congestion_control;
+      const ccLabel = cc === 'bbr' ? 'BBR' : cc ? cc.charAt(0).toUpperCase() + cc.slice(1) : 'TCP';
+      advPill.textContent = `${ccLabel} · MTU ${clamped}`;
+    }
   }
 
   function applyConfigUI(cfg) {
@@ -1946,6 +1970,17 @@
   $('btn-update-modal-later').addEventListener('click', () => closeUpdateModal(true));
   $('update-modal').addEventListener('click', (e) => {
     if (e.target === $('update-modal')) closeUpdateModal(true);
+  });
+
+  // Auto-accordion for top-level Settings cards
+  const settingsAccs = document.querySelectorAll('[data-settings-acc]');
+  settingsAccs.forEach((acc) => {
+    acc.addEventListener('toggle', () => {
+      if (!acc.open) return;
+      settingsAccs.forEach((other) => {
+        if (other !== acc && other.open) other.open = false;
+      });
+    });
   });
 
   // Performance & Network Tuning + Reset Defaults

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1032">
+  <link rel="stylesheet" href="style.css?v=1036">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -132,18 +132,23 @@
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-head">
+      <details class="card acc-card" open>
+        <summary class="acc-head">
           <div class="card-title">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9.2h3V19H5V9.2zM10.6 5h2.8v14h-2.8V5zm5.6 8H19v6h-2.8v-6z"/></svg>
             <h2>Top Blocked Domains</h2>
           </div>
-          <span id="top-blocked-badge" class="badge">Live</span>
+          <div class="acc-right">
+            <span id="top-blocked-badge" class="badge">Live</span>
+            <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
+          </div>
+        </summary>
+        <div class="acc-body">
+          <div id="top-blocked-list" class="bar-list">
+            <p class="empty">No blocked domains yet.</p>
+          </div>
         </div>
-        <div id="top-blocked-list" class="bar-list">
-          <p class="empty">No blocked domains yet.</p>
-        </div>
-      </div>
+      </details>
     </section>
 
     <!-- FILTERS -->
@@ -329,210 +334,228 @@
 
     <!-- SETTINGS -->
     <section id="tab-settings" class="tab">
-      <!-- 1. Simple DNS Card -->
-      <div class="card">
-        <div class="card-head">
+      <!-- 1. DNS Server Accordion -->
+      <details class="card acc-card" data-settings-acc>
+        <summary class="acc-head">
           <div class="card-title">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
             <h2>DNS Server</h2>
           </div>
-          <span id="acc-dns-pill" class="badge badge-glow">DoH</span>
-        </div>
-        <p class="setting-desc">Tap any provider to switch encrypted DNS immediately.</p>
-        <div id="dns-provider-grid" class="provider-grid" role="radiogroup" aria-label="DNS Provider"></div>
+          <div class="acc-right">
+            <span id="acc-dns-pill" class="badge badge-glow">DoH</span>
+            <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
+          </div>
+        </summary>
+        <div class="acc-body">
+          <p class="setting-desc">Tap any provider to switch encrypted DNS immediately.</p>
+          <div id="dns-provider-grid" class="provider-grid" role="radiogroup" aria-label="DNS Provider"></div>
 
-        <div class="dual-actions">
-          <button type="button" id="btn-run-bench" class="btn btn-primary btn-sm">
-            <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-            <span id="bench-btn-label">DNS Benchmark</span>
-          </button>
-          <button type="button" id="btn-run-leak" class="btn btn-subtle btn-sm">
-            <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
-            <span id="leak-btn-label">DNS Leak Test</span>
-          </button>
+          <div class="dual-actions">
+            <button type="button" id="btn-run-bench" class="btn btn-primary btn-sm">
+              <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+              <span id="bench-btn-label">DNS Benchmark</span>
+            </button>
+            <button type="button" id="btn-run-leak" class="btn btn-subtle btn-sm">
+              <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
+              <span id="leak-btn-label">DNS Leak Test</span>
+            </button>
+          </div>
+          <div id="bench-results" class="diag-list dns-diag-out hidden"></div>
+          <div id="leak-results" class="diag-list dns-diag-out hidden"></div>
         </div>
-        <div id="bench-results" class="diag-list dns-diag-out hidden"></div>
-        <div id="leak-results" class="diag-list dns-diag-out hidden"></div>
-      </div>
+      </details>
 
-      <!-- 2. Root VPN / Proxy + Saved Profiles Card -->
-      <div class="card">
-        <div class="row-between vpn-top-row">
-          <div class="card-title-block">
-            <div class="card-title">
-              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.65 10A5.99 5.99 0 007 6c-3.31 0-6 2.69-6 6s2.69 6 6 6a5.99 5.99 0 005.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></svg>
-              <h2>Root VPN / Proxy</h2>
-            </div>
+      <!-- 2. Root VPN / Proxy + Saved Profiles Accordion -->
+      <details class="card acc-card" data-settings-acc>
+        <summary class="acc-head">
+          <div class="card-title">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.65 10A5.99 5.99 0 007 6c-3.31 0-6 2.69-6 6s2.69 6 6 6a5.99 5.99 0 005.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></svg>
+            <h2>Root VPN / Proxy</h2>
+          </div>
+          <div class="acc-right">
+            <span id="acc-vpn-pill" class="badge">VPN Off</span>
+            <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
+          </div>
+        </summary>
+        <div class="acc-body">
+          <div class="row-between vpn-top-row">
             <div class="vpn-badges">
               <span id="proxy-status-pill" class="pill pill-off">Off</span>
               <span class="badge cat-privacy">Zero VPN Slot</span>
               <span id="wg-kernel-badge" class="badge hidden">WG Ready</span>
             </div>
+            <label class="switch" aria-label="Master VPN/Proxy Toggle">
+              <input type="checkbox" id="proxy-toggle">
+              <span class="slider"></span>
+            </label>
           </div>
-          <label class="switch" aria-label="Master VPN/Proxy Toggle">
-            <input type="checkbox" id="proxy-toggle">
-            <span class="slider"></span>
-          </label>
-        </div>
 
-        <div id="proxy-profiles-list" class="profile-list"></div>
+          <div id="proxy-profiles-list" class="profile-list"></div>
 
-        <div class="vpn-quick-bar">
-          <button type="button" id="btn-test-proxy" class="btn btn-subtle btn-sm">
-            <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-            <span id="proxy-test-label">Test Connection</span>
-          </button>
-        </div>
-        <div id="proxy-test-result" class="proxy-test-bar hidden"></div>
-
-        <details id="add-profile-acc" class="sub-acc profile-form-acc">
-          <summary class="profile-form-sum">
-            <span>+ Add / Import VPN Profile</span>
-            <span id="prof-detected-pill" class="badge">🌐 WireGuard</span>
-          </summary>
-          <div class="sub-acc-body proxy-panel">
-            <div class="segmented" role="radiogroup" aria-label="Proxy Protocol">
-              <input type="radio" name="proxy_protocol" id="pproto-wg" value="wireguard" checked>
-              <label for="pproto-wg">WireGuard</label>
-              <input type="radio" name="proxy_protocol" id="pproto-socks5" value="socks5">
-              <label for="pproto-socks5">SOCKS5</label>
-              <input type="radio" name="proxy_protocol" id="pproto-http" value="http">
-              <label for="pproto-http">HTTP</label>
-            </div>
-
-            <div class="field">
-              <label for="prof-name">Profile Name</label>
-              <input type="text" id="prof-name" placeholder="e.g. Sweden NordVPN or US Mullvad">
-            </div>
-
-            <!-- WireGuard Panel -->
-            <div id="panel-wg" class="proxy-panel">
-              <div class="row-between wg-bar">
-                <span class="muted">Paste or import a `.conf` file</span>
-                <button type="button" id="btn-import-wg" class="btn btn-xs btn-subtle">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></svg>
-                  Import .conf
-                </button>
-                <input type="file" id="wg-file-input" accept=".conf,.txt" class="hidden">
-              </div>
-              <textarea id="wg-config" rows="4" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.5.0.2/16&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = us.wg.example.com:51820&#10;AllowedIPs = 0.0.0.0/0"></textarea>
-              <div id="wg-preview" class="ip-chips hidden"></div>
-            </div>
-
-            <!-- SOCKS5 / HTTP Panel -->
-            <div id="panel-proxy-net" class="proxy-panel hidden">
-              <div class="field-grid-host">
-                <div class="field">
-                  <label for="proxy-host">Host / IP</label>
-                  <input type="text" id="proxy-host" placeholder="proxy.example.com">
-                </div>
-                <div class="field">
-                  <label for="proxy-port">Port</label>
-                  <input type="number" id="proxy-port" min="1" max="65535" placeholder="1080">
-                </div>
-              </div>
-              <div class="field-grid-2">
-                <div class="field">
-                  <label for="proxy-user">Username (Optional)</label>
-                  <input type="text" id="proxy-user" autocomplete="off" placeholder="Optional">
-                </div>
-                <div class="field">
-                  <label for="proxy-pass">Password (Optional)</label>
-                  <input type="password" id="proxy-pass" autocomplete="off" placeholder="Optional">
-                </div>
-              </div>
-              <div class="setting-subrow">
-                <span class="subrow-title">Route HTTPS Traffic</span>
-                <label class="switch switch-sm" aria-label="Route HTTPS Traffic through Proxy">
-                  <input type="checkbox" id="proxy-route-https" checked>
-                  <span class="slider"></span>
-                </label>
-              </div>
-            </div>
-
-            <div class="dual-actions">
-              <button type="button" id="btn-save-profile" class="btn btn-subtle btn-sm">Save Profile</button>
-              <button type="button" id="btn-save-proxy" class="btn btn-primary btn-sm">Save &amp; Connect</button>
-            </div>
+          <div class="vpn-quick-bar">
+            <button type="button" id="btn-test-proxy" class="btn btn-subtle btn-sm">
+              <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+              <span id="proxy-test-label">Test Connection</span>
+            </button>
           </div>
-        </details>
-      </div>
+          <div id="proxy-test-result" class="proxy-test-bar hidden"></div>
 
-      <!-- 3. Protection & Updates Card -->
-      <div class="card">
-        <div class="card-head">
+          <details id="add-profile-acc" class="sub-acc profile-form-acc">
+            <summary class="profile-form-sum">
+              <span>+ Add / Import VPN Profile</span>
+              <span id="prof-detected-pill" class="badge">🌐 WireGuard</span>
+            </summary>
+            <div class="sub-acc-body proxy-panel">
+              <div class="segmented" role="radiogroup" aria-label="Proxy Protocol">
+                <input type="radio" name="proxy_protocol" id="pproto-wg" value="wireguard" checked>
+                <label for="pproto-wg">WireGuard</label>
+                <input type="radio" name="proxy_protocol" id="pproto-socks5" value="socks5">
+                <label for="pproto-socks5">SOCKS5</label>
+                <input type="radio" name="proxy_protocol" id="pproto-http" value="http">
+                <label for="pproto-http">HTTP</label>
+              </div>
+
+              <div class="field">
+                <label for="prof-name">Profile Name</label>
+                <input type="text" id="prof-name" placeholder="e.g. Sweden NordVPN or US Mullvad">
+              </div>
+
+              <!-- WireGuard Panel -->
+              <div id="panel-wg" class="proxy-panel">
+                <div class="row-between wg-bar">
+                  <span class="muted">Paste or import a `.conf` file</span>
+                  <button type="button" id="btn-import-wg" class="btn btn-xs btn-subtle">
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></svg>
+                    Import .conf
+                  </button>
+                  <input type="file" id="wg-file-input" accept=".conf,.txt" class="hidden">
+                </div>
+                <textarea id="wg-config" rows="4" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.5.0.2/16&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = us.wg.example.com:51820&#10;AllowedIPs = 0.0.0.0/0"></textarea>
+                <div id="wg-preview" class="ip-chips hidden"></div>
+              </div>
+
+              <!-- SOCKS5 / HTTP Panel -->
+              <div id="panel-proxy-net" class="proxy-panel hidden">
+                <div class="field-grid-host">
+                  <div class="field">
+                    <label for="proxy-host">Host / IP</label>
+                    <input type="text" id="proxy-host" placeholder="proxy.example.com">
+                  </div>
+                  <div class="field">
+                    <label for="proxy-port">Port</label>
+                    <input type="number" id="proxy-port" min="1" max="65535" placeholder="1080">
+                  </div>
+                </div>
+                <div class="field-grid-2">
+                  <div class="field">
+                    <label for="proxy-user">Username (Optional)</label>
+                    <input type="text" id="proxy-user" autocomplete="off" placeholder="Optional">
+                  </div>
+                  <div class="field">
+                    <label for="proxy-pass">Password (Optional)</label>
+                    <input type="password" id="proxy-pass" autocomplete="off" placeholder="Optional">
+                  </div>
+                </div>
+                <div class="setting-subrow">
+                  <span class="subrow-title">Route HTTPS Traffic</span>
+                  <label class="switch switch-sm" aria-label="Route HTTPS Traffic through Proxy">
+                    <input type="checkbox" id="proxy-route-https" checked>
+                    <span class="slider"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="dual-actions">
+                <button type="button" id="btn-save-profile" class="btn btn-subtle btn-sm">Save Profile</button>
+                <button type="button" id="btn-save-proxy" class="btn btn-primary btn-sm">Save &amp; Connect</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <!-- 3. Protection & Updates Accordion -->
+      <details class="card acc-card" data-settings-acc>
+        <summary class="acc-head">
           <div class="card-title">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/></svg>
             <h2>Protection &amp; Updates</h2>
           </div>
-          <span id="acc-https-pill" class="badge">Off</span>
-        </div>
-
-        <div class="row-between">
-          <div class="card-title-block">
-            <span class="subrow-title">HTTPS Filtering</span>
-            <p class="muted">Cosmetic element hiding &amp; URL-path ad blocking in browsers.</p>
+          <div class="acc-right">
+            <span id="acc-https-pill" class="badge">Off</span>
+            <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
           </div>
-          <label class="switch" aria-label="Quick Toggle HTTPS Filtering">
-            <input type="checkbox" id="settings-https-toggle">
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="setting-subrow">
-          <div class="card-title-block">
-            <span class="subrow-title">Anti-Adblock Bypass</span>
-            <p class="muted">Defuses 'AdBlock / DNS Blocking detected' popups on websites.</p>
+        </summary>
+        <div class="acc-body">
+          <div class="row-between">
+            <div class="card-title-block">
+              <span class="subrow-title">HTTPS Filtering</span>
+              <p class="muted">Cosmetic element hiding &amp; URL-path ad blocking in browsers.</p>
+            </div>
+            <label class="switch" aria-label="Quick Toggle HTTPS Filtering">
+              <input type="checkbox" id="settings-https-toggle">
+              <span class="slider"></span>
+            </label>
           </div>
-          <label class="switch" aria-label="Toggle Anti-Adblock Bypass">
-            <input type="checkbox" id="settings-anti-adblock-toggle" checked>
-            <span class="slider"></span>
-          </label>
-        </div>
 
-        <div class="setting-subrow">
-          <div class="card-title-block">
-            <span class="subrow-title">WebRTC &amp; Privacy Shield</span>
-            <p class="muted">Blocks WebRTC IP leaks, X-Client-Data, Battery fingerprinting &amp; link pings.</p>
+          <div class="setting-subrow">
+            <div class="card-title-block">
+              <span class="subrow-title">Anti-Adblock Bypass</span>
+              <p class="muted">Defuses 'AdBlock / DNS Blocking detected' popups on websites.</p>
+            </div>
+            <label class="switch" aria-label="Toggle Anti-Adblock Bypass">
+              <input type="checkbox" id="settings-anti-adblock-toggle" checked>
+              <span class="slider"></span>
+            </label>
           </div>
-          <label class="switch" aria-label="Toggle WebRTC & Privacy Shield">
-            <input type="checkbox" id="settings-privacy-shield-toggle" checked>
-            <span class="slider"></span>
-          </label>
-        </div>
 
-        <div class="dual-actions mt-12">
-          <button type="button" id="btn-goto-apps" class="btn btn-subtle btn-sm">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></svg>
-            HTTPS Apps
-          </button>
-          <button type="button" id="btn-goto-excluded" class="btn btn-subtle btn-sm">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9A7.902 7.902 0 014 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1A7.902 7.902 0 0120 12c0 4.42-3.58 8-8 8z"/></svg>
-            Excluded (<span id="settings-excluded-pill">0</span>)
-          </button>
-        </div>
-
-        <div class="setting-subrow version-update-row">
-          <div class="version-meta">
-            <span class="muted">Version</span>
-            <span id="meta-version" class="mono">—</span>
-            <span id="update-status-pill" class="badge hidden">Up to date</span>
+          <div class="setting-subrow">
+            <div class="card-title-block">
+              <span class="subrow-title">WebRTC &amp; Privacy Shield</span>
+              <p class="muted">Blocks WebRTC IP leaks, X-Client-Data, Battery fingerprinting &amp; link pings.</p>
+            </div>
+            <label class="switch" aria-label="Toggle WebRTC & Privacy Shield">
+              <input type="checkbox" id="settings-privacy-shield-toggle" checked>
+              <span class="slider"></span>
+            </label>
           </div>
-          <button type="button" id="btn-check-update" class="btn btn-subtle btn-xs nowrap">
-            <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-            <span id="check-update-label">Check Updates</span>
-          </button>
+
+          <div class="dual-actions">
+            <button type="button" id="btn-goto-apps" class="btn btn-subtle btn-sm">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></svg>
+              HTTPS Apps
+            </button>
+            <button type="button" id="btn-goto-excluded" class="btn btn-subtle btn-sm">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9A7.902 7.902 0 014 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1A7.902 7.902 0 0120 12c0 4.42-3.58 8-8 8z"/></svg>
+              Excluded (<span id="settings-excluded-pill">0</span>)
+            </button>
+          </div>
+
+          <div class="setting-subrow version-update-row">
+            <div class="version-meta">
+              <span class="muted">Version</span>
+              <span id="meta-version" class="mono">—</span>
+              <span id="update-status-pill" class="badge hidden">Up to date</span>
+            </div>
+            <button type="button" id="btn-check-update" class="btn btn-subtle btn-xs nowrap">
+              <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+              <span id="check-update-label">Check Updates</span>
+            </button>
+          </div>
         </div>
-      </div>
+      </details>
 
       <!-- 4. Collapsible Advanced Settings -->
-      <details id="advanced-settings-acc" class="card acc-card">
+      <details id="advanced-settings-acc" class="card acc-card" data-settings-acc>
         <summary class="acc-head">
           <div class="card-title">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96a7.03 7.03 0 00-1.62-.94l-.36-2.54a.48.48 0 00-.48-.41h-3.84a.48.48 0 00-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.59.22L2.74 8.87a.48.48 0 00.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 00-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1115.6 12 3.61 3.61 0 0112 15.6z"/></svg>
             <h2>Advanced Settings</h2>
           </div>
-          <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
+          <div class="acc-right">
+            <span id="acc-adv-pill" class="badge">MTU 1420</span>
+            <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
+          </div>
         </summary>
         <div class="acc-body">
           <form id="settings-form" class="proxy-panel">
@@ -730,6 +753,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1032"></script>
+  <script src="app.js?v=1036"></script>
 </body>
 </html>
