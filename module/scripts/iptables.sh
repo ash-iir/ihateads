@@ -407,8 +407,10 @@ start_http_mitm() {
         ipt6 -t nat -I OUTPUT 2 -j "$HTTP_CHAIN" 2>/dev/null || ipt6 -t nat -A OUTPUT -j "$HTTP_CHAIN"
     fi
 
-    # --- IPv6 QUIC UDP/443 reject (filter table) ---
+    # --- IPv6 QUIC UDP/443 reject (+ IPv6 TCP 80/443 Happy Eyeballs fallback when no ip6table_nat) ---
     if has_ip6_filter; then
+        IP6_HAS_NAT=0
+        has_ip6_nat && IP6_HAS_NAT=1
         ipt6 -t filter -N "$HTTP_CHAIN" 2>/dev/null || true
         ipt6 -t filter -F "$HTTP_CHAIN"
         ipt6 -t filter -A "$HTTP_CHAIN" -o lo -j RETURN
@@ -422,6 +424,10 @@ start_http_mitm() {
             esac
             [ "$uid" = "0" ] && continue
             ipt6 -t filter -A "$HTTP_CHAIN" -p udp --dport 443 -m owner --uid-owner "$uid" -j REJECT
+            if [ "$IP6_HAS_NAT" -eq 0 ]; then
+                ipt6 -t filter -A "$HTTP_CHAIN" -p tcp --dport 80 -m owner --uid-owner "$uid" -j REJECT --reject-with tcp-reset
+                ipt6 -t filter -A "$HTTP_CHAIN" -p tcp --dport 443 -m owner --uid-owner "$uid" -j REJECT --reject-with tcp-reset
+            fi
         done
         while ipt6 -t filter -D OUTPUT -j "$HTTP_CHAIN" 2>/dev/null; do :; done
         ipt6 -t filter -I OUTPUT 1 -j "$HTTP_CHAIN"

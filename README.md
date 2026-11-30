@@ -21,7 +21,7 @@
 
 ## Why IHateAds?
 
-| Metric | IHateAds (`v1.0.44`) | Typical Java/Kotlin VPN AdBlocker |
+| Metric | IHateAds (`v1.0.45`) | Typical Java/Kotlin VPN AdBlocker |
 | :--- | :---: | :---: |
 | **RAM (497k+ rules)** | **~38 MB** | 180–270 MB |
 | **Idle CPU** | **0.0%** | Periodic GC + wakelocks |
