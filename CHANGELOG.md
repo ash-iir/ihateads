@@ -1,3 +1,8 @@
+## [1.0.26] - 2026-11-30
+
+### Added
+- WebUI API authentication: a random token is generated on first start and every API request now requires it, so other apps on the device can no longer call the module API; the token is injected into the WebUI page automatically, no user action needed
+
 # IHateAds v1.0.25
 
 ## Added

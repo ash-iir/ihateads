@@ -394,6 +394,7 @@
         signal: ctrl.signal,
         headers: {},
       };
+      init.headers['X-WebUI-Token'] = window.__WEBUI_TOKEN || '';
       if (opts.body !== undefined) {
         init.headers['Content-Type'] = 'application/json';
         init.body = JSON.stringify(opts.body);
@@ -733,7 +734,7 @@
     const checked = isExcl ? state.excludedUids.has(a.uid) : state.selectedUids.has(a.uid);
     const rowCls = checked ? (isExcl ? ' excluded-checked' : ' checked') : '';
     const dataAttr = isExcl ? `data-excl-uid="${a.uid}"` : `data-uid="${a.uid}"`;
-    const iconUrl = `${API_BASE}/api/app-icon?pkg=${encodeURIComponent(a.package)}`;
+    const iconUrl = `${API_BASE}/api/app-icon?pkg=${encodeURIComponent(a.package)}&t=${encodeURIComponent(window.__WEBUI_TOKEN || '')}`;
     return `<label class="app-row${rowCls}">
       <input type="checkbox" ${dataAttr} ${checked ? 'checked' : ''}>
       <span class="app-ico-wrap">
