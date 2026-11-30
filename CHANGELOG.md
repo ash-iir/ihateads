@@ -1,3 +1,11 @@
+## [1.0.31] - 2026-11-30
+
+### Added
+- **Automatic "Update Available" Popup Modal**: Opening the WebUI when a newer GitHub release is available now displays a clean glassmorphic modal with version comparison (`v1.0.30 → v1.0.31`), scrollable release notes, one-tap **Update Now** / **Download ZIP**, and **Later** (per-session dismiss).
+
+### Fixed
+- **Update Available Mobile Layout**: Fixed narrow mobile flex wrapping on `#update-banner`, `#update-status`, and the Settings "Check for Updates" row so badges and buttons stay crisp and never squish into a tall vertical column.
+
 ## [1.0.30] - 2026-11-30
 
 ### Fixed
