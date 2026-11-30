@@ -256,9 +256,9 @@ start_dns_v6() {
 
         ipt6 -t mangle -N "$DNS6T_CHAIN" 2>/dev/null || true
         ipt6 -t mangle -F "$DNS6T_CHAIN"
-        ipt6 -t mangle -A "$DNS6T_CHAIN" -p udp -m mark --mark "$TPROXY_MARK" \
+        ipt6 -t mangle -A "$DNS6T_CHAIN" -p udp --dport 53 -m mark --mark "$TPROXY_MARK" \
             -j TPROXY --on-port "$DNS6_PORT" --tproxy-mark "$TPROXY_MARK"
-        ipt6 -t mangle -A "$DNS6T_CHAIN" -p tcp -m mark --mark "$TPROXY_MARK" \
+        ipt6 -t mangle -A "$DNS6T_CHAIN" -p tcp --dport 53 -m mark --mark "$TPROXY_MARK" \
             -j TPROXY --on-port "$DNS6_PORT" --tproxy-mark "$TPROXY_MARK"
 
         while ipt6 -t mangle -D PREROUTING -j "$DNS6T_CHAIN" 2>/dev/null; do :; done

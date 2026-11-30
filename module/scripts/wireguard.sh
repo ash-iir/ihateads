@@ -13,6 +13,7 @@
 DATA_DIR="/data/adb/ihateads"
 CONFIG_FILE="${DATA_DIR}/config.json"
 WG_CONF="${DATA_DIR}/wg0.conf"
+WG_EP_FILE="${DATA_DIR}/.wg_endpoint_ip"
 WG_IF="wg_ihateads"
 WG_CHAIN="IHATEADS_WG"
 WG_NAT_CHAIN="IHATEADS_WG_NAT"
@@ -189,6 +190,7 @@ stop_wg() {
         ip link set dev "$WG_IF" down 2>/dev/null || true
         ip link del dev "$WG_IF" 2>/dev/null || true
     fi
+    rm -f "$WG_EP_FILE"
 
     echo "[ihateads-wg] WireGuard stopped and cleaned up."
 }
@@ -427,9 +429,12 @@ up_wg() {
 
     EP_HOST="${1:-}"
     [ -z "$EP_HOST" ] && EP_HOST="$(extract_endpoint_host "$ENDPOINT")"
+    [ -n "$EP_HOST" ] && printf '%s\n' "$EP_HOST" > "$WG_EP_FILE" 2>/dev/null || true
 
     apply_policy_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
     apply_firewall_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
+    ip route flush cache 2>/dev/null || true
+    ip -6 route flush cache 2>/dev/null || true
 
     echo "[ihateads-wg] WireGuard ${WG_IF} active (table=${WG_TABLE}, net=$(get_active_net_table), mtu=${MTU}, v4=${HAS_V4}, v6=${HAS_V6}, ep=${EP_HOST})."
 }
@@ -442,11 +447,22 @@ reload_exclude() {
     HAS_V6=0
     ip -4 addr show dev "$WG_IF" 2>/dev/null | grep -q 'inet ' && HAS_V4=1
     ip -6 addr show dev "$WG_IF" 2>/dev/null | grep -q 'inet6 ' && HAS_V6=1
+    if [ "$HAS_V4" -eq 1 ]; then
+        ip route replace default dev "$WG_IF" table "$WG_TABLE" 2>/dev/null || true
+    fi
+    if [ "$HAS_V6" -eq 1 ]; then
+        ip -6 route replace default dev "$WG_IF" table "$WG_TABLE" 2>/dev/null || true
+    fi
     ENDPOINT="$(wg_conf_get Endpoint)"
-    EP_HOST="${1:-$(extract_endpoint_host "$ENDPOINT")}"
+    EP_HOST="${1:-}"
+    [ -z "$EP_HOST" ] && [ -f "$WG_EP_FILE" ] && EP_HOST="$(cat "$WG_EP_FILE" 2>/dev/null | tr -d '\r\n ')"
+    [ -z "$EP_HOST" ] && EP_HOST="$(extract_endpoint_host "$ENDPOINT")"
     apply_policy_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
     apply_firewall_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
-    echo "[ihateads-wg] Reloaded WireGuard policy & firewall rules."
+    ip route flush cache 2>/dev/null || true
+    ip -6 route flush cache 2>/dev/null || true
+    command -v conntrack >/dev/null 2>&1 && conntrack -F 2>/dev/null || true
+    echo "[ihateads-wg] Reloaded WireGuard policy & firewall rules (net=$(get_active_net_table), ep=${EP_HOST})."
 }
 
 show_status() {

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -776,6 +776,62 @@ impl TlsPool {
             }
         }
     }
+
+    /// Drop all idle pooled connections for a single upstream key (e.g. after a socket error).
+    fn clear_key(&self, key: &str) {
+        if let Ok(mut guard) = self.idle.lock() {
+            guard.remove(key);
+        }
+    }
+
+    /// Drop all idle pooled connections across all upstreams (e.g. on network interface/IP change).
+    fn clear(&self) -> usize {
+        if let Ok(mut guard) = self.idle.lock() {
+            let dropped: usize = guard.values().map(|v| v.len()).sum();
+            guard.clear();
+            dropped
+        } else {
+            0
+        }
+    }
+}
+
+static GLOBAL_TLS_POOL: OnceLock<Arc<TlsPool>> = OnceLock::new();
+static GLOBAL_BOOTSTRAP_CACHE: OnceLock<Arc<Mutex<HashMap<String, BootstrapEntry>>>> =
+    OnceLock::new();
+
+fn global_tls_pool() -> Arc<TlsPool> {
+    GLOBAL_TLS_POOL
+        .get_or_init(|| Arc::new(TlsPool::new()))
+        .clone()
+}
+
+fn global_bootstrap_cache() -> Arc<Mutex<HashMap<String, BootstrapEntry>>> {
+    GLOBAL_BOOTSTRAP_CACHE
+        .get_or_init(|| Arc::new(Mutex::new(HashMap::new())))
+        .clone()
+}
+
+/// Clear all cached keep-alive DoH/DoT TLS connections and dynamic bootstrap entries.
+/// Call this on network interface/IP changes (VoLTE calls, 5G<->4G, Wi-Fi<->5G) so stale
+/// TCP/TLS sockets never hang after `ERR_NETWORK_CHANGED`.
+pub fn clear_tls_pool() {
+    let dropped = if let Some(pool) = GLOBAL_TLS_POOL.get() {
+        pool.clear()
+    } else {
+        0
+    };
+    if let Some(bcache) = GLOBAL_BOOTSTRAP_CACHE.get() {
+        if let Ok(mut guard) = bcache.lock() {
+            guard.clear();
+        }
+    }
+    if dropped > 0 {
+        eprintln!(
+            "[dns] cleared {} pooled DoH/DoT TLS connection(s) after network change",
+            dropped
+        );
+    }
 }
 
 /// Well-known DoH/DoT bootstrap IPs so initial connection never blocks on DNS resolution.
@@ -814,8 +870,8 @@ pub struct DnsContext {
     stats: Arc<Stats>,
     cache: Mutex<DnsCache>,
     tls_connector: TlsConnector,
-    tls_pool: TlsPool,
-    bootstrap_cache: Mutex<HashMap<String, BootstrapEntry>>,
+    tls_pool: Arc<TlsPool>,
+    bootstrap_cache: Arc<Mutex<HashMap<String, BootstrapEntry>>>,
 }
 
 impl DnsContext {
@@ -838,8 +894,8 @@ impl DnsContext {
             stats,
             cache: Mutex::new(DnsCache::new(initial_cache_size)),
             tls_connector: TlsConnector::from(Arc::new(tls_cfg)),
-            tls_pool: TlsPool::new(),
-            bootstrap_cache: Mutex::new(HashMap::new()),
+            tls_pool: global_tls_pool(),
+            bootstrap_cache: global_bootstrap_cache(),
         })
     }
 
@@ -1030,7 +1086,8 @@ impl DnsContext {
         }
     }
 
-    /// Plain DNS over UDP with automatic TCP fallback on TC (truncated) bit.
+    /// Plain DNS over UDP with 1 retry on transient network-change errors (ENETUNREACH/ECONNABORTED)
+    /// and automatic TCP fallback on TC (truncated) bit.
     async fn forward_plain(
         &self,
         query: &[u8],
@@ -1043,26 +1100,39 @@ impl DnsContext {
             SocketAddr::V6(_) => SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0),
         };
 
-        let udp_res = tokio::time::timeout(timeout, async {
-            let sock = UdpSocket::bind(bind_addr)
-                .await
-                .map_err(|e| format!("udp bind: {}", e))?;
-            sock.connect(addr)
-                .await
-                .map_err(|e| format!("udp connect {}: {}", addr, e))?;
-            sock.send(query)
-                .await
-                .map_err(|e| format!("udp send: {}", e))?;
-            let mut buf = vec![0u8; MAX_UDP_PACKET];
-            let n = sock
-                .recv(&mut buf)
-                .await
-                .map_err(|e| format!("udp recv: {}", e))?;
-            buf.truncate(n);
-            Ok::<Vec<u8>, String>(buf)
-        })
-        .await
-        .map_err(|_| format!("plain UDP timeout ({})", addr))??;
+        let mut last_err = String::new();
+        let mut udp_res: Option<Vec<u8>> = None;
+        for attempt in 0..2 {
+            let attempt_res = tokio::time::timeout(timeout, async {
+                let sock = UdpSocket::bind(bind_addr).await?;
+                sock.connect(addr).await?;
+                sock.send(query).await?;
+                let mut buf = vec![0u8; MAX_UDP_PACKET];
+                let n = sock.recv(&mut buf).await?;
+                buf.truncate(n);
+                Ok::<Vec<u8>, std::io::Error>(buf)
+            })
+            .await;
+
+            match attempt_res {
+                Ok(Ok(buf)) => {
+                    udp_res = Some(buf);
+                    break;
+                }
+                Ok(Err(io_err)) => {
+                    let retryable = is_transient_net_io_err(&io_err);
+                    last_err = format!("plain UDP ({}): {}", addr, io_err);
+                    if attempt == 0 && retryable {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue;
+                    }
+                    return Err(last_err);
+                }
+                Err(_) => return Err(format!("plain UDP timeout ({})", addr)),
+            }
+        }
+
+        let udp_res = udp_res.ok_or(last_err)?;
 
         if udp_res.len() >= DNS_HEADER_LEN {
             let flags = u16::from_be_bytes([udp_res[2], udp_res[3]]);
@@ -1123,7 +1193,9 @@ impl DnsContext {
                 self.tls_pool.checkin(pool_key, tls);
                 return Ok(resp);
             }
-            // Stale pooled connection: drop it and reconnect fresh below.
+            // Stale pooled connection (BrokenPipe/Reset/Timeout/ENETUNREACH):
+            // drop this socket and clear remaining stale idle sockets for this host.
+            self.tls_pool.clear_key(&pool_key);
         }
 
         tokio::time::timeout(UPSTREAM_TIMEOUT, async {
@@ -1185,7 +1257,9 @@ impl DnsContext {
                 }
                 return Ok(dns_bytes);
             }
-            // Stale pooled connection closed by server: fall through to fresh connect.
+            // Stale pooled connection (BrokenPipe/Reset/Timeout/ENETUNREACH):
+            // drop this socket and clear remaining stale idle sockets for this host.
+            self.tls_pool.clear_key(&pool_key);
         }
 
         // 2. Fresh connection path (then store in pool for subsequent queries)
@@ -1263,6 +1337,30 @@ impl DnsContext {
         }
         Ok(ip)
     }
+}
+
+fn is_transient_net_io_err(err: &std::io::Error) -> bool {
+    use std::io::ErrorKind;
+    if matches!(
+        err.kind(),
+        ErrorKind::ConnectionAborted
+            | ErrorKind::ConnectionReset
+            | ErrorKind::BrokenPipe
+            | ErrorKind::NetworkUnreachable
+            | ErrorKind::HostUnreachable
+            | ErrorKind::NetworkDown
+            | ErrorKind::AddrNotAvailable
+    ) {
+        return true;
+    }
+    matches!(
+        err.raw_os_error(),
+        Some(libc::ENETUNREACH)
+            | Some(libc::ECONNABORTED)
+            | Some(libc::ENETDOWN)
+            | Some(libc::EHOSTUNREACH)
+            | Some(libc::EADDRNOTAVAIL)
+    )
 }
 
 /// Returns `Some(proxy)` when DNS TCP traffic (DoH/DoT) should be chained through SOCKS5/HTTP.
@@ -1840,6 +1938,8 @@ const IPV6_RECVORIGDSTADDR: libc::c_int = 74;
 const IPV6_ORIGDSTADDR: libc::c_int = 74;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 const IPV6_TRANSPARENT: libc::c_int = 75;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const TPROXY_V6_MARK: libc::c_int = 0x1ad;
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[repr(C, align(8))]
@@ -2084,6 +2184,10 @@ fn send_tproxy_v6_reply(
     let _ = set_sockopt_int(fd, libc::SOL_SOCKET, libc::SO_REUSEPORT, 1);
     let _ = set_sockopt_int(fd, libc::IPPROTO_IPV6, libc::IPV6_V6ONLY, 1);
     set_sockopt_int(fd, libc::IPPROTO_IPV6, IPV6_TRANSPARENT, 1)?;
+    // Mark reply socket with 0x1ad so Android policy routing (`fwmark 0x1ad lookup 197 -> local ::/0 dev lo`)
+    // always delivers the spoofed reply locally to netd even during VoLTE/5G rmnet_data* transitions
+    // (eliminating `ENETUNREACH (os error 101)`).
+    let _ = set_sockopt_int(fd, libc::SOL_SOCKET, libc::SO_MARK, TPROXY_V6_MARK);
 
     let bind_sa = socket_addr_v6_to_libc(orig_dst);
     let bind_ret = unsafe {
@@ -2507,5 +2611,18 @@ mod tests {
         p.protocol = "http".to_string();
         p.route_dns = false;
         assert!(active_tcp_proxy(&p).is_none());
+    }
+
+    #[test]
+    fn test_clear_tls_pool_and_transient_net_err() {
+        // Calling clear_tls_pool() is safe even when pool is empty
+        clear_tls_pool();
+
+        let enetunreach = std::io::Error::from_raw_os_error(libc::ENETUNREACH);
+        let econnaborted = std::io::Error::from_raw_os_error(libc::ECONNABORTED);
+        let einval = std::io::Error::from_raw_os_error(libc::EINVAL);
+        assert!(is_transient_net_io_err(&enetunreach));
+        assert!(is_transient_net_io_err(&econnaborted));
+        assert!(!is_transient_net_io_err(&einval));
     }
 }

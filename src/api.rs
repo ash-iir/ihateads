@@ -23,6 +23,7 @@ static APK_PATH_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new(
 static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<(Vec<u8>, &'static str)>>>> =
     OnceLock::new();
 static UPDATE_CACHE: OnceLock<Mutex<Option<(Instant, UpdateInfo)>>> = OnceLock::new();
+#[allow(dead_code)]
 static UPDATE_JOB: OnceLock<Mutex<serde_json::Value>> = OnceLock::new();
 
 #[derive(Debug, Serialize)]

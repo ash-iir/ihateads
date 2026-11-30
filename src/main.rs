@@ -280,38 +280,72 @@ async fn async_main() {
         });
     }
 
-    // Background Wi-Fi <-> 5G network-change watcher for active WireGuard tunnel (Bug #4)
+    // Background VoLTE / 5G / Wi-Fi network-change & firewall survival watcher (3s poll).
+    // Runs continuously whether WireGuard is ON or OFF so stale DoH/DoT sockets are dropped
+    // immediately on ERR_NETWORK_CHANGED, WireGuard routes refresh, and flushed iptables
+    // chains are auto-restored.
     {
         let net_cfg = shared_config.clone();
         tokio::spawn(async move {
-            let mut last_table: Option<String> = None;
+            let mut last_fp: Option<String> = None;
+            let mut ticks: u32 = 0;
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(8)).await;
-                let wg_active_cfg = {
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                ticks = ticks.wrapping_add(1);
+
+                let (enabled, wg_active_cfg) = {
                     let c = net_cfg.read().await;
-                    c.proxy.enabled && c.proxy.protocol.eq_ignore_ascii_case("wireguard")
+                    (
+                        c.enabled,
+                        c.proxy.enabled && c.proxy.protocol.eq_ignore_ascii_case("wireguard"),
+                    )
                 };
-                if !wg_active_cfg || !proxy::is_wg_active() {
-                    last_table = None;
-                    continue;
-                }
-                if let Some(curr_table) = detect_active_net_table().await {
-                    if let Some(ref prev) = last_table {
-                        if prev != &curr_table {
+
+                let mut net_changed = false;
+                if let Some(curr_fp) = detect_active_net_fingerprint().await {
+                    if let Some(ref prev) = last_fp {
+                        if prev != &curr_fp {
+                            net_changed = true;
                             eprintln!(
-                                "[proxy] network table changed ({} -> {}); refreshing WireGuard routes",
-                                prev, curr_table
+                                "[net] network changed ({} -> {}); clearing stale DNS TLS pool",
+                                prev, curr_fp
+                            );
+                            dns::clear_tls_pool();
+                            if wg_active_cfg && proxy::is_wg_active() {
+                                eprintln!("[net] refreshing WireGuard routes after network change");
+                                let _ = tokio::process::Command::new("sh")
+                                    .args([
+                                        "/data/adb/modules/ihateads/scripts/wireguard.sh",
+                                        "reload-exclude",
+                                    ])
+                                    .output()
+                                    .await;
+                            }
+                        }
+                    }
+                    last_fp = Some(curr_fp);
+                }
+
+                // Firewall survival check on network change or every 15s (5 ticks)
+                if enabled && unsafe { libc::geteuid() } == 0 && (net_changed || ticks % 5 == 0) {
+                    let script = std::path::Path::new("/data/adb/modules/ihateads/scripts/iptables.sh");
+                    if script.exists() {
+                        let ok = tokio::process::Command::new("iptables")
+                            .args(["-t", "nat", "-C", "OUTPUT", "-j", "IHATEADS_DNS"])
+                            .output()
+                            .await
+                            .map(|o| o.status.success())
+                            .unwrap_or(true);
+                        if !ok {
+                            eprintln!(
+                                "[net] IHATEADS_DNS missing from nat OUTPUT; re-applying iptables.sh start"
                             );
                             let _ = tokio::process::Command::new("sh")
-                                .args([
-                                    "/data/adb/modules/ihateads/scripts/wireguard.sh",
-                                    "reload-exclude",
-                                ])
+                                .args(["/data/adb/modules/ihateads/scripts/iptables.sh", "start"])
                                 .output()
                                 .await;
                         }
                     }
-                    last_table = Some(curr_table);
                 }
             }
         });
@@ -337,10 +371,39 @@ async fn async_main() {
     crate::config::update_module_prop_status(false, false, false, 0, 0);
 }
 
+async fn detect_active_net_fingerprint() -> Option<String> {
+    let tbl = detect_active_net_table().await?;
+    let ipv4 = detect_iface_ipv4(&tbl).await.unwrap_or_default();
+    Some(format!("{}|{}", tbl, ipv4))
+}
+
+async fn detect_iface_ipv4(dev: &str) -> Option<String> {
+    let out = tokio::process::Command::new("ip")
+        .args(["-4", "-o", "addr", "show", "dev", dev])
+        .output()
+        .await
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    for line in stdout.lines() {
+        let mut iter = line.split_whitespace();
+        while let Some(tok) = iter.next() {
+            if tok == "inet" {
+                if let Some(cidr) = iter.next() {
+                    return Some(cidr.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
 async fn detect_active_net_table() -> Option<String> {
     // Mirror scripts/wireguard.sh get_active_net_table(): Android marks its ACTIVE
-    // network with `fwmark 0x0/0xffff lookup <table>` policy rules. The 32000 rule
-    // is the `from all unreachable` trap and must never be treated as a table name.
+    // network with `fwmark 0x0/0xffff lookup <table>` or `fwmark 0x100../0x1ffff lookup <table>`.
+    // The 32000 rule is the `from all unreachable` trap and must never be treated as a table name.
     let out = tokio::process::Command::new("ip")
         .args(["rule", "show"])
         .output()
@@ -348,26 +411,38 @@ async fn detect_active_net_table() -> Option<String> {
         .ok()?;
     if out.status.success() {
         let stdout = String::from_utf8_lossy(&out.stdout);
-        let mut tbl: Option<String> = None;
+        let mut tbl_exact: Option<String> = None;
+        let mut tbl_mark: Option<String> = None;
         for line in stdout.lines() {
-            if !line.contains("fwmark 0x0/0xffff") || !line.contains("lookup") {
+            if !line.contains("lookup") {
                 continue;
             }
             let last = match line.split_whitespace().last() {
                 Some(t) => t,
                 None => continue,
             };
-            if last == "unreachable" || last == "local_network" || last == "198" {
+            if last == "unreachable"
+                || last == "local_network"
+                || last == "local"
+                || last == "main"
+                || last == "dummy0"
+                || last == "198"
+                || last == "197"
+            {
                 continue;
             }
-            tbl = Some(last.to_string());
+            if line.contains("fwmark 0x0/0xffff") {
+                tbl_exact = Some(last.to_string());
+            } else if line.contains("fwmark 0x100") && line.contains("/0x1ffff") {
+                tbl_mark = Some(last.to_string());
+            }
         }
-        if let Some(t) = tbl {
+        if let Some(t) = tbl_exact.or(tbl_mark) {
             return Some(t);
         }
     }
 
-    // Fallback: the default route through wlan/rmnet/eth/ccmni carries the table id.
+    // Fallback: the default route through wlan/rmnet/eth/ccmni carries the table id (prefer IPv4).
     let out = tokio::process::Command::new("ip")
         .args(["route", "show", "table", "all"])
         .output()
@@ -377,31 +452,35 @@ async fn detect_active_net_table() -> Option<String> {
         return None;
     }
     let stdout = String::from_utf8_lossy(&out.stdout);
+    let mut v6_fallback: Option<String> = None;
     for line in stdout.lines() {
         if !line.starts_with("default via ") {
             continue;
         }
         let tokens: Vec<&str> = line.split_whitespace().collect();
-        let dev_ok = tokens
-            .iter()
-            .any(|d| {
-                d.starts_with("wlan")
-                    || d.starts_with("rmnet")
-                    || d.starts_with("eth")
-                    || d.starts_with("ccmni")
-            });
+        let dev_ok = tokens.iter().any(|d| {
+            d.starts_with("wlan")
+                || d.starts_with("rmnet")
+                || d.starts_with("eth")
+                || d.starts_with("ccmni")
+        });
         if !dev_ok {
             continue;
         }
+        let via_is_v6 = tokens.get(2).map(|g| g.contains(':')).unwrap_or(false);
         for (i, tok) in tokens.iter().enumerate() {
             if *tok == "table" {
                 if let Some(t) = tokens.get(i + 1) {
-                    if !t.is_empty() && *t != "198" {
-                        return Some(t.to_string());
+                    if !t.is_empty() && *t != "198" && *t != "197" {
+                        if !via_is_v6 {
+                            return Some((*t).to_string());
+                        } else if v6_fallback.is_none() {
+                            v6_fallback = Some((*t).to_string());
+                        }
                     }
                 }
             }
         }
     }
-    None
+    v6_fallback
 }
