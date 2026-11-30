@@ -99,10 +99,14 @@ async fn handle_connection(
     let raw_target = parts.next().unwrap_or("/");
 
     let mut content_length: usize = 0;
+    let mut webui_token_hdr: Option<String> = None;
     for line in lines {
         if let Some((k, v)) = line.split_once(':') {
-            if k.trim().eq_ignore_ascii_case("content-length") {
+            let key = k.trim();
+            if key.eq_ignore_ascii_case("content-length") {
                 content_length = v.trim().parse().unwrap_or(0);
+            } else if key.eq_ignore_ascii_case("x-webui-token") {
+                webui_token_hdr = Some(v.trim().to_string());
             }
         }
     }
@@ -131,6 +135,26 @@ async fn handle_connection(
         Some((p, q)) => (p, Some(q)),
         None => (raw_target, None),
     };
+
+    // Every API call must present the WebUI token (header or ?t= query parameter).
+    // The token is injected into index.html by serve_static, so only the bundled
+    // WebUI knows it; other local apps are rejected with 403.
+    if path.starts_with("/api/") {
+        let expected = crate::config::webui_token();
+        let provided = webui_token_hdr.or_else(|| parse_query_str(query, "t"));
+        match provided {
+            Some(t) if t == expected => {}
+            _ => {
+                write_json(
+                    &mut stream,
+                    403,
+                    &json!({ "ok": false, "error": "unauthorized" }),
+                )
+                .await?;
+                return Ok(());
+            }
+        }
+    }
 
     match (method, path) {
         ("GET", "/api/status") => {
@@ -785,7 +809,26 @@ async fn serve_static(stream: &mut TcpStream, req_path: &str) -> std::io::Result
     match tokio::fs::read(&full).await {
         Ok(bytes) => {
             let mime = guess_mime(&full);
-            write_raw(stream, 200, mime, &bytes).await
+            if mime.starts_with("text/html") {
+                let token = crate::config::webui_token();
+                let inject = format!(
+                    "<script>window.__WEBUI_TOKEN='{}';</script></head>",
+                    token
+                );
+                let html = String::from_utf8_lossy(&bytes).replacen("</head>", &inject, 1);
+                let html = if html.contains("__WEBUI_TOKEN") {
+                    html
+                } else {
+                    // Fallback for pages without a </head> tag
+                    format!(
+                        "{}\n<script>window.__WEBUI_TOKEN='{}';</script>",
+                        html, token
+                    )
+                };
+                write_raw(stream, 200, mime, html.as_bytes()).await
+            } else {
+                write_raw(stream, 200, mime, &bytes).await
+            }
         }
         Err(_) => {
             write_json(stream, 404, &json!({ "ok": false, "error": "not found" })).await

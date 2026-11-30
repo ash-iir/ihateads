@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use tokio::sync::RwLock;
 
 pub const DEFAULT_DATA_DIR: &str = "/data/adb/ihateads";
@@ -421,6 +421,63 @@ pub fn config_path() -> PathBuf {
         }
     }
     PathBuf::from(DEFAULT_CONFIG_PATH)
+}
+
+/// WebUI API token: 32 random hex chars, persisted in the data dir with 0600 perms.
+/// Every /api/* request must present this token (header or ?t= query parameter).
+static WEBUI_TOKEN: OnceLock<String> = OnceLock::new();
+
+pub fn webui_token() -> String {
+    if let Some(t) = WEBUI_TOKEN.get() {
+        return t.clone();
+    }
+    let path = data_dir().join("webui_token");
+    let token = match std::fs::read_to_string(&path) {
+        Ok(s) => {
+            let t = s.trim().to_string();
+            if t.len() == 32 && t.chars().all(|c| c.is_ascii_hexdigit()) {
+                t
+            } else {
+                regenerate_webui_token(&path)
+            }
+        }
+        Err(_) => regenerate_webui_token(&path),
+    };
+    let _ = WEBUI_TOKEN.set(token.clone());
+    token
+}
+
+fn regenerate_webui_token(path: &Path) -> String {
+    let t = generate_webui_token();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)
+    {
+        use std::io::Write;
+        let _ = writeln!(f, "{}", t);
+    }
+    t
+}
+
+fn generate_webui_token() -> String {
+    use std::io::Read;
+    let mut buf = [0u8; 16];
+    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+        if f.read_exact(&mut buf).is_ok() {
+            return buf.iter().map(|b| format!("{:02x}", b)).collect();
+        }
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("{:032x}", nanos)
 }
 
 pub fn data_dir() -> PathBuf {
@@ -1064,5 +1121,13 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         cfg.reset_to_defaults(false);
         assert!(cfg.proxy_profiles.is_empty());
     }
-}
 
+    #[test]
+    fn test_webui_token_is_stable_and_valid() {
+        let t1 = webui_token();
+        let t2 = webui_token();
+        assert_eq!(t1, t2);
+        assert_eq!(t1.len(), 32);
+        assert!(t1.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+}
