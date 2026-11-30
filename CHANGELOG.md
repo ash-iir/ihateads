@@ -1,3 +1,10 @@
+## [1.0.47] - 2026-11-30
+
+### Fixed
+- **SPA Touch Scroll Fix (`m.facebook.com`, `reddit.com`, and all 9 UserScripts)**:
+  - Made `ANTI_ADBLOCK_SCRIPTLET` `sweep()` in `src/https.rs` strictly target leaf/empty click-hijack overlays and explicit adblock banners without touching SPA app shells (`#screen-root`, `shreddit-app`, `main`, etc.).
+  - Audited all 9 built-in `default_userscripts()` in `src/config.rs` with strict container/height/element-count guards, safe Reddit `xpromo`/`inert`/`touch-action` unlock, and narrow `empty-ad-collapser` selectors.
+
 ## [1.0.46] - 2026-11-30
 
 ### Fixed
