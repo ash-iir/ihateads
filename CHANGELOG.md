@@ -1,3 +1,11 @@
+## [1.0.30] - 2026-11-30
+
+### Fixed
+- **VoLTE / 5G Phone Call & `ERR_NETWORK_CHANGED` Internet Hang**:
+  - Marked IPv6 TPROXY reply sockets with `SO_MARK = 0x1ad` in `src/dns.rs` so spoofed replies always route cleanly via `table 197` (`local default dev lo`) instead of failing with `ENETUNREACH (os error 101)` during cellular `rmnet_data*` transitions.
+  - Added fast 3-second network-change & firewall survival watcher in `src/main.rs` that immediately flushes stale keep-alive DoH/DoT TLS sockets (`dns::clear_tls_pool()`), refreshes WireGuard `pref 9995..9997` policy routing with persisted resolved endpoint IP + route/conntrack cache flush, and auto-restores `IHATEADS_DNS` if `netd` flushes `OUTPUT`.
+  - Added automatic fresh-socket retry on transient UDP/TLS `ENETUNREACH` / `ECONNABORTED` errors.
+
 ## [1.0.29] - 2026-11-30
 
 ### Fixed
