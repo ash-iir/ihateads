@@ -3,6 +3,10 @@
 ### Added
 - WebUI API authentication: a random token is generated on first start and every API request now requires it, so other apps on the device can no longer call the module API; the token is injected into the WebUI page automatically, no user action needed
 
+### Fixed
+- VPN profile delete: the legacy single-config profile is now removed for real (its source config is cleared) instead of coming back after a reload
+- Proxy connection test now works with the tunnel switched off: it starts the tunnel for the test itself and restores the previous state afterwards
+
 # IHateAds v1.0.25
 
 ## Added

@@ -1202,17 +1202,24 @@ pub async fn test_proxy_connection(cfg: &ProxyConfig) -> ProxyTestResult {
                 error: Some(e),
             };
         }
-        if !is_wg_active() {
-            return ProxyTestResult {
-                ok: false,
-                protocol: proto,
-                latency_ms: 0,
-                egress_ip: None,
-                country: None,
-                error: Some("WireGuard tunnel is OFF — flip the toggle ON first to test live tunnel".to_string()),
-            };
+        // Test works with the tunnel OFF too: bring it up for this check only,
+        // then restore the previous state once the test is done.
+        let tunnel_was_active = is_wg_active();
+        if !tunnel_was_active {
+            let mut up_cfg = cfg.clone();
+            up_cfg.enabled = true;
+            if let Err(e) = sync_wireguard(&up_cfg).await {
+                return ProxyTestResult {
+                    ok: false,
+                    protocol: proto,
+                    latency_ms: 0,
+                    egress_ip: None,
+                    country: None,
+                    error: Some(format!("Could not start tunnel for test: {}", e)),
+                };
+            }
         }
-        match tokio::time::timeout(Duration::from_secs(6), fetch_trace_via_wireguard()).await {
+        let result = match tokio::time::timeout(Duration::from_secs(6), fetch_trace_via_wireguard()).await {
             Ok(Ok((ip, country))) => ProxyTestResult {
                 ok: true,
                 protocol: proto,
@@ -1237,7 +1244,17 @@ pub async fn test_proxy_connection(cfg: &ProxyConfig) -> ProxyTestResult {
                 country: None,
                 error: Some("WireGuard tunnel handshake/traffic timed out (6s)".to_string()),
             },
+        };
+
+        // Restore the previous tunnel state: the test may have brought the tunnel
+        // up just for this check, so tear it down again if it was OFF before.
+        if !tunnel_was_active {
+            let mut down_cfg = cfg.clone();
+            down_cfg.enabled = false;
+            let _ = sync_wireguard(&down_cfg).await;
         }
+
+        result
     } else {
         let res = tokio::time::timeout(Duration::from_secs(5), async {
             let stream = connect_via_proxy(cfg, "1.1.1.1", 443)
