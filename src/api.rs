@@ -184,6 +184,7 @@ async fn handle_connection(
                 "strip_tracking_params": cfg.strip_tracking_params,
                 "dns_rebinding_protection": cfg.dns_rebinding_protection,
                 "safe_search_enabled": cfg.safe_search_enabled,
+                "dns_block_mode": cfg.dns_block_mode,
                 "ca_installed": ca_installed,
                 "version": version_clean,
                 "uptime_secs": stats.uptime_secs(),

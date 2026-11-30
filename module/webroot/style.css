@@ -908,3 +908,44 @@ input[type="range"]::-webkit-slider-thumb {
 .update-progress { width: 100%; flex-basis: 100%; margin-top: 8px; height: 5px; border-radius: 9999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
 .update-progress-bar { height: 100%; width: 0%; border-radius: 9999px; background: var(--emerald); transition: width 0.35s var(--ease); }
 .update-status-text { width: 100%; flex-basis: 100%; margin-top: 4px; font-size: 11px; color: var(--muted); }
+
+/* DNS Blocking Mode Selector */
+.bmode-list { display: flex; flex-direction: column; gap: 7px; }
+.bmode-row {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.18s, background 0.18s, transform 0.14s var(--ease);
+}
+.bmode-row:active { transform: scale(0.985); }
+.bmode-row.selected { border-color: var(--emerald); background: rgba(16, 185, 129, 0.09); }
+.bmode-radio {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 2px solid var(--muted-2);
+  flex-shrink: 0;
+  position: relative;
+  transition: border-color 0.18s;
+}
+.bmode-row.selected .bmode-radio { border-color: var(--emerald); }
+.bmode-row.selected .bmode-radio::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--emerald);
+}
+.bmode-body { flex: 1; min-width: 0; }
+.bmode-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.bmode-title { font-size: 13px; font-weight: 600; }
+.bmode-desc { font-size: 11.5px; color: var(--muted); margin-top: 3px; line-height: 1.38; }

@@ -163,6 +163,19 @@ fn default_dns_timeout_ms() -> u32 {
     2500
 }
 
+fn default_dns_block_mode() -> String {
+    "null_ip".to_string()
+}
+
+pub fn normalize_dns_block_mode(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "nxdomain" => "nxdomain".to_string(),
+        "refused" => "refused".to_string(),
+        "nodata" => "nodata".to_string(),
+        _ => "null_ip".to_string(),
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FirewallRule {
     pub uid: u32,
@@ -246,6 +259,9 @@ pub struct Config {
     pub dns_rebinding_protection: bool,
     #[serde(default)]
     pub safe_search_enabled: bool,
+    /// DNS blocking response mode: "null_ip" | "nxdomain" | "refused" | "nodata"
+    #[serde(default = "default_dns_block_mode")]
+    pub dns_block_mode: String,
     #[serde(default)]
     pub https_uids: Vec<u32>,
     /// App UIDs completely excluded from IHateAds (bypass DNS, HTTPS MITM & WireGuard VPN).
@@ -490,6 +506,7 @@ impl Default for Config {
             strip_tracking_params: default_true(),
             dns_rebinding_protection: default_true(),
             safe_search_enabled: false,
+            dns_block_mode: default_dns_block_mode(),
             https_uids: Vec::new(),
             excluded_uids: Vec::new(),
             firewall_rules: Vec::new(),
@@ -591,9 +608,12 @@ impl Config {
         let path = config_path();
         match Self::load_from(&path) {
             Ok(mut cfg) => {
+                let norm_mode = normalize_dns_block_mode(&cfg.dns_block_mode);
+                let changed_mode = cfg.dns_block_mode != norm_mode;
+                cfg.dns_block_mode = norm_mode;
                 let changed_lists = cfg.merge_default_lists();
                 let changed_scripts = cfg.merge_default_userscripts();
-                if changed_lists || changed_scripts {
+                if changed_lists || changed_scripts || changed_mode {
                     if let Err(e) = cfg.save_to(&path) {
                         eprintln!(
                             "[config] could not persist merged defaults to {}: {}",
@@ -699,6 +719,7 @@ impl Config {
         }
         let mut updated: Config = serde_json::from_value(current).map_err(|e| e.to_string())?;
         updated.tuning.clamp_bounds();
+        updated.dns_block_mode = normalize_dns_block_mode(&updated.dns_block_mode);
         *self = updated;
         Ok(())
     }
@@ -1286,6 +1307,16 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(cfg.proxy.kill_switch);
         assert_eq!(cfg.proxy.vpn_mode, "include");
         assert_eq!(cfg.proxy.vpn_include_uids, vec![10189]);
+
+        assert_eq!(cfg.dns_block_mode, "null_ip");
+        cfg.merge_json(&serde_json::json!({ "dns_block_mode": "NXDOMAIN" })).unwrap();
+        assert_eq!(cfg.dns_block_mode, "nxdomain");
+        cfg.merge_json(&serde_json::json!({ "dns_block_mode": "invalid" })).unwrap();
+        assert_eq!(cfg.dns_block_mode, "null_ip");
+        cfg.merge_json(&serde_json::json!({ "dns_block_mode": "nodata" })).unwrap();
+        assert_eq!(cfg.dns_block_mode, "nodata");
+        cfg.reset_to_defaults(true);
+        assert_eq!(cfg.dns_block_mode, "null_ip");
     }
 
     #[test]

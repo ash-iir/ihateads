@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1038">
+  <link rel="stylesheet" href="style.css?v=1039">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -464,6 +464,14 @@
 
           <div class="setting-subrow">
             <div class="card-title-block">
+              <span class="subrow-title">DNS Blocking Response Mode</span>
+              <p class="muted">How blocked ad queries are answered.</p>
+            </div>
+          </div>
+          <div id="dns-block-mode-list" class="bmode-list" role="radiogroup" aria-label="DNS Blocking Response Mode"></div>
+
+          <div class="setting-subrow">
+            <div class="card-title-block">
               <span class="subrow-title">DNS Rebinding Protection</span>
               <p class="muted">Blocks public domains resolving to private/LAN IP addresses.</p>
             </div>
@@ -884,6 +892,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1038"></script>
+  <script src="app.js?v=1039"></script>
 </body>
 </html>
