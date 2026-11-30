@@ -9,6 +9,7 @@ DNS_CHAIN="IHATEADS_DNS"
 HTTP_CHAIN="IHATEADS_HTTP"
 DOT_CHAIN="IHATEADS_DOT"
 FW_CHAIN="IHATEADS_FW"
+WG_IF="wg_ihateads"
 DNS6M_CHAIN="IHATEADS_DNS6M"
 DNS6T_CHAIN="IHATEADS_DNS6T"
 DNS6_BLK_LEGACY="IHATEADS_DNS6_BLK"
@@ -427,10 +428,29 @@ start_http_mitm() {
     fi
 }
 
+# Detect whether the active underlying internet interface is Wi-Fi or Mobile
+# so IHATEADS_FW can also block wg_ihateads when WireGuard is active.
+get_active_net_type() {
+    tbl="$(ip rule show 2>/dev/null | awk '/fwmark 0x0\/0xffff .*lookup / && $NF != "unreachable" && $NF != "local_network" && $NF != "198" { t=$NF } END { if (t != "") print t }')"
+    dev=""
+    if [ -n "$tbl" ]; then
+        dev="$(ip route show table "$tbl" 2>/dev/null | awk '/^default /{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+    fi
+    if [ -z "$dev" ]; then
+        dev="$(ip route show table all 2>/dev/null | awk '/^default via .* dev (wlan|rmnet|ccmni)/{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+    fi
+    case "$dev" in
+        wlan*) echo "wifi" ;;
+        rmnet*|ccmni*) echo "mobile" ;;
+        *) echo "unknown" ;;
+    esac
+}
+
 # Per-App Firewall (block Wi-Fi and/or Mobile data by UID in filter OUTPUT)
 apply_fw_chain() {
     cmd="$1"
     lo_net="$2"
+    active_net="$(get_active_net_type)"
     $cmd -t filter -N "$FW_CHAIN" 2>/dev/null || true
     $cmd -t filter -F "$FW_CHAIN"
     $cmd -t filter -A "$FW_CHAIN" -o lo -j RETURN
@@ -446,6 +466,12 @@ apply_fw_chain() {
         if [ "$bm" = "true" ]; then
             $cmd -t filter -A "$FW_CHAIN" -o rmnet+ -m owner --uid-owner "$uid" -j REJECT
             $cmd -t filter -A "$FW_CHAIN" -o ccmni+ -m owner --uid-owner "$uid" -j REJECT
+        fi
+        # Prevent bypassing Per-App Firewall over WireGuard (wg_ihateads)
+        if { [ "$bw" = "true" ] && [ "$bm" = "true" ]; } || \
+           { [ "$bw" = "true" ] && [ "$active_net" = "wifi" ]; } || \
+           { [ "$bm" = "true" ] && [ "$active_net" = "mobile" ]; }; then
+            $cmd -t filter -A "$FW_CHAIN" -o "$WG_IF" -m owner --uid-owner "$uid" -j REJECT
         fi
     done
 

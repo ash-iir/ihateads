@@ -2141,12 +2141,17 @@ async fn run_update_job(url: &str, ver: &str) {
                 "Installing module (daemon restarts automatically)...",
                 ver,
             );
-            match install_module_zip(&dest).await {
+            let res = install_module_zip(&dest).await;
+            let _ = tokio::fs::remove_file(&dest).await;
+            match res {
                 Ok(msg) => set_job("done", 0, 0, &msg, ver),
                 Err(e) => set_job("failed", 0, 0, &e, ver),
             }
         }
-        Err(e) => set_job("failed", 0, 0, &e, ver),
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&dest).await;
+            set_job("failed", 0, 0, &e, ver);
+        }
     }
 }
 

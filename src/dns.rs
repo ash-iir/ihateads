@@ -445,9 +445,9 @@ fn build_synthetic_ip_response(
     out
 }
 
-/// SafeSearch VIP enforcement for Google, YouTube, Bing, and DuckDuckGo (`A` and `AAAA`).
+/// SafeSearch VIP enforcement for Google, YouTube, Bing, and DuckDuckGo (`A`, `AAAA`, and `HTTPS` RR NODATA).
 pub fn build_safesearch_response(query: &[u8], parsed: &DnsQuestion) -> Option<Vec<u8>> {
-    if parsed.qtype != QTYPE_A && parsed.qtype != QTYPE_AAAA {
+    if parsed.qtype != QTYPE_A && parsed.qtype != QTYPE_AAAA && parsed.qtype != QTYPE_HTTPS {
         return None;
     }
     let dom = parsed.qname.as_str();
@@ -3054,9 +3054,21 @@ mod tests {
             Some(IpAddr::V4(Ipv4Addr::new(52, 149, 247, 1)))
         );
 
+        // HTTPS (QTYPE=65) RR on SafeSearch domains -> NODATA so Chromium uses SafeSearch VIPs
+        for (idx, dom) in ["www.google.com", "www.youtube.com", "www.bing.com", "duckduckgo.com"]
+            .iter()
+            .enumerate()
+        {
+            let q_https = make_query(0x3100 + idx as u16, dom, QTYPE_HTTPS);
+            let r_https = ctx.handle_query(&q_https, false).await.unwrap();
+            assert_eq!(u16::from_be_bytes([r_https[2], r_https[3]]) & 0x000F, RCODE_NOERROR);
+            assert_eq!(u16::from_be_bytes([r_https[6], r_https[7]]), 0); // ANCOUNT=0 NODATA
+            assert_eq!(u16::from_be_bytes([r_https[8], r_https[9]]), 1); // NSCOUNT=1 SOA
+        }
+
         // Logged as safesearch, NOT counted as ad-blocked
         let snap = stats.snapshot(5);
-        assert_eq!(snap.dns_total, 5);
+        assert_eq!(snap.dns_total, 9);
         assert_eq!(snap.dns_blocked, 0);
         let logs = stats.recent_logs(5);
         assert_eq!(logs[0].reason.as_deref(), Some("safesearch"));

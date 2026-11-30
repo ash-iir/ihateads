@@ -1303,16 +1303,24 @@ pub fn lookup_local_tcp_uid(peer: SocketAddr) -> Option<u32> {
 
 fn parse_proc_net_uid(path: &str, port_hex: &str) -> Option<u32> {
     let content = std::fs::read_to_string(path).ok()?;
+    parse_proc_net_uid_from_str(&content, port_hex)
+}
+
+fn parse_proc_net_uid_from_str(content: &str, port_hex: &str) -> Option<u32> {
     for line in content.lines().skip(1) {
         let mut cols = line.split_whitespace();
         let _sl = cols.next()?;
         let local = cols.next()?;
         let _rem = cols.next()?;
-        let _st = cols.next()?;
+        let st = cols.next()?;
         let _q = cols.next()?;
         let _tr = cols.next()?;
         let _retr = cols.next()?;
         let uid_str = cols.next()?;
+        // Require TCP_ESTABLISHED ("01") so TIME_WAIT ("06") or LISTEN ("0A") sockets never misattribute.
+        if st != "01" {
+            continue;
+        }
         if let Some((_, p)) = local.rsplit_once(':') {
             if p.eq_ignore_ascii_case(port_hex) {
                 if let Ok(uid) = uid_str.parse::<u32>() {
@@ -1789,5 +1797,17 @@ mod tests {
         assert!(out.contains("<script data-ihateads=\"userscript\" data-id=\"yt-shorts\">(function(){try{console.log('<\\/script>');}catch(e){}})();</script>"));
         assert!(out.contains("<script data-ihateads=\"userscript\" data-id=\"global\">(function(){try{window.__ok=1;}catch(e){}})();</script></body>"));
         assert!(!out.contains("alert(1)"));
+    }
+
+    #[test]
+    fn test_parse_proc_net_uid_requires_established() {
+        let proc_tcp = "\
+  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:9A10 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 100
+   1: 0100007F:9A10 0100007F:3BF2 06 00000000:00000000 00:00000000 00000000  9999        0 101
+   2: 0100007F:9A10 0100007F:3BF2 01 00000000:00000000 00:00000000 00000000 10189        0 102
+";
+        assert_eq!(parse_proc_net_uid_from_str(proc_tcp, "9A10"), Some(10189));
+        assert_eq!(parse_proc_net_uid_from_str(proc_tcp, "FFFF"), None);
     }
 }

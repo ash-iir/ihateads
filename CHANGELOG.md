@@ -1,3 +1,11 @@
+## [1.0.40] - 2026-11-30
+
+### Fixed
+- **RAM-Only Logs (Zero Flash Wear)**: `service.sh` and `post-fs-data.sh` now redirect daemon/script output to `/dev/null` and clean up legacy `ihateadsd.log*`, `cacert.log`, and leftover `update.zip` on startup; in-app self-updater (`src/api.rs`) also deletes `update.zip` immediately after install.
+- **Per-App Firewall (`IHATEADS_FW`) Under WireGuard**: `iptables.sh` now detects the active underlying Wi-Fi/Mobile interface and also rejects `-o wg_ihateads` for firewalled UIDs so blocked apps cannot bypass the firewall over WireGuard.
+- **Per-App Stats Accuracy**: `lookup_local_tcp_uid()` in `src/https.rs` now requires `TCP_ESTABLISHED` (`01`) state in `/proc/net/tcp{,6}` to prevent `TIME_WAIT`/`LISTEN` port-reuse misattribution.
+- **SafeSearch HTTPS RR**: `build_safesearch_response()` in `src/dns.rs` now also intercepts `QTYPE=65` (`HTTPS` RR) with `NODATA` when SafeSearch is enabled.
+
 ## [1.0.39] - 2026-11-30
 
 ### Added
