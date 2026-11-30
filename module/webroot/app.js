@@ -1643,11 +1643,17 @@
     const delBtn = e.target.closest('[data-prof-del]');
     if (delBtn) {
       const id = delBtn.dataset.profDel;
+      const target = state.proxyProfiles.find((p) => p.id === id);
       const next = state.proxyProfiles.filter((p) => p.id !== id);
       const wasActive = state.activeProxyId === id;
       const nextActive = wasActive ? (next[0]?.id || '') : state.activeProxyId;
       const patch = { proxy_profiles: next, active_proxy_id: nextActive };
-      if (wasActive && $('proxy-toggle').checked) {
+      const persisted = Array.isArray(state.config?.proxy_profiles) && state.config.proxy_profiles.some((p) => p.id === id);
+      if (!persisted && target) {
+        // Legacy profile lives only in the UI, surfaced from the old single config;
+        // clear its source fields or it gets re-created on the next config load.
+        patch.proxy = { enabled: false, host: '', username: '', password: '', wg_config: '' };
+      } else if (wasActive && $('proxy-toggle').checked) {
         patch.proxy = { enabled: false };
       }
       try {
