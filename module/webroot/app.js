@@ -248,7 +248,12 @@
     apps: null,
     selectedUids: new Set(),
     excludedUids: new Set(),
+    gamingUids: new Set(),
+    vpnIncludeUids: new Set(),
+    vpnMode: 'exclude',
+    firewallMap: new Map(),
     appFilter: 'all',
+    fwFilter: 'all',
     exclFilter: 'all',
     appsMode: 'mitm',
     logs: [],
@@ -257,6 +262,7 @@
     selectedProvider: 'custom',
     proxyProfiles: [],
     activeProxyId: '',
+    userscripts: [],
   };
 
   function getSelectedMode() {
@@ -574,6 +580,7 @@
     if (!items.length) {
       lastTopSig = '';
       list.innerHTML = '<p class="empty">No blocked domains yet.</p>';
+      renderTopApps(st.top_apps || []);
       return;
     }
     const sig = items.map((it) => `${it.domain}:${it.count}`).join('|');
@@ -595,6 +602,51 @@
               <span class="bar-domain">${d}</span>${subs}
             </div>
             <span class="bar-count">${fmt(item.count)}</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div>
+        </div>`;
+      })
+      .join('');
+
+    renderTopApps(st.top_apps || []);
+  }
+
+  let lastTopAppsSig = null;
+  function renderTopApps(apps) {
+    const card = $('top-apps-card');
+    const list = $('top-apps-list');
+    if (!card || !list) return;
+    if (!apps.length) {
+      lastTopAppsSig = '';
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
+    $('top-apps-badge').textContent = `${apps.length} ${apps.length === 1 ? 'app' : 'apps'}`;
+    const sig = apps.map((a) => `${a.uid}:${a.blocked}:${a.total}`).join('|');
+    if (sig === lastTopAppsSig) return;
+    lastTopAppsSig = sig;
+    const max = Math.max(1, ...apps.map((a) => Number(a.blocked || a.total || 1)));
+    list.innerHTML = apps
+      .slice(0, 10)
+      .map((a) => {
+        const label = a.label || a.package || `UID ${a.uid}`;
+        const pkg = a.package || String(a.uid);
+        const val = Number(a.blocked || 0);
+        const tot = Number(a.total || val);
+        const w = Math.max(5, Math.round(((val || tot) / max) * 100));
+        const hue = appAvatarHue(pkg);
+        const initial = (label.trim()[0] || '?').toUpperCase();
+        const iconUrl = a.package
+          ? `${API_BASE}/api/app-icon?pkg=${encodeURIComponent(a.package)}&t=${encodeURIComponent(window.__WEBUI_TOKEN || '')}`
+          : '';
+        const icoHtml = iconUrl
+          ? `<img class="top-app-ico" loading="lazy" src="${iconUrl}" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="top-app-ico letter hidden" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>`
+          : `<span class="top-app-ico letter" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>`;
+        return `<div class="bar-row">
+          <div class="bar-meta">
+            <div class="bar-left">${icoHtml}<span class="bar-domain">${esc(label)}</span></div>
+            <span class="bar-count">${fmt(val)} / ${fmt(tot)}</span>
           </div>
           <div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div>
         </div>`;
@@ -724,10 +776,28 @@
     $('settings-privacy-shield-toggle').checked = cfg.privacy_shield_enabled !== false;
     state.selectedUids = new Set((cfg.https_uids || []).map(Number));
     state.excludedUids = new Set((cfg.excluded_uids || []).map(Number));
+    state.gamingUids = new Set((cfg.gaming_uids || []).map(Number));
+    state.firewallMap = new Map();
+    (cfg.firewall_rules || []).forEach((r) => {
+      if (r.block_wifi || r.block_mobile) {
+        state.firewallMap.set(Number(r.uid), { uid: Number(r.uid), block_wifi: !!r.block_wifi, block_mobile: !!r.block_mobile });
+      }
+    });
     $('selected-app-count').textContent = state.selectedUids.size;
     $('excluded-app-count').textContent = state.excludedUids.size;
     $('excluded-tab-count').textContent = state.excludedUids.size;
     $('settings-excluded-pill').textContent = state.excludedUids.size;
+    $('gaming-app-count').textContent = state.gamingUids.size;
+    $('fw-tab-count').textContent = state.firewallMap.size;
+    $('fw-count-badge').textContent = state.firewallMap.size;
+    $('fw-blocked-chip').textContent = state.firewallMap.size;
+
+    $('settings-rebinding-toggle').checked = cfg.dns_rebinding_protection !== false;
+    $('settings-safesearch-toggle').checked = !!cfg.safe_search_enabled;
+    $('settings-tracking-toggle').checked = cfg.strip_tracking_params !== false;
+
+    state.userscripts = Array.isArray(cfg.userscripts) ? cfg.userscripts : [];
+    renderUserScripts();
 
     const mode = cfg.upstream_mode || 'doh';
     const radio = document.querySelector(`input[name="upstream_mode"][value="${mode}"]`);
@@ -742,6 +812,14 @@
     if (cfg.proxy) {
       const p = cfg.proxy;
       $('proxy-toggle').checked = !!p.enabled;
+      $('proxy-killswitch-toggle').checked = !!p.kill_switch;
+      state.vpnMode = p.vpn_mode === 'include' ? 'include' : 'exclude';
+      state.vpnIncludeUids = new Set((p.vpn_include_uids || []).map(Number));
+      const vmRadio = document.querySelector(`input[name="proxy_vpn_mode"][value="${state.vpnMode}"]`);
+      if (vmRadio) vmRadio.checked = true;
+      $('vpn-include-count').textContent = state.vpnIncludeUids.size;
+      $('chip-vpn-include-filter').classList.toggle('hidden', state.vpnMode !== 'include');
+
       const pRadio = document.querySelector(`input[name="proxy_protocol"][value="${p.protocol || 'wireguard'}"]`);
       if (pRadio) pRadio.checked = true;
       $('wg-config').value = p.wg_config || '';
@@ -845,7 +923,61 @@
       return;
     }
     el.innerHTML = filtered.map((a) => renderAppRowHTML(a, 'mitm')).join('');
+    renderFirewallApps();
     renderExcludedApps();
+  }
+
+  function renderAppIconHTML(a) {
+    const label = a.label || a.package;
+    const initial = (label.trim()[0] || '?').toUpperCase();
+    const hue = appAvatarHue(a.package);
+    const iconUrl = `${API_BASE}/api/app-icon?pkg=${encodeURIComponent(a.package)}&t=${encodeURIComponent(window.__WEBUI_TOKEN || '')}`;
+    return `<span class="app-ico-wrap">
+      <img class="app-ico" src="${iconUrl}" loading="lazy" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')">
+      <span class="app-avatar hidden" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>
+    </span>
+    <span class="app-info">
+      <span class="app-label">${esc(label)}</span>
+      <span class="app-sub">${esc(a.package)} · UID ${a.uid}</span>
+    </span>`;
+  }
+
+  function renderFirewallApps() {
+    const el = $('fw-list');
+    if (!el) return;
+    if (!state.apps) {
+      el.innerHTML = '<p class="empty">Loading installed apps…</p>';
+      return;
+    }
+    $('fw-total-count').textContent = state.apps.length;
+    $('fw-blocked-chip').textContent = state.firewallMap.size;
+    $('fw-tab-count').textContent = state.firewallMap.size;
+    $('fw-count-badge').textContent = state.firewallMap.size;
+    const q = $('fw-search').value.trim().toLowerCase();
+    const filtered = state.apps.filter((a) => {
+      const rule = state.firewallMap.get(a.uid);
+      const isBlocked = !!(rule && (rule.block_wifi || rule.block_mobile));
+      if (state.fwFilter === 'blocked' && !isBlocked) return false;
+      return matchesAppQuery(a, q);
+    });
+    if (!filtered.length) {
+      el.innerHTML = '<p class="empty">No matching apps found.</p>';
+      return;
+    }
+    el.innerHTML = filtered
+      .map((a) => {
+        const r = state.firewallMap.get(a.uid) || { block_wifi: false, block_mobile: false };
+        const wifiOn = !!r.block_wifi;
+        const mobOn = !!r.block_mobile;
+        return `<div class="app-row${wifiOn || mobOn ? ' excluded-checked' : ''}">
+          ${renderAppIconHTML(a)}
+          <div class="fw-toggles">
+            <button type="button" class="fw-chip${wifiOn ? ' fw-on' : ''}" data-fw-wifi="${a.uid}">Wi-Fi</button>
+            <button type="button" class="fw-chip${mobOn ? ' fw-on' : ''}" data-fw-mobile="${a.uid}">5G</button>
+          </div>
+        </div>`;
+      })
+      .join('');
   }
 
   function renderExcludedApps() {
@@ -858,29 +990,90 @@
     $('excluded-app-count').textContent = state.excludedUids.size;
     $('excluded-tab-count').textContent = state.excludedUids.size;
     $('settings-excluded-pill').textContent = state.excludedUids.size;
+    $('gaming-app-count').textContent = state.gamingUids.size;
+    $('vpn-include-count').textContent = state.vpnIncludeUids.size;
+    $('chip-vpn-include-filter').classList.toggle('hidden', state.vpnMode !== 'include');
+
     const q = $('excl-search').value.trim().toLowerCase();
     const filtered = state.apps.filter((a) => {
       if (state.exclFilter === 'excluded' && !state.excludedUids.has(a.uid)) return false;
+      if (state.exclFilter === 'gaming' && !state.gamingUids.has(a.uid)) return false;
+      if (state.exclFilter === 'vpn' && !state.vpnIncludeUids.has(a.uid)) return false;
       return matchesAppQuery(a, q);
     });
     if (!filtered.length) {
       el.innerHTML = '<p class="empty">No matching apps found.</p>';
       return;
     }
-    el.innerHTML = filtered.map((a) => renderAppRowHTML(a, 'exclude')).join('');
+    const showVpn = state.vpnMode === 'include';
+    el.innerHTML = filtered
+      .map((a) => {
+        const isExcl = state.excludedUids.has(a.uid);
+        const isGame = state.gamingUids.has(a.uid);
+        const isVpn = state.vpnIncludeUids.has(a.uid);
+        return `<div class="app-row${isExcl ? ' excluded-checked' : ''}">
+          <input type="checkbox" data-excl-uid="${a.uid}" ${isExcl ? 'checked' : ''} aria-label="Bypass ${esc(a.label || a.package)}">
+          ${renderAppIconHTML(a)}
+          <div class="fw-toggles">
+            <button type="button" class="fw-chip${isGame ? ' game-on' : ''}" data-game-uid="${a.uid}">Game</button>
+            ${showVpn ? `<button type="button" class="fw-chip${isVpn ? ' vpn-on' : ''}" data-vpn-uid="${a.uid}">VPN</button>` : ''}
+          </div>
+        </div>`;
+      })
+      .join('');
   }
 
   function switchAppsMode(mode) {
     state.appsMode = mode;
     $('apps-pane-mitm').classList.toggle('hidden', mode !== 'mitm');
+    $('apps-pane-firewall').classList.toggle('hidden', mode !== 'firewall');
     $('apps-pane-exclude').classList.toggle('hidden', mode !== 'exclude');
     $('apps-mode-bar')
       .querySelectorAll('[data-apps-mode]')
       .forEach((b) => b.classList.toggle('active', b.dataset.appsMode === mode));
     if (state.apps) {
       if (mode === 'exclude') renderExcludedApps();
+      else if (mode === 'firewall') renderFirewallApps();
       else renderApps();
     }
+  }
+
+  const BUILTIN_US_IDS = new Set(['yt-shorts-hider', 'reddit-nag-remover', 'scroll-unlock']);
+  function renderUserScripts() {
+    const el = $('userscripts-list');
+    const pill = $('userscripts-count-pill');
+    if (!el || !pill) return;
+    const list = state.userscripts || [];
+    const active = list.filter((u) => u.enabled).length;
+    pill.textContent = `${active} active`;
+    pill.className = active ? 'badge badge-glow' : 'badge';
+    if (!list.length) {
+      el.innerHTML = '<p class="empty">No UserScripts configured.</p>';
+      return;
+    }
+    el.innerHTML = list
+      .map((u, idx) => {
+        const isBuiltin = BUILTIN_US_IDS.has(u.id);
+        const domTxt = (u.domains || []).join(', ') || '*';
+        return `<div class="list-item">
+          <div class="list-info">
+            <div class="list-name">${esc(u.name || u.id)}</div>
+            <div class="list-sub" title="${esc(domTxt)}">${esc(domTxt)}</div>
+          </div>
+          <div class="list-actions">
+            <label class="switch switch-sm">
+              <input type="checkbox" data-us-toggle="${idx}" ${u.enabled ? 'checked' : ''}>
+              <span class="slider"></span>
+            </label>
+            ${
+              !isBuiltin
+                ? `<button type="button" class="btn btn-danger btn-icon" data-us-del="${idx}" aria-label="Delete UserScript">${TRASH_SVG}</button>`
+                : ''
+            }
+          </div>
+        </div>`;
+      })
+      .join('');
   }
 
   function renderLogs() {
@@ -1356,6 +1549,122 @@
     }
   });
 
+  $('settings-tracking-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    try {
+      await savePartialConfig(
+        { strip_tracking_params: want },
+        want ? 'URL Tracking Stripper enabled' : 'URL Tracking Stripper disabled'
+      );
+    } catch (err) {
+      e.target.checked = !want;
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('settings-rebinding-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    try {
+      await savePartialConfig(
+        { dns_rebinding_protection: want },
+        want ? 'DNS Rebinding Protection enabled' : 'DNS Rebinding Protection disabled'
+      );
+    } catch (err) {
+      e.target.checked = !want;
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('settings-safesearch-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    try {
+      await savePartialConfig(
+        { safe_search_enabled: want },
+        want ? 'SafeSearch enabled' : 'SafeSearch disabled'
+      );
+    } catch (err) {
+      e.target.checked = !want;
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('proxy-killswitch-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    try {
+      await savePartialConfig(
+        { proxy: { kill_switch: want } },
+        want ? 'VPN Kill Switch enabled' : 'VPN Kill Switch disabled'
+      );
+    } catch (err) {
+      e.target.checked = !want;
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  document.querySelectorAll('input[name="proxy_vpn_mode"]').forEach((r) =>
+    r.addEventListener('change', async () => {
+      const mode = document.querySelector('input[name="proxy_vpn_mode"]:checked')?.value || 'exclude';
+      state.vpnMode = mode;
+      if (state.apps) renderExcludedApps();
+      try {
+        await savePartialConfig(
+          { proxy: { vpn_mode: mode } },
+          mode === 'include' ? 'VPN Include Mode active' : 'VPN Exclude Mode active'
+        );
+      } catch (err) {
+        toast(`Save failed: ${err.message}`);
+      }
+    })
+  );
+
+  // UserScripts events
+  $('userscripts-list').addEventListener('change', async (e) => {
+    const idx = e.target.dataset.usToggle;
+    if (idx === undefined) return;
+    const next = state.userscripts.map((u, i) => (i === Number(idx) ? { ...u, enabled: e.target.checked } : u));
+    try {
+      await savePartialConfig({ userscripts: next }, 'UserScript updated');
+    } catch (err) {
+      e.target.checked = !e.target.checked;
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('userscripts-list').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-us-del]');
+    if (!btn) return;
+    const idx = Number(btn.dataset.usDel);
+    const next = state.userscripts.filter((_, i) => i !== idx);
+    try {
+      await savePartialConfig({ userscripts: next }, 'UserScript removed');
+    } catch (err) {
+      toast(`Remove failed: ${err.message}`);
+    }
+  });
+
+  $('us-add-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('us-name').value.trim();
+    const domains = $('us-domains').value.split(',').map((s) => s.trim()).filter(Boolean);
+    const code = $('us-code').value.trim();
+    if (!name || !domains.length || !code) return;
+    const script = {
+      id: `us-${Date.now().toString(36)}`,
+      name,
+      enabled: true,
+      domains,
+      code,
+    };
+    try {
+      await savePartialConfig({ userscripts: [...state.userscripts, script] }, `Added "${name}"`);
+      $('us-name').value = '';
+      $('us-domains').value = '';
+      $('us-code').value = '';
+    } catch (err) {
+      toast(`Add failed: ${err.message}`);
+    }
+  });
+
   $('btn-goto-apps').addEventListener('click', () => {
     switchAppsMode('mitm');
     switchTab('https');
@@ -1371,6 +1680,50 @@
     if (btn) switchAppsMode(btn.dataset.appsMode);
   });
 
+  $('fw-search').addEventListener('input', renderFirewallApps);
+  document.querySelectorAll('[data-fw-filter]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      state.fwFilter = btn.dataset.fwFilter;
+      document.querySelectorAll('[data-fw-filter]').forEach((c) => c.classList.toggle('active', c === btn));
+      renderFirewallApps();
+    })
+  );
+
+  let fwSaveTimer = null;
+  function scheduleFirewallSave() {
+    $('fw-tab-count').textContent = state.firewallMap.size;
+    $('fw-count-badge').textContent = state.firewallMap.size;
+    $('fw-blocked-chip').textContent = state.firewallMap.size;
+    clearTimeout(fwSaveTimer);
+    fwSaveTimer = setTimeout(async () => {
+      try {
+        await savePartialConfig(
+          { firewall_rules: [...state.firewallMap.values()] },
+          `Firewall updated (${state.firewallMap.size} apps)`
+        );
+      } catch (err) {
+        toast(`Firewall save failed: ${err.message}`);
+      }
+    }, 350);
+  }
+
+  $('fw-list').addEventListener('click', (e) => {
+    const wBtn = e.target.closest('[data-fw-wifi]');
+    const mBtn = e.target.closest('[data-fw-mobile]');
+    if (!wBtn && !mBtn) return;
+    const uid = Number((wBtn || mBtn).dataset.fwWifi || (wBtn || mBtn).dataset.fwMobile);
+    const cur = state.firewallMap.get(uid) || { uid, block_wifi: false, block_mobile: false };
+    const next = {
+      uid,
+      block_wifi: wBtn ? !cur.block_wifi : cur.block_wifi,
+      block_mobile: mBtn ? !cur.block_mobile : cur.block_mobile,
+    };
+    if (!next.block_wifi && !next.block_mobile) state.firewallMap.delete(uid);
+    else state.firewallMap.set(uid, next);
+    renderFirewallApps();
+    scheduleFirewallSave();
+  });
+
   $('excl-search').addEventListener('input', renderExcludedApps);
   document.querySelectorAll('[data-excl-filter]').forEach((btn) =>
     btn.addEventListener('click', () => {
@@ -1381,6 +1734,8 @@
   );
 
   let exclSaveTimer = null;
+  let gameSaveTimer = null;
+  let vpnSaveTimer = null;
   $('excl-list').addEventListener('change', (e) => {
     const uid = e.target.dataset.exclUid;
     if (uid === undefined) return;
@@ -1405,6 +1760,53 @@
         toast(`Save failed: ${err.message}`);
       }
     }, 350);
+  });
+
+  $('excl-list').addEventListener('click', (e) => {
+    const gBtn = e.target.closest('[data-game-uid]');
+    if (gBtn) {
+      const uid = Number(gBtn.dataset.gameUid);
+      if (state.gamingUids.has(uid)) state.gamingUids.delete(uid);
+      else state.gamingUids.add(uid);
+      renderExcludedApps();
+      $('excl-save-badge').textContent = 'Saving…';
+      clearTimeout(gameSaveTimer);
+      gameSaveTimer = setTimeout(async () => {
+        try {
+          await savePartialConfig(
+            { gaming_uids: [...state.gamingUids].sort((a, b) => a - b) },
+            `Gaming bypass: ${state.gamingUids.size} apps`
+          );
+          $('excl-save-badge').textContent = 'Saved';
+        } catch (err) {
+          $('excl-save-badge').textContent = 'Save Failed';
+          toast(`Save failed: ${err.message}`);
+        }
+      }, 350);
+      return;
+    }
+
+    const vBtn = e.target.closest('[data-vpn-uid]');
+    if (vBtn) {
+      const uid = Number(vBtn.dataset.vpnUid);
+      if (state.vpnIncludeUids.has(uid)) state.vpnIncludeUids.delete(uid);
+      else state.vpnIncludeUids.add(uid);
+      renderExcludedApps();
+      $('excl-save-badge').textContent = 'Saving…';
+      clearTimeout(vpnSaveTimer);
+      vpnSaveTimer = setTimeout(async () => {
+        try {
+          await savePartialConfig(
+            { proxy: { vpn_include_uids: [...state.vpnIncludeUids].sort((a, b) => a - b) } },
+            `VPN apps: ${state.vpnIncludeUids.size}`
+          );
+          $('excl-save-badge').textContent = 'Saved';
+        } catch (err) {
+          $('excl-save-badge').textContent = 'Save Failed';
+          toast(`Save failed: ${err.message}`);
+        }
+      }, 350);
+    }
   });
 
   const SHIELD_SVG =

@@ -46,6 +46,13 @@ pub struct ProxyConfig {
     pub route_dns: bool,
     #[serde(default = "default_true")]
     pub route_https: bool,
+    #[serde(default)]
+    pub kill_switch: bool,
+    /// VPN routing mode: "exclude" (all except excluded_uids) | "include" (only vpn_include_uids)
+    #[serde(default = "default_vpn_mode")]
+    pub vpn_mode: String,
+    #[serde(default)]
+    pub vpn_include_uids: Vec<u32>,
 }
 
 impl Default for ProxyConfig {
@@ -60,8 +67,15 @@ impl Default for ProxyConfig {
             wg_config: String::new(),
             route_dns: true,
             route_https: true,
+            kill_switch: false,
+            vpn_mode: default_vpn_mode(),
+            vpn_include_uids: Vec::new(),
         }
     }
+}
+
+fn default_vpn_mode() -> String {
+    "exclude".to_string()
 }
 
 fn default_proxy_protocol() -> String {
@@ -149,6 +163,58 @@ fn default_dns_timeout_ms() -> u32 {
     2500
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FirewallRule {
+    pub uid: u32,
+    #[serde(default)]
+    pub block_wifi: bool,
+    #[serde(default)]
+    pub block_mobile: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UserScript {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub domains: Vec<String>,
+    #[serde(default)]
+    pub code: String,
+}
+
+pub fn default_userscripts() -> Vec<UserScript> {
+    vec![
+        UserScript {
+            id: "yt-shorts-hider".to_string(),
+            name: "YouTube Shorts & Nag Hider".to_string(),
+            enabled: false,
+            domains: vec!["youtube.com".to_string(), "m.youtube.com".to_string()],
+            code: "const s=document.createElement('style');s.textContent='ytd-rich-shelf-renderer[is-shorts],ytd-reel-shelf-renderer,ytm-reel-shelf-renderer,a[title=\"Shorts\"],ytm-pivot-bar-item-renderer:has(.pivot-shorts){display:none!important}';document.head&&document.head.appendChild(s);".to_string(),
+        },
+        UserScript {
+            id: "reddit-nag-remover".to_string(),
+            name: "Reddit App-Nag Remover".to_string(),
+            enabled: false,
+            domains: vec![
+                "reddit.com".to_string(),
+                "www.reddit.com".to_string(),
+                "old.reddit.com".to_string(),
+            ],
+            code: "const s=document.createElement('style');s.textContent='shreddit-experience-tree,xpromo-app-selector,xpromo-nsfw-blocking-modal,.XPromoPopup,.XPromoBanner{display:none!important}body{overflow:auto!important}';document.head&&document.head.appendChild(s);".to_string(),
+        },
+        UserScript {
+            id: "scroll-unlock".to_string(),
+            name: "Universal Scroll & Modal Unlock".to_string(),
+            enabled: false,
+            domains: vec!["*".to_string()],
+            code: "document.documentElement.style.setProperty('overflow','auto','important');if(document.body)document.body.style.setProperty('overflow','auto','important');['copy','cut','selectstart','contextmenu'].forEach(ev=>window.addEventListener(ev,e=>e.stopImmediatePropagation(),true));".to_string(),
+        },
+    ]
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default = "default_true")]
@@ -174,11 +240,26 @@ pub struct Config {
     pub anti_adblock_enabled: bool,
     #[serde(default = "default_true")]
     pub privacy_shield_enabled: bool,
+    #[serde(default = "default_true")]
+    pub strip_tracking_params: bool,
+    #[serde(default = "default_true")]
+    pub dns_rebinding_protection: bool,
+    #[serde(default)]
+    pub safe_search_enabled: bool,
     #[serde(default)]
     pub https_uids: Vec<u32>,
     /// App UIDs completely excluded from IHateAds (bypass DNS, HTTPS MITM & WireGuard VPN).
     #[serde(default)]
     pub excluded_uids: Vec<u32>,
+    /// Per-app Wi-Fi / Mobile firewall rules.
+    #[serde(default)]
+    pub firewall_rules: Vec<FirewallRule>,
+    /// Gaming low-latency UIDs that bypass HTTPS MITM inspection.
+    #[serde(default)]
+    pub gaming_uids: Vec<u32>,
+    /// UserScripts injected into matching text/html responses.
+    #[serde(default = "default_userscripts")]
+    pub userscripts: Vec<UserScript>,
     /// Set to `true` once the user manually edits `https_uids` or `https_mitm_enabled`
     /// so startup auto-discovery never overrides manual choices.
     #[serde(default)]
@@ -406,8 +487,14 @@ impl Default for Config {
             https_mitm_enabled: default_true(),
             anti_adblock_enabled: default_true(),
             privacy_shield_enabled: default_true(),
+            strip_tracking_params: default_true(),
+            dns_rebinding_protection: default_true(),
+            safe_search_enabled: false,
             https_uids: Vec::new(),
             excluded_uids: Vec::new(),
+            firewall_rules: Vec::new(),
+            gaming_uids: Vec::new(),
+            userscripts: default_userscripts(),
             https_uids_customized: false,
             filter_lists: default_filter_lists(),
             custom_block: Vec::new(),
@@ -504,10 +591,12 @@ impl Config {
         let path = config_path();
         match Self::load_from(&path) {
             Ok(mut cfg) => {
-                if cfg.merge_default_lists() {
+                let changed_lists = cfg.merge_default_lists();
+                let changed_scripts = cfg.merge_default_userscripts();
+                if changed_lists || changed_scripts {
                     if let Err(e) = cfg.save_to(&path) {
                         eprintln!(
-                            "[config] could not persist merged default lists to {}: {}",
+                            "[config] could not persist merged defaults to {}: {}",
                             path.display(),
                             e
                         );
@@ -542,6 +631,22 @@ impl Config {
                 .any(|existing| existing.url.trim().eq_ignore_ascii_case(preset.url.trim()));
             if !exists {
                 self.filter_lists.push(preset);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Merge any new built-in UserScript presets (by `id`) without overwriting user toggles.
+    pub fn merge_default_userscripts(&mut self) -> bool {
+        let mut changed = false;
+        for preset in default_userscripts() {
+            let exists = self
+                .userscripts
+                .iter()
+                .any(|existing| existing.id == preset.id);
+            if !exists {
+                self.userscripts.push(preset);
                 changed = true;
             }
         }
@@ -1145,6 +1250,42 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
 
         cfg.reset_to_defaults(false);
         assert!(cfg.proxy_profiles.is_empty());
+        assert!(cfg.strip_tracking_params);
+        assert!(cfg.dns_rebinding_protection);
+        assert!(!cfg.safe_search_enabled);
+        assert_eq!(cfg.userscripts.len(), 3);
+    }
+
+    #[test]
+    fn test_v1_0_37_firewall_userscripts_and_proxy_modes() {
+        let mut cfg = Config {
+            userscripts: vec![UserScript {
+                id: "yt-shorts-hider".to_string(),
+                name: "YT".to_string(),
+                enabled: true,
+                domains: vec!["youtube.com".to_string()],
+                code: "/* custom */".to_string(),
+            }],
+            ..Config::default()
+        };
+        assert!(cfg.merge_default_userscripts());
+        assert!(!cfg.merge_default_userscripts());
+        assert_eq!(cfg.userscripts.len(), 3);
+        assert!(cfg.userscripts.iter().find(|u| u.id == "yt-shorts-hider").unwrap().enabled);
+
+        let patch = serde_json::json!({
+            "firewall_rules": [{ "uid": 10189, "block_wifi": true, "block_mobile": false }],
+            "gaming_uids": [10555],
+            "proxy": { "kill_switch": true, "vpn_mode": "include", "vpn_include_uids": [10189] }
+        });
+        cfg.merge_json(&patch).unwrap();
+        assert_eq!(cfg.firewall_rules.len(), 1);
+        assert!(cfg.firewall_rules[0].block_wifi);
+        assert!(!cfg.firewall_rules[0].block_mobile);
+        assert_eq!(cfg.gaming_uids, vec![10555]);
+        assert!(cfg.proxy.kill_switch);
+        assert_eq!(cfg.proxy.vpn_mode, "include");
+        assert_eq!(cfg.proxy.vpn_include_uids, vec![10189]);
     }
 
     #[test]

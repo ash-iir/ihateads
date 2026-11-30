@@ -20,6 +20,7 @@ const MAX_CACHED_ICONS: usize = 256;
 const UPDATE_CACHE_TTL_SECS: u64 = 1800;
 
 static APK_PATH_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+static UID_APP_CACHE: OnceLock<Mutex<HashMap<u32, (String, String)>>> = OnceLock::new();
 static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<(Vec<u8>, &'static str)>>>> =
     OnceLock::new();
 static UPDATE_CACHE: OnceLock<Mutex<Option<(Instant, UpdateInfo)>>> = OnceLock::new();
@@ -33,6 +34,10 @@ struct AppInfo {
     uid: u32,
     mitm: bool,
     excluded: bool,
+    block_wifi: bool,
+    block_mobile: bool,
+    vpn_include: bool,
+    gaming: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -176,6 +181,9 @@ async fn handle_connection(
                 "https_mitm_enabled": cfg.https_mitm_enabled,
                 "anti_adblock_enabled": cfg.anti_adblock_enabled,
                 "privacy_shield_enabled": cfg.privacy_shield_enabled,
+                "strip_tracking_params": cfg.strip_tracking_params,
+                "dns_rebinding_protection": cfg.dns_rebinding_protection,
+                "safe_search_enabled": cfg.safe_search_enabled,
                 "ca_installed": ca_installed,
                 "version": version_clean,
                 "uptime_secs": stats.uptime_secs(),
@@ -188,6 +196,9 @@ async fn handle_connection(
                 "upstream_dns": cfg.upstream_dns,
                 "rules": filter.stats(),
                 "excluded_count": cfg.excluded_uids.len(),
+                "firewall_count": cfg.firewall_rules.iter().filter(|r| r.block_wifi || r.block_mobile).count(),
+                "userscripts_active": cfg.userscripts.iter().filter(|u| u.enabled).count(),
+                "gaming_count": cfg.gaming_uids.len(),
                 "tuning_status": crate::config::read_tuning_status(),
                 "proxy": {
                     "enabled": cfg.proxy.enabled,
@@ -195,6 +206,8 @@ async fn handle_connection(
                     "active": proxy_active,
                     "wg_supported": wg_supported,
                     "active_proxy_id": cfg.active_proxy_id,
+                    "kill_switch": cfg.proxy.kill_switch,
+                    "vpn_mode": cfg.proxy.vpn_mode,
                 },
             });
             write_json(&mut stream, 200, &payload).await?;
@@ -203,7 +216,12 @@ async fn handle_connection(
             let snap = stats.snapshot(10);
             // Keep the module description fresh whenever the WebUI is open / polling
             stats.maybe_refresh_module_prop(&config, &filter).await;
-            write_json(&mut stream, 200, &snap).await?;
+            let top_apps_enriched = enrich_top_apps(&snap.top_apps).await;
+            let mut val = serde_json::to_value(&snap).unwrap_or_else(|_| json!({}));
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("top_apps".to_string(), json!(top_apps_enriched));
+            }
+            write_json(&mut stream, 200, &val).await?;
         }
         ("GET", "/api/logs") => {
             let limit = parse_query_usize(query, "limit").unwrap_or(200);
@@ -582,14 +600,8 @@ async fn handle_connection(
             write_json(&mut stream, 200, &res).await?;
         }
         ("GET", "/api/apps") => {
-            let (mitm_uids, excluded_uids) = {
-                let cfg = config.read().await;
-                (
-                    cfg.https_uids.iter().copied().collect::<HashSet<u32>>(),
-                    cfg.excluded_uids.iter().copied().collect::<HashSet<u32>>(),
-                )
-            };
-            let apps = list_android_apps(&mitm_uids, &excluded_uids).await;
+            let cfg_snap = config.read().await.clone();
+            let apps = list_android_apps(&cfg_snap).await;
             write_json(&mut stream, 200, &json!({ "apps": apps })).await?;
         }
         ("GET", "/api/app-icon") => {
@@ -709,7 +721,49 @@ pub(crate) fn trigger_iptables_reload() {
     });
 }
 
-async fn list_android_apps(mitm_uids: &HashSet<u32>, excluded_uids: &HashSet<u32>) -> Vec<AppInfo> {
+async fn enrich_top_apps(top_apps: &[crate::stats::AppStatEntry]) -> Vec<serde_json::Value> {
+    if top_apps.is_empty() {
+        return Vec::new();
+    }
+    let needs_populate = {
+        let cache = UID_APP_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        cache.lock().map(|m| m.is_empty()).unwrap_or(true)
+    };
+    if needs_populate {
+        let _ = list_android_apps(&Config::default()).await;
+    }
+    let cache = UID_APP_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let guard = cache.lock().ok();
+    top_apps
+        .iter()
+        .map(|entry| {
+            let (package, label) = guard
+                .as_ref()
+                .and_then(|m| m.get(&entry.uid))
+                .cloned()
+                .unwrap_or_else(|| (format!("uid.{}", entry.uid), format!("UID {}", entry.uid)));
+            json!({
+                "uid": entry.uid,
+                "package": package,
+                "label": label,
+                "blocked": entry.blocked,
+                "total": entry.total,
+            })
+        })
+        .collect()
+}
+
+async fn list_android_apps(cfg: &Config) -> Vec<AppInfo> {
+    let mitm_uids: HashSet<u32> = cfg.https_uids.iter().copied().collect();
+    let excluded_uids: HashSet<u32> = cfg.excluded_uids.iter().copied().collect();
+    let vpn_inc_uids: HashSet<u32> = cfg.proxy.vpn_include_uids.iter().copied().collect();
+    let gaming_uids: HashSet<u32> = cfg.gaming_uids.iter().copied().collect();
+    let fw_map: HashMap<u32, (bool, bool)> = cfg
+        .firewall_rules
+        .iter()
+        .map(|r| (r.uid, (r.block_wifi, r.block_mobile)))
+        .collect();
+
     let output = tokio::process::Command::new("pm")
         .args(["list", "packages", "-f", "-U"])
         .output()
@@ -717,6 +771,7 @@ async fn list_android_apps(mitm_uids: &HashSet<u32>, excluded_uids: &HashSet<u32
 
     let mut apps = Vec::new();
     let mut path_updates: Vec<(String, String)> = Vec::new();
+    let mut uid_updates: Vec<(u32, String, String)> = Vec::new();
 
     if let Ok(out) = output {
         let stdout = String::from_utf8_lossy(&out.stdout);
@@ -742,12 +797,18 @@ async fn list_android_apps(mitm_uids: &HashSet<u32>, excluded_uids: &HashSet<u32
                     path_updates.push((package.clone(), path));
                 }
                 let label = app_label(&package);
+                uid_updates.push((u, package.clone(), label.clone()));
+                let (block_wifi, block_mobile) = fw_map.get(&u).copied().unwrap_or((false, false));
                 apps.push(AppInfo {
                     package,
                     label,
                     uid: u,
                     mitm: mitm_uids.contains(&u),
                     excluded: excluded_uids.contains(&u),
+                    block_wifi,
+                    block_mobile,
+                    vpn_include: vpn_inc_uids.contains(&u),
+                    gaming: gaming_uids.contains(&u),
                 });
             }
         }
@@ -761,10 +822,18 @@ async fn list_android_apps(mitm_uids: &HashSet<u32>, excluded_uids: &HashSet<u32
             }
         }
     }
+    if !uid_updates.is_empty() {
+        let ucache = UID_APP_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(mut map) = ucache.lock() {
+            for (u, pkg, lbl) in uid_updates {
+                map.entry(u).or_insert((pkg, lbl));
+            }
+        }
+    }
 
     apps.sort_by(|a, b| {
-        let a_active = a.mitm || a.excluded;
-        let b_active = b.mitm || b.excluded;
+        let a_active = a.mitm || a.excluded || a.block_wifi || a.block_mobile || a.vpn_include || a.gaming;
+        let b_active = b.mitm || b.excluded || b.block_wifi || b.block_mobile || b.vpn_include || b.gaming;
         b_active
             .cmp(&a_active)
             .then_with(|| a.label.to_ascii_lowercase().cmp(&b.label.to_ascii_lowercase()))

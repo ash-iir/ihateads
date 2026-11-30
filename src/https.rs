@@ -1,5 +1,5 @@
 use crate::ca::CaAuthority;
-use crate::config::SharedConfig;
+use crate::config::{SharedConfig, UserScript};
 use crate::filter::FilterEngine;
 use crate::stats::Stats;
 use rustls::pki_types::ServerName;
@@ -150,6 +150,7 @@ async fn handle_client(
     client_tls: Arc<ClientConfig>,
 ) -> std::io::Result<()> {
     let orig_dst = get_original_dst(&client);
+    let client_uid = client.peer_addr().ok().and_then(lookup_local_tcp_uid);
     let (enabled, mitm_enabled, http_port, api_port) = {
         let cfg = config.read().await;
         (cfg.enabled, cfg.https_mitm_enabled, cfg.http_port, cfg.api_port)
@@ -176,9 +177,20 @@ async fn handle_client(
         if !enabled || !mitm_enabled {
             return passthrough_tcp(client, &config, orig_dst, sni.as_deref(), 443).await;
         }
-        handle_https_mitm(client, orig_dst, sni, config, filter, stats, ca, client_tls).await
+        handle_https_mitm(
+            client,
+            orig_dst,
+            client_uid,
+            sni,
+            config,
+            filter,
+            stats,
+            ca,
+            client_tls,
+        )
+        .await
     } else if is_http_request(head) && enabled {
-        handle_plain_http(client, orig_dst, config, filter, stats).await
+        handle_plain_http(client, orig_dst, client_uid, config, filter, stats).await
     } else {
         passthrough_tcp(client, &config, orig_dst, None, 80).await
     }
@@ -251,9 +263,11 @@ async fn connect_upstream_tcp(
     Ok(stream)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_https_mitm(
     client: TcpStream,
     orig_dst: Option<SocketAddr>,
+    client_uid: Option<u32>,
     sni: Option<String>,
     config: SharedConfig,
     filter: Arc<FilterEngine>,
@@ -315,12 +329,23 @@ async fn handle_https_mitm(
         return Ok(());
     }
 
-    proxy_http1(&mut cbuf, &mut ubuf, "https", Some(&target_host), &config, &filter, &stats).await
+    proxy_http1(
+        &mut cbuf,
+        &mut ubuf,
+        "https",
+        Some(&target_host),
+        client_uid,
+        &config,
+        &filter,
+        &stats,
+    )
+    .await
 }
 
 async fn handle_plain_http(
     client: TcpStream,
     orig_dst: Option<SocketAddr>,
+    client_uid: Option<u32>,
     config: SharedConfig,
     filter: Arc<FilterEngine>,
     stats: Arc<Stats>,
@@ -338,6 +363,7 @@ async fn handle_plain_http(
         &mut ubuf,
         "http",
         fallback_host.as_deref(),
+        client_uid,
         &config,
         &filter,
         &stats,
@@ -586,11 +612,13 @@ impl ParsedHeaders {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn proxy_http1<C, U>(
     client: &mut ConnBuf<C>,
     upstream: &mut ConnBuf<U>,
     scheme: &str,
     default_host: Option<&str>,
+    client_uid: Option<u32>,
     config: &SharedConfig,
     filter: &Arc<FilterEngine>,
     stats: &Arc<Stats>,
@@ -611,7 +639,8 @@ where
 
         let mut req_parts = req.first_line.split_whitespace();
         let method = req_parts.next().unwrap_or("GET").to_string();
-        let target = req_parts.next().unwrap_or("/").to_string();
+        let mut target = req_parts.next().unwrap_or("/").to_string();
+        let http_ver = req_parts.next().unwrap_or("HTTP/1.1").to_string();
 
         let host_hdr = req.get("host").map(|s| s.to_string());
         let domain = host_hdr
@@ -630,15 +659,40 @@ where
             format!("{}://{}{}", scheme, domain, target)
         };
 
-        let (enabled, anti_adblock_enabled, privacy_shield_enabled) = {
+        let (
+            enabled,
+            anti_adblock_enabled,
+            privacy_shield_enabled,
+            strip_tracking_params,
+            matched_scripts,
+        ) = {
             let cfg = config.read().await;
-            (cfg.enabled, cfg.anti_adblock_enabled, cfg.privacy_shield_enabled)
+            let matched = if cfg.enabled && !domain.is_empty() {
+                matching_userscripts(&cfg.userscripts, &domain)
+                    .into_iter()
+                    .cloned()
+                    .collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
+            (
+                cfg.enabled,
+                cfg.anti_adblock_enabled,
+                cfg.privacy_shield_enabled,
+                cfg.strip_tracking_params,
+                matched,
+            )
         };
         if enabled && !domain.is_empty() {
             let decision = filter.check_url(&domain, &full_url);
             if decision.blocked {
                 let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
                 stats.record_https(&domain, Some(&full_url), true, decision.reason, latency_ms);
+                if let Some(uid) = client_uid {
+                    if uid > 0 {
+                        stats.record_app_hit(uid, true);
+                    }
+                }
                 let accept = req.get("accept");
                 let resp = build_blocked_response(&target, accept, anti_adblock_enabled);
                 client.inner.write_all(&resp).await?;
@@ -647,12 +701,21 @@ where
             }
         }
 
+        let is_get = method.eq_ignore_ascii_case("GET");
+        let is_head = method.eq_ignore_ascii_case("HEAD");
+        if enabled && strip_tracking_params && (is_get || is_head) {
+            let clean_target = strip_tracking_params_from_target(&target);
+            if clean_target != target {
+                target = clean_target;
+                req.first_line = format!("{} {} {}", method, target, http_ver);
+            }
+        }
+
         // Harden outbound request headers when Privacy Shield is enabled.
         if enabled && privacy_shield_enabled {
             harden_privacy_headers(&mut req.headers);
         }
 
-        let is_get = method.eq_ignore_ascii_case("GET");
         let is_range = req.get("range").is_some();
         let is_media = is_streaming_media_path(&target);
         let cosmetic_css = if enabled && !domain.is_empty() && is_get && !is_range && !is_media {
@@ -664,11 +727,13 @@ where
             .get("accept")
             .map(|a| a.to_ascii_lowercase().contains("text/html"))
             .unwrap_or(false);
+        let has_userscripts = !matched_scripts.is_empty();
         let should_inject_html = enabled
             && is_get
             && !is_range
             && !is_media
             && (cosmetic_css.is_some()
+                || has_userscripts
                 || ((anti_adblock_enabled || privacy_shield_enabled) && wants_html));
 
         // Request uncompressed HTML when we have cosmetic rules or anti-adblock bypass for an HTML navigation.
@@ -726,6 +791,11 @@ where
         if !domain.is_empty() {
             stats.record_https(&domain, Some(&full_url), false, None, latency_ms);
         }
+        if let Some(uid) = client_uid {
+            if uid > 0 {
+                stats.record_app_hit(uid, false);
+            }
+        }
 
         // Handle WebSocket / 101 Switching Protocols upgrade
         if status == 101 {
@@ -768,6 +838,7 @@ where
             && !is_media
             && status == 200
             && (cosmetic_css.is_some()
+                || has_userscripts
                 || (enabled && (anti_adblock_enabled || privacy_shield_enabled)))
             && is_html
             && is_uncompressed
@@ -786,11 +857,13 @@ where
             };
 
             if let Some(body) = body_opt {
+                let script_refs: Vec<&UserScript> = matched_scripts.iter().collect();
                 let injected = inject_html_payload(
                     &body,
                     cosmetic_css.as_deref(),
                     enabled && anti_adblock_enabled,
                     enabled && privacy_shield_enabled,
+                    &script_refs,
                 );
                 resp_hdrs.headers.retain(|(k, _)| {
                     !k.eq_ignore_ascii_case("content-length")
@@ -1109,24 +1182,192 @@ pub fn harden_privacy_headers(headers: &mut Vec<(String, String)>) {
     }
 }
 
+const TRACKING_PARAMS: &[&str] = &[
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "utm_term",
+    "utm_content",
+    "utm_id",
+    "fbclid",
+    "gclid",
+    "dclid",
+    "gbraid",
+    "wbraid",
+    "msclkid",
+    "yclid",
+    "mc_cid",
+    "mc_eid",
+    "igshid",
+    "si",
+    "_hsenc",
+    "_hsmi",
+    "ref_src",
+    "ref_url",
+    "spm",
+];
+
+/// Strips known tracking query parameters from an HTTP request target (`path?query#frag` or full URL)
+/// while preserving all non-tracking parameters and fragments. Removes trailing `?` if all params are stripped.
+pub fn strip_tracking_params_from_target(target: &str) -> String {
+    let (before_frag, frag) = match target.find('#') {
+        Some(idx) => (&target[..idx], Some(&target[idx..])),
+        None => (target, None),
+    };
+    let Some(q_idx) = before_frag.find('?') else {
+        return target.to_string();
+    };
+    let base = &before_frag[..q_idx];
+    let query = &before_frag[q_idx + 1..];
+    if query.is_empty() {
+        return target.to_string();
+    }
+
+    let mut kept: Vec<&str> = Vec::new();
+    let mut changed = false;
+    for pair in query.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let key = pair.split('=').next().unwrap_or("");
+        if TRACKING_PARAMS.iter().any(|p| key.eq_ignore_ascii_case(p)) {
+            changed = true;
+        } else {
+            kept.push(pair);
+        }
+    }
+
+    if !changed {
+        return target.to_string();
+    }
+
+    let mut out = String::with_capacity(target.len());
+    out.push_str(base);
+    if !kept.is_empty() {
+        out.push('?');
+        out.push_str(&kept.join("&"));
+    }
+    if let Some(f) = frag {
+        out.push_str(f);
+    }
+    out
+}
+
+/// Returns enabled `UserScript` entries matching `domain`.
+pub fn matching_userscripts<'a>(scripts: &'a [UserScript], domain: &str) -> Vec<&'a UserScript> {
+    let norm = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    if norm.is_empty() {
+        return Vec::new();
+    }
+    scripts
+        .iter()
+        .filter(|s| {
+            s.enabled
+                && !s.code.trim().is_empty()
+                && s.domains.iter().any(|pat| userscript_domain_matches(&norm, pat))
+        })
+        .collect()
+}
+
+fn userscript_domain_matches(domain: &str, pattern: &str) -> bool {
+    let pat = pattern
+        .trim()
+        .trim_start_matches("*.")
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if pat.is_empty() {
+        return false;
+    }
+    if pat == "*" || domain == pat {
+        return true;
+    }
+    domain.ends_with(&format!(".{}", pat))
+}
+
+/// Best-effort lookup of client app UID for an accepted local redirected TCP socket
+/// by matching the peer's source port in `/proc/net/tcp` (or `/proc/net/tcp6`).
+pub fn lookup_local_tcp_uid(peer: SocketAddr) -> Option<u32> {
+    let port_hex = format!("{:04X}", peer.port());
+    match peer.ip() {
+        IpAddr::V4(_) => parse_proc_net_uid("/proc/net/tcp", &port_hex),
+        IpAddr::V6(v6) => {
+            if v6.to_ipv4_mapped().is_some() {
+                parse_proc_net_uid("/proc/net/tcp", &port_hex)
+                    .or_else(|| parse_proc_net_uid("/proc/net/tcp6", &port_hex))
+            } else {
+                parse_proc_net_uid("/proc/net/tcp6", &port_hex)
+            }
+        }
+    }
+}
+
+fn parse_proc_net_uid(path: &str, port_hex: &str) -> Option<u32> {
+    let content = std::fs::read_to_string(path).ok()?;
+    for line in content.lines().skip(1) {
+        let mut cols = line.split_whitespace();
+        let _sl = cols.next()?;
+        let local = cols.next()?;
+        let _rem = cols.next()?;
+        let _st = cols.next()?;
+        let _q = cols.next()?;
+        let _tr = cols.next()?;
+        let _retr = cols.next()?;
+        let uid_str = cols.next()?;
+        if let Some((_, p)) = local.rsplit_once(':') {
+            if p.eq_ignore_ascii_case(port_hex) {
+                if let Ok(uid) = uid_str.parse::<u32>() {
+                    return Some(uid);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn escape_userscript_code(code: &str) -> String {
+    // Prevent `</script>` inside user JS from closing the outer `<script>` tag.
+    let mut out = String::with_capacity(code.len());
+    let bytes = code.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + 8 <= bytes.len() && bytes[i..i + 8].eq_ignore_ascii_case(b"</script") {
+            out.push_str("<\\/script");
+            i += 8;
+        } else {
+            let ch = code[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
 /// Injects `<style data-ihateads="1">...</style>` before `</head>` (case-insensitive),
 /// falling back to before `<body` or `</html>`. Leaves non-HTML fragments untouched.
 #[allow(dead_code)]
 pub fn inject_cosmetic_css(html: &[u8], css: &str) -> Vec<u8> {
-    inject_html_payload(html, if css.is_empty() { None } else { Some(css) }, false, false)
+    inject_html_payload(
+        html,
+        if css.is_empty() { None } else { Some(css) },
+        false,
+        false,
+        &[],
+    )
 }
 
 /// Injects optional lightweight anti-adblock & privacy-shield `<script>`s right after `<head>`
-/// (so they run BEFORE any page scripts, falling back to before `</head>`/`<body`/`</html>`)
-/// and optional cosmetic `<style>` before `</head>` (falling back to `<body`/`</html>`).
+/// (so they run BEFORE any page scripts, falling back to before `</head>`/`<body`/`</html>`),
+/// optional cosmetic `<style>` before `</head>` (falling back to `<body`/`</html>`),
+/// and optional domain-matched `UserScript`s before `</body>` (falling back to `</head>`/`</html>`).
 pub fn inject_html_payload(
     html: &[u8],
     css: Option<&str>,
     anti_adblock: bool,
     privacy_shield: bool,
+    userscripts: &[&UserScript],
 ) -> Vec<u8> {
     let has_css = css.map(|c| !c.is_empty()).unwrap_or(false);
-    if (!has_css && !anti_adblock && !privacy_shield) || html.is_empty() {
+    if (!has_css && !anti_adblock && !privacy_shield && userscripts.is_empty()) || html.is_empty() {
         return html.to_vec();
     }
 
@@ -1175,6 +1416,30 @@ pub fn inject_html_payload(
                 next.extend_from_slice(&current[pos..]);
                 current = next;
             }
+        }
+    }
+
+    // 3. Inject matched UserScripts before `</body>` (fallback `</head>` / `</html>`).
+    if !userscripts.is_empty() {
+        let us_pos = find_ascii_case_insensitive(&current, b"</body>")
+            .or_else(|| find_ascii_case_insensitive(&current, b"</head>"))
+            .or_else(|| find_ascii_case_insensitive(&current, b"</html>"));
+        if let Some(pos) = us_pos {
+            let mut bundle = String::new();
+            for us in userscripts {
+                let safe_id = us.id.replace('"', "");
+                let safe_code = escape_userscript_code(&us.code);
+                bundle.push_str("<script data-ihateads=\"userscript\" data-id=\"");
+                bundle.push_str(&safe_id);
+                bundle.push_str("\">(function(){try{");
+                bundle.push_str(&safe_code);
+                bundle.push_str("}catch(e){}})();</script>");
+            }
+            let mut next = Vec::with_capacity(current.len() + bundle.len());
+            next.extend_from_slice(&current[..pos]);
+            next.extend_from_slice(bundle.as_bytes());
+            next.extend_from_slice(&current[pos..]);
+            current = next;
         }
     }
 
@@ -1370,6 +1635,7 @@ mod tests {
             Some(".adsbox, .ad-slot, .pub_300x250, .popup-promo { display: none !important; }"),
             true,
             false,
+            &[],
         ))
         .unwrap();
         assert!(both.contains("<head><script data-ihateads=\"anti-adblock\">"));
@@ -1405,20 +1671,20 @@ mod tests {
 
         // Anti-adblock standalone (no cosmetic rules for domain) + <header> must NOT be matched as <head>
         let no_head = b"<html><header>top</header><body><main>ok</main></body></html>";
-        let only_script = String::from_utf8(inject_html_payload(no_head, None, true, false)).unwrap();
+        let only_script = String::from_utf8(inject_html_payload(no_head, None, true, false, &[])).unwrap();
         assert!(!only_script.contains("<header><script"));
         assert!(only_script.contains("<script data-ihateads=\"anti-adblock\">"));
         assert!(only_script.contains("</script><body>"));
 
         // Non-HTML payload stays untouched
         let json = br#"{"status":"ok"}"#;
-        assert_eq!(inject_html_payload(json, None, true, true), json);
+        assert_eq!(inject_html_payload(json, None, true, true, &[]), json);
     }
 
     #[test]
     fn test_privacy_shield_scriptlet_and_header_hardening() {
         let html = b"<!doctype html><html><head><script src=\"/leak.js\"></script></head><body>ok</body></html>";
-        let injected = String::from_utf8(inject_html_payload(html, None, true, true)).unwrap();
+        let injected = String::from_utf8(inject_html_payload(html, None, true, true, &[])).unwrap();
         assert!(injected.contains("<head><script data-ihateads=\"privacy-shield\">"));
         assert!(injected.contains("RTCPeerConnection"));
         assert!(injected.contains("navigator.getBattery"));
@@ -1452,5 +1718,76 @@ mod tests {
             hdrs.iter().filter(|(k, _)| k.eq_ignore_ascii_case("sec-gpc")).count(),
             1
         );
+    }
+
+    #[test]
+    fn test_strip_tracking_params_from_target() {
+        // Preserves non-tracking params & fragment
+        assert_eq!(
+            strip_tracking_params_from_target(
+                "/watch?v=dQw4w9WgXcQ&utm_source=share&si=abc123&t=42#player"
+            ),
+            "/watch?v=dQw4w9WgXcQ&t=42#player"
+        );
+
+        // Removes trailing `?` when all params are tracking
+        assert_eq!(
+            strip_tracking_params_from_target("/article?fbclid=IwAR123&UTM_MEDIUM=social&gclid=99"),
+            "/article"
+        );
+
+        // Preserves fragment when all params are stripped
+        assert_eq!(
+            strip_tracking_params_from_target("/page?igshid=xyz&_hsenc=1#sec"),
+            "/page#sec"
+        );
+
+        // Leaves non-tracking URLs untouched
+        assert_eq!(
+            strip_tracking_params_from_target("/search?q=rust+async&page=2"),
+            "/search?q=rust+async&page=2"
+        );
+    }
+
+    #[test]
+    fn test_userscript_domain_matching_and_injection() {
+        let scripts = vec![
+            UserScript {
+                id: "yt-shorts".to_string(),
+                name: "YT Shorts".to_string(),
+                enabled: true,
+                domains: vec!["youtube.com".to_string()],
+                code: "console.log('</script>');".to_string(),
+            },
+            UserScript {
+                id: "disabled".to_string(),
+                name: "Disabled".to_string(),
+                enabled: false,
+                domains: vec!["*".to_string()],
+                code: "alert(1)".to_string(),
+            },
+            UserScript {
+                id: "global".to_string(),
+                name: "Global".to_string(),
+                enabled: true,
+                domains: vec!["*".to_string()],
+                code: "window.__ok=1;".to_string(),
+            },
+        ];
+
+        let matched_yt = matching_userscripts(&scripts, "m.youtube.com");
+        assert_eq!(matched_yt.len(), 2);
+        assert_eq!(matched_yt[0].id, "yt-shorts");
+        assert_eq!(matched_yt[1].id, "global");
+
+        let matched_other = matching_userscripts(&scripts, "example.org");
+        assert_eq!(matched_other.len(), 1);
+        assert_eq!(matched_other[0].id, "global");
+
+        let html = b"<html><head></head><body><main>hi</main></body></html>";
+        let out = String::from_utf8(inject_html_payload(html, None, false, false, &matched_yt)).unwrap();
+        assert!(out.contains("<script data-ihateads=\"userscript\" data-id=\"yt-shorts\">(function(){try{console.log('<\\/script>');}catch(e){}})();</script>"));
+        assert!(out.contains("<script data-ihateads=\"userscript\" data-id=\"global\">(function(){try{window.__ok=1;}catch(e){}})();</script></body>"));
+        assert!(!out.contains("alert(1)"));
     }
 }

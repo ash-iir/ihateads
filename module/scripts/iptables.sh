@@ -8,6 +8,7 @@ CONFIG_FILE="${DATA_DIR}/config.json"
 DNS_CHAIN="IHATEADS_DNS"
 HTTP_CHAIN="IHATEADS_HTTP"
 DOT_CHAIN="IHATEADS_DOT"
+FW_CHAIN="IHATEADS_FW"
 DNS6M_CHAIN="IHATEADS_DNS6M"
 DNS6T_CHAIN="IHATEADS_DNS6T"
 DNS6_BLK_LEGACY="IHATEADS_DNS6_BLK"
@@ -24,6 +25,8 @@ HTTP_PORT="15354"
 HTTPS_MITM_ENABLED="false"
 HTTPS_UIDS=""
 EXCLUDED_UIDS=""
+GAMING_UIDS=""
+FIREWALL_RULES=""
 # Dedicated daemon GID bypassed to prevent redirect loops without bypassing netd (UID 0 / GID 0)
 BYPASS_GID="${IHATEADS_BYPASS_GID:-19999}"
 
@@ -119,6 +122,35 @@ json_get_uint_array() {
         | tr -cd '0-9 '
 }
 
+# Extract firewall_rules array objects as lines: "<uid> <block_wifi> <block_mobile>"
+json_get_firewall_rules() {
+    [ -f "$CONFIG_FILE" ] || return 0
+    awk '
+    { content = content $0 " "; }
+    END {
+        if (!match(content, /"firewall_rules"[[:space:]]*:[[:space:]]*\[/)) exit 0;
+        rest = substr(content, RSTART + RLENGTH);
+        end_idx = index(rest, "]");
+        if (end_idx == 0) exit 0;
+        arr = substr(rest, 1, end_idx - 1);
+        while (match(arr, /\{[^}]*\}/)) {
+            obj = substr(arr, RSTART, RLENGTH);
+            arr = substr(arr, RSTART + RLENGTH);
+            uid = ""; bw = "false"; bm = "false";
+            if (match(obj, /"uid"[[:space:]]*:[[:space:]]*[0-9]+/)) {
+                u = substr(obj, RSTART, RLENGTH);
+                sub(/.*:[[:space:]]*/, "", u);
+                uid = u;
+            }
+            if (match(obj, /"block_wifi"[[:space:]]*:[[:space:]]*true/)) bw = "true";
+            if (match(obj, /"block_mobile"[[:space:]]*:[[:space:]]*true/)) bm = "true";
+            if (uid != "" && (bw == "true" || bm == "true")) {
+                print uid " " bw " " bm;
+            }
+        }
+    }' "$CONFIG_FILE" 2>/dev/null
+}
+
 load_config() {
     if [ -f "$CONFIG_FILE" ]; then
         val="$(json_get_top_scalar enabled)"
@@ -138,6 +170,8 @@ load_config() {
 
         HTTPS_UIDS="$(json_get_uint_array https_uids)"
         EXCLUDED_UIDS="$(json_get_uint_array excluded_uids)"
+        GAMING_UIDS="$(json_get_uint_array gaming_uids)"
+        FIREWALL_RULES="$(json_get_firewall_rules)"
     fi
 }
 
@@ -147,6 +181,17 @@ add_excluded_returns() {
     table="$2"
     chain="$3"
     for uid in $EXCLUDED_UIDS; do
+        case "$uid" in ''|*[!0-9]*) continue ;; esac
+        $cmd -t "$table" -A "$chain" -m owner --uid-owner "$uid" -j RETURN
+    done
+}
+
+# Helper to add RETURN rules for all gaming_uids (skip HTTPS MITM / QUIC reject)
+add_gaming_returns() {
+    cmd="$1"
+    table="$2"
+    chain="$3"
+    for uid in $GAMING_UIDS; do
         case "$uid" in ''|*[!0-9]*) continue ;; esac
         $cmd -t "$table" -A "$chain" -m owner --uid-owner "$uid" -j RETURN
     done
@@ -172,6 +217,7 @@ stop_rules() {
     cleanup_chain ipt4 nat "$HTTP_CHAIN" OUTPUT
     cleanup_chain ipt4 filter "$HTTP_CHAIN" OUTPUT
     cleanup_chain ipt4 filter "$DOT_CHAIN" OUTPUT
+    cleanup_chain ipt4 filter "$FW_CHAIN" OUTPUT
 
     # IPv6 teardown (including mangle TPROXY + legacy DNS6_BLK cleanup)
     if command -v ip6tables >/dev/null 2>&1; then
@@ -179,6 +225,7 @@ stop_rules() {
         cleanup_chain ipt6 nat "$HTTP_CHAIN" OUTPUT
         cleanup_chain ipt6 filter "$HTTP_CHAIN" OUTPUT
         cleanup_chain ipt6 filter "$DOT_CHAIN" OUTPUT
+        cleanup_chain ipt6 filter "$FW_CHAIN" OUTPUT
         cleanup_chain ipt6 filter "$DNS6_BLK_LEGACY" OUTPUT
         cleanup_chain ipt6 mangle "$DNS6M_CHAIN" OUTPUT
         cleanup_chain ipt6 mangle "$DNS6T_CHAIN" PREROUTING
@@ -311,6 +358,7 @@ start_http_mitm() {
     ipt4 -t nat -A "$HTTP_CHAIN" -d 127.0.0.0/8 -j RETURN
     ipt4 -t nat -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_excluded_returns ipt4 nat "$HTTP_CHAIN"
+    add_gaming_returns ipt4 nat "$HTTP_CHAIN"
 
     # --- IPv4 QUIC UDP/443 reject (filter table) ---
     ipt4 -t filter -N "$HTTP_CHAIN" 2>/dev/null || true
@@ -319,6 +367,7 @@ start_http_mitm() {
     ipt4 -t filter -A "$HTTP_CHAIN" -d 127.0.0.0/8 -j RETURN
     ipt4 -t filter -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_excluded_returns ipt4 filter "$HTTP_CHAIN"
+    add_gaming_returns ipt4 filter "$HTTP_CHAIN"
 
     for uid in $HTTPS_UIDS; do
         case "$uid" in
@@ -344,6 +393,7 @@ start_http_mitm() {
         ipt6 -t nat -A "$HTTP_CHAIN" -d ::1/128 -j RETURN
         ipt6 -t nat -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 nat "$HTTP_CHAIN"
+        add_gaming_returns ipt6 nat "$HTTP_CHAIN"
         for uid in $HTTPS_UIDS; do
             case "$uid" in
                 ''|*[!0-9]*) continue ;;
@@ -364,6 +414,7 @@ start_http_mitm() {
         ipt6 -t filter -A "$HTTP_CHAIN" -d ::1/128 -j RETURN
         ipt6 -t filter -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 filter "$HTTP_CHAIN"
+        add_gaming_returns ipt6 filter "$HTTP_CHAIN"
         for uid in $HTTPS_UIDS; do
             case "$uid" in
                 ''|*[!0-9]*) continue ;;
@@ -373,6 +424,40 @@ start_http_mitm() {
         done
         while ipt6 -t filter -D OUTPUT -j "$HTTP_CHAIN" 2>/dev/null; do :; done
         ipt6 -t filter -I OUTPUT 1 -j "$HTTP_CHAIN"
+    fi
+}
+
+# Per-App Firewall (block Wi-Fi and/or Mobile data by UID in filter OUTPUT)
+apply_fw_chain() {
+    cmd="$1"
+    lo_net="$2"
+    $cmd -t filter -N "$FW_CHAIN" 2>/dev/null || true
+    $cmd -t filter -F "$FW_CHAIN"
+    $cmd -t filter -A "$FW_CHAIN" -o lo -j RETURN
+    $cmd -t filter -A "$FW_CHAIN" -d "$lo_net" -j RETURN
+    $cmd -t filter -A "$FW_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+
+    printf '%s\n' "$FIREWALL_RULES" | while IFS=' ' read -r uid bw bm; do
+        case "$uid" in ''|*[!0-9]*) continue ;; esac
+        [ "$uid" = "0" ] && continue
+        if [ "$bw" = "true" ]; then
+            $cmd -t filter -A "$FW_CHAIN" -o wlan+ -m owner --uid-owner "$uid" -j REJECT
+        fi
+        if [ "$bm" = "true" ]; then
+            $cmd -t filter -A "$FW_CHAIN" -o rmnet+ -m owner --uid-owner "$uid" -j REJECT
+            $cmd -t filter -A "$FW_CHAIN" -o ccmni+ -m owner --uid-owner "$uid" -j REJECT
+        fi
+    done
+
+    while $cmd -t filter -D OUTPUT -j "$FW_CHAIN" 2>/dev/null; do :; done
+    $cmd -t filter -I OUTPUT 1 -j "$FW_CHAIN"
+}
+
+start_firewall() {
+    [ -n "$FIREWALL_RULES" ] || return 0
+    apply_fw_chain ipt4 "127.0.0.0/8"
+    if has_ip6_filter; then
+        apply_fw_chain ipt6 "::1/128"
     fi
 }
 
@@ -389,6 +474,7 @@ start_rules() {
     start_dns_v6
     start_dot_block
     start_http_mitm
+    start_firewall
     echo "[ihateads-iptables] Rules applied (dns4=${DNS_PORT}, dns6=${DNS6_PORT}, http=${HTTP_PORT}, mitm=${HTTPS_MITM_ENABLED}, bypass_gid=${BYPASS_GID})."
 }
 
@@ -397,6 +483,8 @@ show_status() {
     ipt4 -t nat -L "$DNS_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
     echo "=== IHateAds IPv4 FILTER (${DOT_CHAIN} DoT/DoQ 853 reject) ==="
     ipt4 -t filter -L "$DOT_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
+    echo "=== IHateAds IPv4 FILTER (${FW_CHAIN} Per-App Firewall) ==="
+    ipt4 -t filter -L "$FW_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
     echo "=== IHateAds IPv4 NAT (${HTTP_CHAIN}) ==="
     ipt4 -t nat -L "$HTTP_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
     echo "=== IHateAds IPv4 FILTER (${HTTP_CHAIN} QUIC reject) ==="

@@ -19,6 +19,7 @@ WG_CHAIN="IHATEADS_WG"
 WG_NAT_CHAIN="IHATEADS_WG_NAT"
 WG_MSS_CHAIN="IHATEADS_WG_MSS"
 WG_V6BLK_CHAIN="IHATEADS_WG6_BLK"
+WG_KS_CHAIN="IHATEADS_WG_KS"
 WG_TABLE="198"
 WG_SELF_MARK="0x1ae"
 WG_ROUTE_MARK="0x1af"
@@ -122,6 +123,26 @@ json_get_block_ipv6_on_v4_vpn() {
     echo "${val:-true}"
 }
 
+json_get_kill_switch() {
+    [ -f "$CONFIG_FILE" ] || { echo "false"; return 0; }
+    val="$(tr -d '\r\n' < "$CONFIG_FILE" | sed -n 's/.*"kill_switch"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
+    echo "${val:-false}"
+}
+
+json_get_vpn_mode() {
+    [ -f "$CONFIG_FILE" ] || { echo "exclude"; return 0; }
+    val="$(tr -d '\r\n' < "$CONFIG_FILE" | sed -n 's/.*"vpn_mode"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p')"
+    echo "${val:-exclude}"
+}
+
+json_get_vpn_include_uids() {
+    [ -f "$CONFIG_FILE" ] || return 0
+    tr -d '\r\n' < "$CONFIG_FILE" \
+        | sed -n 's/.*"vpn_include_uids"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' \
+        | tr ',' ' ' \
+        | tr -cd '0-9 '
+}
+
 # Apply GID 19999 (ihateadsd) routing policy respecting both route_dns and route_https
 apply_daemon_gid_rules() {
     cmd="$1"
@@ -162,12 +183,14 @@ cleanup_firewall() {
     cleanup_chain ipt4 mangle "$WG_CHAIN" OUTPUT
     cleanup_chain ipt4 mangle "$WG_MSS_CHAIN" POSTROUTING
     cleanup_chain ipt4 nat "$WG_NAT_CHAIN" POSTROUTING
+    cleanup_chain ipt4 filter "$WG_KS_CHAIN" OUTPUT
 
     if command -v ip6tables >/dev/null 2>&1; then
         cleanup_chain ipt6 mangle "$WG_CHAIN" OUTPUT
         cleanup_chain ipt6 mangle "$WG_MSS_CHAIN" POSTROUTING
         cleanup_chain ipt6 nat "$WG_NAT_CHAIN" POSTROUTING
         cleanup_chain ipt6 filter "$WG_V6BLK_CHAIN" OUTPUT
+        cleanup_chain ipt6 filter "$WG_KS_CHAIN" OUTPUT
     fi
 }
 
@@ -240,6 +263,9 @@ apply_firewall_rules() {
     excluded_uids="$(json_get_excluded_uids)"
     route_https="$(json_get_route_https)"
     route_dns="$(json_get_route_dns)"
+    kill_switch="$(json_get_kill_switch)"
+    vpn_mode="$(json_get_vpn_mode)"
+    vpn_include_uids="$(json_get_vpn_include_uids)"
 
     cleanup_firewall
 
@@ -279,7 +305,14 @@ apply_firewall_rules() {
             ipt4 -t mangle -A "$WG_CHAIN" -m owner --uid-owner "$uid" -j RETURN
         done
         apply_daemon_gid_rules ipt4 mangle "$WG_CHAIN" "$route_dns" "$route_https"
-        ipt4 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
+        if [ "$vpn_mode" = "include" ]; then
+            for uid in $vpn_include_uids; do
+                case "$uid" in ''|*[!0-9]*) continue ;; esac
+                ipt4 -t mangle -A "$WG_CHAIN" -m owner --uid-owner "$uid" -j MARK --set-mark "$WG_ROUTE_MARK"
+            done
+        else
+            ipt4 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
+        fi
 
         ipt4 -t mangle -I OUTPUT 1 -j "$WG_CHAIN"
     fi
@@ -319,7 +352,14 @@ apply_firewall_rules() {
             ipt6 -t mangle -A "$WG_CHAIN" -m owner --uid-owner "$uid" -j RETURN
         done
         apply_daemon_gid_rules ipt6 mangle "$WG_CHAIN" "$route_dns" "$route_https"
-        ipt6 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
+        if [ "$vpn_mode" = "include" ]; then
+            for uid in $vpn_include_uids; do
+                case "$uid" in ''|*[!0-9]*) continue ;; esac
+                ipt6 -t mangle -A "$WG_CHAIN" -m owner --uid-owner "$uid" -j MARK --set-mark "$WG_ROUTE_MARK"
+            done
+        else
+            ipt6 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
+        fi
 
         ipt6 -t mangle -I OUTPUT 2 -j "$WG_CHAIN" 2>/dev/null || ipt6 -t mangle -A OUTPUT -j "$WG_CHAIN"
     elif [ "$has_v4" -eq 1 ] && [ "$(json_get_block_ipv6_on_v4_vpn)" = "true" ] && command -v ip6tables >/dev/null 2>&1; then
@@ -349,6 +389,74 @@ apply_firewall_rules() {
         ipt6 -t filter -A "$WG_V6BLK_CHAIN" -j REJECT
 
         ipt6 -t filter -I OUTPUT 1 -j "$WG_V6BLK_CHAIN"
+    fi
+
+    # 4. VPN Kill Switch (IHATEADS_WG_KS in filter OUTPUT v4+v6):
+    # Rejects any non-tunnel traffic if wg_ihateads drops, while preserving lo, LAN,
+    # WG's own outer fwmark 0x1ae, endpoint IP, daemon GID, and excluded_uids.
+    if [ "$kill_switch" = "true" ]; then
+        ipt4 -t filter -N "$WG_KS_CHAIN" 2>/dev/null || true
+        ipt4 -t filter -F "$WG_KS_CHAIN"
+        ipt4 -t filter -A "$WG_KS_CHAIN" -o lo -j RETURN
+        ipt4 -t filter -A "$WG_KS_CHAIN" -o "$WG_IF" -j RETURN
+        ipt4 -t filter -A "$WG_KS_CHAIN" -d 127.0.0.0/8 -j RETURN
+        ipt4 -t filter -A "$WG_KS_CHAIN" -d 10.0.0.0/8 -j RETURN
+        ipt4 -t filter -A "$WG_KS_CHAIN" -d 172.16.0.0/12 -j RETURN
+        ipt4 -t filter -A "$WG_KS_CHAIN" -d 192.168.0.0/16 -j RETURN
+        ipt4 -t filter -A "$WG_KS_CHAIN" -d 169.254.0.0/16 -j RETURN
+        ipt4 -t filter -A "$WG_KS_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
+        ipt4 -t filter -A "$WG_KS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        case "$ep_host" in
+            [0-9]*.[0-9]*.[0-9]*.[0-9]*)
+                ipt4 -t filter -A "$WG_KS_CHAIN" -d "${ep_host}/32" -j RETURN
+                ;;
+        esac
+        for uid in $excluded_uids; do
+            case "$uid" in ''|*[!0-9]*) continue ;; esac
+            ipt4 -t filter -A "$WG_KS_CHAIN" -m owner --uid-owner "$uid" -j RETURN
+        done
+        if [ "$vpn_mode" = "include" ]; then
+            for uid in $vpn_include_uids; do
+                case "$uid" in ''|*[!0-9]*) continue ;; esac
+                ipt4 -t filter -A "$WG_KS_CHAIN" -m owner --uid-owner "$uid" -j REJECT
+            done
+        else
+            ipt4 -t filter -A "$WG_KS_CHAIN" -j REJECT
+        fi
+        ipt4 -t filter -I OUTPUT 1 -j "$WG_KS_CHAIN"
+
+        if has_ip6_filter || command -v ip6tables >/dev/null 2>&1; then
+            ipt6 -t filter -N "$WG_KS_CHAIN" 2>/dev/null || true
+            ipt6 -t filter -F "$WG_KS_CHAIN"
+            ipt6 -t filter -A "$WG_KS_CHAIN" -o lo -j RETURN
+            ipt6 -t filter -A "$WG_KS_CHAIN" -o "$WG_IF" -j RETURN
+            ipt6 -t filter -A "$WG_KS_CHAIN" -d ::1/128 -j RETURN
+            ipt6 -t filter -A "$WG_KS_CHAIN" -d fe80::/10 -j RETURN
+            ipt6 -t filter -A "$WG_KS_CHAIN" -d fc00::/7 -j RETURN
+            ipt6 -t filter -A "$WG_KS_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
+            ipt6 -t filter -A "$WG_KS_CHAIN" -m mark --mark 0x1ad -j RETURN
+            ipt6 -t filter -A "$WG_KS_CHAIN" -p udp --dport 53 -j RETURN
+            ipt6 -t filter -A "$WG_KS_CHAIN" -p tcp --dport 53 -j RETURN
+            ipt6 -t filter -A "$WG_KS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+            case "$ep_host" in
+                *:*)
+                    ipt6 -t filter -A "$WG_KS_CHAIN" -d "${ep_host}/128" -j RETURN
+                    ;;
+            esac
+            for uid in $excluded_uids; do
+                case "$uid" in ''|*[!0-9]*) continue ;; esac
+                ipt6 -t filter -A "$WG_KS_CHAIN" -m owner --uid-owner "$uid" -j RETURN
+            done
+            if [ "$vpn_mode" = "include" ]; then
+                for uid in $vpn_include_uids; do
+                    case "$uid" in ''|*[!0-9]*) continue ;; esac
+                    ipt6 -t filter -A "$WG_KS_CHAIN" -m owner --uid-owner "$uid" -j REJECT
+                done
+            else
+                ipt6 -t filter -A "$WG_KS_CHAIN" -j REJECT
+            fi
+            ipt6 -t filter -I OUTPUT 1 -j "$WG_KS_CHAIN"
+        fi
     fi
 }
 

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1036">
+  <link rel="stylesheet" href="style.css?v=1037">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -149,6 +149,24 @@
           </div>
         </div>
       </details>
+
+      <details id="top-apps-card" class="card acc-card hidden">
+        <summary class="acc-head">
+          <div class="card-title">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></svg>
+            <h2>Top Apps</h2>
+          </div>
+          <div class="acc-right">
+            <span id="top-apps-badge" class="badge">0 apps</span>
+            <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
+          </div>
+        </summary>
+        <div class="acc-body">
+          <div id="top-apps-list" class="bar-list">
+            <p class="empty">No per-app activity recorded yet.</p>
+          </div>
+        </div>
+      </details>
     </section>
 
     <!-- FILTERS -->
@@ -213,11 +231,12 @@
       </details>
     </section>
 
-    <!-- HTTPS MITM & EXCLUDED APPS -->
+    <!-- HTTPS MITM, FIREWALL & BYPASS/VPN APPS -->
     <section id="tab-https" class="tab">
-      <div id="apps-mode-bar" class="segmented apps-mode-bar" role="tablist" aria-label="App Management Mode">
-        <button type="button" class="seg-btn active" data-apps-mode="mitm">HTTPS Filtering</button>
-        <button type="button" class="seg-btn" data-apps-mode="exclude">Excluded Apps (<span id="excluded-tab-count">0</span>)</button>
+      <div id="apps-mode-bar" class="segmented apps-mode-bar-3" role="tablist" aria-label="App Management Mode">
+        <button type="button" class="seg-btn active" data-apps-mode="mitm">HTTPS</button>
+        <button type="button" class="seg-btn" data-apps-mode="firewall">Firewall (<span id="fw-tab-count">0</span>)</button>
+        <button type="button" class="seg-btn" data-apps-mode="exclude">Bypass / VPN (<span id="excluded-tab-count">0</span>)</button>
       </div>
 
       <div id="apps-pane-mitm">
@@ -265,24 +284,52 @@
         </div>
       </div>
 
+      <div id="apps-pane-firewall" class="hidden">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>
+              <h2>Per-App Firewall</h2>
+            </div>
+            <span id="fw-save-badge" class="badge badge-glow"><span id="fw-count-badge">0</span> blocked</span>
+          </div>
+          <p class="setting-desc">Block internet access per app over Wi-Fi or 5G/Mobile Data.</p>
+          <div class="toolbar">
+            <div class="search-wrap">
+              <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+              <input type="search" id="fw-search" placeholder="Search app to block Wi-Fi / 5G…">
+            </div>
+            <div class="chips">
+              <button type="button" class="chip active" data-fw-filter="all">All (<span id="fw-total-count">0</span>)</button>
+              <button type="button" class="chip" data-fw-filter="blocked">Blocked (<span id="fw-blocked-chip">0</span>)</button>
+            </div>
+          </div>
+          <div id="fw-list" class="app-list">
+            <p class="empty">Loading installed apps…</p>
+          </div>
+        </div>
+      </div>
+
       <div id="apps-pane-exclude" class="hidden">
         <div class="card">
           <div class="card-head">
             <div class="card-title">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9A7.902 7.902 0 014 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1A7.902 7.902 0 0120 12c0 4.42-3.58 8-8 8z"/></svg>
-              <h2>Excluded Apps (Bypass)</h2>
+              <h2>Bypass, Gaming &amp; VPN</h2>
             </div>
             <span id="excl-save-badge" class="badge badge-glow">Auto-Save</span>
           </div>
-          <p class="setting-desc">Excluded apps completely bypass IHateAds (DNS, HTTPS &amp; WireGuard VPN).</p>
+          <p class="setting-desc">Bypass skips IHateAds completely; Gaming skips HTTPS MITM for zero latency.</p>
           <div class="toolbar">
             <div class="search-wrap">
               <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-              <input type="search" id="excl-search" placeholder="Search app to exclude (e.g. banking, UPI)…">
+              <input type="search" id="excl-search" placeholder="Search app (e.g. banking, game)…">
             </div>
             <div class="chips">
               <button type="button" class="chip active" data-excl-filter="all">All (<span id="excl-total-count">0</span>)</button>
-              <button type="button" class="chip" data-excl-filter="excluded">Excluded (<span id="excluded-app-count">0</span>)</button>
+              <button type="button" class="chip" data-excl-filter="excluded">Bypass (<span id="excluded-app-count">0</span>)</button>
+              <button type="button" class="chip" data-excl-filter="gaming">Gaming (<span id="gaming-app-count">0</span>)</button>
+              <button type="button" id="chip-vpn-include-filter" class="chip hidden" data-excl-filter="vpn">VPN (<span id="vpn-include-count">0</span>)</button>
             </div>
           </div>
           <div id="excl-list" class="app-list">
@@ -362,6 +409,28 @@
           </div>
           <div id="bench-results" class="diag-list dns-diag-out hidden"></div>
           <div id="leak-results" class="diag-list dns-diag-out hidden"></div>
+
+          <div class="setting-subrow">
+            <div class="card-title-block">
+              <span class="subrow-title">DNS Rebinding Protection</span>
+              <p class="muted">Blocks public domains resolving to private/LAN IP addresses.</p>
+            </div>
+            <label class="switch switch-sm" aria-label="Toggle DNS Rebinding Protection">
+              <input type="checkbox" id="settings-rebinding-toggle" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-subrow">
+            <div class="card-title-block">
+              <span class="subrow-title">SafeSearch Enforcement</span>
+              <p class="muted">Forces SafeSearch on Google, Bing, YouTube &amp; DuckDuckGo.</p>
+            </div>
+            <label class="switch switch-sm" aria-label="Toggle SafeSearch">
+              <input type="checkbox" id="settings-safesearch-toggle">
+              <span class="slider"></span>
+            </label>
+          </div>
         </div>
       </details>
 
@@ -391,6 +460,27 @@
           </div>
 
           <div id="proxy-profiles-list" class="profile-list"></div>
+
+          <div class="setting-subrow">
+            <div class="card-title-block">
+              <span class="subrow-title">VPN Kill Switch</span>
+              <p class="muted">Blocks internet if WireGuard tunnel drops (Zero IP leaks).</p>
+            </div>
+            <label class="switch switch-sm" aria-label="Toggle VPN Kill Switch">
+              <input type="checkbox" id="proxy-killswitch-toggle">
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="field">
+            <label>VPN Routing Mode</label>
+            <div class="segmented segmented-2" role="radiogroup" aria-label="VPN Routing Mode">
+              <input type="radio" name="proxy_vpn_mode" id="vpn-mode-exclude" value="exclude" checked>
+              <label for="vpn-mode-exclude">Exclude Mode</label>
+              <input type="radio" name="proxy_vpn_mode" id="vpn-mode-include" value="include">
+              <label for="vpn-mode-include">Include Mode</label>
+            </div>
+          </div>
 
           <div class="vpn-quick-bar">
             <button type="button" id="btn-test-proxy" class="btn btn-subtle btn-sm">
@@ -519,6 +609,33 @@
               <span class="slider"></span>
             </label>
           </div>
+
+          <div class="setting-subrow">
+            <div class="card-title-block">
+              <span class="subrow-title">URL Tracking Stripper</span>
+              <p class="muted">Removes utm_*, fbclid, gclid, igshid &amp; tracking params from links.</p>
+            </div>
+            <label class="switch" aria-label="Toggle URL Tracking Stripper">
+              <input type="checkbox" id="settings-tracking-toggle" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <details id="userscripts-acc" class="sub-acc">
+            <summary class="profile-form-sum">
+              <span>UserScripts (Custom JS)</span>
+              <span id="userscripts-count-pill" class="badge">0 active</span>
+            </summary>
+            <div class="sub-acc-body proxy-panel">
+              <div id="userscripts-list" class="item-list"></div>
+              <form id="us-add-form" class="proxy-panel us-add-form">
+                <input type="text" id="us-name" placeholder="Script name (e.g. Clean Reader)" required>
+                <input type="text" id="us-domains" placeholder="Domains (comma-separated, or *)" required>
+                <textarea id="us-code" rows="3" spellcheck="false" placeholder="// JS code to inject before &lt;/body&gt;" required></textarea>
+                <button type="submit" class="btn btn-primary btn-xs">+ Add UserScript</button>
+              </form>
+            </div>
+          </details>
 
           <div class="dual-actions">
             <button type="button" id="btn-goto-apps" class="btn btn-subtle btn-sm">
@@ -753,6 +870,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1036"></script>
+  <script src="app.js?v=1037"></script>
 </body>
 </html>
