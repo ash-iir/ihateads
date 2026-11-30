@@ -7,7 +7,6 @@ MODDIR="${0%/*}"
 DATA_DIR="/data/adb/ihateads"
 PID_FILE="${DATA_DIR}/ihateadsd.pid"
 BOOT_FILE="${DATA_DIR}/ihateadsd.boot"
-LOG_FILE="${DATA_DIR}/ihateadsd.log"
 DAEMON="${MODDIR}/bin/ihateadsd"
 BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo 'unknown')"
 
@@ -22,13 +21,8 @@ fi
 
 mkdir -p "${DATA_DIR}/cacerts" "${DATA_DIR}/lists"
 
-# Rotate log if > 1 MB
-if [ -f "$LOG_FILE" ]; then
-    LOG_SIZE="$(wc -c < "$LOG_FILE" 2>/dev/null || echo 0)"
-    if [ "$LOG_SIZE" -gt 1048576 ] 2>/dev/null; then
-        mv -f "$LOG_FILE" "${LOG_FILE}.old" 2>/dev/null || : > "$LOG_FILE"
-    fi
-fi
+# RAM-only logs (zero flash wear): clean up any legacy disk logs or leftover update.zip
+rm -f "${DATA_DIR}/ihateadsd.log" "${DATA_DIR}/ihateadsd.log.old" "${DATA_DIR}/cacert.log" "${DATA_DIR}/update.zip" 2>/dev/null || true
 
 # Stop any running ihateadsd instance from this boot (boot_id guard prevents killing unrelated
 # processes if Android reused an old PID across reboots).
@@ -48,17 +42,16 @@ if [ ! -x "$DAEMON" ]; then
 fi
 
 if [ ! -x "$DAEMON" ]; then
-    echo "[ihateads-service] ERROR: Daemon binary not found or not executable: ${DAEMON}" >> "$LOG_FILE"
+    echo "[ihateads-service] ERROR: Daemon binary not found or not executable: ${DAEMON}" >&2
     exit 1
 fi
 
-# Start ihateadsd cleanly detached (setsid + nohup + closed stdin/stdout/stderr) so it never
-# holds installer FDs open during zero-reboot flashes and survives parent shell exit.
-echo "[ihateads-service] Starting ${DAEMON} at $(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'boot')" >> "$LOG_FILE"
+# Start ihateadsd cleanly detached (setsid + nohup + /dev/null) for zero flash wear
+# and so it never holds installer FDs open during zero-reboot flashes.
 if command -v setsid >/dev/null 2>&1; then
-    setsid nohup "$DAEMON" </dev/null >> "$LOG_FILE" 2>&1 &
+    setsid nohup "$DAEMON" </dev/null >/dev/null 2>&1 &
 else
-    nohup "$DAEMON" </dev/null >> "$LOG_FILE" 2>&1 &
+    nohup "$DAEMON" </dev/null >/dev/null 2>&1 &
 fi
 DAEMON_PID=$!
 echo "$DAEMON_PID" > "$PID_FILE"
@@ -80,17 +73,17 @@ done
 sleep 2
 
 if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
-    echo "[ihateads-service] ERROR: ihateadsd exited prematurely (PID ${DAEMON_PID})" >> "$LOG_FILE"
+    echo "[ihateads-service] ERROR: ihateadsd exited prematurely (PID ${DAEMON_PID})" >&2
     rm -f "$PID_FILE" "$BOOT_FILE"
     exit 1
 fi
 
 # Mount Root CA into system trust store & Android 14-17 Conscrypt APEX (also propagates to zygote)
 if [ -f "$MODDIR/scripts/cacert.sh" ]; then
-    sh "$MODDIR/scripts/cacert.sh" </dev/null >> "${DATA_DIR}/cacert.log" 2>&1 || true
+    sh "$MODDIR/scripts/cacert.sh" </dev/null >/dev/null 2>&1 || true
 fi
 
 # Apply iptables/ip6tables redirection rules
 if [ -f "$MODDIR/scripts/iptables.sh" ]; then
-    sh "$MODDIR/scripts/iptables.sh" start </dev/null >> "$LOG_FILE" 2>&1
+    sh "$MODDIR/scripts/iptables.sh" start </dev/null >/dev/null 2>&1
 fi
