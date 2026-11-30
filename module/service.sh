@@ -78,9 +78,13 @@ if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
     exit 1
 fi
 
-# Mount Root CA into system trust store & Android 14-17 Conscrypt APEX (also propagates to zygote)
+# Mount Root CA into system trust store & Android 14-17 Conscrypt APEX (detached so install/boot never blocks)
 if [ -f "$MODDIR/scripts/cacert.sh" ]; then
-    sh "$MODDIR/scripts/cacert.sh" </dev/null >/dev/null 2>&1 || true
+    if command -v setsid >/dev/null 2>&1; then
+        setsid sh "$MODDIR/scripts/cacert.sh" </dev/null >/dev/null 2>&1 &
+    else
+        nohup sh "$MODDIR/scripts/cacert.sh" </dev/null >/dev/null 2>&1 &
+    fi
 fi
 
 # Apply iptables/ip6tables redirection rules

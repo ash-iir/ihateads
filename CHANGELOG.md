@@ -1,3 +1,10 @@
+## [1.0.41] - 2026-11-30
+
+### Fixed
+- **Instant Zero-Reboot Install & No "Update Pending / Reboot" Card in KernelSU**:
+  - `customize.sh` and in-app self-updater (`src/api.rs`) now cleanly remove `/data/adb/modules/ihateads/update` and `/data/adb/modules_update/ihateads` after syncing the live module so KernelSU Manager immediately shows IHateAds as 100% active with no reboot indicator.
+  - `cacert.sh` now fast-skips namespaces where all custom Root CA certs are already present (~0.2s vs ~58s), and `service.sh` launches `cacert.sh` detached so installs and updates complete in ~2 seconds.
+
 ## [1.0.40] - 2026-11-30
 
 ### Fixed

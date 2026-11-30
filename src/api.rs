@@ -2144,7 +2144,18 @@ async fn run_update_job(url: &str, ver: &str) {
             let res = install_module_zip(&dest).await;
             let _ = tokio::fs::remove_file(&dest).await;
             match res {
-                Ok(msg) => set_job("done", 0, 0, &msg, ver),
+                Ok(msg) => {
+                    // Clear KernelSU/Magisk pending-reboot markers when live module is already synced
+                    if tokio::fs::metadata("/data/adb/modules/ihateads/module.prop")
+                        .await
+                        .is_ok()
+                    {
+                        let _ = tokio::fs::remove_file("/data/adb/modules/ihateads/update").await;
+                        let _ = tokio::fs::remove_file("/data/adb/modules/ihateads/remove").await;
+                        let _ = tokio::fs::remove_dir_all("/data/adb/modules_update/ihateads").await;
+                    }
+                    set_job("done", 0, 0, &msg, ver);
+                }
                 Err(e) => set_job("failed", 0, 0, &e, ver),
             }
         }

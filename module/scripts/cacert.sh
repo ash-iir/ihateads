@@ -89,12 +89,25 @@ if command -v chcon >/dev/null 2>&1; then
     chcon -R "$SELINUX_CTX" "$TMP_STAGE" 2>/dev/null || true
 fi
 
+# Fast-check in-process via /proc/$pid/root whether all custom *.0 certs are already present
+ns_has_all_certs() {
+    target_pid="$1"
+    target_dir="$2"
+    [ -d "$target_dir" ] || return 0
+    for cert in "$DATA_CACERTS"/*.0; do
+        [ -f "$cert" ] || continue
+        name="$(basename "$cert")"
+        [ -f "/proc/${target_pid}/root${target_dir}/${name}" ] || return 1
+    done
+    return 0
+}
+
 # Inject clean tmpfs overlay into a specific mount namespace (by PID)
 inject_ns() {
     target_pid="$1"
     [ -r "/proc/$target_pid/ns/mnt" ] || return 1
 
-    if [ -d "$APEX_CACERTS" ]; then
+    if [ -d "$APEX_CACERTS" ] && ! ns_has_all_certs "$target_pid" "$APEX_CACERTS"; then
         while nsenter --mount="/proc/$target_pid/ns/mnt" -- grep -q " $APEX_CACERTS " /proc/self/mountinfo 2>/dev/null; do
             nsenter --mount="/proc/$target_pid/ns/mnt" -- umount -l "$APEX_CACERTS" 2>/dev/null || break
         done
@@ -102,7 +115,7 @@ inject_ns() {
             nsenter --mount="/proc/$target_pid/ns/mnt" -- sh -c "cp -af '$TMP_STAGE/apex/.' '$APEX_CACERTS/' && chown -R 0:0 '$APEX_CACERTS' 2>/dev/null; chmod 0755 '$APEX_CACERTS'; chmod 0644 '$APEX_CACERTS'/* 2>/dev/null; chcon -R '$SELINUX_CTX' '$APEX_CACERTS' 2>/dev/null || true" 2>/dev/null
     fi
 
-    if [ -d "$SYS_CACERTS" ]; then
+    if [ -d "$SYS_CACERTS" ] && ! ns_has_all_certs "$target_pid" "$SYS_CACERTS"; then
         while nsenter --mount="/proc/$target_pid/ns/mnt" -- grep -q " $SYS_CACERTS " /proc/self/mountinfo 2>/dev/null; do
             nsenter --mount="/proc/$target_pid/ns/mnt" -- umount -l "$SYS_CACERTS" 2>/dev/null || break
         done
