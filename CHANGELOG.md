@@ -1,3 +1,12 @@
+## [1.0.32] - 2026-11-30
+
+### Improved
+
+- Dashboard numbers (block rate, blocked, queries, cache hit) now count up smoothly instead of snapping, with prefers-reduced-motion respected
+- Top Blocked Domains rows animate in with a small stagger and only re-render when the list actually changes
+- Stat cards get press feedback and tabular numerals so values stop jittering while counting
+- Cargo.toml version bumped to match module.prop (was left at 1.0.30 by v1.0.31)
+
 ## [1.0.31] - 2026-11-30
 
 ### Added

@@ -160,6 +160,25 @@
     String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (n) => Number(n || 0).toLocaleString();
 
+  // Smoothly counts a numeric display from its previous value to the new one.
+  function animateNum(el, target, format) {
+    if (!el) return;
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const from = typeof el._numVal === 'number' ? el._numVal : 0;
+    el._numVal = target;
+    if (reduce || from === target) { el.textContent = format(target); return; }
+    if (el._numRaf) cancelAnimationFrame(el._numRaf);
+    const t0 = performance.now();
+    const dur = 550;
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = format(from + (target - from) * eased);
+      el._numRaf = p < 1 ? requestAnimationFrame(step) : null;
+    };
+    el._numRaf = requestAnimationFrame(step);
+  }
+
   function fmtUptime(secs) {
     secs = Math.max(0, Math.floor(secs || 0));
     const d = Math.floor(secs / 86400);
@@ -510,24 +529,26 @@
     $('meta-ports').textContent = `DNS ${s.dns_port}/${s.dns6_port} · HTTPS ${s.http_port}`;
   }
 
+  let lastTopSig = null;
+
   function updateStatsUI(st) {
     const blocked = (st.dns_blocked || 0) + (st.https_blocked || 0);
     const total = (st.dns_total || 0) + (st.https_total || 0);
     const rate = Math.max(0, Math.min(100, Number(st.block_rate_pct || 0)));
-    const cachePct = st.dns_total > 0 ? ((st.dns_cached / st.dns_total) * 100).toFixed(1) : '0.0';
+    const cachePctNum = st.dns_total > 0 ? (st.dns_cached / st.dns_total) * 100 : 0;
 
     // Hero circular ring
     $('ring-progress').style.strokeDashoffset = (RING_CIRC * (1 - rate / 100)).toFixed(2);
-    $('hero-rate').textContent = `${rate.toFixed(1)}%`;
-    $('hero-blocked-num').textContent = fmt(blocked);
-    $('hero-total-num').textContent = `${fmt(total)} queries`;
+    animateNum($('hero-rate'), rate, (v) => `${v.toFixed(1)}%`);
+    animateNum($('hero-blocked-num'), blocked, fmt);
+    animateNum($('hero-total-num'), total, (v) => `${fmt(v)} queries`);
 
     // 2x2 stat cards
-    $('stat-blocked').textContent = fmt(blocked);
+    animateNum($('stat-blocked'), blocked, fmt);
     $('stat-blocked-pct').textContent = `${rate.toFixed(1)}% of queries`;
-    $('stat-total').textContent = fmt(total);
+    animateNum($('stat-total'), total, fmt);
     $('stat-breakdown').textContent = `${fmt(st.dns_total)} DNS · ${fmt(st.https_total)} HTTPS`;
-    $('stat-cache').textContent = `${cachePct}%`;
+    animateNum($('stat-cache'), cachePctNum, (v) => `${v.toFixed(1)}%`);
     $('stat-cache-sub').textContent = `${fmt(st.dns_cached)} cached`;
     $('stat-ram').textContent = `${((st.rss_kb || 0) / 1024).toFixed(1)} MB`;
     $('stat-uptime').textContent = `Up ${fmtUptime(st.uptime_secs)}`;
@@ -536,9 +557,13 @@
     const items = st.top_blocked || [];
     $('top-blocked-badge').textContent = items.length ? `Top ${items.length}` : 'Live';
     if (!items.length) {
+      lastTopSig = '';
       list.innerHTML = '<p class="empty">No blocked domains yet.</p>';
       return;
     }
+    const sig = items.map((it) => `${it.domain}:${it.count}`).join('|');
+    if (sig === lastTopSig) return;
+    lastTopSig = sig;
     const max = Math.max(1, items[0].count || 1);
     list.innerHTML = items
       .map((item, idx) => {
@@ -547,7 +572,7 @@
         const subs = item.subdomains
           ? `<span class="bar-subs">${item.subdomains} sub${item.subdomains > 1 ? "s" : ""}</span>`
           : "";
-        return `<div class="bar-row">
+        return `<div class="bar-row" style="animation-delay:${Math.min(idx * 45, 400)}ms">
           <div class="bar-meta">
             <div class="bar-left">
               <span class="bar-rank">#${idx + 1}</span>
