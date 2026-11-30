@@ -288,8 +288,38 @@ async fn async_main() {
 }
 
 async fn detect_active_net_table() -> Option<String> {
+    // Mirror scripts/wireguard.sh get_active_net_table(): Android marks its ACTIVE
+    // network with `fwmark 0x0/0xffff lookup <table>` policy rules. The 32000 rule
+    // is the `from all unreachable` trap and must never be treated as a table name.
     let out = tokio::process::Command::new("ip")
         .args(["rule", "show"])
+        .output()
+        .await
+        .ok()?;
+    if out.status.success() {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let mut tbl: Option<String> = None;
+        for line in stdout.lines() {
+            if !line.contains("fwmark 0x0/0xffff") || !line.contains("lookup") {
+                continue;
+            }
+            let last = match line.split_whitespace().last() {
+                Some(t) => t,
+                None => continue,
+            };
+            if last == "unreachable" || last == "local_network" || last == "198" {
+                continue;
+            }
+            tbl = Some(last.to_string());
+        }
+        if let Some(t) = tbl {
+            return Some(t);
+        }
+    }
+
+    // Fallback: the default route through wlan/rmnet/eth/ccmni carries the table id.
+    let out = tokio::process::Command::new("ip")
+        .args(["route", "show", "table", "all"])
         .output()
         .await
         .ok()?;
@@ -298,10 +328,27 @@ async fn detect_active_net_table() -> Option<String> {
     }
     let stdout = String::from_utf8_lossy(&out.stdout);
     for line in stdout.lines() {
-        if line.starts_with("32000:") {
-            if let Some(tbl) = line.split_whitespace().last() {
-                if !tbl.is_empty() {
-                    return Some(tbl.to_string());
+        if !line.starts_with("default via ") {
+            continue;
+        }
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        let dev_ok = tokens
+            .iter()
+            .any(|d| {
+                d.starts_with("wlan")
+                    || d.starts_with("rmnet")
+                    || d.starts_with("eth")
+                    || d.starts_with("ccmni")
+            });
+        if !dev_ok {
+            continue;
+        }
+        for (i, tok) in tokens.iter().enumerate() {
+            if *tok == "table" {
+                if let Some(t) = tokens.get(i + 1) {
+                    if !t.is_empty() && *t != "198" {
+                        return Some(t.to_string());
+                    }
                 }
             }
         }
