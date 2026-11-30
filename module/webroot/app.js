@@ -7,6 +7,26 @@
       ? ''
       : 'http://127.0.0.1:15380';
 
+  // When the WebUI is opened through the root manager, index.html is served by
+  // the manager itself and window.__WEBUI_TOKEN is never injected by the
+  // daemon. Fetch the daemon-served index page once and pick up the token.
+  let tokenReady = Promise.resolve();
+  if (!window.__WEBUI_TOKEN) {
+    tokenReady = (async () => {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 5000);
+        const res = await fetch(API_BASE + '/', { signal: ctrl.signal });
+        clearTimeout(timer);
+        const html = await res.text();
+        const m = html.match(/__WEBUI_TOKEN='([^']+)'/);
+        if (m) window.__WEBUI_TOKEN = m[1];
+      } catch (err) {
+        // Daemon unreachable: the offline banner in api() will surface it.
+      }
+    })();
+  }
+
   const RING_CIRC = 2 * Math.PI * 50; // 314.16
   const TRASH_SVG =
     '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
@@ -386,6 +406,7 @@
   }
 
   async function api(path, opts = {}) {
+    await tokenReady;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), opts.timeout || 7000);
     try {
