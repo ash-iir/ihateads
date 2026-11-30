@@ -21,6 +21,8 @@ const STANDARD_UDP_LIMIT: usize = 512;
 const MAX_TCP_PACKET: usize = 65535;
 const BLOCKED_TTL: u32 = 60;
 const SAFESEARCH_TTL: u32 = 300;
+const STALE_GRACE_TTL: Duration = Duration::from_secs(300);
+const STALE_RESPONSE_TTL: u32 = 5;
 const MIN_CACHE_TTL: u32 = 10;
 const MAX_CACHE_TTL: u32 = 3600;
 const DEFAULT_NEGATIVE_TTL: u32 = 60;
@@ -675,12 +677,14 @@ pub fn extract_response_ttl(resp: &[u8]) -> Option<u32> {
     Some(ttl.clamp(MIN_CACHE_TTL, MAX_CACHE_TTL))
 }
 
-/// Rewrite transaction ID, preserve RD flag, and decrement TTL fields in a cached DNS response.
+/// Rewrite transaction ID, preserve RD flag, and either decrement TTLs by `elapsed_secs`
+/// or clamp them to `fixed_ttl` (used when serving stale-while-revalidate responses).
 fn patch_cached_response(
     mut resp: Vec<u8>,
     req_id: u16,
     req_flags: u16,
     elapsed_secs: u32,
+    fixed_ttl: Option<u32>,
 ) -> Vec<u8> {
     if resp.len() < DNS_HEADER_LEN {
         return resp;
@@ -696,7 +700,7 @@ fn patch_cached_response(
     resp[2] = fb[0];
     resp[3] = fb[1];
 
-    if elapsed_secs == 0 {
+    if elapsed_secs == 0 && fixed_ttl.is_none() {
         return resp;
     }
 
@@ -726,13 +730,17 @@ fn patch_cached_response(
         let rtype = u16::from_be_bytes([resp[pos], resp[pos + 1]]);
         let rdlen = u16::from_be_bytes([resp[pos + 8], resp[pos + 9]]) as usize;
         if rtype != QTYPE_OPT {
-            let ttl = u32::from_be_bytes([
-                resp[pos + 4],
-                resp[pos + 5],
-                resp[pos + 6],
-                resp[pos + 7],
-            ]);
-            let remaining = ttl.saturating_sub(elapsed_secs).max(1);
+            let remaining = if let Some(fttl) = fixed_ttl {
+                fttl
+            } else {
+                let ttl = u32::from_be_bytes([
+                    resp[pos + 4],
+                    resp[pos + 5],
+                    resp[pos + 6],
+                    resp[pos + 7],
+                ]);
+                ttl.saturating_sub(elapsed_secs).max(1)
+            };
             let rem_bytes = remaining.to_be_bytes();
             resp[pos + 4..pos + 8].copy_from_slice(&rem_bytes);
         }
@@ -774,11 +782,18 @@ pub struct CacheKey {
     pub qclass: u16,
 }
 
+#[derive(Debug, Clone)]
+pub struct CacheHit {
+    pub response: Vec<u8>,
+    pub needs_refresh: bool,
+}
+
 struct LruNode {
     key: CacheKey,
     response: Vec<u8>,
     inserted_at: Instant,
     expires_at: Instant,
+    refreshing: bool,
     prev: Option<usize>,
     next: Option<usize>,
 }
@@ -825,28 +840,72 @@ impl DnsCache {
         req_id: u16,
         req_flags: u16,
         now: Instant,
-    ) -> Option<Vec<u8>> {
+    ) -> Option<CacheHit> {
         if self.capacity == 0 {
             return None;
         }
         let &idx = self.map.get(key)?;
-        let (expired, resp, elapsed) = {
-            let node = self.nodes[idx].as_ref()?;
-            if now >= node.expires_at {
-                (true, Vec::new(), 0)
-            } else {
+        enum State {
+            Fresh(Vec<u8>, u32),
+            Stale(Vec<u8>, bool),
+            HardExpired,
+        }
+        let state = {
+            let node = self.nodes[idx].as_mut()?;
+            if now < node.expires_at {
                 let elapsed = now.saturating_duration_since(node.inserted_at).as_secs() as u32;
-                (false, node.response.clone(), elapsed)
+                State::Fresh(node.response.clone(), elapsed)
+            } else if now < node.expires_at + STALE_GRACE_TTL {
+                let should_refresh = !node.refreshing;
+                if should_refresh {
+                    node.refreshing = true;
+                }
+                State::Stale(node.response.clone(), should_refresh)
+            } else {
+                State::HardExpired
             }
         };
 
-        if expired {
-            self.remove_node(idx);
-            return None;
+        match state {
+            State::Fresh(resp, elapsed) => {
+                self.move_to_front(idx);
+                Some(CacheHit {
+                    response: patch_cached_response(resp, req_id, req_flags, elapsed, None),
+                    needs_refresh: false,
+                })
+            }
+            State::Stale(resp, should_refresh) => {
+                self.move_to_front(idx);
+                Some(CacheHit {
+                    response: patch_cached_response(
+                        resp,
+                        req_id,
+                        req_flags,
+                        0,
+                        Some(STALE_RESPONSE_TTL),
+                    ),
+                    needs_refresh: should_refresh,
+                })
+            }
+            State::HardExpired => {
+                self.remove_node(idx);
+                None
+            }
         }
+    }
 
-        self.move_to_front(idx);
-        Some(patch_cached_response(resp, req_id, req_flags, elapsed))
+    pub fn clear_refreshing(&mut self, key: &CacheKey) {
+        if let Some(&idx) = self.map.get(key) {
+            if let Some(node) = self.nodes[idx].as_mut() {
+                node.refreshing = false;
+            }
+        }
+    }
+
+    pub fn remove_key(&mut self, key: &CacheKey) {
+        if let Some(&idx) = self.map.get(key) {
+            self.remove_node(idx);
+        }
     }
 
     pub fn insert(&mut self, key: CacheKey, response: Vec<u8>, ttl_secs: u32, now: Instant) {
@@ -860,6 +919,7 @@ impl DnsCache {
                 node.response = response;
                 node.inserted_at = now;
                 node.expires_at = expires_at;
+                node.refreshing = false;
             }
             self.move_to_front(idx);
             return;
@@ -876,6 +936,7 @@ impl DnsCache {
             response,
             inserted_at: now,
             expires_at,
+            refreshing: false,
             prev: None,
             next: self.head,
         };
@@ -1195,7 +1256,7 @@ impl DnsContext {
     }
 
     /// Process a single raw DNS query packet and return the wire response.
-    pub async fn handle_query(&self, query: &[u8], is_tcp: bool) -> Option<Vec<u8>> {
+    pub async fn handle_query(self: &Arc<Self>, query: &[u8], is_tcp: bool) -> Option<Vec<u8>> {
         let started = Instant::now();
         let parsed = match parse_dns_query(query) {
             Ok(q) => q,
@@ -1268,8 +1329,33 @@ impl DnsContext {
                     None
                 }
             };
-            if let Some(resp) = hit {
-                let resp = enforce_udp_limit(resp, query, &parsed, is_tcp);
+            if let Some(hit) = hit {
+                if hit.needs_refresh {
+                    let ctx_bg = Arc::clone(self);
+                    let q_bg = query.to_vec();
+                    let key_bg = cache_key.clone();
+                    let qname_bg = parsed.qname.clone();
+                    let mode_bg = upstream_mode.clone();
+                    let up_bg = upstream_dns.clone();
+                    let fb_bg = fallback_dns.clone();
+                    let proxy_bg = proxy.clone();
+                    tokio::spawn(async move {
+                        ctx_bg
+                            .refresh_stale_entry(
+                                &q_bg,
+                                key_bg,
+                                &qname_bg,
+                                &mode_bg,
+                                &up_bg,
+                                &fb_bg,
+                                &proxy_bg,
+                                enabled,
+                                dns_rebinding_protection,
+                            )
+                            .await;
+                    });
+                }
+                let resp = enforce_udp_limit(hit.response, query, &parsed, is_tcp);
                 let ms = started.elapsed().as_millis() as u32;
                 let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
                 self.stats
@@ -1323,6 +1409,52 @@ impl DnsContext {
         self.stats
             .record_dns(&parsed.qname, false, false, reason, ms);
         Some(resp)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn refresh_stale_entry(
+        &self,
+        query: &[u8],
+        cache_key: CacheKey,
+        qname: &str,
+        upstream_mode: &str,
+        upstream_dns: &str,
+        fallback_dns: &str,
+        proxy: &ProxyConfig,
+        enabled: bool,
+        dns_rebinding_protection: bool,
+    ) {
+        match self
+            .forward_upstream(query, upstream_mode, upstream_dns, fallback_dns, proxy)
+            .await
+        {
+            Ok(raw_resp) => {
+                if enabled
+                    && dns_rebinding_protection
+                    && !is_local_or_private_domain(qname)
+                    && has_dns_rebinding_answer(&raw_resp)
+                {
+                    if let Ok(mut guard) = self.cache.lock() {
+                        guard.remove_key(&cache_key);
+                    }
+                    return;
+                }
+                if let Some(ttl) = extract_response_ttl(&raw_resp) {
+                    if let Ok(mut guard) = self.cache.lock() {
+                        guard.insert(cache_key, raw_resp, ttl, Instant::now());
+                        return;
+                    }
+                }
+                if let Ok(mut guard) = self.cache.lock() {
+                    guard.clear_refreshing(&cache_key);
+                }
+            }
+            Err(_) => {
+                if let Ok(mut guard) = self.cache.lock() {
+                    guard.clear_refreshing(&cache_key);
+                }
+            }
+        }
     }
 
     async fn forward_upstream(
@@ -2717,8 +2849,9 @@ mod tests {
         let hit = cache
             .get(&k1, 0x9999, FLAG_RD, base + Duration::from_secs(5))
             .expect("k1 should hit");
-        assert_eq!(u16::from_be_bytes([hit[0], hit[1]]), 0x9999);
-        assert_eq!(extract_response_ttl(&hit), Some(BLOCKED_TTL - 5));
+        assert!(!hit.needs_refresh);
+        assert_eq!(u16::from_be_bytes([hit.response[0], hit.response[1]]), 0x9999);
+        assert_eq!(extract_response_ttl(&hit.response), Some(BLOCKED_TTL - 5));
 
         cache.insert(k3.clone(), r3, 30, base + Duration::from_secs(6));
         assert_eq!(cache.len(), 2);
@@ -2729,10 +2862,57 @@ mod tests {
             .get(&k1, 0x1112, FLAG_RD, base + Duration::from_secs(7))
             .is_some());
 
-        assert!(cache
+        // Stale-while-revalidate grace window (30s..330s): returns immediately with TTL=5s and needs_refresh=true
+        let stale_hit = cache
             .get(&k1, 0x1113, FLAG_RD, base + Duration::from_secs(31))
+            .expect("k1 should serve stale within 300s grace window");
+        assert!(stale_hit.needs_refresh);
+        assert_eq!(extract_response_ttl(&stale_hit.response), Some(MIN_CACHE_TTL)); // 5s clamped to MIN_CACHE_TTL=10 on extract, check raw RR TTL=5 below
+
+        // Second concurrent stale hit does NOT trigger duplicate refresh
+        let stale_hit_2 = cache
+            .get(&k1, 0x1114, FLAG_RD, base + Duration::from_secs(32))
+            .expect("k1 should still serve stale");
+        assert!(!stale_hit_2.needs_refresh);
+
+        // Hard expiry after expires_at + 300s (30 + 300 = 330s)
+        assert!(cache
+            .get(&k1, 0x1115, FLAG_RD, base + Duration::from_secs(331))
             .is_none());
         assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn test_stale_while_revalidate_returns_ttl_5_and_flags_refresh() {
+        let mut cache = DnsCache::new(4);
+        let base = Instant::now();
+
+        let q = make_query(0x7001, "swr.example.com", QTYPE_A);
+        let p = parse_dns_query(&q).unwrap();
+        let resp = build_blocked_response(&q, &p, "null_ip");
+        let key = CacheKey {
+            qname: "swr.example.com".to_string(),
+            qtype: QTYPE_A,
+            qclass: QCLASS_IN,
+        };
+
+        cache.insert(key.clone(), resp, 60, base);
+
+        // At +65s (5s past 60s expiry, inside 300s grace): immediate hit, needs_refresh=true, wire TTL=5s
+        let hit = cache
+            .get(&key, 0x7002, FLAG_RD, base + Duration::from_secs(65))
+            .expect("stale hit expected");
+        assert!(hit.needs_refresh);
+        assert_eq!(u16::from_be_bytes([hit.response[0], hit.response[1]]), 0x7002);
+        // Answer RR TTL is at the last 10 bytes (before 4-byte IP): [ttl(4), rdlen(2), ip(4)]
+        let ttl_offset = hit.response.len() - 10;
+        let wire_ttl = u32::from_be_bytes([
+            hit.response[ttl_offset],
+            hit.response[ttl_offset + 1],
+            hit.response[ttl_offset + 2],
+            hit.response[ttl_offset + 3],
+        ]);
+        assert_eq!(wire_ttl, STALE_RESPONSE_TTL);
     }
 
     #[tokio::test]

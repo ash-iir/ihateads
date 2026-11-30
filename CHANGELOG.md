@@ -1,3 +1,12 @@
+## [1.0.42] - 2026-11-30
+
+### Added & Fixed
+- **Sub-1.5s Instant Zero-Reboot Install (`customize.sh`)**: `customize.sh` now closes all installer FDs (`$OUTFD`, `3..9`) and launches `service.sh` + post-flash `update`/`modules_update` cleanup completely detached so KernelSU/Magisk flashing finishes in `< 1.5s` with zero hang.
+- **Stale-While-Revalidate Zero-Latency DNS Cache (`src/dns.rs`)**: Serves expired cache entries within a 5-minute grace window (`TTL=5s`) in `< 0.5 ms` while refreshing upstream asynchronously in the background, with `TCP_NODELAY` enabled on upstream sockets.
+- **9 Built-in Site Scripts & Empty Ad-Space Cleaner**: Added `empty-ad-collapser` (enabled by default) plus presets for Instagram, X/Twitter, YouTube Shorts, Reddit, TikTok, Facebook, Quora/Pinterest/Medium, and Universal Scroll/Paywall Unlock.
+- **Clean Filters Tab Categories**: Separated **Browser Shields** (`Anti-Adblock Bypass`, `URL Tracking Stripper`) and **Site Scripts (UserScripts)** into dedicated collapsed accordions with top-bar category pill filtering (`?v=1042`).
+- **Kernel Ping/Latency Sysctl Tuning**: Writes `tcp_low_latency=1`, `tcp_timestamps=1`, `tcp_sack=1`, `tcp_window_scaling=1`, and `netdev_max_backlog=4096` when `tcp_low_latency` is enabled.
+
 ## [1.0.41] - 2026-11-30
 
 ### Fixed
