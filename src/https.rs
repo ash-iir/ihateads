@@ -664,6 +664,7 @@ where
             anti_adblock_enabled,
             privacy_shield_enabled,
             strip_tracking_params,
+            fb_desktop_ua,
             matched_scripts,
         ) = {
             let cfg = config.read().await;
@@ -675,11 +676,15 @@ where
             } else {
                 Vec::new()
             };
+            let fb_ua = cfg.enabled
+                && !domain.is_empty()
+                && should_rewrite_fb_desktop_ua(&domain, &target, &cfg.userscripts);
             (
                 cfg.enabled,
                 cfg.anti_adblock_enabled,
                 cfg.privacy_shield_enabled,
                 cfg.strip_tracking_params,
+                fb_ua,
                 matched,
             )
         };
@@ -714,6 +719,12 @@ where
         // Harden outbound request headers when Privacy Shield is enabled.
         if enabled && privacy_shield_enabled {
             harden_privacy_headers(&mut req.headers);
+        }
+
+        // Force Desktop Chrome UA on Facebook /messages, /t/, and messenger.com when
+        // facebook-web-clean is enabled so Meta serves the web inbox instead of app-nag redirect.
+        if fb_desktop_ua {
+            apply_desktop_ua_headers(&mut req.headers);
         }
 
         let is_range = req.get("range").is_some();
@@ -1164,6 +1175,67 @@ pub fn build_blocked_response(target: &str, accept: Option<&str>, anti_adblock: 
 }
 
 const PRIVACY_SHIELD_SCRIPTLET: &str = r#"<script data-ihateads="privacy-shield">(function(){try{var leakRe=/\btyp\s+(host|srflx)\b/i;function scrubSdp(d){if(d&&typeof d.sdp==='string'){d={type:d.type,sdp:d.sdp.split(/\r?\n/).filter(function(l){return!(l.indexOf('a=candidate:')===0&&leakRe.test(l));}).map(function(l){return l.indexOf('c=IN IP4 ')===0?'c=IN IP4 0.0.0.0':l;}).join('\r\n')};}return d;}function wrapRtc(name){var Orig=window[name];if(typeof Orig!=='function')return;function SafeRTC(cfg,constraints){var c=cfg&&typeof cfg==='object'?Object.assign({},cfg):{};c.iceServers=[];c.iceTransportPolicy='relay';var pc=constraints!==undefined?new Orig(c,constraints):new Orig(c);var origAddEL=pc.addEventListener?pc.addEventListener.bind(pc):null;if(origAddEL){pc.addEventListener=function(t,fn,opts){if(t==='icecandidate'&&typeof fn==='function'){return origAddEL(t,function(e){if(e&&e.candidate&&e.candidate.candidate&&leakRe.test(e.candidate.candidate))return;return fn.call(this,e);},opts);}return origAddEL(t,fn,opts);};}try{var onIce=null;Object.defineProperty(pc,'onicecandidate',{configurable:true,get:function(){return onIce;},set:function(fn){onIce=typeof fn==='function'?fn:null;if(origAddEL&&onIce){origAddEL('icecandidate',function(e){if(e&&e.candidate&&e.candidate.candidate&&leakRe.test(e.candidate.candidate))return;try{onIce.call(pc,e);}catch(err){}});}}});}catch(e){}if(typeof pc.createOffer==='function'){var _co=pc.createOffer.bind(pc);pc.createOffer=function(){return Promise.resolve(_co.apply(pc,arguments)).then(scrubSdp);};}if(typeof pc.createAnswer==='function'){var _ca=pc.createAnswer.bind(pc);pc.createAnswer=function(){return Promise.resolve(_ca.apply(pc,arguments)).then(scrubSdp);};}if(typeof pc.addIceCandidate==='function'){var _aic=pc.addIceCandidate.bind(pc);pc.addIceCandidate=function(cand){var s=cand&&typeof cand==='object'?String(cand.candidate||''):String(cand||'');if(leakRe.test(s))return Promise.resolve();return _aic.apply(pc,arguments);};}return pc;}SafeRTC.prototype=Orig.prototype;window[name]=SafeRTC;}['RTCPeerConnection','webkitRTCPeerConnection','mozRTCPeerConnection'].forEach(wrapRtc);if(typeof navigator==='object'&&navigator&&typeof navigator.getBattery==='function'){navigator.getBattery=function(){return Promise.resolve({charging:true,chargingTime:0,dischargingTime:Infinity,level:1,onchargingchange:null,onchargingtimechange:null,ondischargingtimechange:null,onlevelchange:null,addEventListener:function(){},removeEventListener:function(){}});};}if(typeof document==='object'&&document&&typeof document.addEventListener==='function'){var stripPing=function(e){try{var el=e&&e.target&&e.target.closest?e.target.closest('a[ping]'):null;if(el)el.removeAttribute('ping');}catch(err){}};document.addEventListener('click',stripPing,true);document.addEventListener('auxclick',stripPing,true);}}catch(e){}})();</script>"#;
+
+const DESKTOP_CHROME_UA: &str =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+/// Returns true when `facebook-web-clean` is enabled AND the request targets
+/// Facebook Messages (`/messages`, `/t/`) or `messenger.com`.
+pub fn should_rewrite_fb_desktop_ua(domain: &str, target: &str, scripts: &[UserScript]) -> bool {
+    let fb_clean_enabled = scripts
+        .iter()
+        .any(|s| s.id == "facebook-web-clean" && s.enabled);
+    if !fb_clean_enabled {
+        return false;
+    }
+
+    let norm = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    if matches!(
+        norm.as_str(),
+        "messenger.com" | "m.messenger.com" | "www.messenger.com"
+    ) {
+        return true;
+    }
+
+    if matches!(
+        norm.as_str(),
+        "facebook.com" | "m.facebook.com" | "www.facebook.com"
+    ) {
+        // Extract path whether `target` is `/messages/...` or `https://m.facebook.com/messages/...`
+        let path = if let Some(rest) = target
+            .strip_prefix("https://")
+            .or_else(|| target.strip_prefix("http://"))
+        {
+            match rest.find('/') {
+                Some(idx) => &rest[idx..],
+                None => "/",
+            }
+        } else {
+            target
+        };
+        let path_lower = path.to_ascii_lowercase();
+        return path_lower.starts_with("/messages") || path_lower.starts_with("/t/");
+    }
+
+    false
+}
+
+fn upsert_header(headers: &mut Vec<(String, String)>, name: &str, value: &str) {
+    for (k, v) in headers.iter_mut() {
+        if k.eq_ignore_ascii_case(name) {
+            *v = value.to_string();
+            return;
+        }
+    }
+    headers.push((name.to_string(), value.to_string()));
+}
+
+/// Rewrites `User-Agent`, `Sec-CH-UA-Mobile`, and `Sec-CH-UA-Platform` to Desktop Chrome.
+pub fn apply_desktop_ua_headers(headers: &mut Vec<(String, String)>) {
+    upsert_header(headers, "User-Agent", DESKTOP_CHROME_UA);
+    upsert_header(headers, "Sec-CH-UA-Mobile", "?0");
+    upsert_header(headers, "Sec-CH-UA-Platform", "\"Linux\"");
+}
 
 /// Hardens outbound HTTP/HTTPS request headers when Privacy Shield is enabled:
 /// - Strips Chrome tracking header `X-Client-Data`
@@ -1809,5 +1881,56 @@ mod tests {
 ";
         assert_eq!(parse_proc_net_uid_from_str(proc_tcp, "9A10"), Some(10189));
         assert_eq!(parse_proc_net_uid_from_str(proc_tcp, "FFFF"), None);
+    }
+
+    #[test]
+    fn test_fb_messages_desktop_ua_rewrite() {
+        let enabled_scripts = vec![UserScript {
+            id: "facebook-web-clean".to_string(),
+            name: "Facebook & Messenger".to_string(),
+            enabled: true,
+            domains: vec!["facebook.com".to_string(), "messenger.com".to_string()],
+            code: "1".to_string(),
+        }];
+        let disabled_scripts = vec![UserScript {
+            id: "facebook-web-clean".to_string(),
+            name: "Facebook & Messenger".to_string(),
+            enabled: false,
+            domains: vec!["facebook.com".to_string(), "messenger.com".to_string()],
+            code: "1".to_string(),
+        }];
+
+        // Enabled: /messages, /t/, and messenger.com match; normal feed `/` does NOT.
+        assert!(should_rewrite_fb_desktop_ua("m.facebook.com", "/messages/t/123", &enabled_scripts));
+        assert!(should_rewrite_fb_desktop_ua("www.facebook.com", "/t/98765", &enabled_scripts));
+        assert!(should_rewrite_fb_desktop_ua("messenger.com", "/", &enabled_scripts));
+        assert!(should_rewrite_fb_desktop_ua("www.messenger.com", "/t/abc", &enabled_scripts));
+        assert!(!should_rewrite_fb_desktop_ua("m.facebook.com", "/", &enabled_scripts));
+        assert!(!should_rewrite_fb_desktop_ua("m.facebook.com", "/home.php", &enabled_scripts));
+        assert!(!should_rewrite_fb_desktop_ua("example.com", "/messages", &enabled_scripts));
+
+        // Disabled: never rewrites
+        assert!(!should_rewrite_fb_desktop_ua("m.facebook.com", "/messages", &disabled_scripts));
+        assert!(!should_rewrite_fb_desktop_ua("messenger.com", "/", &disabled_scripts));
+
+        // Header rewrite replaces User-Agent, Sec-CH-UA-Mobile, Sec-CH-UA-Platform
+        let mut hdrs = vec![
+            ("Host".to_string(), "m.facebook.com".to_string()),
+            ("User-Agent".to_string(), "Mozilla/5.0 (Linux; Android 15) Mobile".to_string()),
+            ("sec-ch-ua-mobile".to_string(), "?1".to_string()),
+        ];
+        apply_desktop_ua_headers(&mut hdrs);
+        assert_eq!(
+            hdrs.iter().find(|(k, _)| k.eq_ignore_ascii_case("user-agent")).unwrap().1,
+            DESKTOP_CHROME_UA
+        );
+        assert_eq!(
+            hdrs.iter().find(|(k, _)| k.eq_ignore_ascii_case("sec-ch-ua-mobile")).unwrap().1,
+            "?0"
+        );
+        assert_eq!(
+            hdrs.iter().find(|(k, _)| k.eq_ignore_ascii_case("sec-ch-ua-platform")).unwrap().1,
+            "\"Linux\""
+        );
     }
 }

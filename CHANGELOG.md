@@ -1,3 +1,10 @@
+## [1.0.44] - 2026-11-30
+
+### Improved
+- **Facebook Messages & Messenger Mobile Web Unlock**:
+  - Added server-side Desktop `User-Agent` + `Sec-CH-UA-Mobile: ?0` rewrite in `src/https.rs` for `/messages` / `/t/` and `messenger.com` when `facebook-web-clean` is enabled, bypassing the "Switch Over to Messenger" mobile block.
+  - Upgraded `facebook-web-clean` UserScript to also hide fixed/sticky `Open app` / `Open Facebook` / `Get Messenger` bottom bars and redirect SPA `/messages` nag screens cleanly.
+
 ## [1.0.43] - 2026-11-30
 
 ### Improved
