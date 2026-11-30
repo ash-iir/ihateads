@@ -318,6 +318,8 @@ pub struct Config {
     pub privacy_shield_enabled: bool,
     #[serde(default = "default_true")]
     pub strip_tracking_params: bool,
+    #[serde(default)]
+    pub element_picker_enabled: bool,
     #[serde(default = "default_true")]
     pub dns_rebinding_protection: bool,
     #[serde(default)]
@@ -567,6 +569,7 @@ impl Default for Config {
             anti_adblock_enabled: default_true(),
             privacy_shield_enabled: default_true(),
             strip_tracking_params: default_true(),
+            element_picker_enabled: false,
             dns_rebinding_protection: default_true(),
             safe_search_enabled: false,
             dns_block_mode: default_dns_block_mode(),
