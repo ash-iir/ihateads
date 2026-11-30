@@ -1,3 +1,12 @@
+## [1.0.38] - 2026-11-30
+
+### Improved
+- **2026 Material 3 Expressive / Linear AMOLED WebUI Redesign**:
+  - Pure OLED `#09090b` background, `#131316` / `#1c1c21` surfaces with `1px solid rgba(255,255,255,0.07)` hairline borders, zero heavy drop-shadows, emerald (`#10b981`) active indicators, crisp white primary buttons, and `tabular-nums` on all counters.
+  - Modernized header, Material 3 pill-indicator bottom navigation bar, thin-stroke hero ring, `44x26px` spring-glide switches, recessed segmented controls, and grouped inset rows (`?v=1038`).
+- **Cleaner Filters & Settings Organization**:
+  - Moved **Anti-Adblock Bypass**, **URL Tracking Stripper**, and **UserScripts (Custom JS)** from Settings into a collapsed **Browser Shields & UserScripts** accordion in the **Filters** tab.
+
 ## [1.0.37] - 2026-11-30
 
 ### Added
