@@ -869,12 +869,23 @@ where
 
             if let Some(body) = body_opt {
                 let script_refs: Vec<&UserScript> = matched_scripts.iter().collect();
+                let csp_nonce = extract_csp_nonce(&resp_hdrs.headers);
+                let has_scripts = (enabled && (anti_adblock_enabled || privacy_shield_enabled))
+                    || !script_refs.is_empty();
+                let has_styles = cosmetic_css.is_some();
+                relax_csp_for_injected_payload(
+                    &mut resp_hdrs.headers,
+                    has_scripts,
+                    has_styles,
+                    csp_nonce.as_deref(),
+                );
                 let injected = inject_html_payload(
                     &body,
                     cosmetic_css.as_deref(),
                     enabled && anti_adblock_enabled,
                     enabled && privacy_shield_enabled,
                     &script_refs,
+                    csp_nonce.as_deref(),
                 );
                 resp_hdrs.headers.retain(|(k, _)| {
                     !k.eq_ignore_ascii_case("content-length")
@@ -1422,6 +1433,164 @@ fn escape_userscript_code(code: &str) -> String {
     out
 }
 
+/// Extracts `'nonce-<VALUE>'` from `Content-Security-Policy` headers (preferring `script-src`,
+/// falling back to `default-src` or any directive). Validates `[A-Za-z0-9+/=_-]+`.
+pub fn extract_csp_nonce(headers: &[(String, String)]) -> Option<String> {
+    let mut fallback: Option<String> = None;
+    for (k, v) in headers {
+        if !k.eq_ignore_ascii_case("content-security-policy") {
+            continue;
+        }
+        for directive in v.split(';') {
+            let trimmed = directive.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let dir_name = trimmed
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if let Some(nonce) = find_nonce_in_directive(trimmed) {
+                if dir_name == "script-src" || dir_name == "script-src-elem" {
+                    return Some(nonce);
+                }
+                if fallback.is_none() {
+                    fallback = Some(nonce);
+                }
+            }
+        }
+    }
+    fallback
+}
+
+fn find_nonce_in_directive(directive: &str) -> Option<String> {
+    for tok in directive.split_whitespace().skip(1) {
+        let t = tok.trim();
+        if t.len() > 8 && t.starts_with('\'') && t.ends_with('\'') {
+            let inner = &t[1..t.len() - 1];
+            if inner.len() > 6 && inner[..6].eq_ignore_ascii_case("nonce-") {
+                let val = &inner[6..];
+                if !val.is_empty()
+                    && val
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'_' | b'-'))
+                {
+                    return Some(val.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Relaxes `Content-Security-Policy` headers when injecting scripts without a CSP nonce
+/// (adding `'unsafe-inline'` and stripping `'strict-dynamic'`/hash locks that would disable it)
+/// or when injecting cosmetic `<style>` without `'unsafe-inline'` in `style-src`.
+pub fn relax_csp_for_injected_payload(
+    headers: &mut Vec<(String, String)>,
+    has_scripts: bool,
+    has_styles: bool,
+    script_nonce: Option<&str>,
+) {
+    let need_script_relax = has_scripts && script_nonce.is_none();
+    if !need_script_relax && !has_styles {
+        return;
+    }
+
+    for (k, v) in headers.iter_mut() {
+        if !k.eq_ignore_ascii_case("content-security-policy") {
+            continue;
+        }
+        let mut directives: Vec<String> = v
+            .split(';')
+            .map(|d| d.trim().to_string())
+            .filter(|d| !d.is_empty())
+            .collect();
+
+        if need_script_relax {
+            let mut found_script_src = false;
+            for d in directives.iter_mut() {
+                let name = d.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+                if name == "script-src" || name == "script-src-elem" {
+                    found_script_src = true;
+                    *d = relax_directive_unsafe_inline(d);
+                }
+            }
+            if !found_script_src {
+                for d in directives.iter_mut() {
+                    let name = d.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+                    if name == "default-src" && !directive_has_unsafe_inline(d) {
+                        *d = relax_directive_unsafe_inline(d);
+                    }
+                }
+            }
+        }
+
+        if has_styles {
+            let mut found_style_src = false;
+            for d in directives.iter_mut() {
+                let name = d.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+                if name == "style-src" || name == "style-src-elem" {
+                    found_style_src = true;
+                    if !directive_has_unsafe_inline(d) {
+                        d.push_str(" 'unsafe-inline'");
+                    }
+                }
+            }
+            if !found_style_src {
+                for d in directives.iter_mut() {
+                    let name = d.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+                    if name == "default-src" && !directive_has_unsafe_inline(d) {
+                        d.push_str(" 'unsafe-inline'");
+                    }
+                }
+            }
+        }
+
+        *v = directives.join("; ");
+    }
+}
+
+fn directive_has_unsafe_inline(d: &str) -> bool {
+    d.split_whitespace()
+        .any(|t| t.eq_ignore_ascii_case("'unsafe-inline'"))
+}
+
+fn relax_directive_unsafe_inline(d: &str) -> String {
+    let mut tokens: Vec<&str> = d
+        .split_whitespace()
+        .filter(|t| {
+            let l = t.to_ascii_lowercase();
+            // In CSP2/3, hashes and 'strict-dynamic' cause browsers to ignore 'unsafe-inline'.
+            l != "'strict-dynamic'"
+                && !l.starts_with("'sha256-")
+                && !l.starts_with("'sha384-")
+                && !l.starts_with("'sha512-")
+        })
+        .collect();
+    if !tokens
+        .iter()
+        .any(|t| t.eq_ignore_ascii_case("'unsafe-inline'"))
+    {
+        tokens.push("'unsafe-inline'");
+    }
+    tokens.join(" ")
+}
+
+fn format_script_tag_with_nonce(tag: &str, csp_nonce: Option<&str>) -> String {
+    match csp_nonce {
+        Some(n) if !n.is_empty() => {
+            if let Some(rest) = tag.strip_prefix("<script ") {
+                format!("<script nonce=\"{}\" {}", n, rest)
+            } else {
+                tag.to_string()
+            }
+        }
+        _ => tag.to_string(),
+    }
+}
+
 /// Injects `<style data-ihateads="1">...</style>` before `</head>` (case-insensitive),
 /// falling back to before `<body` or `</html>`. Leaves non-HTML fragments untouched.
 #[allow(dead_code)]
@@ -1432,6 +1601,7 @@ pub fn inject_cosmetic_css(html: &[u8], css: &str) -> Vec<u8> {
         false,
         false,
         &[],
+        None,
     )
 }
 
@@ -1439,12 +1609,14 @@ pub fn inject_cosmetic_css(html: &[u8], css: &str) -> Vec<u8> {
 /// (so they run BEFORE any page scripts, falling back to before `</head>`/`<body`/`</html>`),
 /// optional cosmetic `<style>` before `</head>` (falling back to `<body`/`</html>`),
 /// and optional domain-matched `UserScript`s before `</body>` (falling back to `</head>`/`</html>`).
+/// When `csp_nonce` is `Some(nonce)`, attaches `nonce="..."` to every injected `<script>` tag.
 pub fn inject_html_payload(
     html: &[u8],
     css: Option<&str>,
     anti_adblock: bool,
     privacy_shield: bool,
     userscripts: &[&UserScript],
+    csp_nonce: Option<&str>,
 ) -> Vec<u8> {
     let has_css = css.map(|c| !c.is_empty()).unwrap_or(false);
     if (!has_css && !anti_adblock && !privacy_shield && userscripts.is_empty()) || html.is_empty() {
@@ -1460,16 +1632,20 @@ pub fn inject_html_payload(
             .or_else(|| find_ascii_case_insensitive(&current, b"<body"))
             .or_else(|| find_ascii_case_insensitive(&current, b"</html>"));
         if let Some(pos) = script_pos {
-            let extra_len = (if privacy_shield { PRIVACY_SHIELD_SCRIPTLET.len() } else { 0 })
-                + (if anti_adblock { ANTI_ADBLOCK_SCRIPTLET.len() } else { 0 });
-            let mut next = Vec::with_capacity(current.len() + extra_len);
+            let ps_tag = if privacy_shield {
+                format_script_tag_with_nonce(PRIVACY_SHIELD_SCRIPTLET, csp_nonce)
+            } else {
+                String::new()
+            };
+            let aa_tag = if anti_adblock {
+                format_script_tag_with_nonce(ANTI_ADBLOCK_SCRIPTLET, csp_nonce)
+            } else {
+                String::new()
+            };
+            let mut next = Vec::with_capacity(current.len() + ps_tag.len() + aa_tag.len());
             next.extend_from_slice(&current[..pos]);
-            if privacy_shield {
-                next.extend_from_slice(PRIVACY_SHIELD_SCRIPTLET.as_bytes());
-            }
-            if anti_adblock {
-                next.extend_from_slice(ANTI_ADBLOCK_SCRIPTLET.as_bytes());
-            }
+            next.extend_from_slice(ps_tag.as_bytes());
+            next.extend_from_slice(aa_tag.as_bytes());
             next.extend_from_slice(&current[pos..]);
             current = next;
         }
@@ -1509,7 +1685,15 @@ pub fn inject_html_payload(
             for us in userscripts {
                 let safe_id = us.id.replace('"', "");
                 let safe_code = escape_userscript_code(&us.code);
-                bundle.push_str("<script data-ihateads=\"userscript\" data-id=\"");
+                bundle.push_str("<script ");
+                if let Some(n) = csp_nonce {
+                    if !n.is_empty() {
+                        bundle.push_str("nonce=\"");
+                        bundle.push_str(n);
+                        bundle.push_str("\" ");
+                    }
+                }
+                bundle.push_str("data-ihateads=\"userscript\" data-id=\"");
                 bundle.push_str(&safe_id);
                 bundle.push_str("\">(function(){try{");
                 bundle.push_str(&safe_code);
@@ -1716,6 +1900,7 @@ mod tests {
             true,
             false,
             &[],
+            None,
         ))
         .unwrap();
         assert!(both.contains("<head><script data-ihateads=\"anti-adblock\">"));
@@ -1751,20 +1936,20 @@ mod tests {
 
         // Anti-adblock standalone (no cosmetic rules for domain) + <header> must NOT be matched as <head>
         let no_head = b"<html><header>top</header><body><main>ok</main></body></html>";
-        let only_script = String::from_utf8(inject_html_payload(no_head, None, true, false, &[])).unwrap();
+        let only_script = String::from_utf8(inject_html_payload(no_head, None, true, false, &[], None)).unwrap();
         assert!(!only_script.contains("<header><script"));
         assert!(only_script.contains("<script data-ihateads=\"anti-adblock\">"));
         assert!(only_script.contains("</script><body>"));
 
         // Non-HTML payload stays untouched
         let json = br#"{"status":"ok"}"#;
-        assert_eq!(inject_html_payload(json, None, true, true, &[]), json);
+        assert_eq!(inject_html_payload(json, None, true, true, &[], None), json);
     }
 
     #[test]
     fn test_privacy_shield_scriptlet_and_header_hardening() {
         let html = b"<!doctype html><html><head><script src=\"/leak.js\"></script></head><body>ok</body></html>";
-        let injected = String::from_utf8(inject_html_payload(html, None, true, true, &[])).unwrap();
+        let injected = String::from_utf8(inject_html_payload(html, None, true, true, &[], None)).unwrap();
         assert!(injected.contains("<head><script data-ihateads=\"privacy-shield\">"));
         assert!(injected.contains("RTCPeerConnection"));
         assert!(injected.contains("navigator.getBattery"));
@@ -1865,7 +2050,7 @@ mod tests {
         assert_eq!(matched_other[0].id, "global");
 
         let html = b"<html><head></head><body><main>hi</main></body></html>";
-        let out = String::from_utf8(inject_html_payload(html, None, false, false, &matched_yt)).unwrap();
+        let out = String::from_utf8(inject_html_payload(html, None, false, false, &matched_yt, None)).unwrap();
         assert!(out.contains("<script data-ihateads=\"userscript\" data-id=\"yt-shorts\">(function(){try{console.log('<\\/script>');}catch(e){}})();</script>"));
         assert!(out.contains("<script data-ihateads=\"userscript\" data-id=\"global\">(function(){try{window.__ok=1;}catch(e){}})();</script></body>"));
         assert!(!out.contains("alert(1)"));
@@ -1932,5 +2117,51 @@ mod tests {
             hdrs.iter().find(|(k, _)| k.eq_ignore_ascii_case("sec-ch-ua-platform")).unwrap().1,
             "\"Linux\""
         );
+    }
+
+    #[test]
+    fn test_csp_nonce_extraction_injection_and_relaxation() {
+        // 1. Facebook exact CSP header
+        let fb_hdrs = vec![(
+            "content-security-policy".to_string(),
+            "default-src * data: blob:; script-src *.facebook.com *.fbcdn.net 127.0.0.1:* 'nonce-lP1Si5cB' blob: 'self' 'unsafe-eval'; style-src * 'unsafe-inline';".to_string(),
+        )];
+        let nonce = extract_csp_nonce(&fb_hdrs);
+        assert_eq!(nonce.as_deref(), Some("lP1Si5cB"));
+
+        // 2. inject_html_payload attaches nonce="lP1Si5cB" to all injected <script> tags
+        let us = UserScript {
+            id: "facebook-web-clean".to_string(),
+            name: "FB Clean".to_string(),
+            enabled: true,
+            domains: vec!["facebook.com".to_string()],
+            code: "window.__fbClean=1;".to_string(),
+        };
+        let html = b"<!doctype html><html><head><title>FB</title></head><body><main>hi</main></body></html>";
+        let out = String::from_utf8(inject_html_payload(
+            html,
+            None,
+            true,
+            true,
+            &[&us],
+            nonce.as_deref(),
+        ))
+        .unwrap();
+        assert!(out.contains("<script nonce=\"lP1Si5cB\" data-ihateads=\"privacy-shield\">"));
+        assert!(out.contains("<script nonce=\"lP1Si5cB\" data-ihateads=\"anti-adblock\">"));
+        assert!(out.contains("<script nonce=\"lP1Si5cB\" data-ihateads=\"userscript\" data-id=\"facebook-web-clean\">"));
+
+        // 3. Nonce-less restrictive CSP header gets 'unsafe-inline' added cleanly (and 'strict-dynamic' stripped)
+        let mut strict_hdrs = vec![(
+            "Content-Security-Policy".to_string(),
+            "default-src 'self'; script-src 'self' 'strict-dynamic' 'sha256-abc123=='; style-src 'self'".to_string(),
+        )];
+        assert_eq!(extract_csp_nonce(&strict_hdrs), None);
+        relax_csp_for_injected_payload(&mut strict_hdrs, true, true, None);
+        let relaxed = &strict_hdrs[0].1;
+        assert!(relaxed.contains("script-src 'self' 'unsafe-inline'"), "got: {}", relaxed);
+        assert!(!relaxed.contains("'strict-dynamic'"));
+        assert!(!relaxed.contains("'sha256-"));
+        assert!(relaxed.contains("style-src 'self' 'unsafe-inline'"));
     }
 }

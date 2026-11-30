@@ -1,3 +1,8 @@
+## [1.0.46] - 2026-11-30
+
+### Fixed
+- **CSP Nonce & Script Execution Fix (`src/https.rs`)**: Extracts `'nonce-...'` from `Content-Security-Policy` headers (e.g. Facebook, Instagram, X, YouTube) and attaches `nonce="..."` to all injected `<script>` tags (UserScripts, Anti-Adblock, Privacy Shield), or relaxes nonce-less restrictive CSP `script-src`/`style-src` so Chrome executes 100% of injected scripts and cosmetic styles.
+
 ## [1.0.45] - 2026-11-30
 
 ### Fixed

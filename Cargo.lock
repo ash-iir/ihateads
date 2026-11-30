@@ -90,7 +90,7 @@ dependencies = [
 
 [[package]]
 name = "ihateadsd"
-version = "1.0.44"
+version = "1.0.46"
 dependencies = [
  "flate2",
  "libc",
