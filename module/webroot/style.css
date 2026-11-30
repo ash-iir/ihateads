@@ -6,7 +6,8 @@
   --border: rgba(148, 163, 184, 0.13);
   --border-hi: rgba(148, 163, 184, 0.24);
   --text: #f1f5f9;
-  --muted: #8b9bb4;
+  --muted: #94a3b8;
+  --muted-2: #64748b;
   --accent: #10b981;
   --accent-2: #06b6d4;
   --accent-glow: rgba(16, 185, 129, 0.22);
@@ -21,7 +22,7 @@
   --amber-bg: rgba(245, 158, 11, 0.15);
   --violet: #a855f7;
   --violet-bg: rgba(168, 85, 247, 0.14);
-  --radius: 16px;
+  --radius: 14px;
   --nav-h: 66px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -300,9 +301,14 @@ html, body {
 /* Dashboard Hero Card */
 .hero-card {
   padding: 16px;
-  background: linear-gradient(145deg, rgba(16, 24, 40, 0.88), rgba(10, 15, 26, 0.85));
-  border-color: rgba(148, 163, 184, 0.16);
+  background: linear-gradient(145deg, rgba(16, 24, 40, 0.9), rgba(10, 15, 26, 0.88));
+  border-color: rgba(16, 185, 129, 0.24);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.36), 0 0 28px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: border-color 0.35s var(--ease), box-shadow 0.35s var(--ease);
 }
+
+body.state-off .hero-card { border-color: rgba(245, 158, 11, 0.25); }
+body.state-offline .hero-card { border-color: rgba(244, 63, 94, 0.25); }
 
 .hero-top {
   display: flex;
@@ -644,7 +650,8 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12
   padding: 10px 12px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
+  transition: border-color 0.16s var(--ease);
 }
 
 .log-main { min-width: 0; flex: 1; }
@@ -828,11 +835,13 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12
   padding: 13px 14px;
   cursor: pointer;
   user-select: none;
+  transition: background 0.16s var(--ease);
 }
+.acc-head:active { background: rgba(148, 163, 184, 0.06); }
 .acc-head::-webkit-details-marker { display: none; }
 .acc-right { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
-.acc-chevron { color: var(--muted); transition: transform 0.22s var(--ease); }
-.acc-card[open] .acc-chevron { transform: rotate(180deg); }
+.acc-chevron { color: var(--muted-2); transition: transform 0.24s var(--ease), color 0.2s var(--ease); }
+.acc-card[open] .acc-chevron { transform: rotate(180deg); color: var(--muted); }
 .acc-body { padding: 12px 14px 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
 .acc-body .field { margin-bottom: 0; }
 
