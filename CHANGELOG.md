@@ -1,3 +1,13 @@
+# IHateAds v1.0.25
+
+## Added
+- **Persistent stats**: blocked-query counts, top-domain data and the activity log are now saved to disk every 30 seconds and restored on daemon start, so stats no longer reset to zero after module updates or restarts.
+- **Module description auto-refresh**: the Magisk/KernelSU module card now stays live; it refreshes every 30 seconds, immediately on on/off toggle, and whenever the WebUI is opened, and now shows the blocked-query total.
+
+## Improved
+- **Top blocked domains**: subdomains of the same site are now grouped under one registrable domain (e.g. all google subdomains count together) with a subdomain badge.
+- **Favicons**: top-blocked rows show the company logo (DuckDuckGo icon service), with a clean letter-tile fallback when offline.
+
 # IHateAds Changelog
 
 ## v1.0.24

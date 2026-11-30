@@ -780,13 +780,28 @@ fn format_module_description(
     rss_kb: u64,
 ) -> String {
     let rss_mb = (rss_kb + 512) / 1024;
+    let blocked = crate::stats::LIVE_BLOCKED.load(std::sync::atomic::Ordering::Relaxed);
+    let fmt_k = |n: u64| -> String {
+        if n >= 1_000_000 {
+            format!("{:.1}M", (n as f64) / 1_000_000.0)
+        } else if n >= 1000 {
+            format!("{}k", (n + 500) / 1000)
+        } else {
+            n.to_string()
+        }
+    };
+    let blocked_part = if blocked > 0 {
+        format!("{} blocked • ", fmt_k(blocked))
+    } else {
+        String::new()
+    };
     if !running {
         "description=[🔴 Stopped] Daemon stopped | Ultra-lightweight Rust AdBlocker with WebUI"
             .to_string()
     } else if !enabled {
         format!(
-            "description=[⏸️ Paused] Protection paused • {}MB RAM | Ultra-lightweight Rust AdBlocker with WebUI",
-            rss_mb
+            "description=[⏸️ Paused] Protection paused • {}{}MB RAM | Ultra-lightweight Rust AdBlocker with WebUI",
+            blocked_part, rss_mb
         )
     } else {
         let mode = if https_mitm { "DNS+HTTPS" } else { "DNS" };
@@ -798,8 +813,8 @@ fn format_module_description(
             total_rules.to_string()
         };
         format!(
-            "description=[🟢 Running] {} • {} rules • {}MB RAM | Ultra-lightweight Rust AdBlocker with WebUI",
-            mode, rules_str, rss_mb
+            "description=[🟢 Running] {} • {}{} rules • {}MB RAM | Ultra-lightweight Rust AdBlocker with WebUI",
+            mode, blocked_part, rules_str, rss_mb
         )
     }
 }

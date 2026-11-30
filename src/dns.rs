@@ -2340,7 +2340,7 @@ mod tests {
         assert_eq!(snap.dns_total, 1);
         assert_eq!(snap.dns_blocked, 1);
         assert_eq!(snap.dns_cached, 0);
-        assert_eq!(snap.top_blocked[0].domain, "sub.ads.test.local");
+        assert_eq!(snap.top_blocked[0].domain, "test.local");
     }
 
     #[tokio::test]

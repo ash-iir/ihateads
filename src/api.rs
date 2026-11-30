@@ -176,6 +176,8 @@ async fn handle_connection(
         }
         ("GET", "/api/stats") => {
             let snap = stats.snapshot(10);
+            // Keep the module description fresh whenever the WebUI is open / polling
+            stats.maybe_refresh_module_prop(&config, &filter).await;
             write_json(&mut stream, 200, &snap).await?;
         }
         ("GET", "/api/logs") => {
@@ -616,6 +618,8 @@ async fn handle_connection(
                     )
                     .await?;
                 } else {
+                    // Flush stats to disk before the update restarts the daemon
+                    stats.save_to_file(&crate::stats::stats_file());
                     set_job("downloading", 0, 0, "Starting download", &info.latest_version);
                     let url = info.download_url.clone();
                     let ver = info.latest_version.clone();

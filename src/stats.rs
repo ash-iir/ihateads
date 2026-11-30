@@ -7,6 +7,35 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 const MAX_LOG_ENTRIES: usize = 500;
 const MAX_TRACKED_DOMAINS: usize = 4096;
 
+/// Total live blocked-query counter shared with module.prop status rendering.
+pub static LIVE_BLOCKED: AtomicU64 = AtomicU64::new(0);
+static LAST_PROP_REFRESH: AtomicU64 = AtomicU64::new(0);
+
+const MULTI_LABEL_SUFFIXES: &[&str] = &[
+    "co.uk", "org.uk", "gov.uk", "ac.uk", "com.au", "net.au", "org.au", "co.jp", "or.jp", "ne.jp",
+    "com.br", "com.tr", "co.in", "net.in", "org.in", "com.pk", "co.kr", "com.cn", "co.nz",
+    "com.mx", "co.id", "com.sa", "com.ar", "co.th", "com.my", "com.ph", "com.vn", "com.sg",
+    "co.il", "com.ua", "co.ke", "com.ng", "com.eg", "com.bd", "com.hk",
+];
+
+/// Best-effort registrable domain (eTLD+1) for grouping subdomains in stats.
+pub fn registrable_domain(domain: &str) -> String {
+    let d = domain.trim().to_ascii_lowercase();
+    let stripped = d.strip_prefix("www.").unwrap_or(&d);
+    let d = stripped.to_string();
+    let labels: Vec<&str> = d.split('.').filter(|s| !s.is_empty()).collect();
+    if labels.len() <= 2 {
+        return d;
+    }
+    let last2 = labels[labels.len() - 2..].join(".");
+    let last3 = labels[labels.len() - 3..].join(".");
+    if MULTI_LABEL_SUFFIXES.contains(&last3.as_str()) {
+        last3
+    } else {
+        last2
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueryLog {
     pub timestamp: u64,
@@ -26,6 +55,9 @@ pub struct QueryLog {
 pub struct DomainCount {
     pub domain: String,
     pub count: u64,
+    /// Number of distinct subdomains aggregated into this registrable-domain row
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subdomains: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,6 +71,25 @@ pub struct StatsSnapshot {
     pub rss_kb: u64,
     pub uptime_secs: u64,
     pub top_blocked: Vec<DomainCount>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct StatsPersist {
+    pub dns_total: u64,
+    pub dns_blocked: u64,
+    pub dns_cached: u64,
+    pub https_total: u64,
+    pub https_blocked: u64,
+    #[serde(default)]
+    pub blocked_domains: HashMap<String, u64>,
+    #[serde(default)]
+    pub logs: Vec<QueryLog>,
+    pub saved_at: u64,
+}
+
+/// Path of the persisted stats file (inside the module data dir, survives updates).
+pub fn stats_file() -> std::path::PathBuf {
+    crate::config::data_dir().join("stats.json")
 }
 
 pub struct Stats {
@@ -64,6 +115,83 @@ impl Stats {
             logs: Mutex::new(VecDeque::with_capacity(MAX_LOG_ENTRIES)),
             blocked_domains: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Load persisted counters/domain counts/logs so stats survive updates and restarts.
+    pub fn load_from_file(path: &std::path::Path) -> Arc<Self> {
+        let s = Self::new();
+        if let Ok(raw) = std::fs::read_to_string(path) {
+            if let Ok(p) = serde_json::from_str::<StatsPersist>(&raw) {
+                s.dns_total.store(p.dns_total, Ordering::Relaxed);
+                s.dns_blocked.store(p.dns_blocked, Ordering::Relaxed);
+                s.dns_cached.store(p.dns_cached, Ordering::Relaxed);
+                s.https_total.store(p.https_total, Ordering::Relaxed);
+                s.https_blocked.store(p.https_blocked, Ordering::Relaxed);
+                if let Ok(mut map) = s.blocked_domains.lock() {
+                    *map = p.blocked_domains;
+                }
+                if let Ok(mut logs) = s.logs.lock() {
+                    *logs = p.logs.into();
+                }
+            }
+        }
+        s
+    }
+
+    /// Atomically write current stats to disk (tmp file + rename).
+    pub fn save_to_file(&self, path: &std::path::Path) {
+        let persist = StatsPersist {
+            dns_total: self.dns_total.load(Ordering::Relaxed),
+            dns_blocked: self.dns_blocked.load(Ordering::Relaxed),
+            dns_cached: self.dns_cached.load(Ordering::Relaxed),
+            https_total: self.https_total.load(Ordering::Relaxed),
+            https_blocked: self.https_blocked.load(Ordering::Relaxed),
+            blocked_domains: self
+                .blocked_domains
+                .lock()
+                .map(|m| m.clone())
+                .unwrap_or_default(),
+            logs: self
+                .logs
+                .lock()
+                .map(|l| l.iter().cloned().collect())
+                .unwrap_or_default(),
+            saved_at: unix_now(),
+        };
+        if let Ok(bytes) = serde_json::to_vec(&persist) {
+            let tmp = path.with_extension("json.tmp");
+            if std::fs::write(&tmp, bytes).is_ok() {
+                let _ = std::fs::rename(&tmp, path);
+            }
+        }
+    }
+
+    /// Push live blocked total into the shared counter used by module.prop text.
+    pub fn sync_live_counters(&self) {
+        let total =
+            self.dns_blocked.load(Ordering::Relaxed) + self.https_blocked.load(Ordering::Relaxed);
+        LIVE_BLOCKED.store(total, Ordering::Relaxed);
+    }
+
+    /// Refresh the module.prop description line at most every 25s
+    /// (periodic timer + WebUI open / stats polling).
+    pub async fn maybe_refresh_module_prop(
+        &self,
+        config: &tokio::sync::RwLock<crate::config::Config>,
+        filter: &crate::filter::FilterEngine,
+    ) {
+        let now = unix_now();
+        if now.saturating_sub(LAST_PROP_REFRESH.load(Ordering::Relaxed)) < 25 {
+            return;
+        }
+        LAST_PROP_REFRESH.store(now, Ordering::Relaxed);
+        let (enabled, mitm) = {
+            let c = config.read().await;
+            (c.enabled, c.https_mitm_enabled)
+        };
+        let rules = filter.stats().total_rules;
+        self.sync_live_counters();
+        crate::config::update_module_prop_status(true, enabled, mitm, rules, process_rss_kb());
     }
 
     pub fn record_dns(
@@ -159,11 +287,21 @@ impl Stats {
 
     pub fn top_blocked(&self, top_n: usize) -> Vec<DomainCount> {
         if let Ok(map) = self.blocked_domains.lock() {
-            let mut items: Vec<DomainCount> = map
-                .iter()
-                .map(|(d, &c)| DomainCount {
-                    domain: d.clone(),
-                    count: c,
+            // Group subdomains under their registrable (eTLD+1) domain so
+            // ad.example.com / track.example.com roll into one "example.com" row.
+            let mut grouped: HashMap<String, (u64, u32)> = HashMap::new();
+            for (d, &c) in map.iter() {
+                let base = registrable_domain(d);
+                let e = grouped.entry(base).or_insert((0u64, 0u32));
+                e.0 += c;
+                e.1 += 1;
+            }
+            let mut items: Vec<DomainCount> = grouped
+                .into_iter()
+                .map(|(domain, (count, subs))| DomainCount {
+                    domain,
+                    count,
+                    subdomains: if subs > 1 { Some(subs) } else { None },
                 })
                 .collect();
             items.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.domain.cmp(&b.domain)));
@@ -243,7 +381,7 @@ mod tests {
         assert_eq!(snap.https_total, 1);
         assert_eq!(snap.https_blocked, 1);
         assert_eq!(snap.block_rate_pct, 75.0);
-        assert_eq!(snap.top_blocked[0].domain, "ads.example.com");
+        assert_eq!(snap.top_blocked[0].domain, "example.com");
         assert_eq!(snap.top_blocked[0].count, 2);
 
         let logs = stats.recent_logs(10);
@@ -251,4 +389,3 @@ mod tests {
         assert_eq!(logs[0].domain, "tracker.io");
     }
 }
-

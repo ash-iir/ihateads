@@ -161,7 +161,24 @@ async fn async_main() {
     }
 
     let shared_config = Arc::new(RwLock::new(cfg));
-    let stats = Stats::new();
+    // Load persisted stats so query counts / blocked domains survive module updates
+    let stats = Stats::load_from_file(&crate::stats::stats_file());
+    stats.sync_live_counters();
+
+    // Periodic persistence + module.prop description refresh (every 30s)
+    {
+        let st = stats.clone();
+        let cfg2 = shared_config.clone();
+        let flt2 = filter.clone();
+        tokio::spawn(async move {
+            let path = crate::stats::stats_file();
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                st.save_to_file(&path);
+                st.maybe_refresh_module_prop(&cfg2, &flt2).await;
+            }
+        });
+    }
 
     // Start DNS adblocking proxy (IPv4 + IPv6 UDP/TCP), supervised so a panic can
     // never silently kill filtering until the next reboot.
