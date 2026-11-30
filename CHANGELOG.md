@@ -1,3 +1,8 @@
+## [1.0.34] - 2026-11-30
+
+### Fixed
+- **Internet dying when the app is backgrounded**: a zero-reboot install starts the daemon from the root-manager app's su session, so the daemon can inherit the app's cgroup; Android then freezes that whole cgroup once the app is cached and every DNS query stalls until the app is reopened. On startup the daemon now reads `/proc/self/cgroup` and re-homes itself into the top-level cgroup, which the app freezer never touches, logging the outcome (cgroup path included) so the diagnosis is verifiable in `ihateadsd.log`.
+
 ## [1.0.33] - 2026-11-30
 
 ### Fixed
