@@ -23,6 +23,7 @@ static APK_PATH_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new(
 static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<(Vec<u8>, &'static str)>>>> =
     OnceLock::new();
 static UPDATE_CACHE: OnceLock<Mutex<Option<(Instant, UpdateInfo)>>> = OnceLock::new();
+static UPDATE_JOB: OnceLock<Mutex<serde_json::Value>> = OnceLock::new();
 
 #[derive(Debug, Serialize)]
 struct AppInfo {
@@ -582,6 +583,57 @@ async fn handle_connection(
             let force = parse_query_str(query, "force").as_deref() == Some("1");
             let info = check_github_update(force).await;
             write_json(&mut stream, 200, &info).await?;
+        }
+        ("GET", "/api/update/status") => {
+            let job = read_update_job().await;
+            write_json(&mut stream, 200, &job).await?;
+        }
+        ("POST", "/api/update/apply") => {
+            let busy = {
+                let guard = update_job().lock().unwrap_or_else(|e| e.into_inner());
+                matches!(
+                    guard.get("state").and_then(|v| v.as_str()),
+                    Some("downloading") | Some("installing")
+                )
+            };
+            if busy {
+                write_json(
+                    &mut stream,
+                    409,
+                    &json!({ "ok": false, "error": "update already in progress" }),
+                )
+                .await?;
+            } else {
+                let info = check_github_update(true).await;
+                if !info.update_available
+                    || info.download_url.is_empty()
+                    || !info.download_url.ends_with(".zip")
+                {
+                    write_json(
+                        &mut stream,
+                        200,
+                        &json!({ "ok": false, "error": "no update available" }),
+                    )
+                    .await?;
+                } else {
+                    set_job("downloading", 0, 0, "Starting download", &info.latest_version);
+                    let url = info.download_url.clone();
+                    let ver = info.latest_version.clone();
+                    tokio::spawn(async move {
+                        run_update_job(&url, &ver).await;
+                    });
+                    write_json(
+                        &mut stream,
+                        202,
+                        &json!({
+                            "ok": true,
+                            "state": "downloading",
+                            "target_version": info.latest_version
+                        }),
+                    )
+                    .await?;
+                }
+            }
         }
         ("GET", _) => {
             serve_static(&mut stream, path).await?;
@@ -1905,6 +1957,258 @@ async fn fetch_github_latest_release() -> Result<serde_json::Value, String> {
         body_raw.to_vec()
     };
     serde_json::from_slice(&body).map_err(|e| format!("invalid GitHub JSON: {}", e))
+}
+
+fn update_job() -> &'static Mutex<serde_json::Value> {
+    static JOB: OnceLock<Mutex<serde_json::Value>> = OnceLock::new();
+    JOB.get_or_init(|| {
+        Mutex::new(json!({
+            "state": "idle",
+            "downloaded": 0,
+            "total": 0,
+            "message": "",
+            "target_version": ""
+        }))
+    })
+}
+
+fn set_job(state: &str, downloaded: u64, total: u64, message: &str, target: &str) {
+    let job = json!({
+        "state": state,
+        "downloaded": downloaded,
+        "total": total,
+        "message": message,
+        "target_version": target,
+    });
+    if let Ok(mut guard) = update_job().lock() {
+        *guard = job.clone();
+    }
+    // Persist so the WebUI can still see the last state after the daemon
+    // restarts itself mid-install.
+    let data_dir = std::env::var("IHATEADS_DATA_DIR")
+        .unwrap_or_else(|_| "/data/adb/ihateads".to_string());
+    if let Ok(bytes) = serde_json::to_vec(&job) {
+        let _ = std::fs::write(format!("{}/update.status", data_dir), bytes);
+    }
+}
+
+async fn read_update_job() -> serde_json::Value {
+    let data_dir = std::env::var("IHATEADS_DATA_DIR")
+        .unwrap_or_else(|_| "/data/adb/ihateads".to_string());
+    if let Ok(bytes) = tokio::fs::read(format!("{}/update.status", data_dir)).await {
+        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+            return v;
+        }
+    }
+    update_job()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+async fn run_update_job(url: &str, ver: &str) {
+    let data_dir = std::env::var("IHATEADS_DATA_DIR")
+        .unwrap_or_else(|_| "/data/adb/ihateads".to_string());
+    let dest = format!("{}/update.zip", data_dir);
+    match download_zip_with_progress(url, &dest, ver).await {
+        Ok(data) => {
+            if data.len() < 4 || &data[..2] != b"PK" {
+                set_job("failed", 0, 0, "downloaded file is not a valid module ZIP", ver);
+                return;
+            }
+            set_job(
+                "installing",
+                data.len() as u64,
+                data.len() as u64,
+                "Installing module (daemon restarts automatically)...",
+                ver,
+            );
+            match install_module_zip(&dest).await {
+                Ok(msg) => set_job("done", 0, 0, &msg, ver),
+                Err(e) => set_job("failed", 0, 0, &e, ver),
+            }
+        }
+        Err(e) => set_job("failed", 0, 0, &e, ver),
+    }
+}
+
+async fn install_module_zip(zip_path: &str) -> Result<String, String> {
+    let (prog, args): (&str, Vec<String>) = if command_exists("magisk").await {
+        (
+            "magisk",
+            vec!["--install-module".to_string(), zip_path.to_string()],
+        )
+    } else if command_exists("ksud").await {
+        (
+            "ksud",
+            vec![
+                "module".to_string(),
+                "install".to_string(),
+                zip_path.to_string(),
+            ],
+        )
+    } else if command_exists("apd").await {
+        (
+            "apd",
+            vec![
+                "module".to_string(),
+                "install".to_string(),
+                zip_path.to_string(),
+            ],
+        )
+    } else {
+        return Err("no module manager found (magisk/ksud/apd)".to_string());
+    };
+    let out = tokio::process::Command::new(prog)
+        .args(&args)
+        .output()
+        .await
+        .map_err(|e| format!("spawn {}: {}", prog, e))?;
+    let stdout: String = String::from_utf8_lossy(&out.stdout).chars().take(500).collect();
+    let stderr: String = String::from_utf8_lossy(&out.stderr).chars().take(500).collect();
+    if out.status.success() {
+        Ok(format!("installed via {} (daemon restarting...)", prog))
+    } else {
+        Err(format!(
+            "{} failed: {} {}",
+            prog,
+            stderr.trim(),
+            stdout.trim()
+        ))
+    }
+}
+
+async fn command_exists(bin: &str) -> bool {
+    tokio::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("command -v {} >/dev/null 2>&1", bin))
+        .status()
+        .await
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn parse_https_url(url: &str) -> Result<(String, u16, String), String> {
+    let rest = url
+        .strip_prefix("https://")
+        .ok_or_else(|| "only https URLs are supported".to_string())?;
+    let (authority, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, "/"),
+    };
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) => (h.to_string(), p.parse().map_err(|_| "bad port".to_string())?),
+        None => (authority.to_string(), 443),
+    };
+    Ok((host, port, path.to_string()))
+}
+
+/// Download a module ZIP over HTTPS, following redirects (GitHub release assets
+/// redirect to the CDN), reporting progress into the shared update job state.
+async fn download_zip_with_progress(url: &str, dest: &str, ver: &str) -> Result<Vec<u8>, String> {
+    let mut current = url.to_string();
+    for _redirect in 0..6 {
+        let (host, port, path) = parse_https_url(&current)?;
+        let addr = tokio::time::timeout(
+            Duration::from_secs(4),
+            tokio::net::lookup_host((host.as_str(), port)),
+        )
+        .await
+        .map_err(|_| "DNS timeout".to_string())?
+        .map_err(|e| format!("DNS error: {}", e))?
+        .next()
+        .ok_or_else(|| format!("no IP for {}", host))?;
+
+        let raw = tokio::time::timeout(Duration::from_secs(90), async {
+            let tcp = TcpStream::connect(addr)
+                .await
+                .map_err(|e| format!("connect {}: {}", host, e))?;
+            let connector = make_tls_connector();
+            let sni = ServerName::try_from(host.clone())
+                .map_err(|_| "invalid SNI".to_string())?;
+            let mut tls = connector
+                .connect(sni, tcp)
+                .await
+                .map_err(|e| format!("tls error: {}", e))?;
+            let req = format!(
+                "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: ihateadsd\r\nAccept: */*\r\nConnection: close\r\n\r\n",
+                path, host
+            );
+            tls.write_all(req.as_bytes())
+                .await
+                .map_err(|e| format!("write error: {}", e))?;
+            let mut buf = Vec::new();
+            tls.read_to_end(&mut buf)
+                .await
+                .map_err(|e| format!("read error: {}", e))?;
+            Ok::<Vec<u8>, String>(buf)
+        })
+        .await
+        .map_err(|_| "download timed out (90s)")??;
+
+        let hdr_end = raw
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .ok_or_else(|| "malformed HTTP response".to_string())?;
+        let hdr_str = String::from_utf8_lossy(&raw[..hdr_end]);
+        let status: u16 = hdr_str
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|c| c.parse().ok())
+            .ok_or_else(|| "bad status line".to_string())?;
+        let mut location: Option<String> = None;
+        let mut chunked = false;
+        let mut content_len: Option<usize> = None;
+        for line in hdr_str.lines().skip(1) {
+            let lower = line.to_ascii_lowercase();
+            if lower.starts_with("location:") {
+                location = Some(line[9..].trim().to_string());
+            } else if lower.starts_with("transfer-encoding:") && lower.contains("chunked") {
+                chunked = true;
+            } else if lower.starts_with("content-length:") {
+                content_len = line[15..].trim().parse().ok();
+            }
+        }
+        let body = &raw[hdr_end + 4..];
+
+        if (300..400).contains(&status) {
+            let loc = location.ok_or_else(|| format!("redirect {} without Location", status))?;
+            current = if loc.starts_with("http") {
+                loc
+            } else if let Some(idx) = current.find("://") {
+                let rest = &current[idx + 3..];
+                let origin_end = rest
+                    .find('/')
+                    .map(|p| idx + 3 + p)
+                    .unwrap_or(current.len());
+                format!(
+                    "{}/{}",
+                    &current[..origin_end],
+                    loc.trim_start_matches('/')
+                )
+            } else {
+                return Err("bad redirect location".to_string());
+            };
+            continue;
+        }
+        if status != 200 {
+            return Err(format!("HTTP {} for {}", status, host));
+        }
+        let data = if chunked { decode_http_chunked(body) } else { body.to_vec() };
+        set_job(
+            "downloading",
+            data.len() as u64,
+            content_len.map(|c| c as u64).unwrap_or(data.len() as u64),
+            "Downloading module ZIP...",
+            ver,
+        );
+        tokio::fs::write(dest, &data)
+            .await
+            .map_err(|e| format!("write {}: {}", dest, e))?;
+        return Ok(data);
+    }
+    Err("too many redirects".to_string())
 }
 
 fn decode_http_chunked(data: &[u8]) -> Vec<u8> {
