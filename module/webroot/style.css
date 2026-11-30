@@ -1007,3 +1007,9 @@ input[type="range"]::-webkit-slider-thumb {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* In-app self-update progress */
+.update-banner { flex-wrap: wrap; }
+.update-progress { width: 100%; flex-basis: 100%; margin-top: 10px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.update-progress-bar { height: 100%; width: 0%; border-radius: 3px; background: linear-gradient(90deg, #10b981, #34d399); transition: width .4s ease; }
+.update-status-text { width: 100%; flex-basis: 100%; margin-top: 6px; font-size: 11px; color: #94a3b8; }

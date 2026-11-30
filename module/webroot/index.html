@@ -41,9 +41,15 @@
       <span id="update-sub">A newer IHateAds release is ready.</span>
     </div>
     <div class="update-actions">
-      <a id="update-download-link" class="btn btn-primary btn-xs" href="#" target="_blank" rel="noopener">Download ZIP</a>
+      <button id="btn-apply-update" class="btn btn-primary btn-xs">
+        <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+        <span id="apply-update-label">Update Now</span>
+      </button>
+      <a id="update-download-link" class="btn btn-subtle btn-xs" href="#" target="_blank" rel="noopener">Download ZIP</a>
       <a id="update-notes-link" class="btn btn-subtle btn-xs" href="#" target="_blank" rel="noopener">Notes</a>
     </div>
+    <div id="update-progress" class="update-progress hidden"><div id="update-progress-bar" class="update-progress-bar"></div></div>
+    <div id="update-status-text" class="update-status-text hidden"></div>
   </div>
 
   <main class="content">

@@ -871,6 +871,8 @@
     }
   }
 
+  let updateInfo = null;
+
   async function checkForUpdates(force = false) {
     const btn = $('btn-check-update');
     const lbl = $('check-update-label');
@@ -882,6 +884,7 @@
     }
     try {
       const res = await api(`/api/update${force ? '?force=1' : ''}`, { timeout: 8000 });
+      updateInfo = res;
       const banner = $('update-banner');
       if (res.update_available && res.latest_version) {
         $('update-title').textContent = `Update Available: ${res.latest_version}`;
@@ -1755,6 +1758,89 @@
   });
 
   $('btn-check-update').addEventListener('click', () => checkForUpdates(true));
+
+  async function applyUpdate() {
+    const btn = $('btn-apply-update');
+    const lbl = $('apply-update-label');
+    const bar = $('update-progress-bar');
+    const wrap = $('update-progress');
+    const st = $('update-status-text');
+    if (!updateInfo || !updateInfo.update_available) { toast('No update available'); return; }
+    btn.disabled = true;
+    btn.classList.add('spinning');
+    lbl.textContent = 'Updating…';
+    wrap.classList.remove('hidden');
+    st.classList.remove('hidden');
+    bar.style.width = '0%';
+    st.textContent = 'Starting download...';
+    try {
+      const res = await api('/api/update/apply', { method: 'POST', timeout: 10000 });
+      if (!res.ok) throw new Error(res.error || 'failed to start update');
+    } catch (err) {
+      toast(`Update failed: ${err.message}`, 3500);
+      btn.disabled = false;
+      btn.classList.remove('spinning');
+      lbl.textContent = 'Update Now';
+      wrap.classList.add('hidden');
+      st.classList.add('hidden');
+      return;
+    }
+    const deadline = Date.now() + 180000;
+    let restartSeen = false;
+    const finish = async (ok, msg) => {
+      toast(msg, 4000);
+      wrap.classList.add('hidden');
+      st.classList.add('hidden');
+      btn.disabled = false;
+      btn.classList.remove('spinning');
+      lbl.textContent = 'Update Now';
+      if (ok) {
+        await checkForUpdates(true).catch(() => {});
+        refreshDashboard().catch(() => {});
+      }
+    };
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, restartSeen ? 2500 : 1200));
+      let job = null;
+      try {
+        job = await api('/api/update/status', { timeout: 5000 });
+        if (restartSeen) {
+          // The daemon restarted (installer kills + relaunches it): confirm the new version.
+          const ui = await api('/api/update', { timeout: 8000 });
+          if (!ui.update_available) { await finish(true, `Updated to ${ui.current_version || 'latest'}!`); return; }
+        }
+      } catch {
+        if (!restartSeen) {
+          restartSeen = true;
+          bar.style.width = '100%';
+          st.textContent = 'Installed. Module restarting, waiting for it to come back...';
+        }
+        continue;
+      }
+      if (job.state === 'failed') { await finish(false, `Update failed: ${job.message || 'unknown error'}`); return; }
+      if (job.state === 'installing') { st.textContent = 'Installing module...'; bar.style.width = '100%'; continue; }
+      if (job.state === 'downloading') {
+        const pct = job.total ? Math.round((job.downloaded / job.total) * 100) : 0;
+        st.textContent = `Downloading... ${pct}%`;
+        bar.style.width = pct + '%';
+        continue;
+      }
+      if (job.state === 'done') {
+        if (!restartSeen) {
+          restartSeen = true;
+          st.textContent = 'Installed. Restarting module...';
+          bar.style.width = '100%';
+        }
+        continue;
+      }
+    }
+    st.textContent = 'Still working... reload the WebUI in a minute to verify.';
+    btn.disabled = false;
+    btn.classList.remove('spinning');
+    lbl.textContent = 'Update Now';
+  }
+
+  $('btn-apply-update').addEventListener('click', applyUpdate);
 
   // Performance & Network Tuning + Reset Defaults
   $('tuning-wg-mtu').addEventListener('input', (e) => updateMtuDisplay(e.target.value));
