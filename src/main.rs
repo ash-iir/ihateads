@@ -55,6 +55,11 @@ fn main() {
         }
     }
 
+    // Never sit in an app cgroup: Android freezes cached apps' whole cgroup,
+    // which would stall DNS for the entire device while the manager app is
+    // backgrounded.
+    detach_from_app_cgroup();
+
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -83,6 +88,42 @@ where
         );
         tokio::time::sleep(std::time::Duration::from_secs(backoff)).await;
         backoff = (backoff.saturating_mul(2)).min(60);
+    }
+}
+
+/// Re-home the daemon out of any app cgroup it may have inherited.
+///
+/// Zero-reboot installs start ihateadsd from the root-manager app's su
+/// session, so the process can end up inside the app's cgroup. Android then
+/// freezes that whole cgroup once the app is cached, which stalls every DNS
+/// query the iptables redirect sends to us until the app is reopened. A root
+/// daemon can re-home itself into the top-level cgroup, which the app freezer
+/// never touches.
+fn detach_from_app_cgroup() {
+    if unsafe { libc::geteuid() } != 0 {
+        return;
+    }
+    let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    let path = match cgroup.lines().find(|l| l.starts_with("0::")) {
+        Some(l) => l[3..].to_string(),
+        None => {
+            eprintln!("[cgroup] no cgroup v2 info available; skipping re-home");
+            return;
+        }
+    };
+    if path.is_empty() || path == "/" {
+        eprintln!("[cgroup] already in the top-level cgroup, no re-home needed");
+        return;
+    }
+    match std::fs::write("/sys/fs/cgroup/cgroup.procs", format!("{}\n", std::process::id())) {
+        Ok(()) => eprintln!(
+            "[cgroup] started in cgroup '{}'; re-homed to the top-level cgroup so the app freezer cannot freeze this daemon",
+            path
+        ),
+        Err(e) => eprintln!(
+            "[cgroup] WARNING: started in cgroup '{}' and could not re-home ({}); the app freezer may freeze this daemon while the manager app is cached",
+            path, e
+        ),
     }
 }
 
