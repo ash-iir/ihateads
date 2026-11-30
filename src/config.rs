@@ -774,6 +774,7 @@ fn match_browser_uids(pm_list_output: &str, extra_pkgs: &[String]) -> Vec<(Strin
 }
 
 pub const DEFAULT_MODULE_PROP_PATH: &str = "/data/adb/modules/ihateads/module.prop";
+pub const DEFAULT_MODULES_UPDATE_PROP_PATH: &str = "/data/adb/modules_update/ihateads/module.prop";
 
 pub fn module_prop_path() -> PathBuf {
     if let Ok(p) = std::env::var("IHATEADS_MODULE_PROP") {
@@ -785,7 +786,8 @@ pub fn module_prop_path() -> PathBuf {
 }
 
 /// Update ONLY the `description=` line of `module.prop` with live daemon status,
-/// preserving all other lines verbatim. Silent no-op if the file does not exist or is not writable.
+/// preserving all other lines verbatim. Also updates `/data/adb/modules_update/ihateads/module.prop`
+/// if it exists (KernelSU Manager reads `modules_update` after an in-app update until reboot).
 pub fn update_module_prop_status(
     running: bool,
     enabled: bool,
@@ -795,6 +797,22 @@ pub fn update_module_prop_status(
 ) {
     let path = module_prop_path();
     let _ = update_module_prop_status_at(&path, running, enabled, https_mitm, total_rules, rss_kb);
+    if std::env::var("IHATEADS_MODULE_PROP")
+        .map(|v| v.trim().is_empty())
+        .unwrap_or(true)
+    {
+        let upd_path = Path::new(DEFAULT_MODULES_UPDATE_PROP_PATH);
+        if upd_path.is_file() {
+            let _ = update_module_prop_status_at(
+                upd_path,
+                running,
+                enabled,
+                https_mitm,
+                total_rules,
+                rss_kb,
+            );
+        }
+    }
 }
 
 pub fn update_module_prop_status_at(

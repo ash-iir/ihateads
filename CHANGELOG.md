@@ -1,3 +1,9 @@
+## [1.0.35] - 2026-11-30
+
+### Fixed
+- **Background Freeze / Throttle on ColorOS / OPLUS HANS & LMKD**: `ihateadsd` now sets `oom_score_adj = -1000` and re-homes itself to root `/` across **all** mounted cgroup v2 & v1 hierarchies (`/sys/fs/cgroup`, `/dev/freezer`, `/dev/cpuctl`, `/dev/cpuset`, `/dev/blkio`, `/dev/stune`) on startup (before spawning Tokio worker threads) and enforces it every 30 seconds, plus belt-and-suspenders enforcement in `service.sh`.
+- **KernelSU Manager Live Description After In-App Self-Update**: `update_module_prop_status()` and `customize.sh` now keep both `/data/adb/modules/ihateads/module.prop` and `/data/adb/modules_update/ihateads/module.prop` in sync so KernelSU Manager displays the live `[🟢 Running]` status immediately without waiting for a reboot.
+
 ## [1.0.34] - 2026-11-30
 
 ### Fixed

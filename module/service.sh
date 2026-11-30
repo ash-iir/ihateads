@@ -64,6 +64,18 @@ DAEMON_PID=$!
 echo "$DAEMON_PID" > "$PID_FILE"
 echo "$BOOT_ID" > "$BOOT_FILE"
 
+# Belt-and-suspenders: protect daemon from LMKD and move out of any app/top-app cgroups
+echo -1000 > "/proc/${DAEMON_PID}/oom_score_adj" 2>/dev/null || true
+for cg in \
+    /sys/fs/cgroup/cgroup.procs \
+    /dev/freezer/cgroup.procs \
+    /dev/cpuctl/cgroup.procs \
+    /dev/cpuset/cgroup.procs \
+    /dev/blkio/cgroup.procs \
+    /dev/stune/cgroup.procs; do
+    [ -w "$cg" ] && echo "$DAEMON_PID" > "$cg" 2>/dev/null || true
+done
+
 # Give daemon a moment to bind listeners and generate Root CA if first run
 sleep 2
 

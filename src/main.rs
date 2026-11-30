@@ -91,39 +91,80 @@ where
     }
 }
 
-/// Re-home the daemon out of any app cgroup it may have inherited.
+/// Protect daemon from LMKD/OPLUS throttling & re-home out of ALL app cgroups
+/// across both cgroup v2 and v1 hierarchies (`0::/`, `freezer`, `cpu`, `cpuset`, `blkio`, `stune`).
 ///
-/// Zero-reboot installs start ihateadsd from the root-manager app's su
-/// session, so the process can end up inside the app's cgroup. Android then
-/// freezes that whole cgroup once the app is cached, which stalls every DNS
-/// query the iptables redirect sends to us until the app is reopened. A root
-/// daemon can re-home itself into the top-level cgroup, which the app freezer
-/// never touches.
+/// Zero-reboot installs and in-app updates start ihateadsd from the root-manager app's
+/// su session, inheriting `/apps/uid_*` and `/top-app` cgroups. Android's app freezer and
+/// ColorOS/OPLUS HANS throttle/freeze those cgroups when the manager app is backgrounded,
+/// stalling DNS/HTTPS for the entire device until the app is reopened.
 fn detach_from_app_cgroup() {
     if unsafe { libc::geteuid() } != 0 {
         return;
     }
-    let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
-    let path = match cgroup.lines().find(|l| l.starts_with("0::")) {
-        Some(l) => l[3..].to_string(),
-        None => {
-            eprintln!("[cgroup] no cgroup v2 info available; skipping re-home");
-            return;
+
+    // 1. Protect from LMKD / OPLUS background killer
+    match std::fs::write("/proc/self/oom_score_adj", "-1000\n") {
+        Ok(()) => eprintln!("[ihateadsd] oom_score_adj set to -1000"),
+        Err(e) => eprintln!("[ihateadsd] warning: failed to set oom_score_adj: {}", e),
+    }
+
+    // 2. Re-home into root `/` across ALL mounted cgroup v2 & v1 hierarchies
+    let pid_line = format!("{}\n", std::process::id());
+    const ROOT_CGROUP_PROCS: &[(&str, &str)] = &[
+        ("v2", "/sys/fs/cgroup/cgroup.procs"),
+        ("freezer", "/dev/freezer/cgroup.procs"),
+        ("cpu", "/dev/cpuctl/cgroup.procs"),
+        ("cpuset", "/dev/cpuset/cgroup.procs"),
+        ("blkio", "/dev/blkio/cgroup.procs"),
+        ("stune", "/dev/stune/cgroup.procs"),
+    ];
+    let mut moved: Vec<&str> = Vec::new();
+    for &(name, procs_path) in ROOT_CGROUP_PROCS {
+        if std::path::Path::new(procs_path).exists()
+            && std::fs::write(procs_path, &pid_line).is_ok()
+        {
+            moved.push(name);
         }
-    };
-    if path.is_empty() || path == "/" {
-        eprintln!("[cgroup] already in the top-level cgroup, no re-home needed");
+    }
+    if !moved.is_empty() {
+        eprintln!(
+            "[cgroup] re-homed pid {} to root cgroups: {}",
+            std::process::id(),
+            moved.join(", ")
+        );
+    }
+}
+
+/// Lightweight periodic check ensuring OPLUS/Android never re-attaches ihateadsd to an app cgroup.
+fn ensure_root_cgroups_quiet() {
+    if unsafe { libc::geteuid() } != 0 {
         return;
     }
-    match std::fs::write("/sys/fs/cgroup/cgroup.procs", format!("{}\n", std::process::id())) {
-        Ok(()) => eprintln!(
-            "[cgroup] started in cgroup '{}'; re-homed to the top-level cgroup so the app freezer cannot freeze this daemon",
-            path
-        ),
-        Err(e) => eprintln!(
-            "[cgroup] WARNING: started in cgroup '{}' and could not re-home ({}); the app freezer may freeze this daemon while the manager app is cached",
-            path, e
-        ),
+    let Ok(cg) = std::fs::read_to_string("/proc/self/cgroup") else {
+        return;
+    };
+    let in_non_root = cg.lines().any(|l| {
+        if let Some((_, path)) = l.rsplit_once(':') {
+            !path.is_empty() && path != "/"
+        } else {
+            false
+        }
+    });
+    if in_non_root {
+        let pid_line = format!("{}\n", std::process::id());
+        for procs_path in [
+            "/sys/fs/cgroup/cgroup.procs",
+            "/dev/freezer/cgroup.procs",
+            "/dev/cpuctl/cgroup.procs",
+            "/dev/cpuset/cgroup.procs",
+            "/dev/blkio/cgroup.procs",
+            "/dev/stune/cgroup.procs",
+        ] {
+            if std::path::Path::new(procs_path).exists() {
+                let _ = std::fs::write(procs_path, &pid_line);
+            }
+        }
     }
 }
 
@@ -365,6 +406,11 @@ async fn async_main() {
                         }
                     }
                     last_fp = Some(curr_fp);
+                }
+
+                // Periodically ensure OPLUS/Android hasn't moved us back into an app cgroup (every 30s)
+                if ticks % 10 == 0 {
+                    ensure_root_cgroups_quiet();
                 }
 
                 // Firewall survival check on network change or every 15s (5 ticks)

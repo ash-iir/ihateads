@@ -116,6 +116,11 @@ if [ "${BOOTMODE:-false}" = "true" ] && [ "$(getprop sys.boot_completed 2>/dev/n
             IHATEADS_IMMEDIATE=1 sh "${LIVE_MOD}/service.sh" </dev/null >/dev/null 2>&1
         )
         if [ -f "${DATA_DIR}/ihateadsd.pid" ] && kill -0 "$(cat "${DATA_DIR}/ihateadsd.pid" 2>/dev/null)" 2>/dev/null; then
+            # Sync live-updated module.prop back to $MODPATH (modules_update) so KernelSU Manager
+            # immediately displays the live [Running] description without waiting for a reboot.
+            if [ "$MODPATH" != "$LIVE_MOD" ] && [ -f "${LIVE_MOD}/module.prop" ]; then
+                cp -f "${LIVE_MOD}/module.prop" "${MODPATH}/module.prop" 2>/dev/null || true
+            fi
             ui_print "- IHateAds is LIVE now (PID $(cat "${DATA_DIR}/ihateadsd.pid")) — no reboot required!"
         else
             ui_print "! Warning: ihateadsd did not stay running; check ${DATA_DIR}/ihateadsd.log"
