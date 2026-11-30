@@ -1,3 +1,8 @@
+## [1.0.27] - 2026-11-30
+
+### Added
+- **Cookie & privacy popup blocker**: consent dialogs (cookie banners, GDPR/privacy popups) are now hidden automatically on every site. A built-in always-on rule set covers the biggest consent platforms (OneTrust, Cookiebot, CookieYes, Didomi, Usercentrics, Quantcast, Sourcepoint, TrustArc, Osano, Klaro, iubenda, Complianz, Borlabs, tarteaucitron and more), and the new EasyList Cookie filter list (enabled by default, auto-added to existing installs) covers the long tail. Per-site exceptions still win over these rules.
+
 ## [1.0.26] - 2026-11-30
 
 ### Added
