@@ -1,3 +1,9 @@
+## [1.0.43] - 2026-11-30
+
+### Improved
+- **Facebook & Messenger Web App-Nag Remover (`facebook-web-clean`)**: Now also covers `messenger.com`, `www.messenger.com`, and `m.messenger.com`, defeats Messenger/Facebook install banners & login sheets, intercepts `fb-messenger://` / `fb://` / `intent://` / Play Store redirects, and automatically updates built-in UserScripts on upgrade while preserving user toggles.
+- **Redesigned `README.md`**: Clean, scannable hero with live Shields.io badges (Release, 4-ABI CI, Downloads, Stars), compact comparison table, 1-line feature summary, 3-step install, and collapsed architecture/build sections.
+
 ## [1.0.42] - 2026-11-30
 
 ### Added & Fixed
