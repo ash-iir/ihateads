@@ -1013,3 +1013,8 @@ input[type="range"]::-webkit-slider-thumb {
 .update-progress { width: 100%; flex-basis: 100%; margin-top: 10px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; }
 .update-progress-bar { height: 100%; width: 0%; border-radius: 3px; background: linear-gradient(90deg, #10b981, #34d399); transition: width .4s ease; }
 .update-status-text { width: 100%; flex-basis: 100%; margin-top: 6px; font-size: 11px; color: #94a3b8; }
+
+/* Top-blocked rows: favicon + subdomain grouping badge */
+.bar-fav { width: 18px; height: 18px; border-radius: 5px; flex-shrink: 0; background: rgba(148, 163, 184, 0.12); object-fit: contain; }
+.bar-fav.letter { display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: 10px; font-weight: 800; }
+.bar-subs { font-size: 9.5px; font-weight: 600; color: var(--muted); background: rgba(148, 163, 184, 0.12); padding: 1px 6px; border-radius: 999px; flex-shrink: 0; }

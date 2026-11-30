@@ -521,9 +521,17 @@
     list.innerHTML = items
       .map((item, idx) => {
         const w = Math.max(5, Math.round((item.count / max) * 100));
+        const d = esc(item.domain);
+        const subs = item.subdomains
+          ? `<span class="bar-subs">${item.subdomains} sub${item.subdomains > 1 ? "s" : ""}</span>`
+          : "";
         return `<div class="bar-row">
           <div class="bar-meta">
-            <div class="bar-left"><span class="bar-rank">#${idx + 1}</span><span class="bar-domain">${esc(item.domain)}</span></div>
+            <div class="bar-left">
+              <span class="bar-rank">#${idx + 1}</span>
+              <img class="bar-fav" loading="lazy" src="https://icons.duckduckgo.com/ip3/${d}.ico" alt="" data-domain="${d}" onerror="window.__favFallback && window.__favFallback(this)">
+              <span class="bar-domain">${d}</span>${subs}
+            </div>
             <span class="bar-count">${fmt(item.count)}</span>
           </div>
           <div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div>
@@ -531,6 +539,18 @@
       })
       .join('');
   }
+
+  window.__favFallback = function (img) {
+    const d = img.dataset.domain || "";
+    let hue = 0;
+    for (let i = 0; i < d.length; i++) hue = (hue * 31 + d.charCodeAt(i)) >>> 0;
+    hue %= 360;
+    const span = document.createElement("span");
+    span.className = "bar-fav letter";
+    span.style.background = "hsl(" + hue + ",65%,38%)";
+    span.textContent = (d.charAt(0) || "?").toUpperCase();
+    img.replaceWith(span);
+  };
 
   function renderFilterLists() {
     const el = $('filter-lists');
