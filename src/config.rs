@@ -257,14 +257,18 @@ pub fn default_userscripts() -> Vec<UserScript> {
         },
         UserScript {
             id: "facebook-web-clean".to_string(),
-            name: "Facebook Mobile App-Nag Remover".to_string(),
+            name: "Facebook & Messenger Web App-Nag Remover".to_string(),
             enabled: false,
             domains: vec![
                 "facebook.com".to_string(),
+                "www.facebook.com".to_string(),
                 "m.facebook.com".to_string(),
                 "mbasic.facebook.com".to_string(),
+                "messenger.com".to_string(),
+                "www.messenger.com".to_string(),
+                "m.messenger.com".to_string(),
             ],
-            code: "const c=()=>{document.querySelectorAll('a[href*=\"intent://\"],div[data-sigil*=\"m-smart-banner\"]').forEach(el=>el.remove());document.body&&(document.body.style.overflow='auto');};c();new MutationObserver(c).observe(document.documentElement,{childList:true,subtree:true});".to_string(),
+            code: "const s=document.createElement('style');s.textContent='[data-sigil*=\"m-smart-banner\"],a[href*=\"fb-messenger://\"],a[href*=\"intent://\"],a[href*=\"play.google.com/store/apps/details?id=com.facebook\"]{display:none!important}body,html{overflow:auto!important}';document.head&&document.head.appendChild(s);const rx=/install messenger|get the messenger app|open in messenger|open messenger|get the facebook app|install the app|continue in app|switch to the app/i;const c=()=>{let removed=false;document.querySelectorAll('div,section,aside,[role=\"dialog\"],[role=\"banner\"]').forEach(el=>{const cs=getComputedStyle(el);if((cs.position==='fixed'||cs.position==='sticky')&&el.innerText&&el.innerText.length<400&&rx.test(el.innerText)){el.remove();removed=true;}});document.querySelectorAll('a[href*=\"intent://\"],a[href*=\"fb-messenger://\"],a[href^=\"fb://\"],a[href*=\"play.google.com/store/apps/details?id=com.facebook\"]').forEach(a=>{const box=a.closest('[role=\"dialog\"],[data-sigil*=\"banner\"],div[style*=\"position: fixed\"]');if(box){box.remove();removed=true;}else{a.style.display='none';}});if(removed||document.body){document.documentElement.style.setProperty('overflow','auto','important');if(document.body)document.body.style.setProperty('overflow','auto','important');}};c();new MutationObserver(c).observe(document.documentElement,{childList:true,subtree:true});document.addEventListener('click',e=>{const a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a)return;const h=a.getAttribute('href')||'';if(/^(fb-messenger|fb|intent):\\/\\//i.test(h)||h.includes('play.google.com/store/apps/details?id=com.facebook')){e.preventDefault();e.stopImmediatePropagation();}},true);".to_string(),
         },
         UserScript {
             id: "quora-pinterest-unlock".to_string(),
@@ -716,15 +720,22 @@ impl Config {
         changed
     }
 
-    /// Merge any new built-in UserScript presets (by `id`) without overwriting user toggles.
+    /// Merge any new built-in UserScript presets (by `id`) and refresh existing
+    /// built-in scripts' name/domains/code while preserving user `enabled` toggles.
     pub fn merge_default_userscripts(&mut self) -> bool {
         let mut changed = false;
         for preset in default_userscripts() {
-            let exists = self
-                .userscripts
-                .iter()
-                .any(|existing| existing.id == preset.id);
-            if !exists {
+            if let Some(existing) = self.userscripts.iter_mut().find(|u| u.id == preset.id) {
+                if existing.name != preset.name
+                    || existing.domains != preset.domains
+                    || existing.code != preset.code
+                {
+                    existing.name = preset.name;
+                    existing.domains = preset.domains;
+                    existing.code = preset.code;
+                    changed = true;
+                }
+            } else {
                 self.userscripts.push(preset);
                 changed = true;
             }
@@ -1357,8 +1368,12 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(cfg.merge_default_userscripts());
         assert!(!cfg.merge_default_userscripts());
         assert_eq!(cfg.userscripts.len(), 9);
-        assert!(cfg.userscripts.iter().find(|u| u.id == "yt-shorts-hider").unwrap().enabled);
+        let yt = cfg.userscripts.iter().find(|u| u.id == "yt-shorts-hider").unwrap();
+        assert!(yt.enabled);
+        assert_eq!(yt.name, "YouTube Shorts & App-Nag Hider");
         assert!(cfg.userscripts.iter().find(|u| u.id == "empty-ad-collapser").unwrap().enabled);
+        let fb = cfg.userscripts.iter().find(|u| u.id == "facebook-web-clean").unwrap();
+        assert!(fb.domains.iter().any(|d| d == "messenger.com"));
 
         let patch = serde_json::json!({
             "firewall_rules": [{ "uid": 10189, "block_wifi": true, "block_mobile": false }],
