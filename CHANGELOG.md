@@ -1,3 +1,9 @@
+## [1.0.48] - 2026-11-30
+
+### Improved
+- **Qualcomm 5G Hotspot Smoothness (`src/config.rs`)**: Resets `tcp_low_latency=0` (preserving GRO coalescing on `rmnet_ipa0` + `wlan2`), prefers `fq_codel` over `fq` for `default_qdisc`, and uses `tcp_fastopen=1` (client-only).
+- **5x Fewer Background Wakeups (`src/main.rs`)**: Changed network-change watcher interval from `3s` to `15s` and firewall survival check to `60s`, cutting background subprocess forks by 5x for better battery & thermals.
+
 ## [1.0.47] - 2026-11-30
 
 ### Fixed

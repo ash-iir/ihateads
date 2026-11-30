@@ -1128,8 +1128,8 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
     let bbr_available = avail.split_whitespace().any(|w| w == "bbr");
 
     if t.tcp_bbr && bbr_available {
-        if std::fs::write("/proc/sys/net/core/default_qdisc", "fq").is_err() {
-            let _ = std::fs::write("/proc/sys/net/core/default_qdisc", "fq_codel");
+        if std::fs::write("/proc/sys/net/core/default_qdisc", "fq_codel").is_err() {
+            let _ = std::fs::write("/proc/sys/net/core/default_qdisc", "fq");
         }
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_congestion_control", "bbr");
     } else {
@@ -1138,11 +1138,14 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
 
     let _ = std::fs::write(
         "/proc/sys/net/ipv4/tcp_fastopen",
-        if t.tcp_fastopen { "3" } else { "1" },
+        if t.tcp_fastopen { "1" } else { "0" },
     );
 
+    // Always keep tcp_low_latency=0 so TCP prequeue/GRO coalescing stays enabled
+    // (tcp_low_latency=1 causes micro-stutters on Qualcomm rmnet_ipa0 + wlan2 hotspot).
+    let _ = std::fs::write("/proc/sys/net/ipv4/tcp_low_latency", "0");
+
     if t.tcp_low_latency {
-        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_low_latency", "1");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_timestamps", "1");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_sack", "1");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_window_scaling", "1");

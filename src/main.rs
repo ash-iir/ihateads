@@ -362,17 +362,16 @@ async fn async_main() {
         });
     }
 
-    // Background VoLTE / 5G / Wi-Fi network-change & firewall survival watcher (3s poll).
+    // Background VoLTE / 5G / Wi-Fi network-change & firewall survival watcher (15s poll).
     // Runs continuously whether WireGuard is ON or OFF so stale DoH/DoT sockets are dropped
-    // immediately on ERR_NETWORK_CHANGED, WireGuard routes refresh, and flushed iptables
-    // chains are auto-restored.
+    // on ERR_NETWORK_CHANGED, WireGuard routes refresh, and flushed iptables chains auto-restore.
     {
         let net_cfg = shared_config.clone();
         tokio::spawn(async move {
             let mut last_fp: Option<String> = None;
             let mut ticks: u32 = 0;
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                tokio::time::sleep(std::time::Duration::from_secs(15)).await;
                 ticks = ticks.wrapping_add(1);
 
                 let (enabled, wg_active_cfg) = {
@@ -409,12 +408,12 @@ async fn async_main() {
                 }
 
                 // Periodically ensure OPLUS/Android hasn't moved us back into an app cgroup (every 30s)
-                if ticks % 10 == 0 {
+                if ticks % 2 == 0 {
                     ensure_root_cgroups_quiet();
                 }
 
-                // Firewall survival check on network change or every 15s (5 ticks)
-                if enabled && unsafe { libc::geteuid() } == 0 && (net_changed || ticks % 5 == 0) {
+                // Firewall survival check on network change or every 60s (4 ticks)
+                if enabled && unsafe { libc::geteuid() } == 0 && (net_changed || ticks % 4 == 0) {
                     let script = std::path::Path::new("/data/adb/modules/ihateads/scripts/iptables.sh");
                     if script.exists() {
                         let ok = tokio::process::Command::new("iptables")
