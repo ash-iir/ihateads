@@ -62,6 +62,30 @@ fn main() {
     rt.block_on(async_main());
 }
 
+/// Keep a long-lived engine task alive: if it exits or panics, restart it with
+/// exponential backoff (1s..60s) instead of silently losing filtering until reboot.
+async fn supervise<F, Fut>(name: &'static str, mut start_task: F)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let mut backoff: u64 = 1;
+    loop {
+        let handle = tokio::spawn(start_task());
+        let outcome = match handle.await {
+            Ok(()) => "exited",
+            Err(e) if e.is_panic() => "panicked",
+            Err(_) => "cancelled",
+        };
+        eprintln!(
+            "[supervisor] {} task {}; restarting in {}s",
+            name, outcome, backoff
+        );
+        tokio::time::sleep(std::time::Duration::from_secs(backoff)).await;
+        backoff = (backoff.saturating_mul(2)).min(60);
+    }
+}
+
 async fn async_main() {
     // Install rustls ring crypto provider explicitly.
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -139,32 +163,51 @@ async fn async_main() {
     let shared_config = Arc::new(RwLock::new(cfg));
     let stats = Stats::new();
 
-    // Start DNS adblocking proxy (IPv4 + IPv6 UDP/TCP)
+    // Start DNS adblocking proxy (IPv4 + IPv6 UDP/TCP), supervised so a panic can
+    // never silently kill filtering until the next reboot.
     let dns_cfg = shared_config.clone();
     let dns_flt = filter.clone();
     let dns_st = stats.clone();
-    tokio::spawn(async move {
-        dns::run_dns_server(dns_cfg, dns_flt, dns_st).await;
-    });
+    tokio::spawn(supervise("dns", move || {
+        let cfg = dns_cfg.clone();
+        let flt = dns_flt.clone();
+        let st = dns_st.clone();
+        async move { dns::run_dns_server(cfg, flt, st).await }
+    }));
 
     // Start transparent HTTP/HTTPS MITM proxy if Root CA is ready
     if let Some(ca) = ca_opt {
         let https_cfg = shared_config.clone();
         let https_flt = filter.clone();
         let https_st = stats.clone();
-        tokio::spawn(async move {
-            if let Err(e) = https::run_https_proxy(https_cfg, https_flt, https_st, ca).await {
-                eprintln!("[https] proxy error: {}", e);
+        tokio::spawn(supervise("https", move || {
+            let cfg = https_cfg.clone();
+            let flt = https_flt.clone();
+            let st = https_st.clone();
+            let ca = ca.clone();
+            async move {
+                if let Err(e) = https::run_https_proxy(cfg, flt, st, ca).await {
+                    eprintln!("[https] proxy error: {}", e);
+                }
             }
-        });
+        }));
     }
 
-    // Start local WebUI + JSON API server
-    let api_handle = tokio::spawn(api::run_api_server(
-        shared_config.clone(),
-        filter.clone(),
-        stats.clone(),
-    ));
+    // Start local WebUI + JSON API server (supervised; an API crash no longer
+    // takes the whole daemon down, and shutdown is now signal-driven only)
+    let api_cfg = shared_config.clone();
+    let api_flt = filter.clone();
+    let api_st = stats.clone();
+    tokio::spawn(supervise("api", move || {
+        let cfg = api_cfg.clone();
+        let flt = api_flt.clone();
+        let st = api_st.clone();
+        async move {
+            if let Err(e) = api::run_api_server(cfg, flt, st).await {
+                eprintln!("[api] server exited with error: {}", e);
+            }
+        }
+    }));
 
     // Automatic online filter download on fresh install / missing lists + 24h periodic refresh
     {
@@ -272,19 +315,9 @@ async fn async_main() {
         let _ = tokio::signal::ctrl_c().await;
     };
 
-    tokio::select! {
-        res = api_handle => {
-            match res {
-                Ok(Err(e)) => eprintln!("[api] server exited with error: {}", e),
-                Err(e) => eprintln!("[api] task panicked: {}", e),
-                Ok(Ok(())) => {}
-            }
-        }
-        _ = shutdown => {
-            eprintln!("[ihateadsd] shutting down cleanly");
-            crate::config::update_module_prop_status(false, false, false, 0, 0);
-        }
-    }
+    shutdown.await;
+    eprintln!("[ihateadsd] shutting down cleanly");
+    crate::config::update_module_prop_status(false, false, false, 0, 0);
 }
 
 async fn detect_active_net_table() -> Option<String> {

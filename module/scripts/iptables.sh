@@ -243,6 +243,8 @@ start_dns_v6() {
         ipt6 -t mangle -A "$DNS6M_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 mangle "$DNS6M_CHAIN"
         ipt6 -t mangle -A "$DNS6M_CHAIN" -p udp --dport 53 -j MARK --set-mark "$TPROXY_MARK"
+        # TCP 53 too: ihateadsd binds its TCP IPv6 listener with IPV6_TRANSPARENT, so TPROXY TCP works
+        ipt6 -t mangle -A "$DNS6M_CHAIN" -p tcp --dport 53 -j MARK --set-mark "$TPROXY_MARK"
 
         while ipt6 -t mangle -D OUTPUT -j "$DNS6M_CHAIN" 2>/dev/null; do :; done
         ipt6 -t mangle -I OUTPUT 1 -j "$DNS6M_CHAIN"
@@ -256,9 +258,13 @@ start_dns_v6() {
         ipt6 -t mangle -F "$DNS6T_CHAIN"
         ipt6 -t mangle -A "$DNS6T_CHAIN" -p udp -m mark --mark "$TPROXY_MARK" \
             -j TPROXY --on-port "$DNS6_PORT" --tproxy-mark "$TPROXY_MARK"
+        ipt6 -t mangle -A "$DNS6T_CHAIN" -p tcp -m mark --mark "$TPROXY_MARK" \
+            -j TPROXY --on-port "$DNS6_PORT" --tproxy-mark "$TPROXY_MARK"
 
         while ipt6 -t mangle -D PREROUTING -j "$DNS6T_CHAIN" 2>/dev/null; do :; done
         ipt6 -t mangle -I PREROUTING 1 -j "$DNS6T_CHAIN"
+    else
+        echo "[ihateads-iptables] WARNING: kernel has neither ip6table_nat nor ip6table_mangle; IPv6 (5G) DNS traffic will NOT be filtered." >&2
     fi
 }
 

@@ -5,6 +5,18 @@ MODDIR="${0%/*}"
 DATA_DIR="/data/adb/ihateads"
 PID_FILE="${DATA_DIR}/ihateadsd.pid"
 
+# 0. Back up user data (config, WireGuard profiles incl. private keys, custom lists)
+# so uninstalling never silently destroys credentials or customizations.
+if [ -d "$DATA_DIR" ] && command -v tar >/dev/null 2>&1; then
+    BACKUP="/data/adb/ihateads-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
+    if (cd /data/adb && tar -czf "ihateads-backup.tmp.tar.gz" ihateads/config.json ihateads/wg*.conf ihateads/lists 2>/dev/null && mv -f ihateads-backup.tmp.tar.gz "${BACKUP#/data/adb/}"); then
+        echo "[ihateads-uninstall] Backup saved: $BACKUP"
+    else
+        rm -f "/data/adb/ihateads-backup.tmp.tar.gz" 2>/dev/null
+        echo "[ihateads-uninstall] WARNING: could not create backup before deleting $DATA_DIR"
+    fi
+fi
+
 # 1. Stop ihateadsd daemon cleanly
 if [ -f "$PID_FILE" ]; then
     PID="$(cat "$PID_FILE" 2>/dev/null)"
