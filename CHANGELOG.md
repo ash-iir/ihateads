@@ -1,5 +1,10 @@
 # IHateAds Changelog
 
+## v1.0.24
+- **One-tap in-app self-update**: the WebUI update banner now has an **Update Now** button that downloads the latest universal ZIP straight from GitHub Releases (with a live progress bar), verifies it, and installs it through your module manager (Magisk `--install-module`, KernelSU `ksud module install`, or APatch `apd module install`). The daemon restarts itself zero-reboot; no manual download/flash needed. Download ZIP stays as a fallback.
+- **Update status survives the restart**: install progress is persisted to `update.status`, and the WebUI re-checks the version once the module comes back and confirms the update.
+- Update check already runs automatically every time the WebUI opens; the new install flow plugs straight into that banner.
+
 ## v1.0.23
 - **Daemon task supervision**: DNS engine, HTTPS MITM proxy and WebUI/API server now auto-restart with exponential backoff (1s..60s) if they ever panic or exit, instead of silently losing filtering until reboot. An API crash no longer takes the whole daemon down; shutdown is signal-driven only.
 - **Wi-Fi <-> 5G WireGuard route refresh fix**: the daemon-side network watcher misparsed Android's `32000: unreachable` policy rule as the active table name, so routes were never refreshed on network changes; it now matches the `fwmark 0x0/0xffff` rules exactly like `wireguard.sh`.
