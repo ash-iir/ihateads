@@ -1,5 +1,12 @@
 # IHateAds Changelog
 
+## v1.0.23
+- **Daemon task supervision**: DNS engine, HTTPS MITM proxy and WebUI/API server now auto-restart with exponential backoff (1s..60s) if they ever panic or exit, instead of silently losing filtering until reboot. An API crash no longer takes the whole daemon down; shutdown is signal-driven only.
+- **Wi-Fi <-> 5G WireGuard route refresh fix**: the daemon-side network watcher misparsed Android's `32000: unreachable` policy rule as the active table name, so routes were never refreshed on network changes; it now matches the `fwmark 0x0/0xffff` rules exactly like `wireguard.sh`.
+- **IPv6 (5G) hardening**: TCP 53 is now TPROXY-redirected on kernels without ip6table_nat (previously UDP only), and a clear warning is logged when the kernel has neither ip6table_nat nor ip6table_mangle so IPv6 DNS can never silently go unfiltered.
+- **Uninstall data safety**: `uninstall.sh` now backs up config.json, WireGuard profiles (including private keys) and custom lists to `/data/adb/ihateads-backup-<timestamp>.tar.gz` before deleting the data directory.
+- **CI**: advisory `cargo clippy` step added to the release workflow.
+
 ## v1.0.22
 - **Performance & Network Tuning (`⚙️ Advanced Settings`)**:
   - Configurable **TCP BBR** congestion control (`fq`/`fq_codel` + `bbr`), **TCP Fast Open (TFO)**, **Low-Latency 4MB Buffers** (`tcp_slow_start_after_idle=0`, `tcp_mtu_probing=1`), **WireGuard MTU** slider (`1280–1500`, default `1420`), **Block IPv6 Leak on IPv4 VPN** toggle, and **DNS Upstream Timeout** (`1000–8000 ms`).
