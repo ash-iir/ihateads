@@ -2081,48 +2081,64 @@ async fn run_update_job(url: &str, ver: &str) {
 }
 
 async fn install_module_zip(zip_path: &str) -> Result<String, String> {
-    let (prog, args): (&str, Vec<String>) = if command_exists("magisk").await {
-        (
-            "magisk",
-            vec!["--install-module".to_string(), zip_path.to_string()],
-        )
-    } else if command_exists("ksud").await {
-        (
-            "ksud",
-            vec![
-                "module".to_string(),
-                "install".to_string(),
-                zip_path.to_string(),
-            ],
-        )
-    } else if command_exists("apd").await {
-        (
-            "apd",
-            vec![
-                "module".to_string(),
-                "install".to_string(),
-                zip_path.to_string(),
-            ],
-        )
-    } else {
-        return Err("no module manager found (magisk/ksud/apd)".to_string());
-    };
-    let out = tokio::process::Command::new(prog)
-        .args(&args)
-        .output()
-        .await
-        .map_err(|e| format!("spawn {}: {}", prog, e))?;
-    let stdout: String = String::from_utf8_lossy(&out.stdout).chars().take(500).collect();
-    let stderr: String = String::from_utf8_lossy(&out.stderr).chars().take(500).collect();
-    if out.status.success() {
-        Ok(format!("installed via {} (daemon restarting...)", prog))
-    } else {
-        Err(format!(
+    // The manager binary is not always on the daemon's PATH. Magisk lives at
+    // /data/adb/magisk/magisk, KernelSU at /data/adb/ksu/bin/ksud and APatch at
+    // /data/adb/ap/bin/apd, so check PATH first, then those well-known paths.
+    const MANAGERS: &[(&str, &str, &[&str])] = &[
+        ("magisk", "/data/adb/magisk/magisk", &["--install-module"]),
+        ("ksud", "/data/adb/ksu/bin/ksud", &["module", "install"]),
+        ("apd", "/data/adb/ap/bin/apd", &["module", "install"]),
+    ];
+    let is_root = unsafe { libc::geteuid() } == 0;
+    for &(name, abs_path, args) in MANAGERS {
+        let prog = if command_exists(name).await {
+            name.to_string()
+        } else if executable_at(abs_path).await {
+            abs_path.to_string()
+        } else {
+            continue;
+        };
+        let argv: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        let out = if is_root {
+            tokio::process::Command::new(&prog)
+                .args(&argv)
+                .arg(zip_path)
+                .output()
+                .await
+                .map_err(|e| format!("spawn {}: {}", name, e))?
+        } else {
+            // Daemon runs without root: elevate through su instead of failing.
+            let cmdline = format!("{} {} \"{}\"", prog, argv.join(" "), zip_path);
+            tokio::process::Command::new("su")
+                .arg("-c")
+                .arg(&cmdline)
+                .output()
+                .await
+                .map_err(|e| format!("spawn su ({}): {}", name, e))?
+        };
+        let stdout: String = String::from_utf8_lossy(&out.stdout).chars().take(500).collect();
+        let stderr: String = String::from_utf8_lossy(&out.stderr).chars().take(500).collect();
+        if out.status.success() {
+            return Ok(format!("installed via {} (daemon restarting...)", name));
+        }
+        return Err(format!(
             "{} failed: {} {}",
-            prog,
+            name,
             stderr.trim(),
             stdout.trim()
-        ))
+        ));
+    }
+    Err(
+        "no module manager found (magisk/ksud/apd). Use Download ZIP and flash it from your root manager app instead"
+            .to_string(),
+    )
+}
+
+async fn executable_at(path: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    match tokio::fs::metadata(path).await {
+        Ok(m) => m.permissions().mode() & 0o111 != 0,
+        Err(_) => false,
     }
 }
 
