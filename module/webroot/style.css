@@ -1086,3 +1086,24 @@ input[type="range"]::-webkit-slider-thumb {
 .bar-fav { width: 18px; height: 18px; border-radius: 5px; flex-shrink: 0; background: rgba(148, 163, 184, 0.12); object-fit: contain; }
 .bar-fav.letter { display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: 10px; font-weight: 800; }
 .bar-subs { font-size: 9.5px; font-weight: 600; color: var(--muted); background: rgba(148, 163, 184, 0.12); padding: 1px 6px; border-radius: 999px; flex-shrink: 0; }
+
+/* ===== UI polish (v1.0.32) ===== */
+.stat-value, .hero-big, .ring-center strong, .hero-total-num, .bar-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-card {
+  transition: transform 0.15s var(--ease), border-color 0.18s;
+}
+
+.stat-card:active { transform: scale(0.97); }
+
+.bar-row { animation: barIn 0.4s var(--ease) both; }
+@keyframes barIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar-row { animation: none; }
+}
