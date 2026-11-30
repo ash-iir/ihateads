@@ -722,8 +722,9 @@
     if (!pill) return;
     const on =
       ($('settings-anti-adblock-toggle')?.checked ? 1 : 0) +
-      ($('settings-tracking-toggle')?.checked ? 1 : 0);
-    pill.textContent = `${on}/2 active`;
+      ($('settings-tracking-toggle')?.checked ? 1 : 0) +
+      ($('settings-element-picker-toggle')?.checked ? 1 : 0);
+    pill.textContent = `${on}/3 active`;
     pill.className = on ? 'badge badge-glow' : 'badge';
   }
 
@@ -789,9 +790,10 @@
       });
       const shieldsOn =
         ($('settings-anti-adblock-toggle')?.checked ? 1 : 0) +
-        ($('settings-tracking-toggle')?.checked ? 1 : 0);
+        ($('settings-tracking-toggle')?.checked ? 1 : 0) +
+        ($('settings-element-picker-toggle')?.checked ? 1 : 0);
       pills.push(
-        `<button type="button" class="chip${state.filterCat === 'shields' ? ' active' : ''}" data-fcat="shields">Shields (${shieldsOn}/2)</button>`
+        `<button type="button" class="chip${state.filterCat === 'shields' ? ' active' : ''}" data-fcat="shields">Shields (${shieldsOn}/3)</button>`
       );
       const usList = state.userscripts || [];
       const usOn = usList.filter((u) => u.enabled).length;
@@ -909,6 +911,7 @@
     $('settings-rebinding-toggle').checked = cfg.dns_rebinding_protection !== false;
     $('settings-safesearch-toggle').checked = !!cfg.safe_search_enabled;
     $('settings-tracking-toggle').checked = cfg.strip_tracking_params !== false;
+    $('settings-element-picker-toggle').checked = !!cfg.element_picker_enabled;
     state.dnsBlockMode = cfg.dns_block_mode || 'null_ip';
     renderDnsBlockModes();
 
@@ -1688,6 +1691,21 @@
       await savePartialConfig(
         { strip_tracking_params: want },
         want ? 'URL Tracking Stripper enabled' : 'URL Tracking Stripper disabled'
+      );
+    } catch (err) {
+      e.target.checked = !want;
+      updateShieldsPill();
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('settings-element-picker-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    updateShieldsPill();
+    try {
+      await savePartialConfig(
+        { element_picker_enabled: want },
+        want ? 'Element Picker enabled' : 'Element Picker disabled'
       );
     } catch (err) {
       e.target.checked = !want;

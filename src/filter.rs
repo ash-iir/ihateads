@@ -1383,5 +1383,22 @@ example.com##.promo-banner
         assert!(engine.is_url_blocked("cdn.site.com", "https://cdn.site.com/ads/banner.js"));
         assert!(engine.cosmetic_css("example.com").unwrap().contains(".promo-banner"));
     }
+
+    #[test]
+    fn test_custom_block_cosmetic_rule_applies_to_domain() {
+        let mut cfg = Config::default();
+        cfg.filter_lists.clear();
+        cfg.custom_block = vec!["example.com##.promo-modal".to_string()];
+        let engine = FilterEngine::new();
+        engine.load_from_disk(&cfg);
+        let css = engine.cosmetic_css("example.com").expect("cosmetic CSS expected");
+        assert!(css.contains(".promo-modal"), "got css: {}", css);
+        assert!(
+            !engine
+                .cosmetic_css("other.com")
+                .unwrap_or_default()
+                .contains(".promo-modal")
+        );
+    }
 }
 

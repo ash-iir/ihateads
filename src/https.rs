@@ -664,6 +664,7 @@ where
             anti_adblock_enabled,
             privacy_shield_enabled,
             strip_tracking_params,
+            element_picker_enabled,
             fb_desktop_ua,
             matched_scripts,
         ) = {
@@ -684,10 +685,67 @@ where
                 cfg.anti_adblock_enabled,
                 cfg.privacy_shield_enabled,
                 cfg.strip_tracking_params,
+                cfg.element_picker_enabled,
                 fb_ua,
                 matched,
             )
         };
+
+        // Same-origin virtual endpoint for In-Page Element Picker (zero CORS/CSP issues).
+        if enabled
+            && element_picker_enabled
+            && method.eq_ignore_ascii_case("POST")
+            && target == "/__ihateads_picker__/add"
+        {
+            let req_close = req.wants_close();
+            let req_chunked = req.is_chunked();
+            let req_content_len = req.content_length().unwrap_or(0);
+            let body_bytes = if req_chunked {
+                client.read_chunked_bounded(4096).await?.unwrap_or_default()
+            } else if req_content_len > 0 && req_content_len <= 4096 {
+                client.read_exact_vec(req_content_len).await?
+            } else {
+                Vec::new()
+            };
+
+            let (status_line, resp_body) = match parse_and_validate_picker_body(&body_bytes) {
+                Ok(rule) => {
+                    let cfg_clone = {
+                        let mut cfg = config.write().await;
+                        if !cfg.custom_block.iter().any(|r| r == &rule) {
+                            cfg.custom_block.push(rule.clone());
+                            let _ = cfg.save();
+                        }
+                        cfg.clone()
+                    };
+                    let flt_clone = filter.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        flt_clone.load_from_disk(&cfg_clone);
+                    })
+                    .await;
+                    let json = serde_json::json!({ "ok": true, "rule": rule }).to_string();
+                    ("HTTP/1.1 200 OK", json)
+                }
+                Err(err) => {
+                    let json = serde_json::json!({ "ok": false, "error": err }).to_string();
+                    ("HTTP/1.1 400 Bad Request", json)
+                }
+            };
+            let conn_hdr = if req_close { "close" } else { "keep-alive" };
+            let resp = format!(
+                "{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: {}\r\n\r\n{}",
+                status_line,
+                resp_body.len(),
+                conn_hdr,
+                resp_body
+            );
+            client.inner.write_all(resp.as_bytes()).await?;
+            client.inner.flush().await?;
+            if req_close {
+                return Ok(());
+            }
+            continue;
+        }
         if enabled && !domain.is_empty() {
             let decision = filter.check_url(&domain, &full_url);
             if decision.blocked {
@@ -745,7 +803,8 @@ where
             && !is_media
             && (cosmetic_css.is_some()
                 || has_userscripts
-                || ((anti_adblock_enabled || privacy_shield_enabled) && wants_html));
+                || ((anti_adblock_enabled || privacy_shield_enabled || element_picker_enabled)
+                    && wants_html));
 
         // Request uncompressed HTML when we have cosmetic rules or anti-adblock bypass for an HTML navigation.
         if should_inject_html {
@@ -850,7 +909,8 @@ where
             && status == 200
             && (cosmetic_css.is_some()
                 || has_userscripts
-                || (enabled && (anti_adblock_enabled || privacy_shield_enabled)))
+                || (enabled
+                    && (anti_adblock_enabled || privacy_shield_enabled || element_picker_enabled)))
             && is_html
             && is_uncompressed
             && (resp_chunked
@@ -870,7 +930,8 @@ where
             if let Some(body) = body_opt {
                 let script_refs: Vec<&UserScript> = matched_scripts.iter().collect();
                 let csp_nonce = extract_csp_nonce(&resp_hdrs.headers);
-                let has_scripts = (enabled && (anti_adblock_enabled || privacy_shield_enabled))
+                let has_scripts = (enabled
+                    && (anti_adblock_enabled || privacy_shield_enabled || element_picker_enabled))
                     || !script_refs.is_empty();
                 let has_styles = cosmetic_css.is_some();
                 relax_csp_for_injected_payload(
@@ -886,6 +947,7 @@ where
                     enabled && privacy_shield_enabled,
                     &script_refs,
                     csp_nonce.as_deref(),
+                    enabled && element_picker_enabled,
                 );
                 resp_hdrs.headers.retain(|(k, _)| {
                     !k.eq_ignore_ascii_case("content-length")
@@ -1591,6 +1653,32 @@ fn format_script_tag_with_nonce(tag: &str, csp_nonce: Option<&str>) -> String {
     }
 }
 
+const ELEMENT_PICKER_SCRIPTLET: &str = r#"<script data-ihateads="element-picker">(function(){try{if(window.__ihaPickerInit)return;window.__ihaPickerInit=true;var host=document.createElement('div');host.setAttribute('data-ihateads','picker-host');host.style.cssText='all:initial;position:fixed;z-index:2147483647;pointer-events:none;inset:0;';var sr=host.attachShadow({mode:'closed'});var style=document.createElement('style');style.textContent='*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif}.fab{pointer-events:auto;position:fixed;right:14px;bottom:18px;width:44px;height:44px;border-radius:9999px;background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.16);display:flex;align-items:center;justify-content:center;font-size:20px;box-shadow:0 4px 16px rgba(0,0,0,0.45);cursor:pointer;user-select:none}.banner{pointer-events:none;position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.14);border-radius:9999px;padding:7px 14px;font-size:12px;font-weight:600;display:none;white-space:nowrap}.hl{pointer-events:none;position:fixed;border:2px solid #f43f5e;background:rgba(244,63,94,0.18);border-radius:4px;display:none}.bar{pointer-events:auto;position:fixed;left:10px;right:10px;bottom:14px;background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:10px 12px;display:none;flex-direction:column;gap:8px;box-shadow:0 8px 28px rgba(0,0,0,0.6)}.sel{font-family:monospace;font-size:11px;color:#a1a1aa;background:#09090b;padding:6px 8px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.btns{display:flex;gap:6px;flex-wrap:wrap}.btn{flex:1;min-width:74px;padding:8px 10px;border-radius:9999px;border:1px solid rgba(255,255,255,0.12);background:#1c1c21;color:#fafafa;font-size:12px;font-weight:600;cursor:pointer}.btn-danger{background:#f43f5e;border-color:#f43f5e;color:#fff}.toast{pointer-events:none;position:fixed;bottom:72px;left:50%;transform:translateX(-50%);background:#10b981;color:#09090b;font-size:12px;font-weight:700;padding:6px 14px;border-radius:9999px;display:none}';var fab=document.createElement('button');fab.className='fab';fab.type='button';fab.textContent='🎯';var banner=document.createElement('div');banner.className='banner';banner.textContent='Tap any popup or ad to block';var hl=document.createElement('div');hl.className='hl';var bar=document.createElement('div');bar.className='bar';var selEl=document.createElement('div');selEl.className='sel';var btns=document.createElement('div');btns.className='btns';var bParent=document.createElement('button');bParent.className='btn';bParent.type='button';bParent.textContent='⬆️ Parent';var bBlock=document.createElement('button');bBlock.className='btn btn-danger';bBlock.type='button';bBlock.textContent='❌ Block Forever';var bCancel=document.createElement('button');bCancel.className='btn';bCancel.type='button';bCancel.textContent='Cancel';btns.appendChild(bParent);btns.appendChild(bBlock);btns.appendChild(bCancel);bar.appendChild(selEl);bar.appendChild(btns);var toast=document.createElement('div');toast.className='toast';sr.appendChild(style);sr.appendChild(fab);sr.appendChild(banner);sr.appendChild(hl);sr.appendChild(bar);sr.appendChild(toast);var picking=false,curEl=null,curSel='';function mount(){var root=document.documentElement||document.body;if(root&&!host.isConnected)root.appendChild(host);}if(document.documentElement)mount();else document.addEventListener('DOMContentLoaded',mount,{once:true});function esc(s){return typeof CSS!=='undefined'&&CSS.escape?CSS.escape(s):s.replace(/[^a-zA-Z0-9_-]/g,'\\$&');}function genSel(el){if(!el||el===document.body||el===document.documentElement)return'';if(el.id)return'#'+esc(el.id);var tn=(el.tagName||'div').toLowerCase();var cls=Array.prototype.slice.call(el.classList||[]).filter(function(c){return c&&c.length<40&&!/^[0-9]/.test(c);}).slice(0,2);if(cls.length)return tn+'.'+cls.map(esc).join('.');var role=el.getAttribute('role');if(role)return tn+'[role="'+role.replace(/"/g,'')+'"]';var p=el.parentElement;if(p){var same=Array.prototype.filter.call(p.children,function(c){return c.tagName===el.tagName;});if(same.length>1){var idx=same.indexOf(el)+1;return tn+':nth-of-type('+idx+')';}}return tn;}function selectEl(el){if(!el||el===host||el===document.body||el===document.documentElement)return;curEl=el;curSel=genSel(el);if(!curSel)return;var r=el.getBoundingClientRect();hl.style.display='block';hl.style.left=r.left+'px';hl.style.top=r.top+'px';hl.style.width=r.width+'px';hl.style.height=r.height+'px';selEl.textContent=curSel;bar.style.display='flex';}function exitPick(){picking=false;curEl=null;curSel='';banner.style.display='none';hl.style.display='none';bar.style.display='none';fab.style.display='flex';}fab.addEventListener('click',function(e){e.stopPropagation();picking=true;fab.style.display='none';banner.style.display='block';});bCancel.addEventListener('click',function(e){e.stopPropagation();exitPick();});bParent.addEventListener('click',function(e){e.stopPropagation();if(curEl&&curEl.parentElement&&curEl.parentElement!==document.body&&curEl.parentElement!==document.documentElement){selectEl(curEl.parentElement);}});bBlock.addEventListener('click',function(e){e.stopPropagation();if(!curEl||!curSel)return;var targetEl=curEl;var rule=location.hostname+'##'+curSel;targetEl.style.setProperty('display','none','important');exitPick();fetch('/__ihateads_picker__/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rule:rule})}).then(function(r){if(r.ok){toast.textContent='Blocked forever!';toast.style.display='block';setTimeout(function(){toast.style.display='none';},2200);}}).catch(function(){});});document.addEventListener('click',function(e){if(!picking)return;if(e.target===host||host.contains(e.target))return;e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();selectEl(e.target);},true);}catch(e){}})();</script>"#;
+
+/// Validates and parses `{ "rule": "example.com##.promo-modal" }` from `/__ihateads_picker__/add`.
+pub fn parse_and_validate_picker_body(body: &[u8]) -> Result<String, &'static str> {
+    let v: serde_json::Value =
+        serde_json::from_slice(body).map_err(|_| "invalid JSON body")?;
+    let raw = v
+        .get("rule")
+        .and_then(|r| r.as_str())
+        .ok_or("missing rule field")?
+        .trim();
+    if raw.is_empty() || raw.len() > 300 {
+        return Err("rule must be 1..=300 chars");
+    }
+    let (dom, sel) = raw.split_once("##").ok_or("rule must contain ##")?;
+    let dom = dom.trim();
+    let sel = sel.trim();
+    if dom.is_empty() || sel.is_empty() {
+        return Err("domain and selector must be non-empty");
+    }
+    if sel.contains('<') || sel.contains('>') || sel.contains('\r') || sel.contains('\n') {
+        return Err("selector contains forbidden characters");
+    }
+    Ok(format!("{}##{}", dom.to_ascii_lowercase(), sel))
+}
+
 /// Injects `<style data-ihateads="1">...</style>` before `</head>` (case-insensitive),
 /// falling back to before `<body` or `</html>`. Leaves non-HTML fragments untouched.
 #[allow(dead_code)]
@@ -1602,13 +1690,14 @@ pub fn inject_cosmetic_css(html: &[u8], css: &str) -> Vec<u8> {
         false,
         &[],
         None,
+        false,
     )
 }
 
 /// Injects optional lightweight anti-adblock & privacy-shield `<script>`s right after `<head>`
 /// (so they run BEFORE any page scripts, falling back to before `</head>`/`<body`/`</html>`),
 /// optional cosmetic `<style>` before `</head>` (falling back to `<body`/`</html>`),
-/// and optional domain-matched `UserScript`s before `</body>` (falling back to `</head>`/`</html>`).
+/// and optional domain-matched `UserScript`s + Element Picker before `</body>` (falling back to `</head>`/`</html>`).
 /// When `csp_nonce` is `Some(nonce)`, attaches `nonce="..."` to every injected `<script>` tag.
 pub fn inject_html_payload(
     html: &[u8],
@@ -1617,9 +1706,12 @@ pub fn inject_html_payload(
     privacy_shield: bool,
     userscripts: &[&UserScript],
     csp_nonce: Option<&str>,
+    element_picker: bool,
 ) -> Vec<u8> {
     let has_css = css.map(|c| !c.is_empty()).unwrap_or(false);
-    if (!has_css && !anti_adblock && !privacy_shield && userscripts.is_empty()) || html.is_empty() {
+    if (!has_css && !anti_adblock && !privacy_shield && userscripts.is_empty() && !element_picker)
+        || html.is_empty()
+    {
         return html.to_vec();
     }
 
@@ -1675,8 +1767,8 @@ pub fn inject_html_payload(
         }
     }
 
-    // 3. Inject matched UserScripts before `</body>` (fallback `</head>` / `</html>`).
-    if !userscripts.is_empty() {
+    // 3. Inject matched UserScripts and optional Element Picker before `</body>` (fallback `</head>` / `</html>`).
+    if !userscripts.is_empty() || element_picker {
         let us_pos = find_ascii_case_insensitive(&current, b"</body>")
             .or_else(|| find_ascii_case_insensitive(&current, b"</head>"))
             .or_else(|| find_ascii_case_insensitive(&current, b"</html>"));
@@ -1698,6 +1790,12 @@ pub fn inject_html_payload(
                 bundle.push_str("\">(function(){try{");
                 bundle.push_str(&safe_code);
                 bundle.push_str("}catch(e){}})();</script>");
+            }
+            if element_picker {
+                bundle.push_str(&format_script_tag_with_nonce(
+                    ELEMENT_PICKER_SCRIPTLET,
+                    csp_nonce,
+                ));
             }
             let mut next = Vec::with_capacity(current.len() + bundle.len());
             next.extend_from_slice(&current[..pos]);
@@ -1901,6 +1999,7 @@ mod tests {
             false,
             &[],
             None,
+            false,
         ))
         .unwrap();
         assert!(both.contains("<head><script data-ihateads=\"anti-adblock\">"));
@@ -1936,20 +2035,20 @@ mod tests {
 
         // Anti-adblock standalone (no cosmetic rules for domain) + <header> must NOT be matched as <head>
         let no_head = b"<html><header>top</header><body><main>ok</main></body></html>";
-        let only_script = String::from_utf8(inject_html_payload(no_head, None, true, false, &[], None)).unwrap();
+        let only_script = String::from_utf8(inject_html_payload(no_head, None, true, false, &[], None, false)).unwrap();
         assert!(!only_script.contains("<header><script"));
         assert!(only_script.contains("<script data-ihateads=\"anti-adblock\">"));
         assert!(only_script.contains("</script><body>"));
 
         // Non-HTML payload stays untouched
         let json = br#"{"status":"ok"}"#;
-        assert_eq!(inject_html_payload(json, None, true, true, &[], None), json);
+        assert_eq!(inject_html_payload(json, None, true, true, &[], None, true), json);
     }
 
     #[test]
     fn test_privacy_shield_scriptlet_and_header_hardening() {
         let html = b"<!doctype html><html><head><script src=\"/leak.js\"></script></head><body>ok</body></html>";
-        let injected = String::from_utf8(inject_html_payload(html, None, true, true, &[], None)).unwrap();
+        let injected = String::from_utf8(inject_html_payload(html, None, true, true, &[], None, false)).unwrap();
         assert!(injected.contains("<head><script data-ihateads=\"privacy-shield\">"));
         assert!(injected.contains("RTCPeerConnection"));
         assert!(injected.contains("navigator.getBattery"));
@@ -2050,7 +2149,7 @@ mod tests {
         assert_eq!(matched_other[0].id, "global");
 
         let html = b"<html><head></head><body><main>hi</main></body></html>";
-        let out = String::from_utf8(inject_html_payload(html, None, false, false, &matched_yt, None)).unwrap();
+        let out = String::from_utf8(inject_html_payload(html, None, false, false, &matched_yt, None, false)).unwrap();
         assert!(out.contains("<script data-ihateads=\"userscript\" data-id=\"yt-shorts\">(function(){try{console.log('<\\/script>');}catch(e){}})();</script>"));
         assert!(out.contains("<script data-ihateads=\"userscript\" data-id=\"global\">(function(){try{window.__ok=1;}catch(e){}})();</script></body>"));
         assert!(!out.contains("alert(1)"));
@@ -2145,6 +2244,7 @@ mod tests {
             true,
             &[&us],
             nonce.as_deref(),
+            false,
         ))
         .unwrap();
         assert!(out.contains("<script nonce=\"lP1Si5cB\" data-ihateads=\"privacy-shield\">"));
@@ -2163,5 +2263,30 @@ mod tests {
         assert!(!relaxed.contains("'strict-dynamic'"));
         assert!(!relaxed.contains("'sha256-"));
         assert!(relaxed.contains("style-src 'self' 'unsafe-inline'"));
+    }
+
+    #[test]
+    fn test_element_picker_validation_and_injection() {
+        assert_eq!(
+            parse_and_validate_picker_body(br##"{"rule":"Example.COM##.promo-modal"}"##).unwrap(),
+            "example.com##.promo-modal"
+        );
+        assert!(parse_and_validate_picker_body(br##"{"rule":"no-separator"}"##).is_err());
+        assert!(parse_and_validate_picker_body(br##"{"rule":"example.com##<script>"}"##).is_err());
+        assert!(parse_and_validate_picker_body(br###"{"rule":"##.empty-domain"}"###).is_err());
+        let too_long = format!("{{\"rule\":\"example.com##{}\"}}", "a".repeat(300));
+        assert!(parse_and_validate_picker_body(too_long.as_bytes()).is_err());
+
+        let html = b"<html><head></head><body><div>hi</div></body></html>";
+        // Disabled -> not injected
+        let off = String::from_utf8(inject_html_payload(html, None, false, false, &[], Some("n123"), false)).unwrap();
+        assert!(!off.contains("element-picker"));
+
+        // Enabled -> injected with CSP nonce before </body>
+        let on = String::from_utf8(inject_html_payload(html, None, false, false, &[], Some("n123"), true)).unwrap();
+        assert!(on.contains("<script nonce=\"n123\" data-ihateads=\"element-picker\">"));
+        assert!(on.contains("attachShadow"));
+        assert!(on.contains("/__ihateads_picker__/add"));
+        assert!(on.contains("</script></body>"));
     }
 }

@@ -182,6 +182,7 @@ async fn handle_connection(
                 "anti_adblock_enabled": cfg.anti_adblock_enabled,
                 "privacy_shield_enabled": cfg.privacy_shield_enabled,
                 "strip_tracking_params": cfg.strip_tracking_params,
+                "element_picker_enabled": cfg.element_picker_enabled,
                 "dns_rebinding_protection": cfg.dns_rebinding_protection,
                 "safe_search_enabled": cfg.safe_search_enabled,
                 "dns_block_mode": cfg.dns_block_mode,

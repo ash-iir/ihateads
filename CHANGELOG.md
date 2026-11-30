@@ -1,3 +1,10 @@
+## [1.0.49] - 2026-11-30
+
+### Added
+- **In-Page Element Picker (uBlock-Style Visual Popup Blocker)**:
+  - Enable **Element Picker** in **Filters → Browser Shields** (`element_picker_enabled`, default OFF) to show a floating Shadow-DOM 🎯 button in browsers.
+  - Tap any popup or ad element, adjust with **Parent**, and tap **Block Forever** to save `domain##selector` into `custom_block` via same-origin `POST /__ihateads_picker__/add` (zero CORS/CSP issues) and reload `FilterEngine` immediately (`?v=1049`).
+
 ## [1.0.48] - 2026-11-30
 
 ### Improved
