@@ -201,15 +201,41 @@ pub struct UserScript {
 pub fn default_userscripts() -> Vec<UserScript> {
     vec![
         UserScript {
+            id: "empty-ad-collapser".to_string(),
+            name: "Empty Ad-Space Cleaner".to_string(),
+            enabled: true,
+            domains: vec!["*".to_string()],
+            code: "const s=document.createElement('style');s.textContent='ins.adsbygoogle,[id^=\"google_ads_iframe\"],[data-ad-slot],.ad-container:empty,.ad-wrapper:empty,.advertisement:empty{display:none!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important}';document.head&&document.head.appendChild(s);const c=()=>{document.querySelectorAll('ins.adsbygoogle,[id^=\"google_ads_iframe\"],[data-ad-slot],.ad-container,.ad-wrapper,.advertisement').forEach(el=>{if(!el.innerText.trim()&&!el.querySelector('img,video,canvas,svg')){el.style.setProperty('display','none','important');el.style.setProperty('height','0','important');el.style.setProperty('min-height','0','important');el.style.setProperty('margin','0','important');el.style.setProperty('padding','0','important');}});};c();new MutationObserver(c).observe(document.documentElement,{childList:true,subtree:true});".to_string(),
+        },
+        UserScript {
+            id: "instagram-web-unlock".to_string(),
+            name: "Instagram Web App-Nag & Login Remover".to_string(),
+            enabled: false,
+            domains: vec!["instagram.com".to_string(), "www.instagram.com".to_string()],
+            code: "const s=document.createElement('style');s.textContent='[role=\"dialog\"] a[href*=\"/accounts/login\"],div[style*=\"bottom: 0\"] a[href*=\"instagram.com\"],._ab1y,._a9-z{display:none!important}body{overflow:auto!important;position:static!important}';document.head&&document.head.appendChild(s);const c=()=>{document.querySelectorAll('[role=\"dialog\"]').forEach(d=>{if(/log in|open in|get the.*app/i.test(d.innerText||''))d.remove();});document.body&&(document.body.style.overflow='auto');};new MutationObserver(c).observe(document.documentElement,{childList:true,subtree:true});".to_string(),
+        },
+        UserScript {
+            id: "x-twitter-clean".to_string(),
+            name: "X / Twitter App-Nag & Promoted Cleaner".to_string(),
+            enabled: false,
+            domains: vec![
+                "x.com".to_string(),
+                "twitter.com".to_string(),
+                "mobile.x.com".to_string(),
+                "mobile.twitter.com".to_string(),
+            ],
+            code: "const c=()=>{document.querySelectorAll('article').forEach(a=>{if(/\\bPromoted\\b|\\bAd\\b/.test(a.innerText||'')&&a.querySelector('[data-testid=\"placementTracking\"]'))a.style.display='none';});document.querySelectorAll('[data-testid=\"sheetDialog\"],[data-testid=\"BottomBar\"]').forEach(el=>{if(/sign in|open in app/i.test(el.innerText||''))el.remove();});document.documentElement.style.overflow='auto';};c();new MutationObserver(c).observe(document.documentElement,{childList:true,subtree:true});".to_string(),
+        },
+        UserScript {
             id: "yt-shorts-hider".to_string(),
-            name: "YouTube Shorts & Nag Hider".to_string(),
+            name: "YouTube Shorts & App-Nag Hider".to_string(),
             enabled: false,
             domains: vec!["youtube.com".to_string(), "m.youtube.com".to_string()],
-            code: "const s=document.createElement('style');s.textContent='ytd-rich-shelf-renderer[is-shorts],ytd-reel-shelf-renderer,ytm-reel-shelf-renderer,a[title=\"Shorts\"],ytm-pivot-bar-item-renderer:has(.pivot-shorts){display:none!important}';document.head&&document.head.appendChild(s);".to_string(),
+            code: "const s=document.createElement('style');s.textContent='ytd-rich-shelf-renderer[is-shorts],ytd-reel-shelf-renderer,ytm-reel-shelf-renderer,a[title=\"Shorts\"],ytm-pivot-bar-item-renderer:has(.pivot-shorts),ytm-mealbar-promo-renderer,yt-mealbar-promo-renderer{display:none!important}';document.head&&document.head.appendChild(s);".to_string(),
         },
         UserScript {
             id: "reddit-nag-remover".to_string(),
-            name: "Reddit App-Nag Remover".to_string(),
+            name: "Reddit App-Nag & Gate Remover".to_string(),
             enabled: false,
             domains: vec![
                 "reddit.com".to_string(),
@@ -219,8 +245,41 @@ pub fn default_userscripts() -> Vec<UserScript> {
             code: "const s=document.createElement('style');s.textContent='shreddit-experience-tree,xpromo-app-selector,xpromo-nsfw-blocking-modal,.XPromoPopup,.XPromoBanner{display:none!important}body{overflow:auto!important}';document.head&&document.head.appendChild(s);".to_string(),
         },
         UserScript {
+            id: "tiktok-web-clean".to_string(),
+            name: "TikTok Web App-Nag Remover".to_string(),
+            enabled: false,
+            domains: vec![
+                "tiktok.com".to_string(),
+                "www.tiktok.com".to_string(),
+                "m.tiktok.com".to_string(),
+            ],
+            code: "const s=document.createElement('style');s.textContent='[class*=\"DivOpenApp\"],[class*=\"BannerContainer\"],[id*=\"login-modal\"]{display:none!important}body{overflow:auto!important}';document.head&&document.head.appendChild(s);".to_string(),
+        },
+        UserScript {
+            id: "facebook-web-clean".to_string(),
+            name: "Facebook Mobile App-Nag Remover".to_string(),
+            enabled: false,
+            domains: vec![
+                "facebook.com".to_string(),
+                "m.facebook.com".to_string(),
+                "mbasic.facebook.com".to_string(),
+            ],
+            code: "const c=()=>{document.querySelectorAll('a[href*=\"intent://\"],div[data-sigil*=\"m-smart-banner\"]').forEach(el=>el.remove());document.body&&(document.body.style.overflow='auto');};c();new MutationObserver(c).observe(document.documentElement,{childList:true,subtree:true});".to_string(),
+        },
+        UserScript {
+            id: "quora-pinterest-unlock".to_string(),
+            name: "Quora / Pinterest / Medium Wall Remover".to_string(),
+            enabled: false,
+            domains: vec![
+                "quora.com".to_string(),
+                "pinterest.com".to_string(),
+                "medium.com".to_string(),
+            ],
+            code: "const s=document.createElement('style');s.textContent='.q-box[class*=\"SignupWall\"],[data-test-id=\"giftWrap\"],[data-test-id=\"signup-wall\"]{display:none!important}body{overflow:auto!important;position:static!important}';document.head&&document.head.appendChild(s);".to_string(),
+        },
+        UserScript {
             id: "scroll-unlock".to_string(),
-            name: "Universal Scroll & Modal Unlock".to_string(),
+            name: "Universal Scroll & Paywall Unlock".to_string(),
             enabled: false,
             domains: vec!["*".to_string()],
             code: "document.documentElement.style.setProperty('overflow','auto','important');if(document.body)document.body.style.setProperty('overflow','auto','important');['copy','cut','selectstart','contextmenu'].forEach(ev=>window.addEventListener(ev,e=>e.stopImmediatePropagation(),true));".to_string(),
@@ -1072,6 +1131,11 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
     );
 
     if t.tcp_low_latency {
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_low_latency", "1");
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_timestamps", "1");
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_sack", "1");
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_window_scaling", "1");
+        let _ = std::fs::write("/proc/sys/net/core/netdev_max_backlog", "4096");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_slow_start_after_idle", "0");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_mtu_probing", "1");
         let _ = std::fs::write("/proc/sys/net/core/rmem_max", "4194304");
@@ -1079,6 +1143,7 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_rmem", "4096 87380 4194304");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_wmem", "4096 87380 4194304");
     } else {
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_low_latency", "0");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_slow_start_after_idle", "1");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_mtu_probing", "0");
         let _ = std::fs::write("/proc/sys/net/core/rmem_max", "212992");
@@ -1274,7 +1339,7 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(cfg.strip_tracking_params);
         assert!(cfg.dns_rebinding_protection);
         assert!(!cfg.safe_search_enabled);
-        assert_eq!(cfg.userscripts.len(), 3);
+        assert_eq!(cfg.userscripts.len(), 9);
     }
 
     #[test]
@@ -1291,8 +1356,9 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         };
         assert!(cfg.merge_default_userscripts());
         assert!(!cfg.merge_default_userscripts());
-        assert_eq!(cfg.userscripts.len(), 3);
+        assert_eq!(cfg.userscripts.len(), 9);
         assert!(cfg.userscripts.iter().find(|u| u.id == "yt-shorts-hider").unwrap().enabled);
+        assert!(cfg.userscripts.iter().find(|u| u.id == "empty-ad-collapser").unwrap().enabled);
 
         let patch = serde_json::json!({
             "firewall_rules": [{ "uid": 10189, "block_wifi": true, "block_mobile": false }],

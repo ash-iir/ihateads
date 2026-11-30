@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1039">
+  <link rel="stylesheet" href="style.css?v=1042">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -189,14 +189,14 @@
         <p class="empty">Loading filter lists…</p>
       </div>
 
-      <details class="card acc-card">
+      <details id="shields-acc" class="card acc-card">
         <summary class="acc-head">
           <div class="card-title">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>
-            <h2>Browser Shields &amp; UserScripts</h2>
+            <h2>Browser Shields</h2>
           </div>
           <div class="acc-right">
-            <span id="userscripts-count-pill" class="badge">0 active</span>
+            <span id="shields-count-pill" class="badge badge-glow">2/2 active</span>
             <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
           </div>
         </summary>
@@ -222,14 +222,28 @@
               <span class="slider"></span>
             </label>
           </div>
+        </div>
+      </details>
 
+      <details id="userscripts-card" class="card acc-card">
+        <summary class="acc-head">
+          <div class="card-title">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/></svg>
+            <h2>Site Scripts (UserScripts)</h2>
+          </div>
+          <div class="acc-right">
+            <span id="userscripts-count-pill" class="badge">0/0 active</span>
+            <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
+          </div>
+        </summary>
+        <div class="acc-body">
+          <div id="userscripts-list" class="item-list"></div>
           <details id="userscripts-acc" class="sub-acc">
             <summary class="profile-form-sum">
-              <span>UserScripts (Custom JS)</span>
-              <span class="muted">Manage</span>
+              <span>+ Add Custom Script</span>
+              <span class="muted">JS</span>
             </summary>
-            <div class="sub-acc-body proxy-panel">
-              <div id="userscripts-list" class="item-list"></div>
+            <div class="sub-acc-body">
               <form id="us-add-form" class="proxy-panel us-add-form">
                 <input type="text" id="us-name" placeholder="Script name (e.g. Clean Reader)" required>
                 <input type="text" id="us-domains" placeholder="Domains (comma-separated, or *)" required>
@@ -241,7 +255,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details id="custom-url-acc" class="card acc-card">
         <summary class="acc-head">
           <div class="card-title">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
@@ -261,7 +275,7 @@
         </div>
       </details>
 
-      <details class="card acc-card">
+      <details id="custom-rules-acc" class="card acc-card">
         <summary class="acc-head">
           <div class="card-title">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 000-1.41l-2.34-2.34a.996.996 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
@@ -892,6 +906,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1039"></script>
+  <script src="app.js?v=1042"></script>
 </body>
 </html>

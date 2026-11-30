@@ -105,40 +105,26 @@ if [ "${BOOTMODE:-false}" = "true" ] && [ "$(getprop sys.boot_completed 2>/dev/n
         apply_module_perms "$LIVE_MOD"
     fi
 
-    # Start ihateadsd detached (closing installer OUTFD & stdio so Magisk/KSU never hangs),
-    # mount Root CA live into system/Conscrypt APEX, and apply iptables rules immediately.
+    # Close all installer FDs ($OUTFD and 3..9) and spawn a single detached background activation
+    # so KernelSU/Magisk flashing finishes in <1.5s with zero hang, clears the update-pending
+    # marker, and starts ihateadsd + firewall rules cleanly.
     if [ -f "${LIVE_MOD}/service.sh" ]; then
-        ui_print "- Starting ihateadsd daemon & applying firewall rules..."
+        ui_print "- Activating IHateAds in background (no reboot required)..."
         (
             if [ -n "${OUTFD:-}" ]; then
                 eval "exec ${OUTFD}>&-" 2>/dev/null || true
             fi
-            IHATEADS_IMMEDIATE=1 sh "${LIVE_MOD}/service.sh" </dev/null >/dev/null 2>&1
-        )
-        if [ -f "${DATA_DIR}/ihateadsd.pid" ] && kill -0 "$(cat "${DATA_DIR}/ihateadsd.pid" 2>/dev/null)" 2>/dev/null; then
-            # Sync live-updated module.prop back to $MODPATH (modules_update)
-            if [ "$MODPATH" != "$LIVE_MOD" ] && [ -f "${LIVE_MOD}/module.prop" ]; then
-                cp -f "${LIVE_MOD}/module.prop" "${MODPATH}/module.prop" 2>/dev/null || true
+            for fd in 3 4 5 6 7 8 9; do
+                eval "exec ${fd}>&-" 2>/dev/null || true
+            done
+            BG_CMD="sleep 1; rm -f '${LIVE_MOD}/update' '${LIVE_MOD}/remove' '${LIVE_MOD}/disable'; rm -rf '/data/adb/modules_update/${MODID}'; IHATEADS_IMMEDIATE=1 exec sh '${LIVE_MOD}/service.sh'"
+            if command -v setsid >/dev/null 2>&1; then
+                setsid sh -c "$BG_CMD" </dev/null >/dev/null 2>&1 &
+            else
+                nohup sh -c "$BG_CMD" </dev/null >/dev/null 2>&1 &
             fi
-            ui_print "- IHateAds is LIVE now (PID $(cat "${DATA_DIR}/ihateadsd.pid")) — no reboot required!"
-        else
-            ui_print "! Warning: ihateadsd did not stay running; check WebUI / module status."
-        fi
+        )
     fi
-
-    # Detached post-flash cleanup: clear KernelSU/Magisk 'update' marker and modules_update
-    # right after the installer finishes its bookkeeping so the module card shows 100% active
-    # with NO 'Update pending / Reboot' indicator.
-    (
-        if [ -n "${OUTFD:-}" ]; then
-            eval "exec ${OUTFD}>&-" 2>/dev/null || true
-        fi
-        if command -v setsid >/dev/null 2>&1; then
-            setsid sh -c "sleep 2; rm -f '${LIVE_MOD}/update' '${LIVE_MOD}/remove' '${LIVE_MOD}/disable'; rm -rf '/data/adb/modules_update/${MODID}'" </dev/null >/dev/null 2>&1 &
-        else
-            nohup sh -c "sleep 2; rm -f '${LIVE_MOD}/update' '${LIVE_MOD}/remove' '${LIVE_MOD}/disable'; rm -rf '/data/adb/modules_update/${MODID}'" </dev/null >/dev/null 2>&1 &
-        fi
-    )
 else
     ui_print "- Recovery/offline install detected. IHateAds will start automatically on next boot."
 fi

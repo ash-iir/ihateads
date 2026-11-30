@@ -717,15 +717,54 @@
     img.replaceWith(span);
   };
 
+  function updateShieldsPill() {
+    const pill = $('shields-count-pill');
+    if (!pill) return;
+    const on =
+      ($('settings-anti-adblock-toggle')?.checked ? 1 : 0) +
+      ($('settings-tracking-toggle')?.checked ? 1 : 0);
+    pill.textContent = `${on}/2 active`;
+    pill.className = on ? 'badge badge-glow' : 'badge';
+  }
+
+  function syncFilterSectionVisibility() {
+    const cat = state.filterCat;
+    const isAll = cat === 'all';
+    const isListCat = ['all', 'dns', 'cosmetic', 'annoyances', 'privacy', 'custom'].includes(cat);
+
+    const listsEl = $('filter-lists');
+    const shieldsEl = $('shields-acc');
+    const scriptsEl = $('userscripts-card');
+    const urlEl = $('custom-url-acc');
+    const rulesEl = $('custom-rules-acc');
+
+    if (listsEl) listsEl.classList.toggle('hidden', !isListCat);
+    if (shieldsEl) {
+      const show = isAll || cat === 'shields';
+      shieldsEl.classList.toggle('hidden', !show);
+      shieldsEl.open = cat === 'shields';
+    }
+    if (scriptsEl) {
+      const show = isAll || cat === 'scripts';
+      scriptsEl.classList.toggle('hidden', !show);
+      scriptsEl.open = cat === 'scripts';
+    }
+    if (urlEl) {
+      const show = isAll || cat === 'custom';
+      urlEl.classList.toggle('hidden', !show);
+      urlEl.open = cat === 'custom';
+    }
+    if (rulesEl) {
+      const show = isAll || cat === 'custom';
+      rulesEl.classList.toggle('hidden', !show);
+      rulesEl.open = false;
+    }
+  }
+
   function renderFilterLists() {
     const el = $('filter-lists');
     const bar = $('filter-cat-bar');
     const lists = (state.config && state.config.filter_lists) || [];
-    if (!lists.length) {
-      if (bar) bar.innerHTML = '';
-      el.innerHTML = '<div class="card"><p class="empty">No filter lists configured.</p></div>';
-      return;
-    }
 
     // Group with original index preserved
     const grouped = new Map(FILTER_CATS.map((c) => [c.id, []]));
@@ -739,15 +778,38 @@
       const pills = [
         `<button type="button" class="chip${state.filterCat === 'all' ? ' active' : ''}" data-fcat="all">All (${totalEnabled}/${lists.length})</button>`,
       ];
-      FILTER_CATS.forEach((c) => {
-        const items = grouped.get(c.id) || [];
-        if (!items.length) return;
+      ['dns', 'cosmetic', 'annoyances', 'privacy'].forEach((id) => {
+        const c = FILTER_CATS.find((x) => x.id === id);
+        const items = grouped.get(id) || [];
+        if (!c || !items.length) return;
         const on = items.filter((x) => x.list.enabled).length;
         pills.push(
-          `<button type="button" class="chip${state.filterCat === c.id ? ' active' : ''}" data-fcat="${c.id}">${c.pill} (${on}/${items.length})</button>`
+          `<button type="button" class="chip${state.filterCat === id ? ' active' : ''}" data-fcat="${id}">${c.pill} (${on}/${items.length})</button>`
         );
       });
+      const shieldsOn =
+        ($('settings-anti-adblock-toggle')?.checked ? 1 : 0) +
+        ($('settings-tracking-toggle')?.checked ? 1 : 0);
+      pills.push(
+        `<button type="button" class="chip${state.filterCat === 'shields' ? ' active' : ''}" data-fcat="shields">Shields (${shieldsOn}/2)</button>`
+      );
+      const usList = state.userscripts || [];
+      const usOn = usList.filter((u) => u.enabled).length;
+      pills.push(
+        `<button type="button" class="chip${state.filterCat === 'scripts' ? ' active' : ''}" data-fcat="scripts">Scripts (${usOn}/${usList.length})</button>`
+      );
+      const customItems = grouped.get('custom') || [];
+      const customOn = customItems.filter((x) => x.list.enabled).length;
+      pills.push(
+        `<button type="button" class="chip${state.filterCat === 'custom' ? ' active' : ''}" data-fcat="custom">Custom${customItems.length ? ` (${customOn}/${customItems.length})` : ''}</button>`
+      );
       bar.innerHTML = pills.join('');
+    }
+
+    if (!lists.length) {
+      el.innerHTML = '<div class="card"><p class="empty">No filter lists configured.</p></div>';
+      syncFilterSectionVisibility();
+      return;
     }
 
     const sections = [];
@@ -801,7 +863,8 @@
       </details>`);
     });
 
-    el.innerHTML = sections.join('') || '<div class="card"><p class="empty">No lists in this category.</p></div>';
+    el.innerHTML = sections.join('');
+    syncFilterSectionVisibility();
   }
 
   function updateMtuDisplay(val) {
@@ -850,7 +913,9 @@
     renderDnsBlockModes();
 
     state.userscripts = Array.isArray(cfg.userscripts) ? cfg.userscripts : [];
+    updateShieldsPill();
     renderUserScripts();
+    renderFilterLists();
 
     const mode = cfg.upstream_mode || 'doh';
     const radio = document.querySelector(`input[name="upstream_mode"][value="${mode}"]`);
@@ -1091,14 +1156,24 @@
     }
   }
 
-  const BUILTIN_US_IDS = new Set(['yt-shorts-hider', 'reddit-nag-remover', 'scroll-unlock']);
+  const BUILTIN_US_IDS = new Set([
+    'empty-ad-collapser',
+    'instagram-web-unlock',
+    'youtube-clean',
+    'yt-shorts-hider',
+    'reddit-nag-remover',
+    'twitter-x-clean',
+    'facebook-clean',
+    'quora-medium-unblock',
+    'scroll-unlock',
+  ]);
   function renderUserScripts() {
     const el = $('userscripts-list');
     const pill = $('userscripts-count-pill');
     if (!el || !pill) return;
     const list = state.userscripts || [];
     const active = list.filter((u) => u.enabled).length;
-    pill.textContent = `${active} active`;
+    pill.textContent = `${active}/${list.length} active`;
     pill.className = active ? 'badge badge-glow' : 'badge';
     if (!list.length) {
       el.innerHTML = '<p class="empty">No UserScripts configured.</p>';
@@ -1106,12 +1181,14 @@
     }
     el.innerHTML = list
       .map((u, idx) => {
-        const isBuiltin = BUILTIN_US_IDS.has(u.id);
-        const domTxt = (u.domains || []).join(', ') || '*';
+        const isBuiltin = !!u.builtin || BUILTIN_US_IDS.has(u.id);
+        const domains = (u.domains || []).slice(0, 4);
+        const domChips = domains.map((d) => `<span class="badge badge-proto">${esc(d === '*' ? 'All Sites' : d)}</span>`).join('');
+        const extra = (u.domains || []).length > 4 ? `<span class="badge">+${u.domains.length - 4}</span>` : '';
         return `<div class="list-item">
           <div class="list-info">
             <div class="list-name">${esc(u.name || u.id)}</div>
-            <div class="list-sub" title="${esc(domTxt)}">${esc(domTxt)}</div>
+            <div class="log-meta">${domChips}${extra}</div>
           </div>
           <div class="list-actions">
             <label class="switch switch-sm">
@@ -1578,6 +1655,7 @@
 
   $('settings-anti-adblock-toggle').addEventListener('change', async (e) => {
     const want = e.target.checked;
+    updateShieldsPill();
     try {
       await savePartialConfig(
         { anti_adblock_enabled: want },
@@ -1585,6 +1663,7 @@
       );
     } catch (err) {
       e.target.checked = !want;
+      updateShieldsPill();
       toast(`Save failed: ${err.message}`);
     }
   });
@@ -1604,6 +1683,7 @@
 
   $('settings-tracking-toggle').addEventListener('change', async (e) => {
     const want = e.target.checked;
+    updateShieldsPill();
     try {
       await savePartialConfig(
         { strip_tracking_params: want },
@@ -1611,6 +1691,7 @@
       );
     } catch (err) {
       e.target.checked = !want;
+      updateShieldsPill();
       toast(`Save failed: ${err.message}`);
     }
   });
