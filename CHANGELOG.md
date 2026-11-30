@@ -1,3 +1,9 @@
+## [1.0.39] - 2026-11-30
+
+### Added
+- **Configurable DNS Blocking Response Modes (`dns_block_mode`)**:
+  - Choose between **Null IP** (`0.0.0.0` / `::`, recommended default), **NXDOMAIN** (`RCODE=3`), **NODATA** (`RCODE=0`, empty answer), and **REFUSED** (`RCODE=5`) in **Settings → DNS Server**, with EDNS0 `OPT` preserved cleanly across all 4 modes.
+
 ## [1.0.38] - 2026-11-30
 
 ### Improved

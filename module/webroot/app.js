@@ -107,6 +107,37 @@
     },
   ];
 
+  const DNS_BLOCK_MODES = [
+    {
+      id: 'null_ip',
+      title: 'Null IP (0.0.0.0 / ::)',
+      badge: 'Recommended',
+      badgeCls: 'badge-allowed',
+      desc: 'Fastest & best battery on Android. Apps fail immediately without aggressive retries.',
+    },
+    {
+      id: 'nxdomain',
+      title: 'NXDOMAIN (Domain Not Found)',
+      badge: 'Strict',
+      badgeCls: 'cat-dns',
+      desc: "Tells apps the ad domain doesn't exist. Great for browsers; some apps may retry more.",
+    },
+    {
+      id: 'nodata',
+      title: 'NODATA (Empty Response)',
+      badge: 'Stealth',
+      badgeCls: 'cat-cosmetic',
+      desc: 'Returns an empty valid answer. Good for apps that error out on NXDOMAIN or 0.0.0.0.',
+    },
+    {
+      id: 'refused',
+      title: 'REFUSED (Query Refused)',
+      badge: 'Debug',
+      badgeCls: 'badge',
+      desc: 'Explicitly refuses blocked queries (RCODE 5). Note: some apps/browsers may try fallback DNS.',
+    },
+  ];
+
   const COUNTRY_RULES = [
     { cc: 'US', label: 'United States', re: /(^|[^a-z])(us|usa|new[-_ ]?york|nyc|miami|dallas|chicago|atlanta|los[-_ ]?angeles|seattle|denver|phoenix|ashburn|san[-_ ]?jose)([^a-z]|$)/i },
     { cc: 'SE', label: 'Sweden', re: /(^|[^a-z])(se|sweden|stockholm|gothenburg|malmo)([^a-z]|$)/i },
@@ -260,6 +291,7 @@
     logFilter: 'all',
     filterCat: 'all',
     selectedProvider: 'custom',
+    dnsBlockMode: 'null_ip',
     proxyProfiles: [],
     activeProxyId: '',
     userscripts: [],
@@ -298,6 +330,25 @@
         </div>
         <div class="provider-name">${esc(p.name)}</div>
         <div class="provider-sub">${esc(p.desc)}</div>
+      </button>`;
+    }).join('');
+  }
+
+  function renderDnsBlockModes() {
+    const el = $('dns-block-mode-list');
+    if (!el) return;
+    const cur = state.dnsBlockMode || 'null_ip';
+    el.innerHTML = DNS_BLOCK_MODES.map((m) => {
+      const sel = m.id === cur;
+      return `<button type="button" class="bmode-row${sel ? ' selected' : ''}" data-bmode="${m.id}" role="radio" aria-checked="${sel}">
+        <span class="bmode-radio" aria-hidden="true"></span>
+        <span class="bmode-body">
+          <span class="bmode-head">
+            <span class="bmode-title">${esc(m.title)}</span>
+            <span class="badge ${m.badgeCls}">${esc(m.badge)}</span>
+          </span>
+          <span class="bmode-desc">${esc(m.desc)}</span>
+        </span>
       </button>`;
     }).join('');
   }
@@ -795,6 +846,8 @@
     $('settings-rebinding-toggle').checked = cfg.dns_rebinding_protection !== false;
     $('settings-safesearch-toggle').checked = !!cfg.safe_search_enabled;
     $('settings-tracking-toggle').checked = cfg.strip_tracking_params !== false;
+    state.dnsBlockMode = cfg.dns_block_mode || 'null_ip';
+    renderDnsBlockModes();
 
     state.userscripts = Array.isArray(cfg.userscripts) ? cfg.userscripts : [];
     renderUserScripts();
@@ -2431,8 +2484,27 @@
     }
   });
 
+  $('dns-block-mode-list').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-bmode]');
+    if (!btn) return;
+    const mode = btn.dataset.bmode;
+    const prev = state.dnsBlockMode;
+    if (mode === prev) return;
+    state.dnsBlockMode = mode;
+    renderDnsBlockModes();
+    const meta = DNS_BLOCK_MODES.find((m) => m.id === mode);
+    try {
+      await savePartialConfig({ dns_block_mode: mode }, `Block mode: ${meta ? meta.title : mode}`);
+    } catch (err) {
+      state.dnsBlockMode = prev;
+      renderDnsBlockModes();
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
   // Initial load
   renderProviders();
+  renderDnsBlockModes();
   syncProxyPanels();
   Promise.all([refreshDashboard(), loadConfig()]).catch(() => {});
   checkForUpdates(false);

@@ -68,6 +68,8 @@ const FLAG_RD: u16 = 0x0100;
 const FLAG_RA: u16 = 0x0080;
 const RCODE_NOERROR: u16 = 0;
 const RCODE_SERVFAIL: u16 = 2;
+const RCODE_NXDOMAIN: u16 = 3;
+const RCODE_REFUSED: u16 = 5;
 
 /// Parsed DNS query metadata from an RFC 1035 wire packet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -269,20 +271,26 @@ fn scan_edns_udp_size(
     None
 }
 
-/// Synthesize a fast blocked DNS response:
-/// - `A` (1) -> `0.0.0.0` with `BLOCKED_TTL` (60s)
-/// - `AAAA` (28) -> `::` with `BLOCKED_TTL` (60s)
-/// - Other types (`HTTPS`, `SVCB`, `TXT`, etc.) -> NODATA (RCODE=NOERROR, ANCOUNT=0, minimal SOA with TTL 60s)
+/// Synthesize a fast blocked DNS response according to `mode`:
+/// - `"null_ip"` (default): `RCODE=0`, `0.0.0.0` for `A`, `::` for `AAAA`, `NODATA` (SOA) for others
+/// - `"nxdomain"`: `RCODE=3` (`NXDOMAIN`), `ANCOUNT=0`, minimal SOA authority record
+/// - `"refused"`: `RCODE=5` (`REFUSED`), `ANCOUNT=0`, `NSCOUNT=0`
+/// - `"nodata"`: `RCODE=0` (`NOERROR`), `ANCOUNT=0`, minimal SOA authority record for all QTYPEs
 /// Echoes an EDNS0 OPT record when the client query included EDNS0 (RFC 6891).
-pub fn build_blocked_response(query: &[u8], parsed: &DnsQuestion) -> Vec<u8> {
+pub fn build_blocked_response(query: &[u8], parsed: &DnsQuestion, mode: &str) -> Vec<u8> {
     let rd = parsed.flags & FLAG_RD;
-    let resp_flags = FLAG_QR | rd | FLAG_RA | RCODE_NOERROR;
-    let question_bytes = &query[DNS_HEADER_LEN..parsed.question_end];
-
-    let (ancount, nscount): (u16, u16) = match parsed.qtype {
-        QTYPE_A | QTYPE_AAAA => (1, 0),
-        _ => (0, 1),
+    let norm_mode = mode.trim().to_ascii_lowercase();
+    let (rcode, ancount, nscount): (u16, u16, u16) = match norm_mode.as_str() {
+        "nxdomain" => (RCODE_NXDOMAIN, 0, 1),
+        "refused" => (RCODE_REFUSED, 0, 0),
+        "nodata" => (RCODE_NOERROR, 0, 1),
+        _ => match parsed.qtype {
+            QTYPE_A | QTYPE_AAAA => (RCODE_NOERROR, 1, 0),
+            _ => (RCODE_NOERROR, 0, 1),
+        },
     };
+    let resp_flags = FLAG_QR | rd | FLAG_RA | rcode;
+    let question_bytes = &query[DNS_HEADER_LEN..parsed.question_end];
     let arcount: u16 = if parsed.edns_udp_size.is_some() { 1 } else { 0 };
 
     let mut out = Vec::with_capacity(DNS_HEADER_LEN + question_bytes.len() + 80);
@@ -298,39 +306,41 @@ pub fn build_blocked_response(query: &[u8], parsed: &DnsQuestion) -> Vec<u8> {
     // Echo original question section
     out.extend_from_slice(question_bytes);
 
-    match parsed.qtype {
-        QTYPE_A => {
-            out.extend_from_slice(&[0xC0, 0x0C]);
-            out.extend_from_slice(&QTYPE_A.to_be_bytes());
-            out.extend_from_slice(&QCLASS_IN.to_be_bytes());
-            out.extend_from_slice(&BLOCKED_TTL.to_be_bytes());
-            out.extend_from_slice(&4u16.to_be_bytes());
-            out.extend_from_slice(&[0, 0, 0, 0]); // 0.0.0.0
+    if ancount == 1 {
+        match parsed.qtype {
+            QTYPE_A => {
+                out.extend_from_slice(&[0xC0, 0x0C]);
+                out.extend_from_slice(&QTYPE_A.to_be_bytes());
+                out.extend_from_slice(&QCLASS_IN.to_be_bytes());
+                out.extend_from_slice(&BLOCKED_TTL.to_be_bytes());
+                out.extend_from_slice(&4u16.to_be_bytes());
+                out.extend_from_slice(&[0, 0, 0, 0]); // 0.0.0.0
+            }
+            QTYPE_AAAA => {
+                out.extend_from_slice(&[0xC0, 0x0C]);
+                out.extend_from_slice(&QTYPE_AAAA.to_be_bytes());
+                out.extend_from_slice(&QCLASS_IN.to_be_bytes());
+                out.extend_from_slice(&BLOCKED_TTL.to_be_bytes());
+                out.extend_from_slice(&16u16.to_be_bytes());
+                out.extend_from_slice(&[0u8; 16]); // ::
+            }
+            _ => {}
         }
-        QTYPE_AAAA => {
-            out.extend_from_slice(&[0xC0, 0x0C]);
-            out.extend_from_slice(&QTYPE_AAAA.to_be_bytes());
-            out.extend_from_slice(&QCLASS_IN.to_be_bytes());
-            out.extend_from_slice(&BLOCKED_TTL.to_be_bytes());
-            out.extend_from_slice(&16u16.to_be_bytes());
-            out.extend_from_slice(&[0u8; 16]); // ::
-        }
-        _ => {
-            // NODATA with minimal RFC 2308 SOA authority record (TTL = 60s)
-            out.extend_from_slice(&[0xC0, 0x0C]);
-            out.extend_from_slice(&QTYPE_SOA.to_be_bytes());
-            out.extend_from_slice(&QCLASS_IN.to_be_bytes());
-            out.extend_from_slice(&BLOCKED_TTL.to_be_bytes());
-            let rdata_len: u16 = 2 + 20;
-            out.extend_from_slice(&rdata_len.to_be_bytes());
-            out.push(0x00); // MNAME = .
-            out.push(0x00); // RNAME = .
-            out.extend_from_slice(&1u32.to_be_bytes()); // serial
-            out.extend_from_slice(&BLOCKED_TTL.to_be_bytes()); // refresh
-            out.extend_from_slice(&BLOCKED_TTL.to_be_bytes()); // retry
-            out.extend_from_slice(&BLOCKED_TTL.to_be_bytes()); // expire
-            out.extend_from_slice(&BLOCKED_TTL.to_be_bytes()); // minimum
-        }
+    } else if nscount == 1 {
+        // Minimal RFC 2308 SOA authority record (TTL = 60s)
+        out.extend_from_slice(&[0xC0, 0x0C]);
+        out.extend_from_slice(&QTYPE_SOA.to_be_bytes());
+        out.extend_from_slice(&QCLASS_IN.to_be_bytes());
+        out.extend_from_slice(&BLOCKED_TTL.to_be_bytes());
+        let rdata_len: u16 = 2 + 20;
+        out.extend_from_slice(&rdata_len.to_be_bytes());
+        out.push(0x00); // MNAME = .
+        out.push(0x00); // RNAME = .
+        out.extend_from_slice(&1u32.to_be_bytes()); // serial
+        out.extend_from_slice(&BLOCKED_TTL.to_be_bytes()); // refresh
+        out.extend_from_slice(&BLOCKED_TTL.to_be_bytes()); // retry
+        out.extend_from_slice(&BLOCKED_TTL.to_be_bytes()); // expire
+        out.extend_from_slice(&BLOCKED_TTL.to_be_bytes()); // minimum
     }
 
     // Echo minimal EDNS0 OPT record if client used EDNS0 (keeps Android netd happy).
@@ -1201,6 +1211,7 @@ impl DnsContext {
             proxy,
             dns_rebinding_protection,
             safe_search_enabled,
+            dns_block_mode,
         ) = {
             let cfg = self.config.read().await;
             (
@@ -1212,6 +1223,7 @@ impl DnsContext {
                 cfg.proxy.clone(),
                 cfg.dns_rebinding_protection,
                 cfg.safe_search_enabled,
+                cfg.dns_block_mode.clone(),
             )
         };
 
@@ -1220,7 +1232,7 @@ impl DnsContext {
         if enabled && !parsed.qname.is_empty() {
             let decision = self.filter.check_domain(&parsed.qname);
             if decision.blocked {
-                let resp = build_blocked_response(query, &parsed);
+                let resp = build_blocked_response(query, &parsed, &dns_block_mode);
                 let ms = started.elapsed().as_millis() as u32;
                 self.stats
                     .record_dns(&parsed.qname, true, false, decision.reason, ms);
@@ -1285,7 +1297,7 @@ impl DnsContext {
                     && !is_local_or_private_domain(&parsed.qname)
                     && has_dns_rebinding_answer(&raw_resp)
                 {
-                    let blocked_resp = build_blocked_response(query, &parsed);
+                    let blocked_resp = build_blocked_response(query, &parsed, &dns_block_mode);
                     let ms = started.elapsed().as_millis() as u32;
                     self.stats
                         .record_dns(&parsed.qname, true, false, Some("rebinding"), ms);
@@ -2568,7 +2580,7 @@ mod tests {
         assert_eq!(q.edns_udp_size, Some(1232));
 
         // Blocked response for EDNS0 query should echo ARCOUNT=1 OPT record
-        let resp = build_blocked_response(&pkt, &q);
+        let resp = build_blocked_response(&pkt, &q, "null_ip");
         assert_eq!(u16::from_be_bytes([resp[10], resp[11]]), 1);
     }
 
@@ -2591,7 +2603,7 @@ mod tests {
     fn test_build_blocked_response_a_aaaa_and_other() {
         let q_a = make_query(0x4242, "ads.example.com", QTYPE_A);
         let parsed_a = parse_dns_query(&q_a).unwrap();
-        let resp_a = build_blocked_response(&q_a, &parsed_a);
+        let resp_a = build_blocked_response(&q_a, &parsed_a, "null_ip");
         assert_eq!(&resp_a[0..2], &[0x42, 0x42]);
         assert_eq!(u16::from_be_bytes([resp_a[6], resp_a[7]]), 1);
         assert_eq!(&resp_a[resp_a.len() - 4..], &[0, 0, 0, 0]);
@@ -2603,7 +2615,7 @@ mod tests {
 
         let q_aaaa = make_query(0x5555, "ads.example.com", QTYPE_AAAA);
         let parsed_aaaa = parse_dns_query(&q_aaaa).unwrap();
-        let resp_aaaa = build_blocked_response(&q_aaaa, &parsed_aaaa);
+        let resp_aaaa = build_blocked_response(&q_aaaa, &parsed_aaaa, "null_ip");
         assert_eq!(&resp_aaaa[0..2], &[0x55, 0x55]);
         assert_eq!(u16::from_be_bytes([resp_aaaa[6], resp_aaaa[7]]), 1);
         assert_eq!(&resp_aaaa[resp_aaaa.len() - 16..], &[0u8; 16]);
@@ -2614,12 +2626,56 @@ mod tests {
 
         let q_https = make_query(0x7777, "ads.example.com", QTYPE_HTTPS);
         let parsed_https = parse_dns_query(&q_https).unwrap();
-        let resp_https = build_blocked_response(&q_https, &parsed_https);
+        let resp_https = build_blocked_response(&q_https, &parsed_https, "null_ip");
         let flags = u16::from_be_bytes([resp_https[2], resp_https[3]]);
         assert_eq!(flags & 0x000F, RCODE_NOERROR);
         assert_eq!(u16::from_be_bytes([resp_https[6], resp_https[7]]), 0);
         assert_eq!(u16::from_be_bytes([resp_https[8], resp_https[9]]), 1);
         assert_eq!(extract_response_ttl(&resp_https), Some(BLOCKED_TTL));
+    }
+
+    #[test]
+    fn test_build_blocked_response_all_four_modes_with_edns0() {
+        let mut q = make_query(0x9090, "tracker.example.com", QTYPE_A);
+        // Add EDNS0 OPT record
+        q[10] = 0;
+        q[11] = 1;
+        q.push(0x00);
+        q.extend_from_slice(&QTYPE_OPT.to_be_bytes());
+        q.extend_from_slice(&1232u16.to_be_bytes());
+        q.extend_from_slice(&0u32.to_be_bytes());
+        q.extend_from_slice(&0u16.to_be_bytes());
+        let parsed = parse_dns_query(&q).unwrap();
+
+        // 1. null_ip
+        let r_null = build_blocked_response(&q, &parsed, "null_ip");
+        assert_eq!(u16::from_be_bytes([r_null[2], r_null[3]]) & 0x000F, RCODE_NOERROR);
+        assert_eq!(u16::from_be_bytes([r_null[6], r_null[7]]), 1); // ANCOUNT=1
+        assert_eq!(u16::from_be_bytes([r_null[10], r_null[11]]), 1); // ARCOUNT=1 (EDNS0)
+        assert_eq!(extract_first_a_record(&r_null), Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
+
+        // 2. nxdomain
+        let r_nx = build_blocked_response(&q, &parsed, "nxdomain");
+        assert_eq!(u16::from_be_bytes([r_nx[2], r_nx[3]]) & 0x000F, RCODE_NXDOMAIN);
+        assert_eq!(u16::from_be_bytes([r_nx[6], r_nx[7]]), 0); // ANCOUNT=0
+        assert_eq!(u16::from_be_bytes([r_nx[8], r_nx[9]]), 1); // NSCOUNT=1 (SOA)
+        assert_eq!(u16::from_be_bytes([r_nx[10], r_nx[11]]), 1); // ARCOUNT=1 (EDNS0)
+        assert_eq!(extract_response_ttl(&r_nx), Some(BLOCKED_TTL));
+
+        // 3. refused
+        let r_ref = build_blocked_response(&q, &parsed, "refused");
+        assert_eq!(u16::from_be_bytes([r_ref[2], r_ref[3]]) & 0x000F, RCODE_REFUSED);
+        assert_eq!(u16::from_be_bytes([r_ref[6], r_ref[7]]), 0); // ANCOUNT=0
+        assert_eq!(u16::from_be_bytes([r_ref[8], r_ref[9]]), 0); // NSCOUNT=0
+        assert_eq!(u16::from_be_bytes([r_ref[10], r_ref[11]]), 1); // ARCOUNT=1 (EDNS0)
+
+        // 4. nodata
+        let r_nd = build_blocked_response(&q, &parsed, "nodata");
+        assert_eq!(u16::from_be_bytes([r_nd[2], r_nd[3]]) & 0x000F, RCODE_NOERROR);
+        assert_eq!(u16::from_be_bytes([r_nd[6], r_nd[7]]), 0); // ANCOUNT=0
+        assert_eq!(u16::from_be_bytes([r_nd[8], r_nd[9]]), 1); // NSCOUNT=1 (SOA)
+        assert_eq!(u16::from_be_bytes([r_nd[10], r_nd[11]]), 1); // ARCOUNT=1 (EDNS0)
+        assert_eq!(extract_response_ttl(&r_nd), Some(BLOCKED_TTL));
     }
 
     #[test]
@@ -2629,7 +2685,7 @@ mod tests {
 
         let q1 = make_query(0x0001, "one.example.com", QTYPE_A);
         let p1 = parse_dns_query(&q1).unwrap();
-        let r1 = build_blocked_response(&q1, &p1);
+        let r1 = build_blocked_response(&q1, &p1, "null_ip");
         let k1 = CacheKey {
             qname: "one.example.com".to_string(),
             qtype: QTYPE_A,
@@ -2638,7 +2694,7 @@ mod tests {
 
         let q2 = make_query(0x0002, "two.example.com", QTYPE_A);
         let p2 = parse_dns_query(&q2).unwrap();
-        let r2 = build_blocked_response(&q2, &p2);
+        let r2 = build_blocked_response(&q2, &p2, "null_ip");
         let k2 = CacheKey {
             qname: "two.example.com".to_string(),
             qtype: QTYPE_A,
@@ -2647,7 +2703,7 @@ mod tests {
 
         let q3 = make_query(0x0003, "three.example.com", QTYPE_A);
         let p3 = parse_dns_query(&q3).unwrap();
-        let r3 = build_blocked_response(&q3, &p3);
+        let r3 = build_blocked_response(&q3, &p3, "null_ip");
         let k3 = CacheKey {
             qname: "three.example.com".to_string(),
             qtype: QTYPE_A,
@@ -2721,7 +2777,7 @@ mod tests {
 
         let seed_q = make_query(0x0001, "allowed.example.com", QTYPE_A);
         let parsed = parse_dns_query(&seed_q).unwrap();
-        let seed_resp = build_blocked_response(&seed_q, &parsed);
+        let seed_resp = build_blocked_response(&seed_q, &parsed, "null_ip");
         {
             let mut guard = ctx.cache.lock().unwrap();
             guard.insert(
