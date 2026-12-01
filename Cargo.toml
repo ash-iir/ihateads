@@ -1,6 +1,6 @@
 [package]
 name = "ihateadsd"
-version = "1.0.54"
+version = "1.0.55"
 edition = "2021"
 
 [dependencies]
@@ -15,6 +15,7 @@ rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"]
 libc = "0.2"
 time = "0.3"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+brotli-decompressor = "4"
 
 [profile.release]
 opt-level = "z"

@@ -90,6 +90,8 @@ fn build_upstream_tls_config() -> ClientConfig {
         .with_no_client_auth();
     // Request HTTP/1.1 upstream so our HTTP/1.1 inspector and CSS injector work cleanly.
     cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+    // Reuse TLS 1.3 session tickets across Google/YouTube/Facebook/Instagram/X/Reddit.
+    cfg.resumption = rustls::client::Resumption::in_memory_sessions(1024);
     cfg
 }
 
@@ -151,6 +153,7 @@ async fn handle_client(
     ca: Arc<CaAuthority>,
     client_tls: Arc<ClientConfig>,
 ) -> std::io::Result<()> {
+    let _ = client.set_nodelay(true);
     let orig_dst = get_original_dst(&client);
     let (enabled, mitm_enabled, http_port, api_port) = {
         let cfg = config.read().await;
@@ -291,28 +294,33 @@ async fn handle_https_mitm(
         }
     };
 
-    // Terminate client TLS. If client rejects cert (certificate pinning), fail gracefully.
-    let acceptor = TlsAcceptor::from(server_cfg);
-    let client_tls_stream = match tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(client)).await {
-        Ok(Ok(s)) => s,
-        _ => return Ok(()),
-    };
-
-    // Connect upstream TLS (via SOCKS5/HTTP proxy if enabled, else direct).
-    let upstream_tcp = connect_upstream_tcp(&config, orig_dst, Some(&target_host), 443).await?;
     let server_name = match ServerName::try_from(target_host.clone()) {
         Ok(sn) => sn,
         Err(_) => return Ok(()),
     };
+
+    // Run client TLS accept and upstream TCP+TLS handshake concurrently to cut 1+ RTT.
+    let acceptor = TlsAcceptor::from(server_cfg);
     let connector = TlsConnector::from(client_tls);
-    let upstream_tls_stream = match tokio::time::timeout(
-        HANDSHAKE_TIMEOUT,
-        connector.connect(server_name, upstream_tcp),
-    )
-    .await
-    {
-        Ok(Ok(s)) => s,
-        _ => return Ok(()),
+
+    let client_fut = async {
+        tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(client))
+            .await
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "client tls timeout"))?
+    };
+    let upstream_fut = async {
+        let upstream_tcp = connect_upstream_tcp(&config, orig_dst, Some(&target_host), 443).await?;
+        tokio::time::timeout(
+            HANDSHAKE_TIMEOUT,
+            connector.connect(server_name, upstream_tcp),
+        )
+        .await
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream tls timeout"))?
+    };
+
+    let (client_tls_stream, upstream_tls_stream) = match tokio::try_join!(client_fut, upstream_fut) {
+        Ok(pair) => pair,
+        Err(_) => return Ok(()),
     };
 
     let mut cbuf = ConnBuf::new(client_tls_stream);
@@ -381,12 +389,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
     fn new(inner: S) -> Self {
         Self {
             inner,
-            buf: Vec::with_capacity(8192),
+            buf: Vec::with_capacity(32768),
         }
     }
 
     async fn fill_more(&mut self) -> std::io::Result<usize> {
-        let mut tmp = [0u8; 4096];
+        let mut tmp = [0u8; 32768];
         let n = tokio::time::timeout(IO_TIMEOUT, self.inner.read(&mut tmp))
             .await
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "read timeout"))??;
@@ -873,19 +881,19 @@ where
                 || ((anti_adblock_enabled || privacy_shield_enabled || element_picker_enabled)
                     && wants_html));
 
-        // Request gzip-compressed HTML (5x-10x faster & less mobile data than identity)
-        // so we can decompress in Rust with flate2, inject CSS/scripts, and serve cleanly.
+        // Request br/gzip-compressed HTML (20-35% smaller via Brotli, 5x-10x smaller than identity)
+        // so we can decompress in Rust, inject CSS/scripts, and serve cleanly.
         if should_inject_html {
             let mut replaced = false;
             for (k, v) in &mut req.headers {
                 if k.eq_ignore_ascii_case("accept-encoding") {
-                    *v = "gzip".to_string();
+                    *v = "br, gzip".to_string();
                     replaced = true;
                 }
             }
             if !replaced {
                 req.headers
-                    .push(("Accept-Encoding".to_string(), "gzip".to_string()));
+                    .push(("Accept-Encoding".to_string(), "br, gzip".to_string()));
             }
             // Bypass Chrome stale 304 cache when Element Picker is active so 🎯 appears immediately.
             if element_picker_enabled {
@@ -975,6 +983,7 @@ where
             .unwrap_or_default();
         let is_uncompressed = content_enc.is_empty() || content_enc == "identity";
         let is_gzip = content_enc == "gzip" || content_enc == "x-gzip";
+        let is_br = content_enc == "br";
 
         let can_inject = !no_body
             && is_get
@@ -986,7 +995,7 @@ where
                 || (enabled
                     && (anti_adblock_enabled || privacy_shield_enabled || element_picker_enabled)))
             && is_html
-            && (is_uncompressed || is_gzip)
+            && (is_uncompressed || is_gzip || is_br)
             && (resp_chunked
                 || resp_content_len
                     .map(|l| l <= MAX_COSMETIC_HTML_BYTES)
@@ -1007,13 +1016,15 @@ where
 
             match buffered_result {
                 ChunkedReadResult::Complete(raw_body) => {
-                    let plain_opt = if is_gzip {
+                    let plain_opt = if is_br {
+                        try_decompress_br_bounded(&raw_body, MAX_COSMETIC_HTML_BYTES)
+                    } else if is_gzip {
                         try_decompress_gzip_bounded(&raw_body, MAX_COSMETIC_HTML_BYTES)
                     } else {
                         None
                     };
 
-                    if !is_gzip || plain_opt.is_some() {
+                    if is_uncompressed || plain_opt.is_some() {
                         let plain_body = plain_opt.unwrap_or(raw_body);
                         let script_refs: Vec<&UserScript> = matched_scripts.iter().collect();
                         let csp_nonce = extract_csp_nonce(&resp_hdrs.headers);
@@ -1836,6 +1847,21 @@ const ELEMENT_PICKER_SCRIPTLET: &str = r#"<script data-ihateads="element-picker"
 /// so gzip bombs or oversized pages never OOM; returns `None` on error or overflow.
 pub fn try_decompress_gzip_bounded(raw: &[u8], max_bytes: usize) -> Option<Vec<u8>> {
     let decoder = GzDecoder::new(raw);
+    let mut out = Vec::with_capacity((raw.len().saturating_mul(4)).min(max_bytes).min(256 * 1024));
+    let mut limited = decoder.take((max_bytes + 1) as u64);
+    if limited.read_to_end(&mut out).is_err() {
+        return None;
+    }
+    if out.len() > max_bytes {
+        return None;
+    }
+    Some(out)
+}
+
+/// Decompresses a Brotli (`br`) encoded HTML payload with a strict upper bound (`max_bytes`)
+/// so decompression bombs or oversized pages never OOM; returns `None` on error or overflow.
+pub fn try_decompress_br_bounded(raw: &[u8], max_bytes: usize) -> Option<Vec<u8>> {
+    let decoder = brotli_decompressor::Decompressor::new(raw, 4096);
     let mut out = Vec::with_capacity((raw.len().saturating_mul(4)).min(max_bytes).min(256 * 1024));
     let mut limited = decoder.take((max_bytes + 1) as u64);
     if limited.read_to_end(&mut out).is_err() {
@@ -2702,5 +2728,39 @@ mod tests {
 
         // 3. Corrupt gzip returns None safely
         assert_eq!(try_decompress_gzip_bounded(b"not-gzip", 1024), None);
+    }
+
+    #[test]
+    fn test_brotli_html_decompression_and_injection() {
+        let html = b"<!doctype html><html><head><title>Brotli</title></head><body><div class=\"ad\">hi</div></body></html>";
+        let br_bytes: &[u8] = &[
+            0x1b, 0x62, 0x00, 0x00, 0x2c, 0x0e, 0xec, 0x58, 0x0b, 0x78, 0xa2, 0xcb, 0xb9, 0xc2,
+            0xf1, 0x7d, 0xcd, 0x13, 0x46, 0x46, 0xa7, 0x7d, 0x44, 0xd2, 0xd8, 0xf6, 0x0b, 0xda,
+            0x9b, 0x9c, 0xe2, 0x11, 0xaa, 0xb2, 0x34, 0xc7, 0x38, 0x01, 0x5a, 0x70, 0x81, 0xed,
+            0xb6, 0x37, 0xda, 0x63, 0x6c, 0xea, 0x93, 0x48, 0x5f, 0x22, 0x00, 0x32, 0xd6, 0xf3,
+            0xfe, 0x7e, 0x04, 0x5e, 0x50, 0xd2, 0xc4, 0x62, 0x90, 0x87, 0xad,
+        ];
+
+        // 1. Valid Brotli HTML within limit decompresses & injects cleanly
+        let plain = try_decompress_br_bounded(br_bytes, MAX_COSMETIC_HTML_BYTES).unwrap();
+        assert_eq!(plain.as_slice(), html);
+        let injected = String::from_utf8(inject_html_payload(
+            &plain,
+            Some(".ad { display: none !important; }"),
+            true,
+            false,
+            &[],
+            None,
+            false,
+        ))
+        .unwrap();
+        assert!(injected.contains("<style data-ihateads=\"1\">.ad { display: none !important; }</style></head>"));
+        assert!(injected.contains("<script data-ihateads=\"anti-adblock\">"));
+
+        // 2. Brotli bomb / oversized cap returns None safely
+        assert_eq!(try_decompress_br_bounded(br_bytes, 32), None);
+
+        // 3. Corrupt Brotli returns None safely
+        assert_eq!(try_decompress_br_bounded(b"not-brotli", 1024), None);
     }
 }

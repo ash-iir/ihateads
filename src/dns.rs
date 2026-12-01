@@ -30,6 +30,8 @@ const MAX_CACHE_TTL: u32 = 3600;
 const DEFAULT_NEGATIVE_TTL: u32 = 60;
 const UPSTREAM_TIMEOUT: Duration = Duration::from_millis(2500);
 const FALLBACK_TIMEOUT: Duration = Duration::from_millis(1500);
+const HEDGED_RACE_DELAY: Duration = Duration::from_millis(250);
+const HOT_PREFETCH_MIN_HITS: u32 = 3;
 const TCP_CLIENT_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
 const BOOTSTRAP_TTL: Duration = Duration::from_secs(600);
 const POOL_MAX_IDLE_PER_HOST: usize = 6;
@@ -804,6 +806,8 @@ struct LruNode {
     response: Vec<u8>,
     inserted_at: Instant,
     expires_at: Instant,
+    ttl_secs: u32,
+    hits: u32,
     refreshing: bool,
     prev: Option<usize>,
     next: Option<usize>,
@@ -857,15 +861,25 @@ impl DnsCache {
         }
         let &idx = self.map.get(key)?;
         enum State {
-            Fresh(Vec<u8>, u32),
+            Fresh(Vec<u8>, u32, bool),
             Stale(Vec<u8>, bool),
             HardExpired,
         }
         let state = {
             let node = self.nodes[idx].as_mut()?;
             if now < node.expires_at {
+                node.hits = node.hits.saturating_add(1);
                 let elapsed = now.saturating_duration_since(node.inserted_at).as_secs() as u32;
-                State::Fresh(node.response.clone(), elapsed)
+                let total_ms = (node.ttl_secs as u128) * 1000;
+                let rem_ms = node.expires_at.saturating_duration_since(now).as_millis();
+                let should_prefetch = !node.refreshing
+                    && node.hits >= HOT_PREFETCH_MIN_HITS
+                    && total_ms > 0
+                    && rem_ms * 100 < total_ms * 15;
+                if should_prefetch {
+                    node.refreshing = true;
+                }
+                State::Fresh(node.response.clone(), elapsed, should_prefetch)
             } else if now < node.expires_at + STALE_GRACE_TTL {
                 let should_refresh = !node.refreshing;
                 if should_refresh {
@@ -878,11 +892,11 @@ impl DnsCache {
         };
 
         match state {
-            State::Fresh(resp, elapsed) => {
+            State::Fresh(resp, elapsed, should_prefetch) => {
                 self.move_to_front(idx);
                 Some(CacheHit {
                     response: patch_cached_response(resp, req_id, req_flags, elapsed, None),
-                    needs_refresh: false,
+                    needs_refresh: should_prefetch,
                 })
             }
             State::Stale(resp, should_refresh) => {
@@ -930,6 +944,7 @@ impl DnsCache {
                 node.response = response;
                 node.inserted_at = now;
                 node.expires_at = expires_at;
+                node.ttl_secs = ttl_secs;
                 node.refreshing = false;
             }
             self.move_to_front(idx);
@@ -947,6 +962,8 @@ impl DnsCache {
             response,
             inserted_at: now,
             expires_at,
+            ttl_secs,
+            hits: 1,
             refreshing: false,
             prev: None,
             next: self.head,
@@ -1576,7 +1593,72 @@ impl DnsContext {
         proxy: &ProxyConfig,
     ) -> Result<Vec<u8>, String> {
         let tcp_proxy = active_tcp_proxy(proxy);
-        let primary_res = match mode.to_ascii_lowercase().as_str() {
+        let mode_lower = mode.to_ascii_lowercase();
+        let fb = fallback.trim();
+        let fb_target = if fb.is_empty() { "8.8.8.8:53" } else { fb };
+
+        // 5G tail-latency hedged race: when DoH/DoT is direct (no TCP proxy) and stalls > 250ms,
+        // race fallback_dns UDP/53 in parallel and return whichever succeeds first.
+        if tcp_proxy.is_none()
+            && (mode_lower == "doh" || mode_lower == "dot")
+            && fb_target != upstream.trim()
+        {
+            let primary_fut = async {
+                if mode_lower == "doh" {
+                    self.forward_doh(query, upstream, fallback, None).await
+                } else {
+                    self.forward_dot(query, upstream, fallback, None).await
+                }
+            };
+            tokio::pin!(primary_fut);
+
+            tokio::select! {
+                res = &mut primary_fut => {
+                    return match res {
+                        Ok(resp) => Ok(resp),
+                        Err(primary_err) => self
+                            .forward_plain(query, fb_target, FALLBACK_TIMEOUT)
+                            .await
+                            .map_err(|fb_err| {
+                                format!(
+                                    "primary ({}) failed: {}; fallback ({}) failed: {}",
+                                    upstream, primary_err, fb_target, fb_err
+                                )
+                            }),
+                    };
+                }
+                _ = tokio::time::sleep(HEDGED_RACE_DELAY) => {
+                    let hedge_fut = self.forward_plain(query, fb_target, FALLBACK_TIMEOUT);
+                    tokio::pin!(hedge_fut);
+                    tokio::select! {
+                        res = &mut primary_fut => {
+                            return match res {
+                                Ok(resp) => Ok(resp),
+                                Err(primary_err) => hedge_fut.await.map_err(|fb_err| {
+                                    format!(
+                                        "primary ({}) failed: {}; fallback ({}) failed: {}",
+                                        upstream, primary_err, fb_target, fb_err
+                                    )
+                                }),
+                            };
+                        }
+                        h_res = &mut hedge_fut => {
+                            return match h_res {
+                                Ok(resp) => Ok(resp),
+                                Err(fb_err) => primary_fut.await.map_err(|primary_err| {
+                                    format!(
+                                        "primary ({}) failed: {}; fallback ({}) failed: {}",
+                                        upstream, primary_err, fb_target, fb_err
+                                    )
+                                }),
+                            };
+                        }
+                    }
+                }
+            }
+        }
+
+        let primary_res = match mode_lower.as_str() {
             "doh" => self.forward_doh(query, upstream, fallback, tcp_proxy).await,
             "dot" => self.forward_dot(query, upstream, fallback, tcp_proxy).await,
             _ => self.forward_plain(query, upstream, UPSTREAM_TIMEOUT).await,
@@ -1590,8 +1672,6 @@ impl DnsContext {
                 if tcp_proxy.is_some() {
                     return Err(primary_err);
                 }
-                let fb = fallback.trim();
-                let fb_target = if fb.is_empty() { "8.8.8.8:53" } else { fb };
                 if fb_target != upstream.trim() {
                     match self.forward_plain(query, fb_target, FALLBACK_TIMEOUT).await {
                         Ok(resp) => Ok(resp),
@@ -3512,5 +3592,38 @@ mod tests {
         );
         // InflightGuard cleaned up the key
         assert!(ctx.inflight.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_proactive_hot_domain_prefetch_threshold() {
+        let mut cache = DnsCache::new(4);
+        let base = Instant::now();
+        let q = make_query(0x8801, "hot.example.com", QTYPE_A);
+        let p = parse_dns_query(&q).unwrap();
+        let resp = build_blocked_response(&q, &p, "null_ip");
+        let key = CacheKey {
+            qname: "hot.example.com".to_string(),
+            qtype: QTYPE_A,
+            qclass: QCLASS_IN,
+        };
+
+        // Insert with 100s TTL (hits=1). Threshold: hits >= 3 and remaining < 15s (15%).
+        cache.insert(key.clone(), resp, 100, base);
+
+        // Hit #2 at +90s (10% remaining, but hits == 2 < 3) -> should NOT prefetch
+        let h2 = cache.get(&key, 0x8802, FLAG_RD, base + Duration::from_secs(90)).unwrap();
+        assert!(!h2.needs_refresh);
+
+        // Hit #3 at +50s (hits == 3 >= 3, but 50% remaining >= 15%) -> should NOT prefetch
+        let h3 = cache.get(&key, 0x8803, FLAG_RD, base + Duration::from_secs(50)).unwrap();
+        assert!(!h3.needs_refresh);
+
+        // Hit #4 at +88s (hits == 4 >= 3 AND 12% remaining < 15%) -> triggers proactive prefetch!
+        let h4 = cache.get(&key, 0x8804, FLAG_RD, base + Duration::from_secs(88)).unwrap();
+        assert!(h4.needs_refresh);
+
+        // Hit #5 at +89s (already refreshing) -> deduplicated, needs_refresh == false
+        let h5 = cache.get(&key, 0x8805, FLAG_RD, base + Duration::from_secs(89)).unwrap();
+        assert!(!h5.needs_refresh);
     }
 }
