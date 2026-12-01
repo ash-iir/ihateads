@@ -1,3 +1,12 @@
+## [1.0.51] - 2026-12-01
+
+### Security & Bug Fixes (12-Bug Hardening Release)
+- **Strict CORS Origin Allowlist (`src/api.rs`)**: Removed wildcard `Access-Control-Allow-Origin: *` and restricted CORS to `127.0.0.1:<port>`, `localhost:<port>`, and `mui.kernelsu.org` so external websites cannot read `window.__WEBUI_TOKEN`.
+- **HTTPS MITM & Scriptlet Hardening (`src/https.rs`)**: Fixed HTTP/1.1 framing (`HEAD`/`204`/`304`), `text/event-stream` SSE passthrough, Trusted Types compatibility, and tracking param allowlists (preserving OAuth/login parameters).
+- **DNS & WireGuard Hardening (`src/dns.rs`, `src/proxy.rs`)**: Fixed DNS compression pointer loops, CGNAT/null-IP rebinding false positives, WireGuard handoff deadlock (reads cached `.wg_endpoint_ip`), and added 3s `SO_RCVTIMEO` on Netlink exchanges.
+- **Core Concurrency & Atomicity (`src/api.rs`, `src/config.rs`, `src/filter.rs`)**: Fixed `POST /api/update/apply` race, offloaded `FilterEngine::load_from_disk()` to `spawn_blocking`, aligned `custom_block` precedence over upstream `@@||`, and made `Config::save_to` use unique atomic temp files + `sync_all()`.
+- **WebUI & Shell Scripts (`module/webroot/`, `module/scripts/`)**: Removed external DuckDuckGo favicon leak, fixed `Top Apps` updates, added poll in-flight guard & token retry, removed global `conntrack -F` in `wireguard.sh`, hardened `json_get_*` against `userscripts` payloads, and added `cacert.sh` umount-on-copy-failure guard (`?v=1051`).
+
 ## [1.0.50] - 2026-12-01
 
 ### Fixed

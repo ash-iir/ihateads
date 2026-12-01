@@ -10,9 +10,11 @@
   // When the WebUI is opened through the root manager, index.html is served by
   // the manager itself and window.__WEBUI_TOKEN is never injected by the
   // daemon. Fetch the daemon-served index page once and pick up the token.
-  let tokenReady = Promise.resolve();
-  if (!window.__WEBUI_TOKEN) {
-    tokenReady = (async () => {
+  let tokenPromise = null;
+  async function ensureToken() {
+    if (window.__WEBUI_TOKEN) return;
+    if (tokenPromise) return tokenPromise;
+    tokenPromise = (async () => {
       try {
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 5000);
@@ -23,9 +25,13 @@
         if (m) window.__WEBUI_TOKEN = m[1];
       } catch (err) {
         // Daemon unreachable: the offline banner in api() will surface it.
+      } finally {
+        tokenPromise = null;
       }
     })();
+    return tokenPromise;
   }
+  if (!window.__WEBUI_TOKEN) ensureToken();
 
   const RING_CIRC = 2 * Math.PI * 50; // 314.16
   const TRASH_SVG =
@@ -488,7 +494,7 @@
   }
 
   async function api(path, opts = {}) {
-    await tokenReady;
+    if (!window.__WEBUI_TOKEN) await ensureToken();
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), opts.timeout || 7000);
     try {
@@ -635,29 +641,35 @@
       return;
     }
     const sig = items.map((it) => `${it.domain}:${it.count}`).join('|');
-    if (sig === lastTopSig) return;
-    lastTopSig = sig;
-    const max = Math.max(1, items[0].count || 1);
-    list.innerHTML = items
-      .map((item, idx) => {
-        const w = Math.max(5, Math.round((item.count / max) * 100));
-        const d = esc(item.domain);
-        const subs = item.subdomains
-          ? `<span class="bar-subs">${item.subdomains} sub${item.subdomains > 1 ? "s" : ""}</span>`
-          : "";
-        return `<div class="bar-row" style="animation-delay:${Math.min(idx * 45, 400)}ms">
+    if (sig !== lastTopSig) {
+      lastTopSig = sig;
+      const max = Math.max(1, items[0].count || 1);
+      list.innerHTML = items
+        .map((item, idx) => {
+          const w = Math.max(5, Math.round((item.count / max) * 100));
+          const rawDomain = item.domain || '';
+          const d = esc(rawDomain);
+          let hue = 0;
+          for (let i = 0; i < rawDomain.length; i++) hue = (hue * 31 + rawDomain.charCodeAt(i)) >>> 0;
+          hue %= 360;
+          const letter = esc((rawDomain.charAt(0) || '?').toUpperCase());
+          const subs = item.subdomains
+            ? `<span class="bar-subs">${item.subdomains} sub${item.subdomains > 1 ? "s" : ""}</span>`
+            : "";
+          return `<div class="bar-row" style="animation-delay:${Math.min(idx * 45, 400)}ms">
           <div class="bar-meta">
             <div class="bar-left">
               <span class="bar-rank">#${idx + 1}</span>
-              <img class="bar-fav" loading="lazy" src="https://icons.duckduckgo.com/ip3/${d}.ico" alt="" data-domain="${d}" onerror="window.__favFallback && window.__favFallback(this)">
+              <span class="bar-fav letter" style="background:hsl(${hue},65%,38%)">${letter}</span>
               <span class="bar-domain">${d}</span>${subs}
             </div>
             <span class="bar-count">${fmt(item.count)}</span>
           </div>
           <div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div>
         </div>`;
-      })
-      .join('');
+        })
+        .join('');
+    }
 
     renderTopApps(st.top_apps || []);
   }
@@ -704,18 +716,6 @@
       })
       .join('');
   }
-
-  window.__favFallback = function (img) {
-    const d = img.dataset.domain || "";
-    let hue = 0;
-    for (let i = 0; i < d.length; i++) hue = (hue * 31 + d.charCodeAt(i)) >>> 0;
-    hue %= 360;
-    const span = document.createElement("span");
-    span.className = "bar-fav letter";
-    span.style.background = "hsl(" + hue + ",65%,38%)";
-    span.textContent = (d.charAt(0) || "?").toUpperCase();
-    img.replaceWith(span);
-  };
 
   function updateShieldsPill() {
     const pill = $('shields-count-pill');
@@ -1407,7 +1407,8 @@
     btn.addEventListener('click', () => switchTab(btn.dataset.tab))
   );
 
-  $('btn-retry').addEventListener('click', () => {
+  $('btn-retry').addEventListener('click', async () => {
+    await ensureToken();
     refreshDashboard().then(() => loadConfig()).catch(() => toast('Still offline'));
   });
 
@@ -2117,10 +2118,18 @@
   });
 
   // Periodic polling
-  setInterval(() => {
-    if (document.hidden) return;
-    if (state.tab === 'dashboard') refreshDashboard().catch(() => {});
-    else if (state.tab === 'logs' && $('logs-autorefresh').checked) refreshLogs().catch(() => {});
+  let pollInFlight = false;
+  setInterval(async () => {
+    if (document.hidden || pollInFlight) return;
+    pollInFlight = true;
+    try {
+      if (state.tab === 'dashboard') await refreshDashboard();
+      else if (state.tab === 'logs' && $('logs-autorefresh').checked) await refreshLogs();
+    } catch (_) {
+      // Errors handled inside refreshDashboard/refreshLogs
+    } finally {
+      pollInFlight = false;
+    }
   }, 2500);
 
   // Root VPN / Proxy & Saved Profiles bindings

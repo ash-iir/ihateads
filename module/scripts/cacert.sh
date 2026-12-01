@@ -111,38 +111,50 @@ inject_ns() {
         while nsenter --mount="/proc/$target_pid/ns/mnt" -- grep -q " $APEX_CACERTS " /proc/self/mountinfo 2>/dev/null; do
             nsenter --mount="/proc/$target_pid/ns/mnt" -- umount -l "$APEX_CACERTS" 2>/dev/null || break
         done
-        nsenter --mount="/proc/$target_pid/ns/mnt" -- mount -t tmpfs -o mode=0755,uid=0,gid=0 tmpfs "$APEX_CACERTS" 2>/dev/null && \
-            nsenter --mount="/proc/$target_pid/ns/mnt" -- sh -c "cp -af '$TMP_STAGE/apex/.' '$APEX_CACERTS/' && chown -R 0:0 '$APEX_CACERTS' 2>/dev/null; chmod 0755 '$APEX_CACERTS'; chmod 0644 '$APEX_CACERTS'/* 2>/dev/null; chcon -R '$SELINUX_CTX' '$APEX_CACERTS' 2>/dev/null || true" 2>/dev/null
+        if nsenter --mount="/proc/$target_pid/ns/mnt" -- mount -t tmpfs -o mode=0755,uid=0,gid=0 tmpfs "$APEX_CACERTS" 2>/dev/null; then
+            if ! nsenter --mount="/proc/$target_pid/ns/mnt" -- sh -c "cp -af '$TMP_STAGE/apex/.' '$APEX_CACERTS/' && chown -R 0:0 '$APEX_CACERTS' 2>/dev/null; chmod 0755 '$APEX_CACERTS'; chmod 0644 '$APEX_CACERTS'/* 2>/dev/null; chcon -R '$SELINUX_CTX' '$APEX_CACERTS' 2>/dev/null || true" 2>/dev/null; then
+                nsenter --mount="/proc/$target_pid/ns/mnt" -- umount -l "$APEX_CACERTS" 2>/dev/null || true
+            fi
+        fi
     fi
 
     if [ -d "$SYS_CACERTS" ] && ! ns_has_all_certs "$target_pid" "$SYS_CACERTS"; then
         while nsenter --mount="/proc/$target_pid/ns/mnt" -- grep -q " $SYS_CACERTS " /proc/self/mountinfo 2>/dev/null; do
             nsenter --mount="/proc/$target_pid/ns/mnt" -- umount -l "$SYS_CACERTS" 2>/dev/null || break
         done
-        nsenter --mount="/proc/$target_pid/ns/mnt" -- mount -t tmpfs -o mode=0755,uid=0,gid=0 tmpfs "$SYS_CACERTS" 2>/dev/null && \
-            nsenter --mount="/proc/$target_pid/ns/mnt" -- sh -c "cp -af '$TMP_STAGE/system/.' '$SYS_CACERTS/' && chown -R 0:0 '$SYS_CACERTS' 2>/dev/null; chmod 0755 '$SYS_CACERTS'; chmod 0644 '$SYS_CACERTS'/* 2>/dev/null; chcon -R '$SELINUX_CTX' '$SYS_CACERTS' 2>/dev/null || true" 2>/dev/null
+        if nsenter --mount="/proc/$target_pid/ns/mnt" -- mount -t tmpfs -o mode=0755,uid=0,gid=0 tmpfs "$SYS_CACERTS" 2>/dev/null; then
+            if ! nsenter --mount="/proc/$target_pid/ns/mnt" -- sh -c "cp -af '$TMP_STAGE/system/.' '$SYS_CACERTS/' && chown -R 0:0 '$SYS_CACERTS' 2>/dev/null; chmod 0755 '$SYS_CACERTS'; chmod 0644 '$SYS_CACERTS'/* 2>/dev/null; chcon -R '$SELINUX_CTX' '$SYS_CACERTS' 2>/dev/null || true" 2>/dev/null; then
+                nsenter --mount="/proc/$target_pid/ns/mnt" -- umount -l "$SYS_CACERTS" 2>/dev/null || true
+            fi
+        fi
     fi
 }
 
 # Fallback direct mount in current namespace when nsenter is unavailable (e.g. early post-fs-data)
 inject_current_ns() {
     if [ -d "$SYS_CACERTS" ]; then
-        mount -t tmpfs -o mode=0755,uid=0,gid=0 tmpfs "$SYS_CACERTS" 2>/dev/null && {
-            cp -af "$TMP_STAGE/system/." "$SYS_CACERTS/" 2>/dev/null || cp -f "$TMP_STAGE/system/"* "$SYS_CACERTS/" 2>/dev/null
-            chown -R 0:0 "$SYS_CACERTS" 2>/dev/null || true
-            chmod 0755 "$SYS_CACERTS"
-            chmod 0644 "$SYS_CACERTS"/* 2>/dev/null || true
-            chcon -R "$SELINUX_CTX" "$SYS_CACERTS" 2>/dev/null || true
-        }
+        if mount -t tmpfs -o mode=0755,uid=0,gid=0 tmpfs "$SYS_CACERTS" 2>/dev/null; then
+            if cp -af "$TMP_STAGE/system/." "$SYS_CACERTS/" 2>/dev/null || cp -f "$TMP_STAGE/system/"* "$SYS_CACERTS/" 2>/dev/null; then
+                chown -R 0:0 "$SYS_CACERTS" 2>/dev/null || true
+                chmod 0755 "$SYS_CACERTS"
+                chmod 0644 "$SYS_CACERTS"/* 2>/dev/null || true
+                chcon -R "$SELINUX_CTX" "$SYS_CACERTS" 2>/dev/null || true
+            else
+                umount -l "$SYS_CACERTS" 2>/dev/null || true
+            fi
+        fi
     fi
     if [ -d "$APEX_CACERTS" ]; then
-        mount -t tmpfs -o mode=0755,uid=0,gid=0 tmpfs "$APEX_CACERTS" 2>/dev/null && {
-            cp -af "$TMP_STAGE/apex/." "$APEX_CACERTS/" 2>/dev/null || cp -f "$TMP_STAGE/apex/"* "$APEX_CACERTS/" 2>/dev/null
-            chown -R 0:0 "$APEX_CACERTS" 2>/dev/null || true
-            chmod 0755 "$APEX_CACERTS"
-            chmod 0644 "$APEX_CACERTS"/* 2>/dev/null || true
-            chcon -R "$SELINUX_CTX" "$APEX_CACERTS" 2>/dev/null || true
-        }
+        if mount -t tmpfs -o mode=0755,uid=0,gid=0 tmpfs "$APEX_CACERTS" 2>/dev/null; then
+            if cp -af "$TMP_STAGE/apex/." "$APEX_CACERTS/" 2>/dev/null || cp -f "$TMP_STAGE/apex/"* "$APEX_CACERTS/" 2>/dev/null; then
+                chown -R 0:0 "$APEX_CACERTS" 2>/dev/null || true
+                chmod 0755 "$APEX_CACERTS"
+                chmod 0644 "$APEX_CACERTS"/* 2>/dev/null || true
+                chcon -R "$SELINUX_CTX" "$APEX_CACERTS" 2>/dev/null || true
+            else
+                umount -l "$APEX_CACERTS" 2>/dev/null || true
+            fi
+        fi
     fi
 }
 

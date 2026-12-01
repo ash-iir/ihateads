@@ -114,10 +114,42 @@ json_get_top_scalar() {
     }' "$CONFIG_FILE" 2>/dev/null
 }
 
+# Strip "userscripts":[...] from single-line JSON so embedded JS/strings cannot shadow top-level keys.
+json_strip_userscripts() {
+    [ -f "$CONFIG_FILE" ] || return 0
+    tr -d '\r\n' < "$CONFIG_FILE" | awk '
+    {
+        s = $0
+        if (!match(s, /"userscripts"[[:space:]]*:[[:space:]]*\[/)) {
+            print s
+            next
+        }
+        prefix = substr(s, 1, RSTART - 1)
+        rest = substr(s, RSTART + RLENGTH)
+        depth = 1; in_str = 0; esc = 0; n = length(rest); end_pos = n
+        for (i = 1; i <= n; i++) {
+            c = substr(rest, i, 1)
+            if (in_str) {
+                if (esc) esc = 0
+                else if (c == "\\") esc = 1
+                else if (c == "\"") in_str = 0
+            } else {
+                if (c == "\"") in_str = 1
+                else if (c == "[") depth++
+                else if (c == "]") {
+                    depth--
+                    if (depth == 0) { end_pos = i; break }
+                }
+            }
+        }
+        print prefix "\"userscripts\":[]" substr(rest, end_pos + 1)
+    }'
+}
+
 json_get_uint_array() {
     key="$1"
     [ -f "$CONFIG_FILE" ] || return 0
-    tr -d '\r\n' < "$CONFIG_FILE" \
+    json_strip_userscripts \
         | sed -n 's/.*"'"$key"'"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' \
         | tr ',' ' ' \
         | tr -cd '0-9 '
@@ -126,7 +158,7 @@ json_get_uint_array() {
 # Extract firewall_rules array objects as lines: "<uid> <block_wifi> <block_mobile>"
 json_get_firewall_rules() {
     [ -f "$CONFIG_FILE" ] || return 0
-    awk '
+    json_strip_userscripts | awk '
     { content = content $0 " "; }
     END {
         if (!match(content, /"firewall_rules"[[:space:]]*:[[:space:]]*\[/)) exit 0;
@@ -149,7 +181,7 @@ json_get_firewall_rules() {
                 print uid " " bw " " bm;
             }
         }
-    }' "$CONFIG_FILE" 2>/dev/null
+    }' 2>/dev/null
 }
 
 load_config() {

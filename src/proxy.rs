@@ -697,6 +697,22 @@ pub async fn reload_wireguard_exclude(cfg: &ProxyConfig) {
     if !script.exists() {
         return;
     }
+    // Prefer the already-resolved endpoint IP persisted by wireguard.sh so
+    // Wi-Fi <-> 5G handoffs never stall on netd DNS while the old tunnel is dead.
+    let cached_ip = data_dir()
+        .join(".wg_endpoint_ip")
+        .to_str()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| s.trim().parse::<IpAddr>().ok());
+
+    if let Some(ip) = cached_ip {
+        let _ = tokio::process::Command::new("sh")
+            .args([WIREGUARD_SCRIPT, "up", &ip.to_string()])
+            .output()
+            .await;
+        return;
+    }
+
     if let Ok(parsed) = parse_wg_config(&cfg.wg_config) {
         if let Ok(ep) = resolve_endpoint_addr(&parsed.endpoint_host, parsed.endpoint_port).await {
             let _ = tokio::process::Command::new("sh")
@@ -1107,6 +1123,20 @@ fn encode_sockaddr(addr: std::net::SocketAddr) -> Vec<u8> {
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn netlink_exchange(fd: libc::c_int, msg: &[u8]) -> Result<Vec<u8>, String> {
+    let rcv_timeout = libc::timeval {
+        tv_sec: 3,
+        tv_usec: 0,
+    };
+    unsafe {
+        libc::setsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_RCVTIMEO,
+            (&rcv_timeout as *const libc::timeval).cast::<libc::c_void>(),
+            std::mem::size_of::<libc::timeval>() as libc::socklen_t,
+        );
+    }
+
     let mut dst: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
     dst.nl_family = libc::AF_NETLINK as libc::sa_family_t;
     let sent = unsafe {
