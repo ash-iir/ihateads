@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1072">
+  <link rel="stylesheet" href="style.css?v=1073">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -806,6 +806,11 @@
               <button type="button" id="btn-sni-proxy-yt" class="btn btn-subtle btn-sm">▶ YouTube Preset</button>
               <button type="button" id="btn-sni-proxy-reddit" class="btn btn-subtle btn-sm">🟠 Reddit Preset</button>
             </div>
+            <button type="button" id="btn-discover-sni" class="btn btn-subtle btn-block btn-sm">
+              <svg class="ico spin-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <span id="discover-sni-label">Find Live SNI</span>
+            </button>
+            <div id="sni-discover-list" class="discover-list hidden"></div>
             <div id="sni-proxy-list" class="sni-rule-list"></div>
             <form id="sni-proxy-form" class="proxy-panel sheet-subcard">
               <h3>+ Add SNI Proxy Rule</h3>
@@ -977,6 +982,32 @@
             </label>
           </div>
           <div id="proxy-profiles-list" class="profile-list"></div>
+          <div id="public-proxy-finder" class="sheet-subcard discover-card">
+            <div class="row-between">
+              <h3>Free Public Proxies</h3>
+              <span class="badge">Live Ping</span>
+            </div>
+            <div class="discover-controls">
+              <select id="discover-proto" class="select-sm" aria-label="Proxy Protocol">
+                <option value="socks5">SOCKS5</option>
+                <option value="http">HTTP</option>
+              </select>
+              <select id="discover-country" class="select-sm" aria-label="Proxy Country">
+                <option value="ALL">All Countries</option>
+                <option value="AL">🇦🇱 Albania</option>
+                <option value="MD">🇲🇩 Moldova</option>
+                <option value="DE">🇩🇪 Germany</option>
+                <option value="NL">🇳🇱 Netherlands</option>
+                <option value="US">🇺🇸 USA</option>
+                <option value="SG">🇸🇬 Singapore</option>
+                <option value="GB">🇬🇧 UK</option>
+              </select>
+              <button type="button" id="btn-discover-proxy" class="btn btn-primary btn-xs nowrap">
+                <span id="discover-proxy-label">🔍 Scan Live</span>
+              </button>
+            </div>
+            <div id="proxy-discover-list" class="discover-list hidden"></div>
+          </div>
           <div class="setting-subrow">
             <div class="card-title-block">
               <span class="subrow-title">VPN Kill Switch</span>
@@ -1242,6 +1273,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1072"></script></script>
+  <script src="app.js?v=1073"></script></script></script>
 </body>
 </html>

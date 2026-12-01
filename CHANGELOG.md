@@ -1,3 +1,7 @@
+## [1.0.73] - 2026-12-01
+- **Live Public Proxy & SNI Discovery Engine (`GET /api/proxies/discover`)**: Added pure-Rust parallel proxy discovery in `src/proxy.rs` (`discover_public_proxies`) across Proxifly, TheSpeedX, and monosans lists with real TLS ServerHello SNI probing, SOCKS5/HTTP CONNECT `/cdn-cgi/trace` speed & ping measurement, and country filtering.
+- **Live Proxy & SNI Finder UI**: Added `🔍 Find Live SNI` (`#sni-discover-list`) in `#sheet-sni` and the **Free Public Proxies** (`#public-proxy-finder`) scanner with 1-tap `Use` in `#sheet-vpn` (`?v=1073`).
+
 ## [1.0.72] - 2026-12-01
 - **SNI Spoof Tab Cleanup**: Removed the leftover Albania Split-Tunnel VPN link (`#btn-sni-goto-vpn`) from `#sheet-sni` (`?v=1072`).
 

@@ -1567,4 +1567,568 @@ mod tests {
         assert_eq!(&resp, b"OK_HTTP");
         srv.await.unwrap();
     }
+
+    #[test]
+    fn test_parse_proxifly_and_text_proxy_lists() {
+        let json = br#"[
+            {"ip":"91.239.7.227","port":443,"geolocation":{"country":"AL","city":"Tirana"}},
+            {"ip":"185.10.20.30","port":1080,"geolocation":{"country":"DE","city":"Frankfurt"}},
+            {"ip":"not-an-ip","port":1080,"geolocation":{"country":"US","city":"NYC"}},
+            {"ip":"1.2.3.4","port":0}
+        ]"#;
+        let parsed_json = parse_proxifly_json(json, "proxifly");
+        assert_eq!(parsed_json.len(), 2);
+        assert_eq!(parsed_json[0].ip, "91.239.7.227");
+        assert_eq!(parsed_json[0].port, 443);
+        assert_eq!(parsed_json[0].country, "AL");
+        assert_eq!(parsed_json[0].city, "Tirana");
+        assert_eq!(parsed_json[1].country, "DE");
+
+        let txt = "\
+# comment line
+192.0.2.10:1080
+socks5://198.51.100.2:9050
+http://203.0.113.5:443
+https://[2001:db8::1]:443
+bad_line
+91.239.7.227:443
+";
+        let all_txt = parse_text_proxy_list(txt, "MD", "speedx", None, None);
+        assert_eq!(all_txt.len(), 5);
+        assert_eq!(all_txt[0].ip, "192.0.2.10");
+        assert_eq!(all_txt[0].port, 1080);
+        assert_eq!(all_txt[1].ip, "198.51.100.2");
+        assert_eq!(all_txt[1].port, 9050);
+        assert_eq!(all_txt[3].ip, "2001:db8::1");
+        assert_eq!(all_txt[3].port, 443);
+
+        // Filter by port 443 (SNI mode)
+        let sni_only = parse_text_proxy_list(txt, "AL", "proxifly", Some(443), None);
+        assert_eq!(sni_only.len(), 3);
+        assert!(sni_only.iter().all(|c| c.port == 443));
+
+        // Filter by socks5 scheme (allows bare ip:port or socks5://)
+        let socks_only = parse_text_proxy_list(txt, "DE", "proxifly", None, Some("socks5"));
+        assert_eq!(socks_only.len(), 3); // 192.0.2.10, 198.51.100.2, 91.239.7.227
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Pure-Rust Live Public Proxy & SNI Discovery Engine (v1.0.73)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DiscoveredProxy {
+    pub ip: String,
+    pub port: u16,
+    pub protocol: String,
+    pub country: String,
+    pub city: String,
+    pub source: String,
+    pub ping_ms: u32,
+    pub speed_kbps: u32,
+}
+
+#[derive(Debug, Clone)]
+struct ProxyCandidate {
+    ip: String,
+    port: u16,
+    country: String,
+    city: String,
+    source: String,
+}
+
+#[derive(Deserialize)]
+struct ProxiflyGeo {
+    #[serde(default)]
+    country: String,
+    #[serde(default)]
+    city: String,
+}
+
+#[derive(Deserialize)]
+struct ProxiflyEntry {
+    #[serde(default)]
+    ip: String,
+    #[serde(default)]
+    port: u16,
+    #[serde(default)]
+    geolocation: Option<ProxiflyGeo>,
+}
+
+fn parse_proxifly_json(body: &[u8], source: &str) -> Vec<ProxyCandidate> {
+    let Ok(entries) = serde_json::from_slice::<Vec<ProxiflyEntry>>(body) else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(entries.len().min(256));
+    for e in entries {
+        let ip = e.ip.trim();
+        if e.port == 0 || ip.parse::<IpAddr>().is_err() {
+            continue;
+        }
+        let (country, city) = match e.geolocation {
+            Some(g) => (
+                g.country.trim().to_ascii_uppercase(),
+                g.city.trim().to_string(),
+            ),
+            None => (String::new(), String::new()),
+        };
+        out.push(ProxyCandidate {
+            ip: ip.to_string(),
+            port: e.port,
+            country,
+            city,
+            source: source.to_string(),
+        });
+    }
+    out
+}
+
+fn parse_text_proxy_list(
+    text: &str,
+    default_country: &str,
+    source: &str,
+    only_port: Option<u16>,
+    expected_scheme: Option<&str>,
+) -> Vec<ProxyCandidate> {
+    let mut out = Vec::new();
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (scheme, rest) = match line.split_once("://") {
+            Some((s, r)) => (Some(s.trim().to_ascii_lowercase()), r.trim()),
+            None => (None, line),
+        };
+        if let (Some(exp), Some(got)) = (expected_scheme, scheme.as_deref()) {
+            if got != exp {
+                continue;
+            }
+        }
+        let host_port = rest.split('/').next().unwrap_or(rest).trim();
+        let Ok((ip_str, port)) = parse_endpoint_host_port(host_port) else {
+            continue;
+        };
+        if port == 0 || ip_str.parse::<IpAddr>().is_err() {
+            continue;
+        }
+        if let Some(req_p) = only_port {
+            if port != req_p {
+                continue;
+            }
+        }
+        out.push(ProxyCandidate {
+            ip: ip_str,
+            port,
+            country: default_country.to_ascii_uppercase(),
+            city: String::new(),
+            source: source.to_string(),
+        });
+    }
+    out
+}
+
+async fn fetch_raw_list(url: &str) -> Result<Vec<u8>, String> {
+    tokio::time::timeout(Duration::from_secs(5), fetch_raw_list_inner(url))
+        .await
+        .map_err(|_| format!("timeout fetching {}", url))?
+}
+
+async fn fetch_raw_list_inner(url: &str) -> Result<Vec<u8>, String> {
+    let rest = url
+        .strip_prefix("https://")
+        .ok_or_else(|| "only https:// URLs supported".to_string())?;
+    let (host, path) = rest
+        .split_once('/')
+        .map(|(h, p)| (h, format!("/{}", p)))
+        .unwrap_or((rest, "/".to_string()));
+
+    let tcp = connect_proxy_tcp_ipv4_first(host, 443)
+        .await
+        .map_err(|e| format!("connect {}: {}", host, e))?;
+
+    let mut root_store = rustls::RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let tls_cfg = rustls::ClientConfig::builder()
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+    let connector = TlsConnector::from(Arc::new(tls_cfg));
+    let sni = ServerName::try_from(host.to_string())
+        .map_err(|_| format!("invalid SNI {}", host))?;
+    let mut tls = connector
+        .connect(sni, tcp)
+        .await
+        .map_err(|e| format!("tls {}: {}", host, e))?;
+
+    let req = format!(
+        "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: ihateadsd/1.0\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+        path, host
+    );
+    tls.write_all(req.as_bytes())
+        .await
+        .map_err(|e| format!("write: {}", e))?;
+    tls.flush().await.map_err(|e| format!("flush: {}", e))?;
+
+    let mut raw = Vec::with_capacity(64 * 1024);
+    let mut buf = [0u8; 8192];
+    loop {
+        let n = tls.read(&mut buf).await.unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(&buf[..n]);
+        if raw.len() >= 2 * 1024 * 1024 {
+            break;
+        }
+    }
+
+    let hdr_end = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| "malformed HTTP response".to_string())?;
+    let hdr_str = String::from_utf8_lossy(&raw[..hdr_end]);
+    let status_ok = hdr_str
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|c| c.parse::<u16>().ok())
+        .map(|c| (200..300).contains(&c))
+        .unwrap_or(false);
+    if !status_ok {
+        return Err(format!("non-200 HTTP response from {}", url));
+    }
+
+    let is_chunked = hdr_str.lines().any(|l| {
+        let low = l.to_ascii_lowercase();
+        low.starts_with("transfer-encoding:") && low.contains("chunked")
+    });
+    let is_gzip = hdr_str.lines().any(|l| {
+        let low = l.to_ascii_lowercase();
+        low.starts_with("content-encoding:") && low.contains("gzip")
+    });
+
+    let body_slice = &raw[hdr_end + 4..];
+    let body = if is_chunked {
+        decode_chunked_bytes(body_slice)
+    } else {
+        body_slice.to_vec()
+    };
+
+    if is_gzip {
+        let mut gz = GzDecoder::new(&body[..]);
+        let mut out = Vec::new();
+        gz.read_to_end(&mut out)
+            .map_err(|e| format!("gzip decode: {}", e))?;
+        Ok(out)
+    } else {
+        Ok(body)
+    }
+}
+
+/// Build a minimal TLS 1.2 ClientHello with an SNI extension for `sni_host` to probe SNI proxies.
+fn build_sni_probe_client_hello(sni_host: &str) -> Vec<u8> {
+    let host_bytes = sni_host.as_bytes();
+    let sni_list_len = 3 + host_bytes.len();
+    let sni_ext_len = 2 + sni_list_len;
+    let exts_len = 4 + sni_ext_len;
+    let hello_body_len = 2 + 32 + 1 + 2 + 2 + 1 + 1 + 2 + exts_len;
+    let hs_len = 4 + hello_body_len;
+
+    let mut out = Vec::with_capacity(5 + hs_len);
+    // TLS Record header: Handshake (0x16), TLS 1.0 (0x0301)
+    out.push(0x16);
+    out.extend_from_slice(&[0x03, 0x01]);
+    out.extend_from_slice(&(hs_len as u16).to_be_bytes());
+    // Handshake: ClientHello (0x01), 24-bit length
+    out.push(0x01);
+    out.push(((hello_body_len >> 16) & 0xFF) as u8);
+    out.push(((hello_body_len >> 8) & 0xFF) as u8);
+    out.push((hello_body_len & 0xFF) as u8);
+    // Client version: TLS 1.2 (0x0303)
+    out.extend_from_slice(&[0x03, 0x03]);
+    // Random (32 bytes)
+    out.extend_from_slice(&[0x42u8; 32]);
+    // Session ID len = 0
+    out.push(0x00);
+    // Cipher suites (2 bytes len + TLS_AES_128_GCM_SHA256 / TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+    out.extend_from_slice(&2u16.to_be_bytes());
+    out.extend_from_slice(&[0xC0, 0x2F]);
+    // Compression methods: 1 method (null)
+    out.extend_from_slice(&[0x01, 0x00]);
+    // Extensions length
+    out.extend_from_slice(&(exts_len as u16).to_be_bytes());
+    // SNI Extension (type 0x0000)
+    out.extend_from_slice(&[0x00, 0x00]);
+    out.extend_from_slice(&(sni_ext_len as u16).to_be_bytes());
+    out.extend_from_slice(&(sni_list_len as u16).to_be_bytes());
+    out.push(0x00); // host_name
+    out.extend_from_slice(&(host_bytes.len() as u16).to_be_bytes());
+    out.extend_from_slice(host_bytes);
+    out
+}
+
+async fn probe_sni_candidate(cand: ProxyCandidate) -> Option<DiscoveredProxy> {
+    tokio::time::timeout(Duration::from_millis(2500), async move {
+        let addr: std::net::SocketAddr = format!("{}:{}", cand.ip, cand.port).parse().ok()?;
+        let t0 = Instant::now();
+        let mut stream = TcpStream::connect(addr).await.ok()?;
+        let _ = stream.set_nodelay(true);
+        let ping_ms = t0.elapsed().as_millis().max(1) as u32;
+
+        let hello = build_sni_probe_client_hello("www.youtube.com");
+        stream.write_all(&hello).await.ok()?;
+        stream.flush().await.ok()?;
+
+        let mut buf = [0u8; 512];
+        let n = stream.read(&mut buf).await.ok()?;
+        if n < 5 || buf[0] != 0x16 || buf[1] != 0x03 {
+            return None;
+        }
+        let total_ms = (t0.elapsed().as_millis() as u32).max(1);
+        let speed_kbps = ((n as u32) * 8 / total_ms).max(1);
+
+        Some(DiscoveredProxy {
+            ip: cand.ip,
+            port: cand.port,
+            protocol: "sni".to_string(),
+            country: cand.country,
+            city: cand.city,
+            source: cand.source,
+            ping_ms,
+            speed_kbps,
+        })
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+async fn probe_tcp_proxy_candidate(cand: ProxyCandidate, proto: &str) -> Option<DiscoveredProxy> {
+    let proto_owned = proto.to_string();
+    tokio::time::timeout(Duration::from_millis(2800), async move {
+        let pcfg = ProxyConfig {
+            enabled: true,
+            protocol: proto_owned.clone(),
+            host: cand.ip.clone(),
+            port: cand.port,
+            ..Default::default()
+        };
+        let t0 = Instant::now();
+        let mut stream = connect_via_proxy(&pcfg, "1.1.1.1", 80).await.ok()?;
+        let ping_ms = t0.elapsed().as_millis().max(1) as u32;
+
+        let req = b"GET /cdn-cgi/trace HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n";
+        stream.write_all(req).await.ok()?;
+        stream.flush().await.ok()?;
+
+        let mut buf = Vec::with_capacity(1024);
+        let mut tmp = [0u8; 1024];
+        loop {
+            match stream.read(&mut tmp).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    buf.extend_from_slice(&tmp[..n]);
+                    if buf.len() >= 4096 {
+                        break;
+                    }
+                }
+            }
+        }
+        let text = String::from_utf8_lossy(&buf);
+        if !text.contains("HTTP/1.1 200") && !text.contains("fl=") {
+            return None;
+        }
+        let total_ms = (t0.elapsed().as_millis() as u32).max(1);
+        let speed_kbps = ((buf.len() as u32) * 8 / total_ms).max(1);
+
+        Some(DiscoveredProxy {
+            ip: cand.ip,
+            port: cand.port,
+            protocol: proto_owned,
+            country: cand.country,
+            city: cand.city,
+            source: cand.source,
+            ping_ms,
+            speed_kbps,
+        })
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+fn dedup_candidates(raw: Vec<ProxyCandidate>) -> Vec<ProxyCandidate> {
+    let mut map: std::collections::HashMap<(String, u16), ProxyCandidate> =
+        std::collections::HashMap::new();
+    let mut order: Vec<(String, u16)> = Vec::new();
+    for c in raw {
+        let key = (c.ip.clone(), c.port);
+        if let Some(existing) = map.get_mut(&key) {
+            if existing.country.is_empty() && !c.country.is_empty() {
+                existing.country = c.country;
+            }
+            if existing.city.is_empty() && !c.city.is_empty() {
+                existing.city = c.city;
+            }
+        } else {
+            order.push(key.clone());
+            map.insert(key, c);
+        }
+    }
+    order.into_iter().filter_map(|k| map.remove(&k)).collect()
+}
+
+/// Live-discover and parallel-benchmark working public SNI, SOCKS5, or HTTP proxies.
+pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<DiscoveredProxy> {
+    let norm_mode = match mode.trim().to_ascii_lowercase().as_str() {
+        "socks5" => "socks5",
+        "http" => "http",
+        _ => "sni",
+    };
+    let norm_cc = {
+        let c = country.trim().to_ascii_uppercase();
+        if c.is_empty() || c == "ALL" {
+            "ALL".to_string()
+        } else {
+            c
+        }
+    };
+
+    if norm_mode == "sni" {
+        let mut candidates = Vec::new();
+        if norm_cc == "ALL" || norm_cc == "AL" {
+            candidates.push(ProxyCandidate {
+                ip: "91.239.7.227".to_string(),
+                port: 443,
+                country: "AL".to_string(),
+                city: "Tirana".to_string(),
+                source: "seed".to_string(),
+            });
+        }
+        let cc_list: Vec<String> = if norm_cc == "ALL" {
+            vec!["AL".into(), "MD".into(), "DE".into(), "NL".into()]
+        } else {
+            vec![norm_cc.clone()]
+        };
+
+        let mut fetch_set = tokio::task::JoinSet::new();
+        for cc in cc_list {
+            fetch_set.spawn(async move {
+                let url = format!(
+                    "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/countries/{}/data.txt",
+                    cc
+                );
+                let body = fetch_raw_list(&url).await.ok()?;
+                let text = String::from_utf8_lossy(&body);
+                Some(parse_text_proxy_list(&text, &cc, "proxifly", Some(443), None))
+            });
+        }
+        while let Some(res) = fetch_set.join_next().await {
+            if let Ok(Some(list)) = res {
+                candidates.extend(list);
+            }
+        }
+
+        let mut unique = dedup_candidates(candidates);
+        if norm_cc != "ALL" {
+            unique.retain(|c| c.country == norm_cc);
+        }
+        unique.truncate(24);
+
+        let mut probe_set = tokio::task::JoinSet::new();
+        for cand in unique {
+            probe_set.spawn(probe_sni_candidate(cand));
+        }
+        let mut verified = Vec::new();
+        while let Some(res) = probe_set.join_next().await {
+            if let Ok(Some(p)) = res {
+                verified.push(p);
+            }
+        }
+        verified.sort_by_key(|p| p.ping_ms);
+        verified.truncate(15);
+        return verified;
+    }
+
+    // SOCKS5 or HTTP mode: fetch multiple lists in parallel
+    let mut fetch_set = tokio::task::JoinSet::new();
+    let proto_owned = norm_mode.to_string();
+
+    {
+        let p = proto_owned.clone();
+        fetch_set.spawn(async move {
+            let url = format!(
+                "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/{}/data.json",
+                p
+            );
+            let body = fetch_raw_list(&url).await.ok()?;
+            Some(parse_proxifly_json(&body, "proxifly"))
+        });
+    }
+    if norm_cc != "ALL" {
+        let cc = norm_cc.clone();
+        let p = proto_owned.clone();
+        fetch_set.spawn(async move {
+            let url = format!(
+                "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/countries/{}/data.txt",
+                cc
+            );
+            let body = fetch_raw_list(&url).await.ok()?;
+            let text = String::from_utf8_lossy(&body);
+            Some(parse_text_proxy_list(&text, &cc, "proxifly", None, Some(&p)))
+        });
+    }
+    {
+        let p = proto_owned.clone();
+        fetch_set.spawn(async move {
+            let url = format!(
+                "https://raw.githubusercontent.com/TheSpeedX/SOCKS-List/master/{}.txt",
+                p
+            );
+            let body = fetch_raw_list(&url).await.ok()?;
+            let text = String::from_utf8_lossy(&body);
+            Some(parse_text_proxy_list(&text, "", "thespeedx", None, Some(&p)))
+        });
+    }
+    {
+        let p = proto_owned.clone();
+        fetch_set.spawn(async move {
+            let url = format!(
+                "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/{}.txt",
+                p
+            );
+            let body = fetch_raw_list(&url).await.ok()?;
+            let text = String::from_utf8_lossy(&body);
+            Some(parse_text_proxy_list(&text, "", "monosans", None, Some(&p)))
+        });
+    }
+
+    let mut candidates = Vec::new();
+    while let Some(res) = fetch_set.join_next().await {
+        if let Ok(Some(list)) = res {
+            candidates.extend(list);
+        }
+    }
+
+    let mut unique = dedup_candidates(candidates);
+    if norm_cc != "ALL" {
+        unique.retain(|c| c.country == norm_cc);
+    }
+    unique.truncate(30);
+
+    let mut probe_set = tokio::task::JoinSet::new();
+    for cand in unique {
+        let p = proto_owned.clone();
+        probe_set.spawn(async move { probe_tcp_proxy_candidate(cand, &p).await });
+    }
+    let mut verified = Vec::new();
+    while let Some(res) = probe_set.join_next().await {
+        if let Ok(Some(p)) = res {
+            verified.push(p);
+        }
+    }
+    verified.sort_by_key(|p| p.ping_ms);
+    verified.truncate(15);
+    verified
 }

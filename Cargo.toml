@@ -1,6 +1,6 @@
 [package]
 name = "ihateadsd"
-version = "1.0.70"
+version = "1.0.73"
 edition = "2021"
 
 [dependencies]
