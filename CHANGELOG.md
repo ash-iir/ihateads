@@ -1,3 +1,9 @@
+## [1.0.53] - 2026-12-01
+
+### Fixed & Optimized
+- **Element Picker Chrome Visibility, CSP & Cache Fix (`src/https.rs`)**: Fixed `ELEMENT_PICKER_SCRIPTLET` not appearing in Chrome on strict-CSP / cached / SPA sites by copying the CSP `nonce` onto Shadow DOM `<style>`, adding `display:block` + inline FAB positioning (`bottom:84px`), auto-remounting across SPA hydrations, bypassing stale `304` (`If-None-Match` / `If-Modified-Since` + `Cache-Control: no-store`) while Picker is ON, and avoiding uncompressed `raw_body.clone()`.
+- **Parent-Covered Subdomain Pruning (`src/filter.rs`)**: Prunes redundant subdomains already covered by a parent domain in `blocked_domains` (while preserving intermediate/exact `allowed_domains` & `custom_allowed` exceptions), further reducing daemon RAM.
+
 ## [1.0.52] - 2026-12-01
 
 ### Performance & Battery
