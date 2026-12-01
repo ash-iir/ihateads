@@ -672,6 +672,39 @@ async fn handle_connection(
             let res = crate::proxy::test_proxy_connection(&test_cfg).await;
             write_json(&mut stream, 200, &res).await?;
         }
+        ("GET", "/api/proxies/discover") => {
+            let raw_mode = parse_query_str(query, "mode")
+                .unwrap_or_else(|| "sni".to_string())
+                .to_ascii_lowercase();
+            let mode = match raw_mode.as_str() {
+                "sni" | "socks5" | "http" => raw_mode,
+                _ => "sni".to_string(),
+            };
+            let raw_country: String = parse_query_str(query, "country")
+                .unwrap_or_else(|| "ALL".to_string())
+                .chars()
+                .filter(|c| c.is_ascii_alphabetic())
+                .take(4)
+                .map(|c| c.to_ascii_uppercase())
+                .collect();
+            let country = if raw_country.is_empty() {
+                "ALL".to_string()
+            } else {
+                raw_country
+            };
+            let proxies = crate::proxy::discover_public_proxies(&mode, &country).await;
+            write_json(
+                &mut stream,
+                200,
+                &json!({
+                    "ok": true,
+                    "mode": mode,
+                    "country": country,
+                    "proxies": proxies,
+                }),
+            )
+            .await?;
+        }
         ("GET", "/api/apps") => {
             let cfg_snap = config.read().await.clone();
             let apps = list_android_apps(&cfg_snap).await;

@@ -3343,6 +3343,169 @@
     }
   });
 
+  function countryFlag(cc) {
+    const s = String(cc || '').trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(s)) return '🌐';
+    return String.fromCodePoint(...s.split('').map((c) => 127397 + c.charCodeAt(0)));
+  }
+
+  function pingBadgeClass(ms) {
+    if (ms <= 120) return 'ping-good';
+    if (ms <= 300) return 'ping-mid';
+    return 'ping-slow';
+  }
+
+  let discoveredSni = [];
+  let discoveredProxies = [];
+
+  $('btn-discover-sni')?.addEventListener('click', async () => {
+    const btn = $('btn-discover-sni');
+    const lbl = $('discover-sni-label');
+    const list = $('sni-discover-list');
+    btn.disabled = true;
+    btn.classList.add('spinning');
+    if (lbl) lbl.textContent = 'Testing live SNI servers…';
+    if (list) {
+      list.classList.remove('hidden');
+      list.innerHTML = '<p class="empty">Probing live SNI servers…</p>';
+    }
+    try {
+      const res = await api('/api/proxies/discover?mode=sni&country=ALL', { timeout: 15000 });
+      discoveredSni = Array.isArray(res.proxies) ? res.proxies : [];
+      if (!discoveredSni.length) {
+        list.innerHTML = '<p class="empty">No live SNI servers responded right now.</p>';
+        return;
+      }
+      list.innerHTML = discoveredSni
+        .map((p, idx) => {
+          const flag = countryFlag(p.country);
+          const loc = [p.city, p.country].filter(Boolean).join(', ') || 'Public';
+          const spd = p.speed_kbps ? `${p.speed_kbps} KB/s` : '';
+          return `<div class="discover-row">
+            <div class="discover-info">
+              <div class="discover-addr">${flag} ${esc(p.ip)}:${p.port || 443}</div>
+              <div class="discover-meta">
+                <span>${esc(loc)}</span>
+                <span class="badge ${pingBadgeClass(p.ping_ms)}">${p.ping_ms} ms</span>
+                ${spd ? `<span>${esc(spd)}</span>` : ''}
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary btn-xs" data-use-sni="${idx}">Use</button>
+          </div>`;
+        })
+        .join('');
+    } catch (err) {
+      if (list) list.innerHTML = `<p class="empty">Scan failed: ${esc(err.message)}</p>`;
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove('spinning');
+      if (lbl) lbl.textContent = 'Find Live SNI';
+    }
+  });
+
+  $('sni-discover-list')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-use-sni]');
+    if (!btn) return;
+    const p = discoveredSni[Number(btn.dataset.useSni)];
+    if (!p) return;
+    const addr = `${p.ip}:${p.port || 443}`;
+    if ($('sni-proxy-ip')) $('sni-proxy-ip').value = addr;
+    toast(`Selected ${addr} (${p.ping_ms} ms)`);
+  });
+
+  $('btn-discover-proxy')?.addEventListener('click', async () => {
+    const btn = $('btn-discover-proxy');
+    const lbl = $('discover-proxy-label');
+    const list = $('proxy-discover-list');
+    const proto = $('discover-proto')?.value || 'socks5';
+    const cc = $('discover-country')?.value || 'ALL';
+    btn.disabled = true;
+    if (lbl) lbl.textContent = 'Scanning…';
+    if (list) {
+      list.classList.remove('hidden');
+      list.innerHTML = '<p class="empty">Testing live proxies (ping &amp; speed)…</p>';
+    }
+    try {
+      const res = await api(
+        `/api/proxies/discover?mode=${encodeURIComponent(proto)}&country=${encodeURIComponent(cc)}`,
+        { timeout: 15000 }
+      );
+      discoveredProxies = Array.isArray(res.proxies) ? res.proxies : [];
+      if (!discoveredProxies.length) {
+        list.innerHTML = '<p class="empty">No working proxies found for this filter.</p>';
+        return;
+      }
+      list.innerHTML = discoveredProxies
+        .map((p, idx) => {
+          const flag = countryFlag(p.country);
+          const spd = p.speed_kbps ? `${p.speed_kbps} KB/s` : '';
+          return `<div class="discover-row">
+            <div class="discover-info">
+              <div class="discover-addr">${flag} ${esc(p.ip)}:${p.port}</div>
+              <div class="discover-meta">
+                <span class="badge ${pingBadgeClass(p.ping_ms)}">${p.ping_ms} ms</span>
+                ${spd ? `<span>${esc(spd)}</span>` : ''}
+                ${p.source ? `<span class="badge">${esc(p.source)}</span>` : ''}
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary btn-xs" data-use-proxy="${idx}">Use</button>
+          </div>`;
+        })
+        .join('');
+    } catch (err) {
+      if (list) list.innerHTML = `<p class="empty">Scan failed: ${esc(err.message)}</p>`;
+    } finally {
+      btn.disabled = false;
+      if (lbl) lbl.textContent = '🔍 Scan Live';
+    }
+  });
+
+  $('proxy-discover-list')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-use-proxy]');
+    if (!btn) return;
+    const p = discoveredProxies[Number(btn.dataset.useProxy)];
+    if (!p) return;
+    btn.disabled = true;
+    try {
+      const flag = countryFlag(p.country);
+      const proto = p.protocol || 'socks5';
+      const id = `pub-${proto}-${String(p.ip).replace(/[^a-zA-Z0-9]/g, '_')}-${p.port}`;
+      const prof = {
+        id,
+        name: `${p.country || 'Public'}${p.city ? ' · ' + p.city : ''} (${proto.toUpperCase()})`,
+        country: p.country || '',
+        flag,
+        provider: p.source || 'Public',
+        protocol: proto,
+        host: p.ip,
+        port: p.port,
+        username: '',
+        password: '',
+        wg_config: '',
+      };
+      const nextProfiles = [...(state.proxyProfiles || []).filter((x) => x.id !== id), prof];
+      const proxyCfg = {
+        enabled: true,
+        protocol: proto,
+        host: p.ip,
+        port: p.port,
+        username: '',
+        password: '',
+        wg_config: '',
+        route_dns: true,
+        route_https: true,
+      };
+      await savePartialConfig(
+        { proxy_profiles: nextProfiles, active_proxy_id: id, proxy: proxyCfg },
+        `Connected to ${flag} ${p.country || 'Public'} proxy (${p.ping_ms}ms)`
+      );
+    } catch (err) {
+      toast(`Connect failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   $('btn-yt-split-tunnel')?.addEventListener('click', async () => {
     const btn = $('btn-yt-split-tunnel');
     btn.disabled = true;
