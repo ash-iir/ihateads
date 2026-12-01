@@ -1165,10 +1165,16 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
         .unwrap_or_default();
     let bbr_available = avail.split_whitespace().any(|w| w == "bbr");
 
+    // Leave stock pfifo_fast (if previously set to fq_codel, restore pfifo_fast so
+    // Qualcomm 5G HARQ jitter doesn't drop forwarded hotspot packets).
+    if std::fs::read_to_string("/proc/sys/net/core/default_qdisc")
+        .map(|s| s.trim() == "fq_codel")
+        .unwrap_or(false)
+    {
+        let _ = std::fs::write("/proc/sys/net/core/default_qdisc", "pfifo_fast");
+    }
+
     if t.tcp_bbr && bbr_available {
-        if std::fs::write("/proc/sys/net/core/default_qdisc", "fq_codel").is_err() {
-            let _ = std::fs::write("/proc/sys/net/core/default_qdisc", "fq");
-        }
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_congestion_control", "bbr");
     } else {
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_congestion_control", "cubic");
@@ -1179,22 +1185,17 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
         if t.tcp_fastopen { "1" } else { "0" },
     );
 
-    // Always keep tcp_low_latency=0 so TCP prequeue/GRO coalescing stays enabled
-    // (tcp_low_latency=1 causes micro-stutters on Qualcomm rmnet_ipa0 + wlan2 hotspot).
+    // Always keep tcp_low_latency=0, tcp_mtu_probing=0, and tcp_slow_start_after_idle=1
+    // for Qualcomm 5G hotspot + CGNAT stability, leaving native rmem/wmem untouched.
     let _ = std::fs::write("/proc/sys/net/ipv4/tcp_low_latency", "0");
-
-    // Disable tcp_mtu_probing (causes stalls on mobile 5G CGNAT) and leave Android's
-    // native 5G rmem_max/wmem_max/tcp_rmem/tcp_wmem buffers untouched.
     let _ = std::fs::write("/proc/sys/net/ipv4/tcp_mtu_probing", "0");
+    let _ = std::fs::write("/proc/sys/net/ipv4/tcp_slow_start_after_idle", "1");
 
     if t.tcp_low_latency {
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_timestamps", "1");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_sack", "1");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_window_scaling", "1");
         let _ = std::fs::write("/proc/sys/net/core/netdev_max_backlog", "4096");
-        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_slow_start_after_idle", "0");
-    } else {
-        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_slow_start_after_idle", "1");
     }
 
     read_tuning_status()

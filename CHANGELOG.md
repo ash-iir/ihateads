@@ -1,3 +1,8 @@
+## [1.0.63] - 2026-12-01
+
+### Fixed
+- **Qualcomm 5G Hotspot-Safe Kernel Sysctls (`src/config.rs`)**: Stopped overwriting `net.core.default_qdisc` with `fq_codel` (restores `pfifo_fast` if `fq_codel` was active), preserved Android's native `rmem_max`/`wmem_max`/`tcp_rmem`/`tcp_wmem` 5G buffers, and kept `tcp_low_latency=0`, `tcp_mtu_probing=0`, and `tcp_slow_start_after_idle=1` for rock-solid hotspot forwarding.
+
 ## [1.0.62] - 2026-12-01
 
 ### Improved
