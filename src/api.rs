@@ -233,6 +233,7 @@ async fn handle_connection(
                 "privacy_shield_enabled": cfg.privacy_shield_enabled,
                 "strip_tracking_params": cfg.strip_tracking_params,
                 "element_picker_enabled": cfg.element_picker_enabled,
+                "query_logging_enabled": cfg.query_logging_enabled,
                 "dns_rebinding_protection": cfg.dns_rebinding_protection,
                 "safe_search_enabled": cfg.safe_search_enabled,
                 "dns_block_mode": cfg.dns_block_mode,
@@ -307,6 +308,7 @@ async fn handle_connection(
                         let _ = cfg.save();
                         cfg.clone()
                     };
+                    stats.set_logging_enabled(updated.query_logging_enabled);
                     let needs_filter_reload = val.get("filter_lists").is_some()
                         || val.get("custom_block").is_some()
                         || val.get("custom_allow").is_some();
@@ -382,6 +384,7 @@ async fn handle_connection(
                 let _ = cfg.save();
                 cfg.clone()
             };
+            stats.set_logging_enabled(updated.query_logging_enabled);
             let fstats = {
                 let flt = filter.clone();
                 let cfg_c = updated.clone();
@@ -642,6 +645,7 @@ async fn handle_connection(
                         let _ = cfg.save();
                         cfg.clone()
                     };
+                    stats.set_logging_enabled(updated.query_logging_enabled);
                     write_json(
                         &mut stream,
                         200,

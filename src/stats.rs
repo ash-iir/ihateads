@@ -123,6 +123,7 @@ pub struct Stats {
     pub https_total: AtomicU64,
     pub https_blocked: AtomicU64,
     dirty: AtomicBool,
+    logging_enabled: AtomicBool,
     started_at: Instant,
     logs: Mutex<VecDeque<QueryLog>>,
     blocked_domains: Mutex<HashMap<String, u64>>,
@@ -139,6 +140,7 @@ impl Stats {
             https_total: AtomicU64::new(0),
             https_blocked: AtomicU64::new(0),
             dirty: AtomicBool::new(false),
+            logging_enabled: AtomicBool::new(true),
             started_at: Instant::now(),
             logs: Mutex::new(VecDeque::with_capacity(MAX_LOG_ENTRIES)),
             blocked_domains: Mutex::new(HashMap::new()),
@@ -221,6 +223,16 @@ impl Stats {
         }
     }
 
+    /// Enable or disable capturing new entries into the in-memory `logs` ring buffer.
+    pub fn set_logging_enabled(&self, enabled: bool) {
+        self.logging_enabled.store(enabled, Ordering::Relaxed);
+    }
+
+    #[allow(dead_code)]
+    pub fn is_logging_enabled(&self) -> bool {
+        self.logging_enabled.load(Ordering::Relaxed)
+    }
+
     /// Push live blocked total into the shared counter used by module.prop text.
     pub fn sync_live_counters(&self) {
         let total =
@@ -274,16 +286,18 @@ impl Stats {
         if cached {
             self.dns_cached.fetch_add(1, Ordering::Relaxed);
         }
-        self.push_log(QueryLog {
-            timestamp: unix_now(),
-            kind: "dns".to_string(),
-            domain: domain.to_string(),
-            url: None,
-            blocked,
-            cached,
-            reason: reason.map(|s| s.to_string()),
-            latency_ms,
-        });
+        if self.logging_enabled.load(Ordering::Relaxed) {
+            self.push_log(QueryLog {
+                timestamp: unix_now(),
+                kind: "dns".to_string(),
+                domain: domain.to_string(),
+                url: None,
+                blocked,
+                cached,
+                reason: reason.map(|s| s.to_string()),
+                latency_ms,
+            });
+        }
     }
 
     pub fn record_https(
@@ -300,16 +314,18 @@ impl Stats {
             self.https_blocked.fetch_add(1, Ordering::Relaxed);
             self.bump_blocked_domain(domain);
         }
-        self.push_log(QueryLog {
-            timestamp: unix_now(),
-            kind: "https".to_string(),
-            domain: domain.to_string(),
-            url: url.map(|s| s.to_string()),
-            blocked,
-            cached: false,
-            reason: reason.map(|s| s.to_string()),
-            latency_ms,
-        });
+        if self.logging_enabled.load(Ordering::Relaxed) {
+            self.push_log(QueryLog {
+                timestamp: unix_now(),
+                kind: "https".to_string(),
+                domain: domain.to_string(),
+                url: url.map(|s| s.to_string()),
+                blocked,
+                cached: false,
+                reason: reason.map(|s| s.to_string()),
+                latency_ms,
+            });
+        }
     }
 
     pub fn record_app_hit(&self, uid: u32, blocked: bool) {
@@ -732,5 +748,28 @@ mod tests {
         assert_eq!(snap3.top_countries.len(), 3);
         assert!(snap3.top_countries.iter().any(|c| c.code == "DE" && c.count == 1));
         assert!(snap3.top_countries.iter().any(|c| c.code == "PK" && c.count == 1));
+    }
+
+    #[test]
+    fn test_stats_query_logging_disabled_keeps_counters_and_skips_log_ring() {
+        let stats = Stats::new();
+        assert!(stats.is_logging_enabled());
+        stats.set_logging_enabled(false);
+        assert!(!stats.is_logging_enabled());
+
+        stats.record_dns("ads.example.com", true, false, Some("domain_rule"), 1);
+        stats.record_https("tracker.io", Some("/t.js"), true, Some("url_rule"), 2);
+
+        let snap = stats.snapshot(5);
+        assert_eq!(snap.dns_total, 1);
+        assert_eq!(snap.dns_blocked, 1);
+        assert_eq!(snap.https_total, 1);
+        assert_eq!(snap.https_blocked, 1);
+        assert_eq!(snap.top_blocked.len(), 2);
+        assert!(stats.recent_logs(10).is_empty());
+
+        stats.set_logging_enabled(true);
+        stats.record_dns("ok.example.com", false, true, None, 0);
+        assert_eq!(stats.recent_logs(10).len(), 1);
     }
 }

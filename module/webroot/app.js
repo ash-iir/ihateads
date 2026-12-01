@@ -1031,6 +1031,9 @@
     renderDnsBlockModes();
 
     state.userscripts = Array.isArray(cfg.userscripts) ? cfg.userscripts : [];
+    const loggingOn = cfg.query_logging_enabled !== false;
+    if ($('logs-autorefresh')) $('logs-autorefresh').checked = loggingOn;
+    try { localStorage.setItem('ihateads_logs_live', loggingOn ? '1' : '0'); } catch {}
     state.httpsSkipDomains = Array.isArray(cfg.https_skip_domains) ? cfg.https_skip_domains : [];
     state.sniSpoofRules = Array.isArray(cfg.sni_spoof_rules) ? cfg.sni_spoof_rules : [];
     renderSkipDomains();
@@ -1356,11 +1359,12 @@
     });
     const first = filtered[0];
     const last = filtered[filtered.length - 1];
-    const sig = `${state.logFilter}|${q}|${filtered.length}|${first ? `${first.timestamp}:${first.domain}:${first.blocked}` : ''}|${last ? `${last.timestamp}:${last.domain}:${last.blocked}` : ''}`;
+    const liveOn = !!$('logs-autorefresh')?.checked;
+    const sig = `${liveOn}|${state.logFilter}|${q}|${filtered.length}|${first ? `${first.timestamp}:${first.domain}:${first.blocked}` : ''}|${last ? `${last.timestamp}:${last.domain}:${last.blocked}` : ''}`;
     if (sig === lastLogsSig) return;
     lastLogsSig = sig;
     if (!filtered.length) {
-      el.innerHTML = '<p class="empty">No matching log entries.</p>';
+      el.innerHTML = `<p class="empty">${!liveOn && !state.logs.length ? 'Query logging is OFF — toggle Live ON to capture new queries.' : 'No matching log entries.'}</p>`;
       return;
     }
     el.innerHTML = filtered
@@ -1761,11 +1765,23 @@
   }
   window.addEventListener('scroll', updateLogsScrollPause, { passive: true });
   $('log-list').addEventListener('scroll', updateLogsScrollPause, { passive: true });
-  $('logs-autorefresh').addEventListener('change', (e) => {
+  $('logs-autorefresh').addEventListener('change', async (e) => {
     const live = !!e.target.checked;
     try { localStorage.setItem('ihateads_logs_live', live ? '1' : '0'); } catch {}
     updateLogsScrollPause();
-    toast(live ? 'Live logs resumed' : 'Live logs paused');
+    try {
+      await savePartialConfig(
+        { query_logging_enabled: live },
+        live ? 'Live query logging enabled' : 'Live query logging paused'
+      );
+      if (live) refreshLogs().catch(() => {});
+      else { lastLogsSig = ''; renderLogs(); }
+    } catch (err) {
+      e.target.checked = !live;
+      try { localStorage.setItem('ihateads_logs_live', !live ? '1' : '0'); } catch {}
+      updateLogsScrollPause();
+      toast(`Save failed: ${err.message}`);
+    }
   });
   if ($('logs-paused-pill')) {
     $('logs-paused-pill').addEventListener('click', () => {
@@ -1798,6 +1814,7 @@
   $('btn-clear-logs').addEventListener('click', async () => {
     try {
       await api('/api/logs', { method: 'DELETE' });
+      lastLogsSig = '';
       state.logs = [];
       renderLogs();
       toast('Logs cleared');

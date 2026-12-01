@@ -1,3 +1,8 @@
+## [1.0.67] - 2026-12-01
+- **Daemon-Side `query_logging_enabled`**: Added `Config.query_logging_enabled` (default `true`) synced with `Stats::logging_enabled` and `#logs-autorefresh` so turning Live Logs OFF and clearing keeps the log ring buffer 100% empty across tab switches, reloads, and updates while preserving all numeric counters.
+- **Hotspot `rmnet_data*` Qdisc Cleanup**: Restored `pfifo_fast` on any `rmnet_data*` interface still carrying `fq_codel` during `apply_network_tuning()`.
+- **WebUI Live Logs & Layout Polish**: Added paused-logging empty state, immediate log ring reset on Clear, and layout/handler audit fixes (`?v=1067`).
+
 ## [1.0.66] - 2026-12-01
 - **Toast Z-Index Fix**: Raised `.toast` `z-index` to `80` so notifications appear above bottom sheets and modals.
 - **KernelSU WebView Backup Fallback**: Added clipboard copy and `#btn-import-paste` paste fallback for exporting/importing backups inside KernelSU WebView.

@@ -242,9 +242,11 @@ async fn async_main() {
         });
     }
 
+    let query_logging_enabled = cfg.query_logging_enabled;
     let shared_config = Arc::new(RwLock::new(cfg));
     // Load persisted stats so query counts / blocked domains survive module updates
     let stats = Stats::load_from_file(&crate::stats::stats_file());
+    stats.set_logging_enabled(query_logging_enabled);
     stats.sync_live_counters();
 
     // Periodic persistence + module.prop description refresh (every 30s)
