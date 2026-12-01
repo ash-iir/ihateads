@@ -1731,7 +1731,12 @@
   }
   window.addEventListener('scroll', updateLogsScrollPause, { passive: true });
   $('log-list').addEventListener('scroll', updateLogsScrollPause, { passive: true });
-  $('logs-autorefresh').addEventListener('change', updateLogsScrollPause);
+  $('logs-autorefresh').addEventListener('change', (e) => {
+    const live = !!e.target.checked;
+    try { localStorage.setItem('ihateads_logs_live', live ? '1' : '0'); } catch {}
+    updateLogsScrollPause();
+    toast(live ? 'Live logs resumed' : 'Live logs paused');
+  });
   if ($('logs-paused-pill')) {
     $('logs-paused-pill').addEventListener('click', () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3042,6 +3047,10 @@
 
   // Initial load
   try { applyAccent(localStorage.getItem('ihateads_accent') || 'emerald'); } catch { applyAccent('emerald'); }
+  try {
+    const savedLive = localStorage.getItem('ihateads_logs_live');
+    if (savedLive !== null && $('logs-autorefresh')) $('logs-autorefresh').checked = savedLive !== '0';
+  } catch {}
   renderProviders();
   renderDnsBlockModes();
   syncProxyPanels();
