@@ -1,3 +1,7 @@
+## [1.0.68] - 2026-12-01
+- **SNI Spoof Preset Cards**: Replaced minimal preset chips in `#sheet-sni` with 6 one-tap `.sni-preset-card`s (YouTube, Netflix, X/Twitter, Discord, Reddit, Instagram) showing `domain → spoof_sni` pills and 1-line benefits, plus a link to `#sheet-vpn` for Albania Geo-IP YouTube Split-Tunnel.
+- **1-Tap YouTube Ad-Free Split-Tunnel Preset**: Added `.yt-split-card` (`#btn-yt-split-tunnel`) in `#sheet-vpn` to route only `com.google.android.youtube` through WireGuard (`vpn_mode = "include"`).
+
 ## [1.0.67] - 2026-12-01
 - **Daemon-Side `query_logging_enabled`**: Added `Config.query_logging_enabled` (default `true`) synced with `Stats::logging_enabled` and `#logs-autorefresh` so turning Live Logs OFF and clearing keeps the log ring buffer 100% empty across tab switches, reloads, and updates while preserving all numeric counters.
 - **Hotspot `rmnet_data*` Qdisc Cleanup**: Restored `pfifo_fast` on any `rmnet_data*` interface still carrying `fq_codel` during `apply_network_tuning()`.
