@@ -588,6 +588,8 @@
       $('status-pill').className = 'pill pill-offline';
       $('hero-status-badge').textContent = 'Offline';
       $('hero-status-badge').className = 'pill pill-offline';
+      if ($('status-title')) $('status-title').textContent = 'Offline';
+      if ($('status-sub')) $('status-sub').textContent = 'Daemon unreachable — tap Retry below';
     }
     applyThemeState();
   }
@@ -601,6 +603,12 @@
     $('status-pill').className = `pill ${cls}`;
     $('hero-status-badge').textContent = txt;
     $('hero-status-badge').className = `pill ${cls}${state.enabled ? ' pill-pulse' : ''}`;
+    if ($('status-title')) $('status-title').textContent = txt;
+    if ($('status-sub')) {
+      $('status-sub').textContent = state.enabled
+        ? 'Your device is protected from ads'
+        : 'Ad & tracker blocking is paused';
+    }
     applyThemeState();
   }
 
@@ -610,6 +618,15 @@
 
     const totalRules = s.rules ? s.rules.total_rules : 0;
     $('rules-badge').textContent = `${fmt(totalRules)} rules`;
+    if ($('stat-rules')) $('stat-rules').textContent = fmt(totalRules);
+    if ($('orbit-rules-count')) {
+      $('orbit-rules-count').textContent =
+        totalRules >= 1000000
+          ? `${(totalRules / 1000000).toFixed(1)}M`
+          : totalRules >= 1000
+            ? `${Math.round(totalRules / 1000)}K`
+            : String(totalRules);
+    }
 
     const mode = (s.upstream_mode || 'doh').toUpperCase();
     const mitm = s.https_mitm_enabled ? 'MITM On' : 'DNS Only';
@@ -671,9 +688,10 @@
     const rate = total > 0 ? Math.max(0, Math.min(100, rawRate)) : 0;
     const cachePctNum = st.dns_total > 0 ? Math.max(0, Math.min(100, (st.dns_cached / st.dns_total) * 100)) : 0;
 
-    // Hero circular ring
+    // Hero circular ring & Block Rate card
     $('ring-progress').style.strokeDashoffset = (RING_CIRC * (1 - rate / 100)).toFixed(2);
     animateNum($('hero-rate'), rate, (v) => `${v.toFixed(1)}%`);
+    if ($('stat-rate')) animateNum($('stat-rate'), rate, (v) => `${v.toFixed(1)}%`);
     animateNum($('hero-blocked-num'), blocked, fmtInt);
     animateNum($('hero-total-num'), total, (v) => `${fmtInt(v)} queries`);
 
@@ -2839,6 +2857,28 @@
     };
     reader.readAsText(file);
     e.target.value = '';
+  });
+
+  document.querySelectorAll('[data-jump-tab]').forEach((el) =>
+    el.addEventListener('click', () => switchTab(el.dataset.jumpTab))
+  );
+  document.querySelectorAll('[data-jump-apps]').forEach((el) =>
+    el.addEventListener('click', () => {
+      switchTab('https');
+      if (typeof switchAppsMode === 'function') switchAppsMode(el.dataset.jumpApps);
+    })
+  );
+  $('btn-topbar-refresh')?.addEventListener('click', async () => {
+    const btn = $('btn-topbar-refresh');
+    btn.classList.add('spinning');
+    try {
+      await refreshDashboard();
+      toast('Refreshed');
+    } catch {
+      toast('Refresh failed');
+    } finally {
+      btn.classList.remove('spinning');
+    }
   });
 
   // Initial load
