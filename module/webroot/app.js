@@ -3343,10 +3343,6 @@
     }
   });
 
-  $('btn-sni-goto-vpn')?.addEventListener('click', () => {
-    openSheet('vpn', 'Proxy & WireGuard VPN');
-  });
-
   $('btn-yt-split-tunnel')?.addEventListener('click', async () => {
     const btn = $('btn-yt-split-tunnel');
     btn.disabled = true;

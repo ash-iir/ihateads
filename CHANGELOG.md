@@ -1,3 +1,6 @@
+## [1.0.72] - 2026-12-01
+- **SNI Spoof Tab Cleanup**: Removed the leftover Albania Split-Tunnel VPN link (`#btn-sni-goto-vpn`) from `#sheet-sni` (`?v=1072`).
+
 ## [1.0.71] - 2026-12-01
 - **Clean Minimal WebUI Labels**: Simplified category titles and tab labels (`SNI Proxy`, `SNI Spoof`, `Bypassed Domains`, `Element Picker`, `Appearance`) by removing redundant parenthetical tags (`?v=1071`).
 
