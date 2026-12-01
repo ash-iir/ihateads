@@ -4,13 +4,14 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODULE_DIR="${SCRIPT_DIR}/module"
+ROOT_PROP="${SCRIPT_DIR}/module.prop"
 BINARY_SRC="${SCRIPT_DIR}/target/release/ihateadsd"
 BINARY_DST="${MODULE_DIR}/bin/ihateadsd"
 
 # Read version from module.prop (default v1.0.0)
 VERSION="v1.0.0"
-if [ -f "${MODULE_DIR}/module.prop" ]; then
-    PROP_VER="$(sed -n 's/^version=//p' "${MODULE_DIR}/module.prop" | head -n 1 | tr -d '\r')"
+if [ -f "${ROOT_PROP}" ]; then
+    PROP_VER="$(sed -n 's/^version=//p' "${ROOT_PROP}" | head -n 1 | tr -d '\r')"
     [ -n "$PROP_VER" ] && VERSION="$PROP_VER"
 fi
 
@@ -31,6 +32,9 @@ echo "==> Ensuring script permissions (0755)"
 for f in "${MODULE_DIR}"/*.sh "${MODULE_DIR}"/scripts/*.sh; do
     [ -f "$f" ] && chmod 0755 "$f"
 done
+
+echo "==> Copying module.prop from repo root into module/"
+cp -f "${ROOT_PROP}" "${MODULE_DIR}/module.prop"
 
 echo "==> Packaging ${OUT_ZIP}"
 rm -f "$OUT_ZIP"
