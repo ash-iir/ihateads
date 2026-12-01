@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/KernelSU-Modules/tools/main/schemas/module.schema.json
+# KernelSU Modules metadata. Reference: https://developers.kernelsu.org/docs/module-yaml
+# version / versionCode come from module.prop inside the release ZIP, not from this file.
+schemaVersion: 1
+id: ihateads
+name: IHateAds
+summary: Ultra-lightweight Rust DNS + HTTPS adblocker with a WebUI, for Magisk, KernelSU and APatch
+description: README.md
+license: MIT
+homepage: https://github.com/ash-iir/ihateads
+support: https://github.com/ash-iir/ihateads/issues
+tags: [adblock, dns, networking, privacy]
+metamodule: false
+
+authors:
+  - name: Ash
+    url: https://github.com/ash-iir
+
+compatibility:
+  androidMinApi: 29
+  architectures: [arm64-v8a, armeabi-v7a, x86_64, x86]
+
+release:
+  assetPattern: "ihateads-*-universal.zip"
