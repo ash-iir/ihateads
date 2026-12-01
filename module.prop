@@ -1,7 +1,7 @@
 id=ihateads
 name=IHateAds
-version=v1.0.53
-versionCode=153
+version=v1.0.54
+versionCode=154
 author=ihateads
 description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
 updateJson=https://raw.githubusercontent.com/ash-iir/ihateads/main/update.json
