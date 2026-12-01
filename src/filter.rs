@@ -370,16 +370,16 @@ impl FilterEngine {
                     reason: Some("custom_allow"),
                 };
             }
-            if matches_domain_or_parent(&norm, &guard.allowed_domains) {
-                return BlockDecision {
-                    blocked: false,
-                    reason: Some("allow_rule"),
-                };
-            }
             if matches_domain_or_parent(&norm, &guard.custom_blocked_domains) {
                 return BlockDecision {
                     blocked: true,
                     reason: Some("custom_block"),
+                };
+            }
+            if matches_domain_or_parent(&norm, &guard.allowed_domains) {
+                return BlockDecision {
+                    blocked: false,
+                    reason: Some("allow_rule"),
                 };
             }
             if matches_domain_or_parent(&norm, &guard.blocked_domains) {
@@ -482,7 +482,7 @@ impl FilterEngine {
     }
 
     /// Downloads enabled filter lists concurrently, saves them to disk, updates config metadata, and reloads rules.
-    pub async fn update_lists(&self, config: &SharedConfig) -> Result<UpdateSummary, String> {
+    pub async fn update_lists(self: &Arc<Self>, config: &SharedConfig) -> Result<UpdateSummary, String> {
         let lists_snapshot = {
             let cfg = config.read().await;
             cfg.filter_lists.clone()
@@ -566,7 +566,10 @@ impl FilterEngine {
             cfg.clone()
         };
 
-        let stats = self.load_from_disk(&cfg_clone);
+        let flt = Arc::clone(self);
+        let stats = tokio::task::spawn_blocking(move || flt.load_from_disk(&cfg_clone))
+            .await
+            .map_err(|e| format!("filter reload task failed: {}", e))?;
         Ok(UpdateSummary {
             lists: results,
             stats,
@@ -1399,6 +1402,23 @@ example.com##.promo-banner
                 .unwrap_or_default()
                 .contains(".promo-modal")
         );
+    }
+
+    #[test]
+    fn test_check_url_custom_block_overrides_upstream_allowlist() {
+        let engine = FilterEngine::new();
+        let mut state = FilterState::default();
+        parse_rule_line("@@||tracker.example.com^", &mut state, false, false, false);
+        parse_rule_line("tracker.example.com", &mut state, true, false, false);
+        *engine.state.write().unwrap() = state;
+
+        let dns_dec = engine.check_domain("tracker.example.com");
+        assert!(dns_dec.blocked);
+        assert_eq!(dns_dec.reason, Some("custom_block"));
+
+        let url_dec = engine.check_url("tracker.example.com", "https://tracker.example.com/pixel.js");
+        assert!(url_dec.blocked);
+        assert_eq!(url_dec.reason, Some("custom_block"));
     }
 }
 

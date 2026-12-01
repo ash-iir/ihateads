@@ -737,12 +737,33 @@ where
             let req_close = req.wants_close();
             let req_chunked = req.is_chunked();
             let req_content_len = req.content_length().unwrap_or(0);
+            if req_content_len > 4096 {
+                let err_json = r#"{"ok":false,"error":"payload too large"}"#;
+                let resp = format!(
+                    "HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+                    err_json.len(),
+                    err_json
+                );
+                client.inner.write_all(resp.as_bytes()).await?;
+                client.inner.flush().await?;
+                return Ok(());
+            }
             let body_bytes = if req_chunked {
                 match client.read_chunked_bounded(4096).await? {
                     ChunkedReadResult::Complete(b) => b,
-                    ChunkedReadResult::Overflow { .. } => Vec::new(),
+                    ChunkedReadResult::Overflow { .. } => {
+                        let err_json = r#"{"ok":false,"error":"payload too large"}"#;
+                        let resp = format!(
+                            "HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+                            err_json.len(),
+                            err_json
+                        );
+                        client.inner.write_all(resp.as_bytes()).await?;
+                        client.inner.flush().await?;
+                        return Ok(());
+                    }
                 }
-            } else if req_content_len > 0 && req_content_len <= 4096 {
+            } else if req_content_len > 0 {
                 client.read_exact_vec(req_content_len).await?
             } else {
                 Vec::new()
@@ -806,7 +827,15 @@ where
 
         let is_get = method.eq_ignore_ascii_case("GET");
         let is_head = method.eq_ignore_ascii_case("HEAD");
-        if enabled && strip_tracking_params && (is_get || is_head) {
+        let wants_html = req
+            .get("accept")
+            .map(|a| a.to_ascii_lowercase().contains("text/html"))
+            .unwrap_or(false);
+        if enabled
+            && strip_tracking_params
+            && (is_get || is_head)
+            && should_strip_tracking_for_request(&domain, &target, wants_html)
+        {
             let clean_target = strip_tracking_params_from_target(&target);
             if clean_target != target {
                 target = clean_target;
@@ -832,10 +861,6 @@ where
         } else {
             None
         };
-        let wants_html = req
-            .get("accept")
-            .map(|a| a.to_ascii_lowercase().contains("text/html"))
-            .unwrap_or(false);
         let has_userscripts = !matched_scripts.is_empty();
         let should_inject_html = enabled
             && is_get
@@ -1170,7 +1195,7 @@ const TRANSPARENT_GIF_1X1: &[u8] = &[
 const JS_BAIT_STUB: &[u8] = b"/* ihateads */ window.canRunAds=true;window.isAdBlockActive=false;";
 const CSS_BAIT_STUB: &[u8] = b"/* ihateads */";
 
-const ANTI_ADBLOCK_SCRIPTLET: &str = r#"<script data-ihateads="anti-adblock">(function(){try{window.canRunAds=true;window.isAdBlockActive=false;window.adBlockDetected=false;window.adblock=false;window.adsbygoogle=window.adsbygoogle||[];window.googlefc=window.googlefc||{callbackQueue:[]};window.admiral=window.admiral||function(){};var b={on:function(){return this},onDetected:function(){return this},onNotDetected:function(f){try{if(f)f()}catch(e){}return this},check:function(){return false}};window.blockAdBlock=b;window.fuckAdBlock=b;window.sniffAdBlock=b;var mediaRe=/\.(m3u8|ts|mp4|m4s|webm|vtt|srt|woff2?)(\?|$)/i;var baitRe=/(cloudfront\.net|whos\.amung\.us|monetag|adsterra|propellerads|hilltopads|exoclick|clickadu|popcash|adcash|googlesyndication|doubleclick|adservice|histats|popads|adsbygoogle|pagead|prebid|\/ads?\.js(\?|$)|ad_?block|detect)/i;function isBait(u){var s=String(u||'');return s.length>0&&!mediaRe.test(s)&&baitRe.test(s);}function isCrossOrigin(u){try{var loc=typeof location!=='undefined'?location:null;var base=loc&&loc.href?loc.href:'https://localhost/';var parsed=new URL(u,base);return!!(loc&&loc.hostname&&parsed.hostname&&parsed.hostname!==loc.hostname);}catch(e){return false;}}if(typeof window.open==='function'){var _wo=window.open.bind(window);window.open=function(u,t,f){try{var s=String(u||'').trim();if(!s||s==='about:blank'||isCrossOrigin(s)){return{closed:false,close:function(){this.closed=true;},focus:function(){},blur:function(){},postMessage:function(){},location:{href:s},document:{open:function(){},write:function(){},writeln:function(){},close:function(){}}};}}catch(e){}return _wo(u,t,f);};}if(typeof HTMLAnchorElement==='function'&&HTMLAnchorElement.prototype&&typeof HTMLAnchorElement.prototype.click==='function'){var _ac=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){try{var tgt=String(this.target||'').toLowerCase();var href=String(this.href||'');if((tgt==='_blank'||this.isConnected===false)&&href&&isCrossOrigin(href)){return;}}catch(e){}return _ac.apply(this,arguments);};}if(typeof window.fetch==='function'){var _f=window.fetch.bind(window);window.fetch=function(inp,init){var u='';try{u=typeof inp==='string'?inp:(inp&&inp.url?inp.url:String(inp||''));if(isBait(u)){return Promise.resolve(new Response('/* ihateads */',{status:200,statusText:'OK',headers:{'Content-Type':'application/javascript'}}));}}catch(e){}var noCors=!!((init&&init.mode==='no-cors')||(inp&&typeof inp==='object'&&inp.mode==='no-cors'));var p=_f(inp,init);if(noCors&&isCrossOrigin(u)){return p.catch(function(){return new Response('',{status:200,statusText:'OK'});});}return p;};}if(typeof navigator==='object'&&navigator&&typeof navigator.sendBeacon==='function'){var _sb=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=function(u,d){try{if(isBait(u))return true;}catch(e){}return _sb(u,d);};}if(typeof XMLHttpRequest==='function'){var _xo=XMLHttpRequest.prototype.open,_xs=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.open=function(m,u){try{this._ihaBait=isBait(u);}catch(e){}return _xo.apply(this,arguments);};XMLHttpRequest.prototype.send=function(){if(this._ihaBait){var x=this;try{['readyState','status','statusText','responseText','response'].forEach(function(k,i){Object.defineProperty(x,k,{configurable:true,get:function(){return[4,200,'OK','/* ihateads */','/* ihateads */'][i];}});});}catch(e){}setTimeout(function(){try{if(typeof x.onreadystatechange==='function')x.onreadystatechange();if(typeof x.onload==='function')x.onload(new Event('load'));if(typeof x.onloadend==='function')x.onloadend(new Event('loadend'));x.dispatchEvent(new Event('load'));}catch(e){}},0);return;}return _xs.apply(this,arguments);};}if(typeof HTMLImageElement==='function'){var idesc=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');if(idesc&&idesc.set){Object.defineProperty(HTMLImageElement.prototype,'src',{configurable:true,get:function(){return idesc.get?idesc.get.call(this):'';},set:function(v){if(isBait(v)){var img=this;try{Object.defineProperty(img,'naturalWidth',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'naturalHeight',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'width',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'height',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'complete',{configurable:true,get:function(){return true;}});}catch(e){}setTimeout(function(){try{if(typeof img.onload==='function')img.onload(new Event('load'));img.dispatchEvent(new Event('load'));}catch(e){}},0);return;}return idesc.set.call(this,v);}});}}function hookInsert(orig){return function(n){try{if(n&&n.tagName==='SCRIPT'&&n.src&&isBait(n.src)){n.removeAttribute('src');var r=orig.apply(this,arguments);setTimeout(function(){try{if(typeof n.onload==='function')n.onload(new Event('load'));n.dispatchEvent(new Event('load'));}catch(e){}},0);return r;}}catch(e){}return orig.apply(this,arguments);};}if(typeof Node==='function'){Node.prototype.appendChild=hookInsert(Node.prototype.appendChild);Node.prototype.insertBefore=hookInsert(Node.prototype.insertBefore);}var re=/adblock\s*detected|dns[- ]based\s*ad\s*blocker|adblock\s*\/\s*dns\s*blocking\s*detected/i,tm=0;function isShell(el){var tn=(el.tagName||'').toUpperCase(),id=(el.id||'').toLowerCase();return tn==='HTML'||tn==='BODY'||tn==='MAIN'||tn==='SHREDDIT-APP'||id==='screen-root'||id==='root'||id==='__next';}function sweep(){tm=0;try{var els=document.querySelectorAll('div,section,aside,dialog,a');var vw=window.innerWidth||0,vh=window.innerHeight||0;for(var i=0;i<els.length;i++){var el=els[i];if(isShell(el))continue;var st=getComputedStyle(el),pos=st.position;if((pos==='fixed'||pos==='sticky')&&el.offsetWidth>=vw*0.5&&el.offsetHeight>=vh*0.3){if(!el.querySelector('article,main,section,header,nav,video,iframe,canvas,form')){var t=(el.innerText||'').slice(0,800);if(re.test(t)){el.remove();document.body&&document.body.style.removeProperty('overflow');document.documentElement&&document.documentElement.style.removeProperty('overflow');continue;}}}if((pos==='fixed'||pos==='absolute')&&el.offsetWidth>=vw*0.6&&el.offsetHeight>=vh*0.6){if(el.tagName==='A'&&el.children.length<=1&&String(el.target||'').toLowerCase()==='_blank'&&isCrossOrigin(el.href||'')){el.style.pointerEvents='none';el.remove();continue;}if(el.children.length===0){var zi=parseInt(st.zIndex,10)||0;if(zi>=9999){var op=parseFloat(st.opacity);var bg=st.backgroundColor||'';var empty=!(el.innerText||'').trim();if((!isNaN(op)&&op<0.05)||(empty&&(bg==='transparent'||bg==='rgba(0, 0, 0, 0)'))){el.style.pointerEvents='none';el.remove();}}}}}}catch(e){}}function sched(){if(!tm)tm=setTimeout(sweep,200)}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',sched,{once:true})}else{sched()}new MutationObserver(sched).observe(document.documentElement||document,{childList:true,subtree:true});}catch(e){}})();</script>"#;
+const ANTI_ADBLOCK_SCRIPTLET: &str = r#"<script data-ihateads="anti-adblock">(function(){try{window.canRunAds=true;window.isAdBlockActive=false;window.adBlockDetected=false;window.adblock=false;window.adsbygoogle=window.adsbygoogle||[];window.googlefc=window.googlefc||{callbackQueue:[]};window.admiral=window.admiral||function(){};var b={on:function(){return this},onDetected:function(){return this},onNotDetected:function(f){try{if(f)f()}catch(e){}return this},check:function(){return false}};window.blockAdBlock=b;window.fuckAdBlock=b;window.sniffAdBlock=b;var mediaRe=/\.(m3u8|ts|mp4|m4s|webm|vtt|srt|woff2?)(\?|$)/i;var baitRe=/(whos\.amung\.us|monetag|adsterra|propellerads|hilltopads|exoclick|clickadu|popcash|adcash|googlesyndication|doubleclick|adservice|histats|popads|adsbygoogle|pagead|prebid|\/ads?\.js(\?|$)|blockadblock|fuckadblock|adblock[-_]?detect|detect[-_]?adblock)/i;var legitPopRe=/(accounts\.google\.com|appleid\.apple\.com|login\.microsoftonline\.com|github\.com|discord\.com|paypal\.com|stripe\.com|\/oauth|\/auth|\/login|\/signin|\/checkout)/i;var popRe=/(monetag|adsterra|propeller|hilltop|exoclick|clickadu|popcash|adcash|popads|popunder|doubleclick|googlesyndication)/i;var lastGesture=0;if(typeof document==='object'&&document&&typeof document.addEventListener==='function'){var markG=function(){lastGesture=Date.now();};document.addEventListener('pointerdown',markG,true);document.addEventListener('touchstart',markG,true);document.addEventListener('keydown',markG,true);}function hasGesture(){return Date.now()-lastGesture<1500;}function isBait(u){var s=String(u||'');return s.length>0&&!mediaRe.test(s)&&baitRe.test(s);}function isCrossOrigin(u){try{var loc=typeof location!=='undefined'?location:null;var base=loc&&loc.href?loc.href:'https://localhost/';var parsed=new URL(u,base);return!!(loc&&loc.hostname&&parsed.hostname&&parsed.hostname!==loc.hostname);}catch(e){return false;}}if(typeof window.open==='function'){var _wo=window.open.bind(window);window.open=function(u,t,f){try{var s=String(u||'').trim();if(!s||s==='about:blank'){return{closed:false,close:function(){this.closed=true;},focus:function(){},blur:function(){},postMessage:function(){},location:{href:s},document:{open:function(){},write:function(){},writeln:function(){},close:function(){}}};}if(isCrossOrigin(s)&&!legitPopRe.test(s)&&(isBait(s)||popRe.test(s)||!hasGesture())){return{closed:false,close:function(){this.closed=true;},focus:function(){},blur:function(){},postMessage:function(){},location:{href:s},document:{open:function(){},write:function(){},writeln:function(){},close:function(){}}};}}catch(e){}return _wo(u,t,f);};}if(typeof HTMLAnchorElement==='function'&&HTMLAnchorElement.prototype&&typeof HTMLAnchorElement.prototype.click==='function'){var _ac=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){try{var tgt=String(this.target||'').toLowerCase();var href=String(this.href||'');if((tgt==='_blank'||this.isConnected===false)&&href&&isCrossOrigin(href)&&!legitPopRe.test(href)&&(isBait(href)||popRe.test(href)||!hasGesture())){return;}}catch(e){}return _ac.apply(this,arguments);};}if(typeof window.fetch==='function'){var _f=window.fetch.bind(window);window.fetch=function(inp,init){var u='';try{u=typeof inp==='string'?inp:(inp&&inp.url?inp.url:String(inp||''));if(isBait(u)){return Promise.resolve(new Response('/* ihateads */',{status:200,statusText:'OK',headers:{'Content-Type':'application/javascript'}}));}}catch(e){}var noCors=!!((init&&init.mode==='no-cors')||(inp&&typeof inp==='object'&&inp.mode==='no-cors'));var p=_f(inp,init);if(noCors&&isCrossOrigin(u)){return p.catch(function(){return new Response('',{status:200,statusText:'OK'});});}return p;};}if(typeof navigator==='object'&&navigator&&typeof navigator.sendBeacon==='function'){var _sb=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=function(u,d){try{if(isBait(u))return true;}catch(e){}return _sb(u,d);};}if(typeof XMLHttpRequest==='function'){var _xo=XMLHttpRequest.prototype.open,_xs=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.open=function(m,u){try{this._ihaBait=isBait(u);}catch(e){}return _xo.apply(this,arguments);};XMLHttpRequest.prototype.send=function(){if(this._ihaBait){var x=this;try{['readyState','status','statusText','responseText','response'].forEach(function(k,i){Object.defineProperty(x,k,{configurable:true,get:function(){return[4,200,'OK','/* ihateads */','/* ihateads */'][i];}});});}catch(e){}setTimeout(function(){try{if(typeof x.onreadystatechange==='function')x.onreadystatechange();if(typeof x.onload==='function')x.onload(new Event('load'));if(typeof x.onloadend==='function')x.onloadend(new Event('loadend'));x.dispatchEvent(new Event('load'));}catch(e){}},0);return;}return _xs.apply(this,arguments);};}if(typeof HTMLImageElement==='function'){var idesc=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');if(idesc&&idesc.set){Object.defineProperty(HTMLImageElement.prototype,'src',{configurable:true,get:function(){return idesc.get?idesc.get.call(this):'';},set:function(v){if(isBait(v)){var img=this;try{Object.defineProperty(img,'naturalWidth',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'naturalHeight',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'width',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'height',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'complete',{configurable:true,get:function(){return true;}});}catch(e){}setTimeout(function(){try{if(typeof img.onload==='function')img.onload(new Event('load'));img.dispatchEvent(new Event('load'));}catch(e){}},0);return;}return idesc.set.call(this,v);}});}}function hookInsert(orig){return function(n){try{if(n&&n.tagName==='SCRIPT'&&n.src&&isBait(n.src)){n.removeAttribute('src');var r=orig.apply(this,arguments);setTimeout(function(){try{if(typeof n.onload==='function')n.onload(new Event('load'));n.dispatchEvent(new Event('load'));}catch(e){}},0);return r;}}catch(e){}return orig.apply(this,arguments);};}if(typeof Node==='function'){Node.prototype.appendChild=hookInsert(Node.prototype.appendChild);Node.prototype.insertBefore=hookInsert(Node.prototype.insertBefore);}var re=/adblock\s*detected|dns[- ]based\s*ad\s*blocker|adblock\s*\/\s*dns\s*blocking\s*detected/i,tm=0;function isShell(el){var tn=(el.tagName||'').toUpperCase(),id=(el.id||'').toLowerCase();return tn==='HTML'||tn==='BODY'||tn==='MAIN'||tn==='SHREDDIT-APP'||id==='screen-root'||id==='root'||id==='__next';}function sweep(){tm=0;try{var els=document.querySelectorAll('div,section,aside,dialog,a');var vw=window.innerWidth||0,vh=window.innerHeight||0;for(var i=0;i<els.length;i++){var el=els[i];if(isShell(el))continue;var st=getComputedStyle(el),pos=st.position;if((pos==='fixed'||pos==='sticky')&&el.offsetWidth>=vw*0.5&&el.offsetHeight>=vh*0.3){if(!el.querySelector('article,main,section,header,nav,video,iframe,canvas,form')){var t=(el.innerText||'').slice(0,800);if(re.test(t)){el.remove();document.body&&document.body.style.removeProperty('overflow');document.documentElement&&document.documentElement.style.removeProperty('overflow');continue;}}}if((pos==='fixed'||pos==='absolute')&&el.offsetWidth>=vw*0.6&&el.offsetHeight>=vh*0.6){if(el.tagName==='A'&&el.children.length<=1&&String(el.target||'').toLowerCase()==='_blank'&&isCrossOrigin(el.href||'')&&!legitPopRe.test(el.href||'')){el.style.pointerEvents='none';el.remove();continue;}if(el.children.length===0){var zi=parseInt(st.zIndex,10)||0;if(zi>=9999){var op=parseFloat(st.opacity);var bg=st.backgroundColor||'';var empty=!(el.innerText||'').trim();if((!isNaN(op)&&op<0.05)||(empty&&(bg==='transparent'||bg==='rgba(0, 0, 0, 0)'))){el.style.pointerEvents='none';el.remove();}}}}}}catch(e){}}function sched(){if(!tm)tm=setTimeout(sweep,200)}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',sched,{once:true})}else{sched()}new MutationObserver(sched).observe(document.documentElement||document,{childList:true,subtree:true});}catch(e){}})();</script>"#;
 
 const BAIT_CSS_TOKENS: &[&str] = &[
     "adsbox",
@@ -1412,6 +1437,25 @@ const TRACKING_PARAMS: &[&str] = &[
     "spm",
 ];
 
+/// Returns true when tracking parameter stripping should run for this request:
+/// only on HTML document navigations (`wants_html == true`) and never on auth/OAuth/login paths.
+pub fn should_strip_tracking_for_request(domain: &str, target: &str, wants_html: bool) -> bool {
+    if !wants_html {
+        return false;
+    }
+    let dom = domain.trim().to_ascii_lowercase();
+    if dom == "accounts.google.com" || dom.ends_with(".accounts.google.com") {
+        return false;
+    }
+    let path_lower = target
+        .split(&['?', '#'][..])
+        .next()
+        .unwrap_or(target)
+        .to_ascii_lowercase();
+    const AUTH_EXEMPT: &[&str] = &["/oauth", "/auth", "/login", "/signin", "/callback"];
+    !AUTH_EXEMPT.iter().any(|p| path_lower.contains(p))
+}
+
 /// Strips known tracking query parameters from an HTTP request target (`path?query#frag` or full URL)
 /// while preserving all non-tracking parameters and fragments. Removes trailing `?` if all params are stripped.
 pub fn strip_tracking_params_from_target(target: &str) -> String {
@@ -1606,17 +1650,16 @@ fn find_nonce_in_directive(directive: &str) -> Option<String> {
     None
 }
 
-/// Relaxes `Content-Security-Policy` headers when injecting scripts without a CSP nonce
-/// (adding `'unsafe-inline'` and stripping `'strict-dynamic'`/hash locks that would disable it)
-/// or when injecting cosmetic `<style>` without `'unsafe-inline'` in `style-src`.
+/// Relaxes `Content-Security-Policy` headers independently when injecting scripts without a
+/// matching CSP nonce in THAT header (adding `'unsafe-inline'` and stripping `'strict-dynamic'`/hash
+/// locks that would disable it) or when injecting cosmetic `<style>` without `'unsafe-inline'` in `style-src`.
 pub fn relax_csp_for_injected_payload(
     headers: &mut Vec<(String, String)>,
     has_scripts: bool,
     has_styles: bool,
     script_nonce: Option<&str>,
 ) {
-    let need_script_relax = has_scripts && script_nonce.is_none();
-    if !need_script_relax && !has_styles {
+    if !has_scripts && !has_styles {
         return;
     }
 
@@ -1624,6 +1667,15 @@ pub fn relax_csp_for_injected_payload(
         if !k.eq_ignore_ascii_case("content-security-policy") {
             continue;
         }
+        let header_has_nonce = match script_nonce {
+            Some(n) if !n.is_empty() => extract_csp_nonce_from_value(v).as_deref() == Some(n),
+            _ => false,
+        };
+        let need_script_relax = has_scripts && !header_has_nonce;
+        if !need_script_relax && !has_styles {
+            continue;
+        }
+
         let mut directives: Vec<String> = v
             .split(';')
             .map(|d| d.trim().to_string())
@@ -1672,6 +1724,30 @@ pub fn relax_csp_for_injected_payload(
 
         *v = directives.join("; ");
     }
+}
+
+fn extract_csp_nonce_from_value(v: &str) -> Option<String> {
+    let mut fallback: Option<String> = None;
+    for directive in v.split(';') {
+        let trimmed = directive.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let dir_name = trimmed
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if let Some(nonce) = find_nonce_in_directive(trimmed) {
+            if dir_name == "script-src" || dir_name == "script-src-elem" {
+                return Some(nonce);
+            }
+            if fallback.is_none() {
+                fallback = Some(nonce);
+            }
+        }
+    }
+    fallback
 }
 
 fn directive_has_unsafe_inline(d: &str) -> bool {
@@ -1780,9 +1856,9 @@ pub fn inject_html_payload(
     // 1. Inject privacy-shield and/or anti-adblock scriptlets right after `<head>` so they run before page scripts.
     if privacy_shield || anti_adblock {
         let script_pos = find_head_open_end(&current)
-            .or_else(|| find_ascii_case_insensitive(&current, b"</head>"))
-            .or_else(|| find_ascii_case_insensitive(&current, b"<body"))
-            .or_else(|| find_ascii_case_insensitive(&current, b"</html>"));
+            .or_else(|| find_outside_raw_text(&current, b"</head>"))
+            .or_else(|| find_outside_raw_text(&current, b"<body"))
+            .or_else(|| rfind_ascii_case_insensitive(&current, b"</html>"));
         if let Some(pos) = script_pos {
             let ps_tag = if privacy_shield {
                 format_script_tag_with_nonce(PRIVACY_SHIELD_SCRIPTLET, csp_nonce)
@@ -1813,9 +1889,9 @@ pub fn inject_html_payload(
     };
     if let Some(c) = effective_css {
         if !c.is_empty() {
-            let style_pos = find_ascii_case_insensitive(&current, b"</head>")
-                .or_else(|| find_ascii_case_insensitive(&current, b"<body"))
-                .or_else(|| find_ascii_case_insensitive(&current, b"</html>"));
+            let style_pos = find_outside_raw_text(&current, b"</head>")
+                .or_else(|| find_outside_raw_text(&current, b"<body"))
+                .or_else(|| rfind_ascii_case_insensitive(&current, b"</html>"));
             if let Some(pos) = style_pos {
                 let style_tag = format!("<style data-ihateads=\"1\">{}</style>", c);
                 let mut next = Vec::with_capacity(current.len() + style_tag.len());
@@ -1829,9 +1905,9 @@ pub fn inject_html_payload(
 
     // 3. Inject matched UserScripts and optional Element Picker before `</body>` (fallback `</head>` / `</html>`).
     if !userscripts.is_empty() || element_picker {
-        let us_pos = find_ascii_case_insensitive(&current, b"</body>")
-            .or_else(|| find_ascii_case_insensitive(&current, b"</head>"))
-            .or_else(|| find_ascii_case_insensitive(&current, b"</html>"));
+        let us_pos = rfind_ascii_case_insensitive(&current, b"</body>")
+            .or_else(|| find_outside_raw_text(&current, b"</head>"))
+            .or_else(|| rfind_ascii_case_insensitive(&current, b"</html>"));
         if let Some(pos) = us_pos {
             let mut bundle = String::new();
             for us in userscripts {
@@ -1869,12 +1945,11 @@ pub fn inject_html_payload(
 }
 
 /// Finds the byte index immediately after an opening `<head>` or `<head ...>` tag (case-insensitive),
-/// ensuring it does not match `<header>`.
+/// skipping `<script>...</script>` / `<style>...</style>` blocks and ensuring it does not match `<header>`.
 fn find_head_open_end(html: &[u8]) -> Option<usize> {
     let mut offset = 0usize;
     while offset + 6 <= html.len() {
-        let rel = find_ascii_case_insensitive(&html[offset..], b"<head")?;
-        let start = offset + rel;
+        let start = find_outside_raw_text(&html[offset..], b"<head").map(|r| offset + r)?;
         let after_head = start + 5;
         if let Some(&next_ch) = html.get(after_head) {
             if next_ch == b'>' {
@@ -1890,6 +1965,62 @@ fn find_head_open_end(html: &[u8]) -> Option<usize> {
         offset = after_head;
     }
     None
+}
+
+/// Scans `haystack` for `needle` (ASCII case-insensitive) while skipping `<script>...</script>`
+/// and `<style>...</style>` raw text blocks so inline JS/CSS string literals are never matched.
+fn find_outside_raw_text(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    let mut i = 0usize;
+    while i + needle.len() <= haystack.len() {
+        if haystack[i] == b'<' {
+            // Check for `<script` or `<style` opening tag (followed by whitespace or `>`)
+            if i + 7 <= haystack.len()
+                && haystack[i..i + 7].eq_ignore_ascii_case(b"<script")
+                && haystack
+                    .get(i + 7)
+                    .map(|&b| b == b'>' || b.is_ascii_whitespace())
+                    .unwrap_or(false)
+            {
+                if let Some(end_rel) = find_ascii_case_insensitive(&haystack[i + 7..], b"</script>")
+                {
+                    i = i + 7 + end_rel + 9;
+                    continue;
+                }
+                return None;
+            }
+            if i + 6 <= haystack.len()
+                && haystack[i..i + 6].eq_ignore_ascii_case(b"<style")
+                && haystack
+                    .get(i + 6)
+                    .map(|&b| b == b'>' || b.is_ascii_whitespace())
+                    .unwrap_or(false)
+            {
+                if let Some(end_rel) = find_ascii_case_insensitive(&haystack[i + 6..], b"</style>")
+                {
+                    i = i + 6 + end_rel + 8;
+                    continue;
+                }
+                return None;
+            }
+        }
+        if haystack[i..i + needle.len()].eq_ignore_ascii_case(needle) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn rfind_ascii_case_insensitive(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    haystack
+        .windows(needle.len())
+        .rposition(|w| w.eq_ignore_ascii_case(needle))
 }
 
 fn find_ascii_case_insensitive(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -2069,7 +2200,8 @@ mod tests {
         assert!(both.contains("window.canRunAds=true"));
         assert!(both.contains("window.adsbygoogle=window.adsbygoogle||[]"));
         assert!(both.contains("window.blockAdBlock=b;window.fuckAdBlock=b"));
-        assert!(both.contains("cloudfront\\.net"));
+        assert!(both.contains("googlesyndication"));
+        assert!(both.contains("accounts\\.google\\.com"));
         assert!(both.contains("whos\\.amung\\.us"));
         assert!(both.contains("HTMLImageElement"));
         assert!(both.contains("window.open="));
@@ -2414,5 +2546,67 @@ mod tests {
         expected.extend_from_slice(c2);
         expected.extend_from_slice(c3);
         assert_eq!(decoded, expected);
+    }
+
+    #[test]
+    fn test_inject_html_skips_tags_inside_inline_scripts() {
+        let html = b"<!doctype html><html><head><script>var tpl=\"</head><body></body>\";</script></head><body><main>hi</main></body></html>";
+        let us = UserScript {
+            id: "test-us".to_string(),
+            name: "Test".to_string(),
+            enabled: true,
+            domains: vec!["*".to_string()],
+            code: "window.__u=1;".to_string(),
+        };
+        let out = String::from_utf8(inject_html_payload(
+            html,
+            Some(".ad { display: none !important; }"),
+            false,
+            false,
+            &[&us],
+            None,
+            false,
+        ))
+        .unwrap();
+
+        // Inline JS string literal must stay 100% intact!
+        assert!(out.contains("var tpl=\"</head><body></body>\";</script>"));
+        // Style must be injected before the real </head>, not inside the <script>
+        assert!(out.contains("</script><style data-ihateads=\"1\">.ad { display: none !important; }</style></head>"));
+        // UserScript must be injected before the real final </body>, not inside the <script>
+        assert!(out.contains("<main>hi</main><script data-ihateads=\"userscript\" data-id=\"test-us\">"));
+        assert!(out.ends_with("</body></html>"));
+    }
+
+    #[test]
+    fn test_strip_tracking_params_html_only_and_auth_exempt() {
+        assert!(should_strip_tracking_for_request("example.com", "/article?utm_source=x", true));
+        // Non-HTML (API/fetch/XHR) must NOT strip
+        assert!(!should_strip_tracking_for_request("example.com", "/api/data?si=123", false));
+        // Auth / OAuth / Google Accounts must NOT strip even when wants_html == true
+        assert!(!should_strip_tracking_for_request("accounts.google.com", "/ServiceLogin?si=1", true));
+        assert!(!should_strip_tracking_for_request("example.com", "/oauth/authorize?ref_url=abc", true));
+        assert!(!should_strip_tracking_for_request("example.com", "/auth/callback?si=xyz", true));
+    }
+
+    #[test]
+    fn test_multi_header_csp_relaxes_header_without_nonce() {
+        let mut hdrs = vec![
+            (
+                "Content-Security-Policy".to_string(),
+                "script-src 'self' 'nonce-abc123'; style-src 'self'".to_string(),
+            ),
+            (
+                "Content-Security-Policy".to_string(),
+                "script-src 'self' 'strict-dynamic'".to_string(),
+            ),
+        ];
+        let nonce = extract_csp_nonce(&hdrs);
+        assert_eq!(nonce.as_deref(), Some("abc123"));
+        relax_csp_for_injected_payload(&mut hdrs, true, true, nonce.as_deref());
+        // Header 1 has the nonce -> script-src untouched, style-src gets 'unsafe-inline'
+        assert_eq!(hdrs[0].1, "script-src 'self' 'nonce-abc123'; style-src 'self' 'unsafe-inline'");
+        // Header 2 lacks the nonce -> script-src relaxed with 'unsafe-inline' and 'strict-dynamic' stripped
+        assert_eq!(hdrs[1].1, "script-src 'self' 'unsafe-inline'");
     }
 }

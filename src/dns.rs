@@ -523,8 +523,13 @@ pub fn is_local_or_private_domain(domain: &str) -> bool {
 }
 
 fn is_private_or_non_global_v4(ip: Ipv4Addr) -> bool {
+    // 0.0.0.0 is commonly returned by upstream adblockers (e.g. AdGuard/Mullvad)
+    // as a null-route block response, not a DNS rebinding attack.
+    if ip.is_unspecified() {
+        return false;
+    }
     let o = ip.octets();
-    o[0] == 0 // 0.0.0.0/8 ("this" network)
+    o[0] == 0 // 0.0.0.0/8 ("this" network, excluding 0.0.0.0)
         || o[0] == 10 // 10.0.0.0/8 (RFC 1918)
         || o[0] == 127 // 127.0.0.0/8 (loopback)
         || (o[0] == 169 && o[1] == 254) // 169.254.0.0/16 (link-local)
@@ -533,7 +538,11 @@ fn is_private_or_non_global_v4(ip: Ipv4Addr) -> bool {
 }
 
 fn is_private_or_non_global_v6(ip: Ipv6Addr) -> bool {
-    if ip.is_unspecified() || ip.is_loopback() {
+    // `::` is an upstream adblock null-IP response, not DNS rebinding.
+    if ip.is_unspecified() {
+        return false;
+    }
+    if ip.is_loopback() {
         return true;
     }
     if let Some(v4) = ip.to_ipv4_mapped() {
@@ -1330,6 +1339,20 @@ impl DnsContext {
                 }
             };
             if let Some(hit) = hit {
+                if enabled
+                    && dns_rebinding_protection
+                    && !is_local_or_private_domain(&parsed.qname)
+                    && has_dns_rebinding_answer(&hit.response)
+                {
+                    if let Ok(mut guard) = self.cache.lock() {
+                        guard.remove_key(&cache_key);
+                    }
+                    let blocked_resp = build_blocked_response(query, &parsed, &dns_block_mode);
+                    let ms = started.elapsed().as_millis() as u32;
+                    self.stats
+                        .record_dns(&parsed.qname, true, false, Some("rebinding"), ms);
+                    return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
+                }
                 if hit.needs_refresh {
                     let ctx_bg = Arc::clone(self);
                     let q_bg = query.to_vec();
@@ -1475,6 +1498,11 @@ impl DnsContext {
         match primary_res {
             Ok(resp) => Ok(resp),
             Err(primary_err) => {
+                // When DNS is routed through SOCKS5/HTTP proxy, NEVER fall back to
+                // unproxied plaintext UDP/53 (would leak DNS queries outside the proxy).
+                if tcp_proxy.is_some() {
+                    return Err(primary_err);
+                }
                 let fb = fallback.trim();
                 let fb_target = if fb.is_empty() { "8.8.8.8:53" } else { fb };
                 if fb_target != upstream.trim() {
@@ -3252,5 +3280,53 @@ mod tests {
         assert_eq!(snap.dns_blocked, 0);
         let logs = stats.recent_logs(5);
         assert_eq!(logs[0].reason.as_deref(), Some("safesearch"));
+    }
+
+    #[tokio::test]
+    async fn test_rebinding_ignores_null_ip_and_blocks_cached_private_ip() {
+        let mut cfg = Config::default();
+        cfg.filter_lists.clear();
+        cfg.dns_rebinding_protection = true;
+        let filter = FilterEngine::new();
+        filter.load_from_disk(&cfg);
+        let stats = Stats::new();
+        let ctx = DnsContext::new(Arc::new(RwLock::new(cfg)), filter, stats.clone(), 64);
+
+        // 0.0.0.0 and :: (upstream adblock null-IP responses) are NOT flagged as rebinding
+        let q4 = make_query(0x4100, "adblock-upstream.example.com", QTYPE_A);
+        let p4 = parse_dns_query(&q4).unwrap();
+        let r_zero4 = build_synthetic_ip_response(&q4, &p4, Some(Ipv4Addr::UNSPECIFIED), None, 60);
+        assert!(!has_dns_rebinding_answer(&r_zero4));
+
+        let q6 = make_query(0x4101, "adblock-upstream.example.com", QTYPE_AAAA);
+        let p6 = parse_dns_query(&q6).unwrap();
+        let r_zero6 = build_synthetic_ip_response(&q6, &p6, None, Some(Ipv6Addr::UNSPECIFIED), 60);
+        assert!(!has_dns_rebinding_answer(&r_zero6));
+
+        // Seed cache with a private RFC1918 IP (simulating entry cached before protection was enabled)
+        let q_reb = make_query(0x4102, "rebind-cached.example.com", QTYPE_A);
+        let p_reb = parse_dns_query(&q_reb).unwrap();
+        let r_priv = build_synthetic_ip_response(&q_reb, &p_reb, Some(Ipv4Addr::new(10, 0, 0, 5)), None, 120);
+        {
+            let mut guard = ctx.cache.lock().unwrap();
+            guard.insert(
+                CacheKey {
+                    qname: "rebind-cached.example.com".to_string(),
+                    qtype: QTYPE_A,
+                    qclass: QCLASS_IN,
+                },
+                r_priv,
+                120,
+                Instant::now(),
+            );
+        }
+
+        // Cache hit must be caught by DNS rebinding protection, blocked, and evicted
+        let resp = ctx.handle_query(&q_reb, false).await.unwrap();
+        assert_eq!(extract_first_a_record(&resp), Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
+        let snap = stats.snapshot(5);
+        assert_eq!(snap.dns_blocked, 1);
+        assert_eq!(stats.recent_logs(1)[0].reason.as_deref(), Some("rebinding"));
+        assert_eq!(ctx.cache.lock().unwrap().len(), 0);
     }
 }

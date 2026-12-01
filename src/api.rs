@@ -52,6 +52,29 @@ struct UpdateInfo {
     notes: String,
 }
 
+struct ApiStream {
+    inner: TcpStream,
+    cors_origin: Option<String>,
+}
+
+fn allowed_cors_origin(origin: Option<&str>, api_port: u16) -> Option<String> {
+    let orig = origin?.trim();
+    if orig.is_empty() || orig == "*" || orig.eq_ignore_ascii_case("null") {
+        return None;
+    }
+    let local_ip = format!("http://127.0.0.1:{}", api_port);
+    let local_host = format!("http://localhost:{}", api_port);
+    if orig == local_ip
+        || orig == local_host
+        || orig == "https://mui.kernelsu.org"
+        || orig == "http://mui.kernelsu.org"
+    {
+        Some(orig.to_string())
+    } else {
+        None
+    }
+}
+
 pub async fn run_api_server(
     config: SharedConfig,
     filter: Arc<FilterEngine>,
@@ -68,33 +91,48 @@ pub async fn run_api_server(
         let flt = filter.clone();
         let st = stats.clone();
         tokio::spawn(async move {
-            let _ = handle_connection(stream, cfg, flt, st).await;
+            let _ = handle_connection(stream, port, cfg, flt, st).await;
         });
     }
 }
 
 async fn handle_connection(
-    mut stream: TcpStream,
+    raw_stream: TcpStream,
+    api_port: u16,
     config: SharedConfig,
     filter: Arc<FilterEngine>,
     stats: Arc<Stats>,
 ) -> std::io::Result<()> {
+    let mut stream = ApiStream {
+        inner: raw_stream,
+        cors_origin: None,
+    };
     let mut buf = Vec::with_capacity(4096);
     let mut tmp = [0u8; 4096];
 
-    let header_end = loop {
-        let n = stream.read(&mut tmp).await?;
-        if n == 0 {
-            return Ok(());
+    let header_end = match tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let n = stream.inner.read(&mut tmp).await?;
+            if n == 0 {
+                return Ok::<Option<usize>, std::io::Error>(None);
+            }
+            buf.extend_from_slice(&tmp[..n]);
+            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                return Ok(Some(pos));
+            }
+            if buf.len() > MAX_REQUEST_BYTES {
+                return Ok(Some(usize::MAX));
+            }
         }
-        buf.extend_from_slice(&tmp[..n]);
-        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break pos;
-        }
-        if buf.len() > MAX_REQUEST_BYTES {
+    })
+    .await
+    {
+        Ok(Ok(Some(usize::MAX))) => {
             write_json(&mut stream, 413, &json!({"ok": false, "error": "payload too large"})).await?;
             return Ok(());
         }
+        Ok(Ok(Some(pos))) => pos,
+        Ok(Ok(None)) | Ok(Err(_)) | Err(_) => return Ok(()),
     };
 
     let header_str = String::from_utf8_lossy(&buf[..header_end]).into_owned();
@@ -106,6 +144,7 @@ async fn handle_connection(
 
     let mut content_length: usize = 0;
     let mut webui_token_hdr: Option<String> = None;
+    let mut origin_hdr: Option<String> = None;
     for line in lines {
         if let Some((k, v)) = line.split_once(':') {
             let key = k.trim();
@@ -113,9 +152,12 @@ async fn handle_connection(
                 content_length = v.trim().parse().unwrap_or(0);
             } else if key.eq_ignore_ascii_case("x-webui-token") {
                 webui_token_hdr = Some(v.trim().to_string());
+            } else if key.eq_ignore_ascii_case("origin") {
+                origin_hdr = Some(v.trim().to_string());
             }
         }
     }
+    stream.cors_origin = allowed_cors_origin(origin_hdr.as_deref(), api_port);
 
     if content_length > MAX_REQUEST_BYTES {
         write_json(&mut stream, 413, &json!({"ok": false, "error": "payload too large"})).await?;
@@ -123,12 +165,20 @@ async fn handle_connection(
     }
 
     let body_start = header_end + 4;
-    while buf.len() < body_start + content_length {
-        let n = stream.read(&mut tmp).await?;
-        if n == 0 {
-            break;
+    if tokio::time::timeout(Duration::from_secs(15), async {
+        while buf.len() < body_start + content_length {
+            let n = stream.inner.read(&mut tmp).await?;
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&tmp[..n]);
         }
-        buf.extend_from_slice(&tmp[..n]);
+        Ok::<(), std::io::Error>(())
+    })
+    .await
+    .is_err()
+    {
+        return Ok(());
     }
     let body = &buf[body_start..buf.len().min(body_start + content_length)];
 
@@ -257,7 +307,18 @@ async fn handle_connection(
                         let _ = cfg.save();
                         cfg.clone()
                     };
-                    let fstats = filter.load_from_disk(&updated);
+                    let needs_filter_reload = val.get("filter_lists").is_some()
+                        || val.get("custom_block").is_some()
+                        || val.get("custom_allow").is_some();
+                    let fstats = if needs_filter_reload {
+                        let flt = filter.clone();
+                        let cfg_c = updated.clone();
+                        tokio::task::spawn_blocking(move || flt.load_from_disk(&cfg_c))
+                            .await
+                            .unwrap_or_else(|_| filter.stats())
+                    } else {
+                        filter.stats()
+                    };
                     crate::config::update_module_prop_status(
                         true,
                         updated.enabled,
@@ -321,7 +382,13 @@ async fn handle_connection(
                 let _ = cfg.save();
                 cfg.clone()
             };
-            let fstats = filter.load_from_disk(&updated);
+            let fstats = {
+                let flt = filter.clone();
+                let cfg_c = updated.clone();
+                tokio::task::spawn_blocking(move || flt.load_from_disk(&cfg_c))
+                    .await
+                    .unwrap_or_else(|_| filter.stats())
+            };
             crate::config::apply_network_tuning(&updated.tuning);
             crate::config::update_module_prop_status(
                 true,
@@ -630,14 +697,7 @@ async fn handle_connection(
             write_json(&mut stream, 200, &job).await?;
         }
         ("POST", "/api/update/apply") => {
-            let busy = {
-                let guard = update_job().lock().unwrap_or_else(|e| e.into_inner());
-                matches!(
-                    guard.get("state").and_then(|v| v.as_str()),
-                    Some("downloading") | Some("installing")
-                )
-            };
-            if busy {
+            if !try_begin_update_check() {
                 write_json(
                     &mut stream,
                     409,
@@ -650,6 +710,7 @@ async fn handle_connection(
                     || info.download_url.is_empty()
                     || !info.download_url.ends_with(".zip")
                 {
+                    set_job("idle", 0, 0, "", "");
                     write_json(
                         &mut stream,
                         200,
@@ -858,7 +919,7 @@ fn webroot_dir() -> PathBuf {
     PathBuf::from("./module/webroot")
 }
 
-async fn serve_static(stream: &mut TcpStream, req_path: &str) -> std::io::Result<()> {
+async fn serve_static(stream: &mut ApiStream, req_path: &str) -> std::io::Result<()> {
     let rel = if req_path == "/" || req_path.is_empty() {
         "index.html"
     } else {
@@ -940,7 +1001,7 @@ fn parse_query_str(query: Option<&str>, key: &str) -> Option<String> {
 }
 
 async fn write_json<T: Serialize>(
-    stream: &mut TcpStream,
+    stream: &mut ApiStream,
     status: u16,
     value: &T,
 ) -> std::io::Result<()> {
@@ -949,7 +1010,7 @@ async fn write_json<T: Serialize>(
 }
 
 async fn write_raw(
-    stream: &mut TcpStream,
+    stream: &mut ApiStream,
     status: u16,
     content_type: &str,
     body: &[u8],
@@ -958,7 +1019,7 @@ async fn write_raw(
 }
 
 async fn write_raw_cached(
-    stream: &mut TcpStream,
+    stream: &mut ApiStream,
     status: u16,
     content_type: &str,
     body: &[u8],
@@ -966,27 +1027,37 @@ async fn write_raw_cached(
 ) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
+        202 => "Accepted",
         204 => "No Content",
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
+        409 => "Conflict",
         413 => "Payload Too Large",
         500 => "Internal Server Error",
         _ => "OK",
     };
+    let cors_hdrs = match stream.cors_origin.as_deref() {
+        Some(orig) => format!(
+            "Access-Control-Allow-Origin: {}\r\nVary: Origin\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, X-WebUI-Token\r\n",
+            orig
+        ),
+        None => "Vary: Origin\r\n".to_string(),
+    };
     let header = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, X-WebUI-Token\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\n{}Connection: close\r\n\r\n",
         status,
         reason,
         content_type,
         body.len(),
-        cache_control
+        cache_control,
+        cors_hdrs
     );
-    stream.write_all(header.as_bytes()).await?;
+    stream.inner.write_all(header.as_bytes()).await?;
     if !body.is_empty() {
-        stream.write_all(body).await?;
+        stream.inner.write_all(body).await?;
     }
-    stream.flush().await
+    stream.inner.flush().await
 }
 
 // ---------------------------------------------------------------------------
@@ -2078,6 +2149,25 @@ async fn fetch_github_latest_release() -> Result<serde_json::Value, String> {
     serde_json::from_slice(&body).map_err(|e| format!("invalid GitHub JSON: {}", e))
 }
 
+fn try_begin_update_check() -> bool {
+    let mut guard = update_job().lock().unwrap_or_else(|e| e.into_inner());
+    let busy = matches!(
+        guard.get("state").and_then(|v| v.as_str()),
+        Some("checking") | Some("downloading") | Some("installing")
+    );
+    if busy {
+        return false;
+    }
+    *guard = json!({
+        "state": "checking",
+        "downloaded": 0,
+        "total": 0,
+        "message": "Checking for updates...",
+        "target_version": ""
+    });
+    true
+}
+
 fn update_job() -> &'static Mutex<serde_json::Value> {
     static JOB: OnceLock<Mutex<serde_json::Value>> = OnceLock::new();
     JOB.get_or_init(|| {
@@ -2496,6 +2586,40 @@ mod tests {
 
         let ips = extract_txt_ips(&pkt);
         assert_eq!(ips, vec!["74.125.18.133".to_string()]);
+    }
+
+    #[test]
+    fn test_allowed_cors_origin_rejects_untrusted_and_accepts_webui() {
+        assert_eq!(
+            allowed_cors_origin(Some("http://127.0.0.1:15380"), 15380).as_deref(),
+            Some("http://127.0.0.1:15380")
+        );
+        assert_eq!(
+            allowed_cors_origin(Some("http://localhost:15380"), 15380).as_deref(),
+            Some("http://localhost:15380")
+        );
+        assert_eq!(
+            allowed_cors_origin(Some("https://mui.kernelsu.org"), 15380).as_deref(),
+            Some("https://mui.kernelsu.org")
+        );
+        assert_eq!(
+            allowed_cors_origin(Some("http://mui.kernelsu.org"), 15380).as_deref(),
+            Some("http://mui.kernelsu.org")
+        );
+        assert!(allowed_cors_origin(Some("https://evil.example"), 15380).is_none());
+        assert!(allowed_cors_origin(Some("null"), 15380).is_none());
+        assert!(allowed_cors_origin(Some("*"), 15380).is_none());
+        assert!(allowed_cors_origin(Some("http://127.0.0.1:9999"), 15380).is_none());
+        assert!(allowed_cors_origin(None, 15380).is_none());
+    }
+
+    #[test]
+    fn test_try_begin_update_check_prevents_concurrent_race() {
+        assert!(try_begin_update_check());
+        assert!(!try_begin_update_check());
+        set_job("idle", 0, 0, "", "");
+        assert!(try_begin_update_check());
+        set_job("idle", 0, 0, "", "");
     }
 }
 

@@ -91,9 +91,41 @@ wg_conf_get() {
     }' "$WG_CONF" 2>/dev/null
 }
 
+# Strip "userscripts":[...] from single-line JSON so embedded JS/strings cannot shadow top-level keys.
+json_strip_userscripts() {
+    [ -f "$CONFIG_FILE" ] || return 0
+    tr -d '\r\n' < "$CONFIG_FILE" | awk '
+    {
+        s = $0
+        if (!match(s, /"userscripts"[[:space:]]*:[[:space:]]*\[/)) {
+            print s
+            next
+        }
+        prefix = substr(s, 1, RSTART - 1)
+        rest = substr(s, RSTART + RLENGTH)
+        depth = 1; in_str = 0; esc = 0; n = length(rest); end_pos = n
+        for (i = 1; i <= n; i++) {
+            c = substr(rest, i, 1)
+            if (in_str) {
+                if (esc) esc = 0
+                else if (c == "\\") esc = 1
+                else if (c == "\"") in_str = 0
+            } else {
+                if (c == "\"") in_str = 1
+                else if (c == "[") depth++
+                else if (c == "]") {
+                    depth--
+                    if (depth == 0) { end_pos = i; break }
+                }
+            }
+        }
+        print prefix "\"userscripts\":[]" substr(rest, end_pos + 1)
+    }'
+}
+
 json_get_excluded_uids() {
     [ -f "$CONFIG_FILE" ] || return 0
-    tr -d '\r\n' < "$CONFIG_FILE" \
+    json_strip_userscripts \
         | sed -n 's/.*"excluded_uids"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' \
         | tr ',' ' ' \
         | tr -cd '0-9 '
@@ -101,43 +133,43 @@ json_get_excluded_uids() {
 
 json_get_route_https() {
     [ -f "$CONFIG_FILE" ] || { echo "true"; return 0; }
-    val="$(tr -d '\r\n' < "$CONFIG_FILE" | sed -n 's/.*"route_https"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
+    val="$(json_strip_userscripts | sed -n 's/.*"route_https"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
     echo "${val:-true}"
 }
 
 json_get_route_dns() {
     [ -f "$CONFIG_FILE" ] || { echo "true"; return 0; }
-    val="$(tr -d '\r\n' < "$CONFIG_FILE" | sed -n 's/.*"route_dns"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
+    val="$(json_strip_userscripts | sed -n 's/.*"route_dns"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
     echo "${val:-true}"
 }
 
 json_get_wg_mtu() {
     [ -f "$CONFIG_FILE" ] || { echo "1420"; return 0; }
-    val="$(tr -d '\r\n' < "$CONFIG_FILE" | sed -n 's/.*"wg_mtu"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')"
+    val="$(json_strip_userscripts | sed -n 's/.*"wg_mtu"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')"
     echo "${val:-1420}"
 }
 
 json_get_block_ipv6_on_v4_vpn() {
     [ -f "$CONFIG_FILE" ] || { echo "true"; return 0; }
-    val="$(tr -d '\r\n' < "$CONFIG_FILE" | sed -n 's/.*"block_ipv6_on_v4_vpn"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
+    val="$(json_strip_userscripts | sed -n 's/.*"block_ipv6_on_v4_vpn"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
     echo "${val:-true}"
 }
 
 json_get_kill_switch() {
     [ -f "$CONFIG_FILE" ] || { echo "false"; return 0; }
-    val="$(tr -d '\r\n' < "$CONFIG_FILE" | sed -n 's/.*"kill_switch"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
+    val="$(json_strip_userscripts | sed -n 's/.*"kill_switch"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
     echo "${val:-false}"
 }
 
 json_get_vpn_mode() {
     [ -f "$CONFIG_FILE" ] || { echo "exclude"; return 0; }
-    val="$(tr -d '\r\n' < "$CONFIG_FILE" | sed -n 's/.*"vpn_mode"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p')"
+    val="$(json_strip_userscripts | sed -n 's/.*"vpn_mode"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p')"
     echo "${val:-exclude}"
 }
 
 json_get_vpn_include_uids() {
     [ -f "$CONFIG_FILE" ] || return 0
-    tr -d '\r\n' < "$CONFIG_FILE" \
+    json_strip_userscripts \
         | sed -n 's/.*"vpn_include_uids"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' \
         | tr ',' ' ' \
         | tr -cd '0-9 '
@@ -569,7 +601,6 @@ reload_exclude() {
     apply_firewall_rules "$HAS_V4" "$HAS_V6" "$EP_HOST"
     ip route flush cache 2>/dev/null || true
     ip -6 route flush cache 2>/dev/null || true
-    command -v conntrack >/dev/null 2>&1 && conntrack -F 2>/dev/null || true
     echo "[ihateads-wg] Reloaded WireGuard policy & firewall rules (net=$(get_active_net_table), ep=${EP_HOST})."
 }
 
