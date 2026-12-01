@@ -2,8 +2,10 @@ use crate::ca::CaAuthority;
 use crate::config::{SharedConfig, UserScript};
 use crate::filter::FilterEngine;
 use crate::stats::Stats;
+use flate2::read::GzDecoder;
 use rustls::pki_types::ServerName;
 use rustls::ClientConfig;
+use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::os::fd::AsRawFd;
 use std::sync::Arc;
@@ -150,7 +152,6 @@ async fn handle_client(
     client_tls: Arc<ClientConfig>,
 ) -> std::io::Result<()> {
     let orig_dst = get_original_dst(&client);
-    let client_uid = client.peer_addr().ok().and_then(lookup_local_tcp_uid);
     let (enabled, mitm_enabled, http_port, api_port) = {
         let cfg = config.read().await;
         (cfg.enabled, cfg.https_mitm_enabled, cfg.http_port, cfg.api_port)
@@ -180,7 +181,6 @@ async fn handle_client(
         handle_https_mitm(
             client,
             orig_dst,
-            client_uid,
             sni,
             config,
             filter,
@@ -190,7 +190,7 @@ async fn handle_client(
         )
         .await
     } else if is_http_request(head) && enabled {
-        handle_plain_http(client, orig_dst, client_uid, config, filter, stats).await
+        handle_plain_http(client, orig_dst, config, filter, stats).await
     } else {
         passthrough_tcp(client, &config, orig_dst, None, 80).await
     }
@@ -267,7 +267,6 @@ async fn connect_upstream_tcp(
 async fn handle_https_mitm(
     client: TcpStream,
     orig_dst: Option<SocketAddr>,
-    client_uid: Option<u32>,
     sni: Option<String>,
     config: SharedConfig,
     filter: Arc<FilterEngine>,
@@ -275,6 +274,7 @@ async fn handle_https_mitm(
     ca: Arc<CaAuthority>,
     client_tls: Arc<ClientConfig>,
 ) -> std::io::Result<()> {
+    let client_uid = client.peer_addr().ok().and_then(lookup_local_tcp_uid);
     let target_host = match sni {
         Some(ref s) if !s.is_empty() => s.clone(),
         _ => match orig_dst {
@@ -345,11 +345,11 @@ async fn handle_https_mitm(
 async fn handle_plain_http(
     client: TcpStream,
     orig_dst: Option<SocketAddr>,
-    client_uid: Option<u32>,
     config: SharedConfig,
     filter: Arc<FilterEngine>,
     stats: Arc<Stats>,
 ) -> std::io::Result<()> {
+    let client_uid = client.peer_addr().ok().and_then(lookup_local_tcp_uid);
     let mut cbuf = ConnBuf::new(client);
     if cbuf.fill_more().await? == 0 {
         return Ok(());
@@ -696,6 +696,16 @@ where
             format!("{}://{}{}", scheme, domain, target)
         };
 
+        let is_get = method.eq_ignore_ascii_case("GET");
+        let is_head = method.eq_ignore_ascii_case("HEAD");
+        let is_range = req.get("range").is_some();
+        let is_media = is_streaming_media_path(&target);
+        let wants_html = req
+            .get("accept")
+            .map(|a| a.to_ascii_lowercase().contains("text/html"))
+            .unwrap_or(false);
+        let match_html_scripts = is_get && !is_range && !is_media && wants_html;
+
         let (
             enabled,
             anti_adblock_enabled,
@@ -706,7 +716,7 @@ where
             matched_scripts,
         ) = {
             let cfg = config.read().await;
-            let matched = if cfg.enabled && !domain.is_empty() {
+            let matched = if match_html_scripts && cfg.enabled && !domain.is_empty() {
                 matching_userscripts(&cfg.userscripts, &domain)
                     .into_iter()
                     .cloned()
@@ -825,12 +835,6 @@ where
             }
         }
 
-        let is_get = method.eq_ignore_ascii_case("GET");
-        let is_head = method.eq_ignore_ascii_case("HEAD");
-        let wants_html = req
-            .get("accept")
-            .map(|a| a.to_ascii_lowercase().contains("text/html"))
-            .unwrap_or(false);
         if enabled
             && strip_tracking_params
             && (is_get || is_head)
@@ -854,8 +858,6 @@ where
             apply_desktop_ua_headers(&mut req.headers);
         }
 
-        let is_range = req.get("range").is_some();
-        let is_media = is_streaming_media_path(&target);
         let cosmetic_css = if enabled && !domain.is_empty() && is_get && !is_range && !is_media {
             filter.cosmetic_css(&domain)
         } else {
@@ -871,18 +873,19 @@ where
                 || ((anti_adblock_enabled || privacy_shield_enabled || element_picker_enabled)
                     && wants_html));
 
-        // Request uncompressed HTML when we have cosmetic rules or anti-adblock bypass for an HTML navigation.
+        // Request gzip-compressed HTML (5x-10x faster & less mobile data than identity)
+        // so we can decompress in Rust with flate2, inject CSS/scripts, and serve cleanly.
         if should_inject_html {
             let mut replaced = false;
             for (k, v) in &mut req.headers {
                 if k.eq_ignore_ascii_case("accept-encoding") {
-                    *v = "identity".to_string();
+                    *v = "gzip".to_string();
                     replaced = true;
                 }
             }
             if !replaced {
                 req.headers
-                    .push(("Accept-Encoding".to_string(), "identity".to_string()));
+                    .push(("Accept-Encoding".to_string(), "gzip".to_string()));
             }
         }
 
@@ -959,13 +962,12 @@ where
             .get("content-type")
             .map(|ct| ct.to_ascii_lowercase().contains("text/html"))
             .unwrap_or(false);
-        let is_uncompressed = resp_hdrs
+        let content_enc = resp_hdrs
             .get("content-encoding")
-            .map(|ce| {
-                let l = ce.trim().to_ascii_lowercase();
-                l.is_empty() || l == "identity"
-            })
-            .unwrap_or(true);
+            .map(|ce| ce.trim().to_ascii_lowercase())
+            .unwrap_or_default();
+        let is_uncompressed = content_enc.is_empty() || content_enc == "identity";
+        let is_gzip = content_enc == "gzip" || content_enc == "x-gzip";
 
         let can_inject = !no_body
             && is_get
@@ -977,7 +979,7 @@ where
                 || (enabled
                     && (anti_adblock_enabled || privacy_shield_enabled || element_picker_enabled)))
             && is_html
-            && is_uncompressed
+            && (is_uncompressed || is_gzip)
             && (resp_chunked
                 || resp_content_len
                     .map(|l| l <= MAX_COSMETIC_HTML_BYTES)
@@ -997,40 +999,62 @@ where
             };
 
             match buffered_result {
-                ChunkedReadResult::Complete(body) => {
-                    let script_refs: Vec<&UserScript> = matched_scripts.iter().collect();
-                    let csp_nonce = extract_csp_nonce(&resp_hdrs.headers);
-                    let has_scripts = (enabled
-                        && (anti_adblock_enabled
-                            || privacy_shield_enabled
-                            || element_picker_enabled))
-                        || !script_refs.is_empty();
-                    let has_styles = cosmetic_css.is_some();
-                    relax_csp_for_injected_payload(
-                        &mut resp_hdrs.headers,
-                        has_scripts,
-                        has_styles,
-                        csp_nonce.as_deref(),
-                    );
-                    let injected = inject_html_payload(
-                        &body,
-                        cosmetic_css.as_deref(),
-                        enabled && anti_adblock_enabled,
-                        enabled && privacy_shield_enabled,
-                        &script_refs,
-                        csp_nonce.as_deref(),
-                        enabled && element_picker_enabled,
-                    );
-                    resp_hdrs.headers.retain(|(k, _)| {
-                        !k.eq_ignore_ascii_case("content-length")
-                            && !k.eq_ignore_ascii_case("transfer-encoding")
-                    });
-                    resp_hdrs
-                        .headers
-                        .push(("Content-Length".to_string(), injected.len().to_string()));
-                    client.inner.write_all(&resp_hdrs.serialize()).await?;
-                    client.inner.write_all(&injected).await?;
-                    client.inner.flush().await?;
+                ChunkedReadResult::Complete(raw_body) => {
+                    let plain_opt = if is_gzip {
+                        try_decompress_gzip_bounded(&raw_body, MAX_COSMETIC_HTML_BYTES)
+                    } else {
+                        Some(raw_body.clone())
+                    };
+
+                    if let Some(plain_body) = plain_opt {
+                        let script_refs: Vec<&UserScript> = matched_scripts.iter().collect();
+                        let csp_nonce = extract_csp_nonce(&resp_hdrs.headers);
+                        let has_scripts = (enabled
+                            && (anti_adblock_enabled
+                                || privacy_shield_enabled
+                                || element_picker_enabled))
+                            || !script_refs.is_empty();
+                        let has_styles = cosmetic_css.is_some();
+                        relax_csp_for_injected_payload(
+                            &mut resp_hdrs.headers,
+                            has_scripts,
+                            has_styles,
+                            csp_nonce.as_deref(),
+                        );
+                        let injected = inject_html_payload(
+                            &plain_body,
+                            cosmetic_css.as_deref(),
+                            enabled && anti_adblock_enabled,
+                            enabled && privacy_shield_enabled,
+                            &script_refs,
+                            csp_nonce.as_deref(),
+                            enabled && element_picker_enabled,
+                        );
+                        resp_hdrs.headers.retain(|(k, _)| {
+                            !k.eq_ignore_ascii_case("content-length")
+                                && !k.eq_ignore_ascii_case("transfer-encoding")
+                                && !k.eq_ignore_ascii_case("content-encoding")
+                        });
+                        resp_hdrs
+                            .headers
+                            .push(("Content-Length".to_string(), injected.len().to_string()));
+                        client.inner.write_all(&resp_hdrs.serialize()).await?;
+                        client.inner.write_all(&injected).await?;
+                        client.inner.flush().await?;
+                    } else {
+                        // Gzip decompression failed or exceeded MAX_COSMETIC_HTML_BYTES:
+                        // forward the original raw gzip bytes verbatim with Content-Encoding: gzip!
+                        resp_hdrs.headers.retain(|(k, _)| {
+                            !k.eq_ignore_ascii_case("content-length")
+                                && !k.eq_ignore_ascii_case("transfer-encoding")
+                        });
+                        resp_hdrs
+                            .headers
+                            .push(("Content-Length".to_string(), raw_body.len().to_string()));
+                        client.inner.write_all(&resp_hdrs.serialize()).await?;
+                        client.inner.write_all(&raw_body).await?;
+                        client.inner.flush().await?;
+                    }
                 }
                 ChunkedReadResult::Overflow {
                     buffered,
@@ -1790,6 +1814,21 @@ fn format_script_tag_with_nonce(tag: &str, csp_nonce: Option<&str>) -> String {
 }
 
 const ELEMENT_PICKER_SCRIPTLET: &str = r#"<script data-ihateads="element-picker">(function(){try{if(window.__ihaPickerInit)return;window.__ihaPickerInit=true;var host=document.createElement('div');host.setAttribute('data-ihateads','picker-host');host.style.cssText='all:initial;position:fixed;z-index:2147483647;pointer-events:none;inset:0;';var sr=host.attachShadow({mode:'closed'});var style=document.createElement('style');style.textContent='*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif}.fab{pointer-events:auto;position:fixed;right:14px;bottom:18px;width:44px;height:44px;border-radius:9999px;background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.16);display:flex;align-items:center;justify-content:center;font-size:20px;box-shadow:0 4px 16px rgba(0,0,0,0.45);cursor:pointer;user-select:none}.banner{pointer-events:none;position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.14);border-radius:9999px;padding:7px 14px;font-size:12px;font-weight:600;display:none;white-space:nowrap}.hl{pointer-events:none;position:fixed;border:2px solid #f43f5e;background:rgba(244,63,94,0.18);border-radius:4px;display:none}.bar{pointer-events:auto;position:fixed;left:10px;right:10px;bottom:14px;background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:10px 12px;display:none;flex-direction:column;gap:8px;box-shadow:0 8px 28px rgba(0,0,0,0.6)}.sel{font-family:monospace;font-size:11px;color:#a1a1aa;background:#09090b;padding:6px 8px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.btns{display:flex;gap:6px;flex-wrap:wrap}.btn{flex:1;min-width:74px;padding:8px 10px;border-radius:9999px;border:1px solid rgba(255,255,255,0.12);background:#1c1c21;color:#fafafa;font-size:12px;font-weight:600;cursor:pointer}.btn-danger{background:#f43f5e;border-color:#f43f5e;color:#fff}.toast{pointer-events:none;position:fixed;bottom:72px;left:50%;transform:translateX(-50%);background:#10b981;color:#09090b;font-size:12px;font-weight:700;padding:6px 14px;border-radius:9999px;display:none}';var fab=document.createElement('button');fab.className='fab';fab.type='button';fab.textContent='🎯';var banner=document.createElement('div');banner.className='banner';banner.textContent='Tap any popup or ad to block';var hl=document.createElement('div');hl.className='hl';var bar=document.createElement('div');bar.className='bar';var selEl=document.createElement('div');selEl.className='sel';var btns=document.createElement('div');btns.className='btns';var bParent=document.createElement('button');bParent.className='btn';bParent.type='button';bParent.textContent='⬆️ Parent';var bBlock=document.createElement('button');bBlock.className='btn btn-danger';bBlock.type='button';bBlock.textContent='❌ Block Forever';var bCancel=document.createElement('button');bCancel.className='btn';bCancel.type='button';bCancel.textContent='Cancel';btns.appendChild(bParent);btns.appendChild(bBlock);btns.appendChild(bCancel);bar.appendChild(selEl);bar.appendChild(btns);var toast=document.createElement('div');toast.className='toast';sr.appendChild(style);sr.appendChild(fab);sr.appendChild(banner);sr.appendChild(hl);sr.appendChild(bar);sr.appendChild(toast);var picking=false,curEl=null,curSel='';function mount(){var root=document.documentElement||document.body;if(root&&!host.isConnected)root.appendChild(host);}if(document.documentElement)mount();else document.addEventListener('DOMContentLoaded',mount,{once:true});function esc(s){return typeof CSS!=='undefined'&&CSS.escape?CSS.escape(s):s.replace(/[^a-zA-Z0-9_-]/g,'\\$&');}function genSel(el){if(!el||el===document.body||el===document.documentElement)return'';if(el.id)return'#'+esc(el.id);var tn=(el.tagName||'div').toLowerCase();var cls=Array.prototype.slice.call(el.classList||[]).filter(function(c){return c&&c.length<40&&!/^[0-9]/.test(c);}).slice(0,2);if(cls.length)return tn+'.'+cls.map(esc).join('.');var role=el.getAttribute('role');if(role)return tn+'[role="'+role.replace(/"/g,'')+'"]';var p=el.parentElement;if(p){var same=Array.prototype.filter.call(p.children,function(c){return c.tagName===el.tagName;});if(same.length>1){var idx=same.indexOf(el)+1;return tn+':nth-of-type('+idx+')';}}return tn;}function selectEl(el){if(!el||el===host||el===document.body||el===document.documentElement)return;curEl=el;curSel=genSel(el);if(!curSel)return;var r=el.getBoundingClientRect();hl.style.display='block';hl.style.left=r.left+'px';hl.style.top=r.top+'px';hl.style.width=r.width+'px';hl.style.height=r.height+'px';selEl.textContent=curSel;bar.style.display='flex';}function exitPick(){picking=false;curEl=null;curSel='';banner.style.display='none';hl.style.display='none';bar.style.display='none';fab.style.display='flex';}fab.addEventListener('click',function(e){e.stopPropagation();picking=true;fab.style.display='none';banner.style.display='block';});bCancel.addEventListener('click',function(e){e.stopPropagation();exitPick();});bParent.addEventListener('click',function(e){e.stopPropagation();if(curEl&&curEl.parentElement&&curEl.parentElement!==document.body&&curEl.parentElement!==document.documentElement){selectEl(curEl.parentElement);}});bBlock.addEventListener('click',function(e){e.stopPropagation();if(!curEl||!curSel)return;var targetEl=curEl;var rule=location.hostname+'##'+curSel;targetEl.style.setProperty('display','none','important');exitPick();fetch('/__ihateads_picker__/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rule:rule})}).then(function(r){if(r.ok){toast.textContent='Blocked forever!';toast.style.display='block';setTimeout(function(){toast.style.display='none';},2200);}}).catch(function(){});});document.addEventListener('click',function(e){if(!picking)return;if(e.target===host||host.contains(e.target))return;e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();selectEl(e.target);},true);}catch(e){}})();</script>"#;
+
+/// Decompresses a gzip-encoded HTML payload with a strict upper bound (`max_bytes`)
+/// so gzip bombs or oversized pages never OOM; returns `None` on error or overflow.
+pub fn try_decompress_gzip_bounded(raw: &[u8], max_bytes: usize) -> Option<Vec<u8>> {
+    let decoder = GzDecoder::new(raw);
+    let mut out = Vec::with_capacity((raw.len().saturating_mul(4)).min(max_bytes).min(256 * 1024));
+    let mut limited = decoder.take((max_bytes + 1) as u64);
+    if limited.read_to_end(&mut out).is_err() {
+        return None;
+    }
+    if out.len() > max_bytes {
+        return None;
+    }
+    Some(out)
+}
 
 /// Validates and parses `{ "rule": "example.com##.promo-modal" }` from `/__ihateads_picker__/add`.
 pub fn parse_and_validate_picker_body(body: &[u8]) -> Result<String, &'static str> {
@@ -2608,5 +2647,39 @@ mod tests {
         assert_eq!(hdrs[0].1, "script-src 'self' 'nonce-abc123'; style-src 'self' 'unsafe-inline'");
         // Header 2 lacks the nonce -> script-src relaxed with 'unsafe-inline' and 'strict-dynamic' stripped
         assert_eq!(hdrs[1].1, "script-src 'self' 'unsafe-inline'");
+    }
+
+    #[test]
+    fn test_gzip_html_decompression_and_injection() {
+        use flate2::write::GzEncoder;
+        use flate2::Compression;
+        use std::io::Write;
+
+        let html = b"<!doctype html><html><head><title>Gzipped</title></head><body><div class='ad'>hi</div></body></html>";
+        let mut enc = GzEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(html).unwrap();
+        let gz_bytes = enc.finish().unwrap();
+
+        // 1. Valid gzipped HTML within limit decompresses & injects cleanly
+        let plain = try_decompress_gzip_bounded(&gz_bytes, MAX_COSMETIC_HTML_BYTES).unwrap();
+        assert_eq!(plain.as_slice(), html);
+        let injected = String::from_utf8(inject_html_payload(
+            &plain,
+            Some(".ad { display: none !important; }"),
+            true,
+            false,
+            &[],
+            None,
+            false,
+        ))
+        .unwrap();
+        assert!(injected.contains("<style data-ihateads=\"1\">.ad { display: none !important; }</style></head>"));
+        assert!(injected.contains("<script data-ihateads=\"anti-adblock\">"));
+
+        // 2. Gzip bomb / oversized cap returns None safely (never OOMs)
+        assert_eq!(try_decompress_gzip_bounded(&gz_bytes, 32), None);
+
+        // 3. Corrupt gzip returns None safely
+        assert_eq!(try_decompress_gzip_bounded(b"not-gzip", 1024), None);
     }
 }

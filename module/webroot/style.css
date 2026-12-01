@@ -560,7 +560,11 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12
 /* Logs */
 .inline-toggle { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
 .log-main { min-width: 0; flex: 1; }
-.log-domain { font-family: ui-monospace, monospace; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.log-domain { font-family: ui-monospace, monospace; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; cursor: pointer; }
+.log-domain:active { opacity: 0.7; }
+.topbar-badges { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.badge-picker { cursor: pointer; border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.14); color: #7dd3fc; font-weight: 600; }
+.badge-warn { cursor: pointer; border-color: rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.14); color: #fcd34d; }
 .log-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; font-size: 11px; color: var(--muted-2); font-variant-numeric: tabular-nums; }
 
 /* Recessed Segmented Controls */

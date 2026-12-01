@@ -3,6 +3,7 @@ use crate::filter::FilterEngine;
 use crate::stats::Stats;
 use rustls::pki_types::ServerName;
 use std::collections::HashMap;
+use std::io::Write as _;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -12,6 +13,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use tokio::io::unix::AsyncFd;
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::sync::broadcast;
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::TlsConnector;
 
@@ -1173,6 +1175,30 @@ struct BootstrapEntry {
     expires_at: Instant,
 }
 
+type InflightMap = HashMap<CacheKey, broadcast::Sender<Result<Vec<u8>, String>>>;
+
+struct InflightGuard<'a> {
+    map: &'a Mutex<InflightMap>,
+    key: CacheKey,
+}
+
+impl Drop for InflightGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.map.lock() {
+            guard.remove(&self.key);
+        }
+    }
+}
+
+fn block_mode_static(mode: &str) -> &'static str {
+    match mode.trim().to_ascii_lowercase().as_str() {
+        "nxdomain" => "nxdomain",
+        "refused" => "refused",
+        "nodata" => "nodata",
+        _ => "null_ip",
+    }
+}
+
 pub struct DnsContext {
     config: SharedConfig,
     filter: Arc<FilterEngine>,
@@ -1181,6 +1207,7 @@ pub struct DnsContext {
     tls_connector: TlsConnector,
     tls_pool: Arc<TlsPool>,
     bootstrap_cache: Arc<Mutex<HashMap<String, BootstrapEntry>>>,
+    inflight: Mutex<InflightMap>,
 }
 
 impl DnsContext {
@@ -1205,6 +1232,7 @@ impl DnsContext {
             tls_connector: TlsConnector::from(Arc::new(tls_cfg)),
             tls_pool: global_tls_pool(),
             bootstrap_cache: global_bootstrap_cache(),
+            inflight: Mutex::new(HashMap::new()),
         })
     }
 
@@ -1272,28 +1300,15 @@ impl DnsContext {
             Err(_) => return None,
         };
 
-        let (
-            enabled,
-            upstream_mode,
-            upstream_dns,
-            fallback_dns,
-            cache_size,
-            proxy,
-            dns_rebinding_protection,
-            safe_search_enabled,
-            dns_block_mode,
-        ) = {
+        // Zero-clone config hot path: read only Copy/static fields for filter & cache hits.
+        let (enabled, cache_size, dns_rebinding_protection, safe_search_enabled, dns_block_mode) = {
             let cfg = self.config.read().await;
             (
                 cfg.enabled,
-                cfg.upstream_mode.clone(),
-                cfg.upstream_dns.clone(),
-                cfg.fallback_dns.clone(),
                 cfg.cache_size,
-                cfg.proxy.clone(),
                 cfg.dns_rebinding_protection,
                 cfg.safe_search_enabled,
-                cfg.dns_block_mode.clone(),
+                block_mode_static(&cfg.dns_block_mode),
             )
         };
 
@@ -1302,7 +1317,7 @@ impl DnsContext {
         if enabled && !parsed.qname.is_empty() {
             let decision = self.filter.check_domain(&parsed.qname);
             if decision.blocked {
-                let resp = build_blocked_response(query, &parsed, &dns_block_mode);
+                let resp = build_blocked_response(query, &parsed, dns_block_mode);
                 let ms = started.elapsed().as_millis() as u32;
                 self.stats
                     .record_dns(&parsed.qname, true, false, decision.reason, ms);
@@ -1347,7 +1362,7 @@ impl DnsContext {
                     if let Ok(mut guard) = self.cache.lock() {
                         guard.remove_key(&cache_key);
                     }
-                    let blocked_resp = build_blocked_response(query, &parsed, &dns_block_mode);
+                    let blocked_resp = build_blocked_response(query, &parsed, dns_block_mode);
                     let ms = started.elapsed().as_millis() as u32;
                     self.stats
                         .record_dns(&parsed.qname, true, false, Some("rebinding"), ms);
@@ -1358,11 +1373,16 @@ impl DnsContext {
                     let q_bg = query.to_vec();
                     let key_bg = cache_key.clone();
                     let qname_bg = parsed.qname.clone();
-                    let mode_bg = upstream_mode.clone();
-                    let up_bg = upstream_dns.clone();
-                    let fb_bg = fallback_dns.clone();
-                    let proxy_bg = proxy.clone();
                     tokio::spawn(async move {
+                        let (mode_bg, up_bg, fb_bg, proxy_bg) = {
+                            let cfg = ctx_bg.config.read().await;
+                            (
+                                cfg.upstream_mode.clone(),
+                                cfg.upstream_dns.clone(),
+                                cfg.fallback_dns.clone(),
+                                cfg.proxy.clone(),
+                            )
+                        };
                         ctx_bg
                             .refresh_stale_entry(
                                 &q_bg,
@@ -1387,10 +1407,77 @@ impl DnsContext {
             }
         }
 
-        // 3. Forward to upstream (persistent DoH / DoT / Plain), with fast fallback.
+        // 3. In-flight singleflight coalescing: only one upstream query per (qname, qtype, qclass).
+        let (inflight_tx, mut inflight_rx) = {
+            let mut guard = self.inflight.lock().ok();
+            if let Some(ref mut map) = guard {
+                if let Some(existing_tx) = map.get(&cache_key) {
+                    (None, Some(existing_tx.subscribe()))
+                } else {
+                    let (tx, _) = broadcast::channel(16);
+                    map.insert(cache_key.clone(), tx.clone());
+                    (Some(tx), None)
+                }
+            } else {
+                (None, None)
+            }
+        };
+
+        if let Some(ref mut rx) = inflight_rx {
+            if let Ok(shared_res) = rx.recv().await {
+                let resp = match shared_res {
+                    Ok(raw_resp) => {
+                        if enabled
+                            && dns_rebinding_protection
+                            && !is_local_or_private_domain(&parsed.qname)
+                            && has_dns_rebinding_answer(&raw_resp)
+                        {
+                            let blocked_resp =
+                                build_blocked_response(query, &parsed, dns_block_mode);
+                            let ms = started.elapsed().as_millis() as u32;
+                            self.stats
+                                .record_dns(&parsed.qname, true, false, Some("rebinding"), ms);
+                            return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
+                        }
+                        let patched =
+                            patch_cached_response(raw_resp, parsed.id, parsed.flags, 0, None);
+                        enforce_udp_limit(patched, query, &parsed, is_tcp)
+                    }
+                    Err(_) => build_servfail_response(query, &parsed),
+                };
+                let ms = started.elapsed().as_millis() as u32;
+                let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
+                self.stats
+                    .record_dns(&parsed.qname, false, false, reason, ms);
+                return Some(resp);
+            }
+        }
+
+        let _inflight_guard = inflight_tx.as_ref().map(|_| InflightGuard {
+            map: &self.inflight,
+            key: cache_key.clone(),
+        });
+
+        // Clone upstream config + ProxyConfig (incl. wg_config) ONLY on actual cache-miss leader.
+        let (upstream_mode, upstream_dns, fallback_dns, proxy) = {
+            let cfg = self.config.read().await;
+            (
+                cfg.upstream_mode.clone(),
+                cfg.upstream_dns.clone(),
+                cfg.fallback_dns.clone(),
+                cfg.proxy.clone(),
+            )
+        };
+
+        // 4. Forward to upstream (persistent DoH / DoT / Plain), with fast fallback.
         let upstream_res = self
             .forward_upstream(query, &upstream_mode, &upstream_dns, &fallback_dns, &proxy)
             .await;
+
+        if let Some(tx) = inflight_tx {
+            let _ = tx.send(upstream_res.clone());
+        }
+        drop(_inflight_guard);
 
         let resp = match upstream_res {
             Ok(mut raw_resp) => {
@@ -1400,13 +1487,13 @@ impl DnsContext {
                     raw_resp[0] = id_b[0];
                     raw_resp[1] = id_b[1];
                 }
-                // 3b. DNS Rebinding Protection: reject private/non-global IPs returned for public domains
+                // 4b. DNS Rebinding Protection: reject private/non-global IPs returned for public domains
                 if enabled
                     && dns_rebinding_protection
                     && !is_local_or_private_domain(&parsed.qname)
                     && has_dns_rebinding_answer(&raw_resp)
                 {
-                    let blocked_resp = build_blocked_response(query, &parsed, &dns_block_mode);
+                    let blocked_resp = build_blocked_response(query, &parsed, dns_block_mode);
                     let ms = started.elapsed().as_millis() as u32;
                     self.stats
                         .record_dns(&parsed.qname, true, false, Some("rebinding"), ms);
@@ -1541,10 +1628,9 @@ impl DnsContext {
                 let sock = UdpSocket::bind(bind_addr).await?;
                 sock.connect(addr).await?;
                 sock.send(query).await?;
-                let mut buf = vec![0u8; MAX_UDP_PACKET];
+                let mut buf = [0u8; 1500];
                 let n = sock.recv(&mut buf).await?;
-                buf.truncate(n);
-                Ok::<Vec<u8>, std::io::Error>(buf)
+                Ok::<Vec<u8>, std::io::Error>(buf[..n].to_vec())
             })
             .await;
 
@@ -1665,7 +1751,9 @@ impl DnsContext {
             format!("{}:{}", host, port)
         };
 
-        let header = format!(
+        let mut req = Vec::with_capacity(160 + path.len() + host_header.len() + query.len());
+        let _ = write!(
+            req,
             "POST {} HTTP/1.1\r\n\
              Host: {}\r\n\
              Content-Type: application/dns-message\r\n\
@@ -1676,12 +1764,13 @@ impl DnsContext {
             host_header,
             query.len()
         );
+        req.extend_from_slice(query);
 
         // 1. Fast path: reuse an existing keep-alive TLS connection (~1 RTT, < 40ms!)
         if let Some(mut tls) = self.tls_pool.checkout(&pool_key) {
             let res = tokio::time::timeout(
                 UPSTREAM_TIMEOUT,
-                send_and_read_doh_exchange(&mut tls, header.as_bytes(), query),
+                send_and_read_doh_exchange(&mut tls, &req),
             )
             .await;
 
@@ -1699,8 +1788,7 @@ impl DnsContext {
         // 2. Fresh connection path (then store in pool for subsequent queries)
         tokio::time::timeout(UPSTREAM_TIMEOUT, async {
             let mut tls = self.connect_tls(&host, port, fallback, proxy).await?;
-            let (dns_bytes, keep_alive) =
-                send_and_read_doh_exchange(&mut tls, header.as_bytes(), query).await?;
+            let (dns_bytes, keep_alive) = send_and_read_doh_exchange(&mut tls, &req).await?;
             if keep_alive {
                 self.tls_pool.checkin(pool_key, tls);
             }
@@ -1826,21 +1914,15 @@ fn tls_pool_key(proto: &str, host: &str, port: u16, proxy: Option<&ProxyConfig>)
     }
 }
 
-/// Send one DoH HTTP/1.1 POST request over `stream` and read the exact HTTP/1.1 response
+/// Send one pre-built DoH HTTP/1.1 POST request over `stream` and read the exact HTTP/1.1 response
 /// without waiting for EOF on keep-alive connections.
 /// Returns `(dns_wire_bytes, can_reuse_keepalive)`.
 async fn send_and_read_doh_exchange<S: AsyncReadExt + AsyncWriteExt + Unpin>(
     stream: &mut S,
-    header_bytes: &[u8],
-    query_bytes: &[u8],
+    req: &[u8],
 ) -> Result<(Vec<u8>, bool), String> {
-    // Combine header + body into a single write to avoid extra TLS records / syscalls.
-    let mut req = Vec::with_capacity(header_bytes.len() + query_bytes.len());
-    req.extend_from_slice(header_bytes);
-    req.extend_from_slice(query_bytes);
-
     stream
-        .write_all(&req)
+        .write_all(req)
         .await
         .map_err(|e| format!("doh write: {}", e))?;
     stream
@@ -2599,14 +2681,11 @@ fn send_udp_v6_raw(fd: RawFd, data: &[u8], to: SocketAddrV6) -> std::io::Result<
     }
 }
 
-/// Send an IPv6 DNS reply spoofed from `orig_dst` (the carrier's IPv6 DNS IP:53) back to `client`,
-/// using a transient `IPV6_TRANSPARENT` + `SO_REUSEADDR` + `SO_REUSEPORT` UDP socket.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn send_tproxy_v6_reply(
-    orig_dst: SocketAddrV6,
-    client: SocketAddrV6,
-    resp: &[u8],
-) -> std::io::Result<()> {
+static TPROXY_V6_REPLY_FDS: OnceLock<Mutex<HashMap<SocketAddrV6, Arc<OwnedFd>>>> = OnceLock::new();
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn create_tproxy_v6_reply_fd(orig_dst: SocketAddrV6) -> std::io::Result<Arc<OwnedFd>> {
     let raw_fd = unsafe { libc::socket(libc::AF_INET6, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0) };
     if raw_fd < 0 {
         return Err(std::io::Error::last_os_error());
@@ -2635,7 +2714,45 @@ fn send_tproxy_v6_reply(
         return Err(std::io::Error::last_os_error());
     }
 
-    send_udp_v6_raw(fd, resp, client)?;
+    Ok(Arc::new(owned))
+}
+
+/// Send an IPv6 DNS reply spoofed from `orig_dst` (the carrier's IPv6 DNS IP:53) back to `client`,
+/// reusing up to 4 cached `SO_MARK=0x1ad` `IPV6_TRANSPARENT` sockets so 5G replies take 1 `sendto`.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn send_tproxy_v6_reply(
+    orig_dst: SocketAddrV6,
+    client: SocketAddrV6,
+    resp: &[u8],
+) -> std::io::Result<()> {
+    let cache = TPROXY_V6_REPLY_FDS.get_or_init(|| Mutex::new(HashMap::with_capacity(4)));
+    let cached = cache
+        .lock()
+        .ok()
+        .and_then(|map| map.get(&orig_dst).cloned());
+
+    let sock_fd = match cached {
+        Some(fd) => fd,
+        None => {
+            let new_fd = create_tproxy_v6_reply_fd(orig_dst)?;
+            if let Ok(mut map) = cache.lock() {
+                if map.len() >= 4 {
+                    if let Some(evict_key) = map.keys().next().cloned() {
+                        map.remove(&evict_key);
+                    }
+                }
+                map.insert(orig_dst, new_fd.clone());
+            }
+            new_fd
+        }
+    };
+
+    if let Err(err) = send_udp_v6_raw(sock_fd.as_raw_fd(), resp, client) {
+        if let Ok(mut map) = cache.lock() {
+            map.remove(&orig_dst);
+        }
+        return Err(err);
+    }
     Ok(())
 }
 
@@ -3328,5 +3445,72 @@ mod tests {
         assert_eq!(snap.dns_blocked, 1);
         assert_eq!(stats.recent_logs(1)[0].reason.as_deref(), Some("rebinding"));
         assert_eq!(ctx.cache.lock().unwrap().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn test_singleflight_coalescing_txid_rewrite_and_cleanup() {
+        let mut cfg = Config::default();
+        cfg.filter_lists.clear();
+        let filter = FilterEngine::new();
+        filter.load_from_disk(&cfg);
+        let stats = Stats::new();
+        let ctx = DnsContext::new(Arc::new(RwLock::new(cfg)), filter, stats.clone(), 64);
+
+        let key = CacheKey {
+            qname: "coalesce.example.com".to_string(),
+            qtype: QTYPE_A,
+            qclass: QCLASS_IN,
+        };
+
+        // Simulate an in-flight leader in `ctx.inflight` with a Drop guard
+        let (tx, _) = broadcast::channel(16);
+        {
+            let mut map = ctx.inflight.lock().unwrap();
+            map.insert(key.clone(), tx.clone());
+        }
+        let guard = InflightGuard {
+            map: &ctx.inflight,
+            key: key.clone(),
+        };
+
+        // Concurrent follower queries for the same domain with distinct TXIDs
+        let q_a = make_query(0xAAAA, "coalesce.example.com", QTYPE_A);
+        let q_b = make_query(0xBBBB, "coalesce.example.com", QTYPE_A);
+        let ctx_a = ctx.clone();
+        let ctx_b = ctx.clone();
+        let h_a = tokio::spawn(async move { ctx_a.handle_query(&q_a, false).await });
+        let h_b = tokio::spawn(async move { ctx_b.handle_query(&q_b, false).await });
+
+        // Yield briefly so both followers subscribe to `tx`
+        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+
+        // Leader broadcasts a single upstream response (TXID 0x1111, IP 93.184.216.34)
+        let q_leader = make_query(0x1111, "coalesce.example.com", QTYPE_A);
+        let p_leader = parse_dns_query(&q_leader).unwrap();
+        let leader_resp = build_synthetic_ip_response(
+            &q_leader,
+            &p_leader,
+            Some(Ipv4Addr::new(93, 184, 216, 34)),
+            None,
+            120,
+        );
+        let _ = tx.send(Ok(leader_resp));
+        drop(guard);
+
+        let r_a = h_a.await.unwrap().unwrap();
+        let r_b = h_b.await.unwrap().unwrap();
+        assert_eq!(u16::from_be_bytes([r_a[0], r_a[1]]), 0xAAAA);
+        assert_eq!(u16::from_be_bytes([r_b[0], r_b[1]]), 0xBBBB);
+        assert_eq!(
+            extract_first_a_record(&r_a),
+            Some(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)))
+        );
+        assert_eq!(
+            extract_first_a_record(&r_b),
+            Some(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)))
+        );
+        // InflightGuard cleaned up the key
+        assert!(ctx.inflight.lock().unwrap().is_empty());
     }
 }

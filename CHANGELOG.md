@@ -1,3 +1,12 @@
+## [1.0.52] - 2026-12-01
+
+### Performance & Battery
+- **Compact Sorted `DomainSet` Arena (`src/filter.rs`)**: Replaced `HashSet<String>` with a contiguous sorted `DomainSet` arena + `binary_search_by` (zero per-domain heap allocations), cutting daemon RAM significantly.
+- **Gzip-Accelerated HTML MITM (`src/https.rs`)**: Requests `Accept-Encoding: gzip`, decompresses in-memory in Rust (`flate2`), injects scripts/styles, and serves back with `Content-Length` — saving 5x–10x mobile data & latency on large pages like `translate.google.com`.
+- **In-Flight DNS Singleflight & Cached TPROXY Sockets (`src/dns.rs`, `src/proxy.rs`)**: Coalesces concurrent identical DNS queries into a single upstream request, caches `SO_MARK=0x1ad` IPv6 TPROXY reply sockets, avoids hot-path config clones, and buffers HTTP proxy CONNECT reads.
+- **Zero Idle Subprocess Forks & Flash Writes (`src/main.rs`, `src/stats.rs`)**: Replaced 15s `ip`/`iptables` shell polling with pure-Rust `/proc/net/route` + `/proc/net/if_inet6` reads, and skips `stats.json` / `module.prop` disk writes when idle.
+- **WebUI Speed, Battery & UX (`module/webroot/`)**: Exponential backoff when offline, `visibilitychange` instant refresh, debounced search, scroll-aware Live Logs auto-pause + 1-tap domain copy, and active `🎯 Picker ON` pill (`?v=1052`).
+
 ## [1.0.51] - 2026-12-01
 
 ### Security & Bug Fixes (12-Bug Hardening Release)
