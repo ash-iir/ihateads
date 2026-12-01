@@ -1,3 +1,9 @@
+## [1.0.60] - 2026-12-01
+
+### Fixed
+- **5G Video Streaming Smoothness (`src/https.rs`)**: Flushes each `64 KB` chunk immediately in `ConnBuf::copy_exact_to` so `tokio_rustls` streams `.ts`/`.mp4` video segments without buffering, and adds `subscdn.top` to `DIRECT_PASSTHROUGH_DOMAINS`.
+- **5G CGNAT TCP Tuning Fix (`src/config.rs`)**: Reverts `tcp_mtu_probing=0` (avoiding 5G CGNAT stalls) and preserves Android's native `rmem_max`, `wmem_max`, `tcp_rmem`, and `tcp_wmem` buffers while keeping `bbr`, `fq_codel`, `tcp_fastopen=1`, `tcp_low_latency=0`, and `tcp_slow_start_after_idle=0`.
+
 ## [1.0.59] - 2026-12-01
 
 ### Improved
