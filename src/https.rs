@@ -15,7 +15,7 @@ use tokio_rustls::{TlsAcceptor, TlsConnector};
 const SO_ORIGINAL_DST: libc::c_int = 80;
 const IP6T_SO_ORIGINAL_DST: libc::c_int = 80;
 const MAX_HEADER_BYTES: usize = 64 * 1024;
-const MAX_COSMETIC_HTML_BYTES: usize = 2 * 1024 * 1024; // 2 MiB cap for HTML CSS injection
+const MAX_COSMETIC_HTML_BYTES: usize = 4 * 1024 * 1024; // 4 MiB cap for HTML script/CSS injection
 const IO_TIMEOUT: Duration = Duration::from_secs(30);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -516,10 +516,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
         }
     }
 
-    /// Reads and decodes a chunked body into memory up to `max_bytes`.
-    /// Returns `Ok(Some(bytes))` if within limit, or `Ok(None)` if it exceeded `max_bytes`
-    /// (not used when streaming; callers only call this when buffering HTML for cosmetic injection).
-    async fn read_chunked_bounded(&mut self, max_bytes: usize) -> std::io::Result<Option<Vec<u8>>> {
+    /// Result of bounded chunked body buffering for HTML injection.
+    /// `Overflow` preserves `buffered` bytes and leaves `next_chunk_size` + trailing `\r\n`
+    /// unread on `self` so the caller can seamlessly fall back to chunked streaming passthrough.
+    async fn read_chunked_bounded(&mut self, max_bytes: usize) -> std::io::Result<ChunkedReadResult> {
         let mut out = Vec::new();
         loop {
             let size_line = self.read_line().await?;
@@ -536,17 +536,54 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
                         break;
                     }
                 }
-                return Ok(Some(out));
+                return Ok(ChunkedReadResult::Complete(out));
             }
 
             if out.len().saturating_add(chunk_size) > max_bytes {
-                return Ok(None);
+                return Ok(ChunkedReadResult::Overflow {
+                    buffered: out,
+                    next_chunk_size: chunk_size,
+                });
             }
             let payload = self.read_exact_vec(chunk_size).await?;
             let _crlf = self.read_exact_vec(2).await?;
             out.extend_from_slice(&payload);
         }
     }
+}
+
+enum ChunkedReadResult {
+    Complete(Vec<u8>),
+    Overflow {
+        buffered: Vec<u8>,
+        next_chunk_size: usize,
+    },
+}
+
+/// Flushes already-buffered chunked bytes, copies the overflowing chunk payload + `\r\n`,
+/// and streams all remaining chunks verbatim to `dst`.
+async fn stream_chunked_overflow<S, W>(
+    upstream: &mut ConnBuf<S>,
+    dst: &mut W,
+    buffered: &[u8],
+    next_chunk_size: usize,
+) -> std::io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    if !buffered.is_empty() {
+        let hdr = format!("{:x}\r\n", buffered.len());
+        dst.write_all(hdr.as_bytes()).await?;
+        dst.write_all(buffered).await?;
+        dst.write_all(b"\r\n").await?;
+    }
+    let next_hdr = format!("{:x}\r\n", next_chunk_size);
+    dst.write_all(next_hdr.as_bytes()).await?;
+    upstream.copy_exact_to(next_chunk_size + 2, dst).await?;
+    upstream.copy_chunked_to(dst).await?;
+    dst.flush().await?;
+    Ok(())
 }
 
 struct ParsedHeaders {
@@ -701,7 +738,10 @@ where
             let req_chunked = req.is_chunked();
             let req_content_len = req.content_length().unwrap_or(0);
             let body_bytes = if req_chunked {
-                client.read_chunked_bounded(4096).await?.unwrap_or_default()
+                match client.read_chunked_bounded(4096).await? {
+                    ChunkedReadResult::Complete(b) => b,
+                    ChunkedReadResult::Overflow { .. } => Vec::new(),
+                }
             } else if req_content_len > 0 && req_content_len <= 4096 {
                 client.read_exact_vec(req_content_len).await?
             } else {
@@ -919,53 +959,73 @@ where
                     .unwrap_or(false));
 
         if can_inject {
-            let body_opt = if resp_chunked {
+            let buffered_result = if resp_chunked {
                 upstream.read_chunked_bounded(MAX_COSMETIC_HTML_BYTES).await?
             } else if let Some(len) = resp_content_len {
-                Some(upstream.read_exact_vec(len).await?)
+                ChunkedReadResult::Complete(upstream.read_exact_vec(len).await?)
             } else {
-                None
+                // Unreachable due to `can_inject` guard, but fall back cleanly.
+                ChunkedReadResult::Overflow {
+                    buffered: Vec::new(),
+                    next_chunk_size: 0,
+                }
             };
 
-            if let Some(body) = body_opt {
-                let script_refs: Vec<&UserScript> = matched_scripts.iter().collect();
-                let csp_nonce = extract_csp_nonce(&resp_hdrs.headers);
-                let has_scripts = (enabled
-                    && (anti_adblock_enabled || privacy_shield_enabled || element_picker_enabled))
-                    || !script_refs.is_empty();
-                let has_styles = cosmetic_css.is_some();
-                relax_csp_for_injected_payload(
-                    &mut resp_hdrs.headers,
-                    has_scripts,
-                    has_styles,
-                    csp_nonce.as_deref(),
-                );
-                let injected = inject_html_payload(
-                    &body,
-                    cosmetic_css.as_deref(),
-                    enabled && anti_adblock_enabled,
-                    enabled && privacy_shield_enabled,
-                    &script_refs,
-                    csp_nonce.as_deref(),
-                    enabled && element_picker_enabled,
-                );
-                resp_hdrs.headers.retain(|(k, _)| {
-                    !k.eq_ignore_ascii_case("content-length")
-                        && !k.eq_ignore_ascii_case("transfer-encoding")
-                });
-                resp_hdrs
-                    .headers
-                    .push(("Content-Length".to_string(), injected.len().to_string()));
-                client.inner.write_all(&resp_hdrs.serialize()).await?;
-                client.inner.write_all(&injected).await?;
-                client.inner.flush().await?;
-                if req_close || resp_close {
-                    return Ok(());
+            match buffered_result {
+                ChunkedReadResult::Complete(body) => {
+                    let script_refs: Vec<&UserScript> = matched_scripts.iter().collect();
+                    let csp_nonce = extract_csp_nonce(&resp_hdrs.headers);
+                    let has_scripts = (enabled
+                        && (anti_adblock_enabled
+                            || privacy_shield_enabled
+                            || element_picker_enabled))
+                        || !script_refs.is_empty();
+                    let has_styles = cosmetic_css.is_some();
+                    relax_csp_for_injected_payload(
+                        &mut resp_hdrs.headers,
+                        has_scripts,
+                        has_styles,
+                        csp_nonce.as_deref(),
+                    );
+                    let injected = inject_html_payload(
+                        &body,
+                        cosmetic_css.as_deref(),
+                        enabled && anti_adblock_enabled,
+                        enabled && privacy_shield_enabled,
+                        &script_refs,
+                        csp_nonce.as_deref(),
+                        enabled && element_picker_enabled,
+                    );
+                    resp_hdrs.headers.retain(|(k, _)| {
+                        !k.eq_ignore_ascii_case("content-length")
+                            && !k.eq_ignore_ascii_case("transfer-encoding")
+                    });
+                    resp_hdrs
+                        .headers
+                        .push(("Content-Length".to_string(), injected.len().to_string()));
+                    client.inner.write_all(&resp_hdrs.serialize()).await?;
+                    client.inner.write_all(&injected).await?;
+                    client.inner.flush().await?;
                 }
-                continue;
+                ChunkedReadResult::Overflow {
+                    buffered,
+                    next_chunk_size,
+                } => {
+                    // Seamlessly fall back to chunked streaming passthrough without dropping bytes.
+                    client.inner.write_all(&resp_hdrs.serialize()).await?;
+                    stream_chunked_overflow(
+                        upstream,
+                        &mut client.inner,
+                        &buffered,
+                        next_chunk_size,
+                    )
+                    .await?;
+                }
             }
-            // If chunked body exceeded MAX_COSMETIC_HTML_BYTES, abort cleanly rather than corrupting stream.
-            return Ok(());
+            if req_close || resp_close {
+                return Ok(());
+            }
+            continue;
         }
 
         // Standard streaming passthrough
@@ -2288,5 +2348,71 @@ mod tests {
         assert!(on.contains("attachShadow"));
         assert!(on.contains("/__ihateads_picker__/add"));
         assert!(on.contains("</script></body>"));
+    }
+
+    #[tokio::test]
+    async fn test_chunked_overflow_seamless_streaming() {
+        // Simulate a chunked HTTP body whose total size exceeds max_bytes (64 bytes):
+        // Chunk 1: 30 bytes ("<html><body><h1>Header</h1>...")
+        // Chunk 2: 50 bytes (overflows max_bytes=64!)
+        // Chunk 3: 20 bytes ("<footer>End</footer>")
+        // Terminating chunk: 0\r\n\r\n
+        let c1 = b"<html><body><h1>Header</h1>...";
+        let c2 = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN";
+        let c3 = b"<footer>End</footer>";
+        assert_eq!(c1.len(), 30);
+        assert_eq!(c2.len(), 50);
+        assert_eq!(c3.len(), 20);
+
+        let mut wire = Vec::new();
+        wire.extend_from_slice(format!("{:x}\r\n", c1.len()).as_bytes());
+        wire.extend_from_slice(c1);
+        wire.extend_from_slice(b"\r\n");
+        wire.extend_from_slice(format!("{:x}\r\n", c2.len()).as_bytes());
+        wire.extend_from_slice(c2);
+        wire.extend_from_slice(b"\r\n");
+        wire.extend_from_slice(format!("{:x}\r\n", c3.len()).as_bytes());
+        wire.extend_from_slice(c3);
+        wire.extend_from_slice(b"\r\n0\r\n\r\n");
+
+        let (mut up_writer, up_reader) = tokio::io::duplex(4096);
+        let (mut cli_writer, mut cli_reader) = tokio::io::duplex(4096);
+
+        tokio::spawn(async move {
+            let _ = up_writer.write_all(&wire).await;
+            let _ = up_writer.shutdown().await;
+        });
+
+        let mut ubuf = ConnBuf::new(up_reader);
+        match ubuf.read_chunked_bounded(64).await.unwrap() {
+            ChunkedReadResult::Overflow {
+                buffered,
+                next_chunk_size,
+            } => {
+                assert_eq!(buffered, c1);
+                assert_eq!(next_chunk_size, c2.len());
+                stream_chunked_overflow(&mut ubuf, &mut cli_writer, &buffered, next_chunk_size)
+                    .await
+                    .unwrap();
+                cli_writer.shutdown().await.unwrap();
+            }
+            ChunkedReadResult::Complete(_) => panic!("expected Overflow"),
+        }
+
+        let mut streamed = Vec::new();
+        cli_reader.read_to_end(&mut streamed).await.unwrap();
+
+        // Decode the streamed chunked output and verify 100% byte-for-byte match!
+        let mut decoded = Vec::new();
+        let mut cursor = ConnBuf::new(std::io::Cursor::new(streamed));
+        match cursor.read_chunked_bounded(1024).await.unwrap() {
+            ChunkedReadResult::Complete(all) => decoded.extend_from_slice(&all),
+            ChunkedReadResult::Overflow { .. } => panic!("expected Complete"),
+        }
+        let mut expected = Vec::new();
+        expected.extend_from_slice(c1);
+        expected.extend_from_slice(c2);
+        expected.extend_from_slice(c3);
+        assert_eq!(decoded, expected);
     }
 }

@@ -1,3 +1,8 @@
+## [1.0.50] - 2026-12-01
+
+### Fixed
+- **Large Chunked HTML Streaming Fallback (`src/https.rs`)**: Fixed `translate.google.com` and other `>2 MiB` chunked HTML responses failing with `ERR_EMPTY_RESPONSE` (0 bytes) when `read_chunked_bounded` hit its buffer cap. Bumped `MAX_COSMETIC_HTML_BYTES` to `4 MiB` and added seamless `ChunkedReadResult::Overflow` streaming passthrough so responses of any size are delivered intact without dropping a byte.
+
 ## [1.0.49] - 2026-11-30
 
 ### Added
