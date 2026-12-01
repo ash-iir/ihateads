@@ -1415,3 +1415,39 @@ input[type="range"]::-webkit-slider-thumb {
 }
 .yt-split-card h3 { margin: 0; }
 .yt-split-card p { margin: 0; }
+.yt-split-status { font-size: 12px; font-weight: 500; color: var(--accent); line-height: 1.4; }
+.btn-yt-active { background: var(--accent-soft) !important; color: var(--accent) !important; border: 1px solid var(--accent-glow) !important; }
+
+.sni-subpanel { display: flex; flex-direction: column; gap: 12px; }
+.btn-added { background: var(--accent-soft) !important; color: var(--accent) !important; border: 1px solid var(--accent-glow) !important; }
+.sni-vpn-link {
+  background: none;
+  border: none;
+  padding: 6px 4px;
+  color: #60a5fa;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: center;
+  cursor: pointer;
+}
+
+.vpn-scope-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.vpn-scope-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-hi);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+}
+.vpn-scope-pill img { width: 16px; height: 16px; border-radius: 4px; }
