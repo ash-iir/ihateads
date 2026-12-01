@@ -3064,12 +3064,53 @@
       .join('');
   }
 
-  $('sni-presets')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-sni-dom]');
+  $('btn-sni-goto-vpn')?.addEventListener('click', () => {
+    openSheet('vpn', 'Proxy & WireGuard VPN');
+  });
+
+  $('btn-yt-split-tunnel')?.addEventListener('click', async () => {
+    const btn = $('btn-yt-split-tunnel');
+    btn.disabled = true;
+    try {
+      if (!state.apps) await loadApps();
+      const yt = (state.apps || []).find((a) => a.package === 'com.google.android.youtube');
+      if (!yt) {
+        toast('YouTube (com.google.android.youtube) not found in installed apps');
+        return;
+      }
+      await savePartialConfig(
+        { proxy: { vpn_mode: 'include', vpn_include_uids: [yt.uid] } },
+        `YouTube-only Split-Tunnel active (UID ${yt.uid})`
+      );
+    } catch (err) {
+      toast(`Failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('sni-presets')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-sni-add-dom]');
     if (!btn) return;
-    $('sni-domain-input').value = btn.dataset.sniDom || '';
-    $('sni-spoof-input').value = btn.dataset.sniSpoof || 'cloudflare.com';
-    toast(`Preset: ${btn.dataset.sniDom} → ${btn.dataset.sniSpoof}`);
+    const dom = (btn.dataset.sniAddDom || '').trim().toLowerCase();
+    const spoof = (btn.dataset.sniAddSpoof || '').trim().toLowerCase();
+    if (!dom || !spoof) return;
+    const exists = (state.sniSpoofRules || []).some(
+      (r) => String(r.domain || '').toLowerCase() === dom && String(r.spoof_sni || '').toLowerCase() === spoof
+    );
+    if (exists) {
+      toast(`${dom} → ${spoof} already added`);
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const next = [...(state.sniSpoofRules || []), { domain: dom, spoof_sni: spoof, enabled: true, uids: [] }];
+      await savePartialConfig({ sni_spoof_rules: next }, `Added ${dom} → ${spoof}`);
+    } catch (err) {
+      toast(`Save failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   $('sni-scope-bar')?.addEventListener('click', (e) => {
