@@ -513,6 +513,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
                 ));
             }
             dst.write_all(&tmp[..n]).await?;
+            dst.flush().await?;
             len -= n;
         }
         Ok(())
@@ -1166,6 +1167,7 @@ const DIRECT_PASSTHROUGH_DOMAINS: &[&str] = &[
     "nflxvideo.net",
     "ttvnw.net",
     "v.redd.it",
+    "subscdn.top",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
     "codeload.github.com",

@@ -1169,25 +1169,18 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
     // (tcp_low_latency=1 causes micro-stutters on Qualcomm rmnet_ipa0 + wlan2 hotspot).
     let _ = std::fs::write("/proc/sys/net/ipv4/tcp_low_latency", "0");
 
+    // Disable tcp_mtu_probing (causes stalls on mobile 5G CGNAT) and leave Android's
+    // native 5G rmem_max/wmem_max/tcp_rmem/tcp_wmem buffers untouched.
+    let _ = std::fs::write("/proc/sys/net/ipv4/tcp_mtu_probing", "0");
+
     if t.tcp_low_latency {
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_timestamps", "1");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_sack", "1");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_window_scaling", "1");
         let _ = std::fs::write("/proc/sys/net/core/netdev_max_backlog", "4096");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_slow_start_after_idle", "0");
-        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_mtu_probing", "1");
-        let _ = std::fs::write("/proc/sys/net/core/rmem_max", "4194304");
-        let _ = std::fs::write("/proc/sys/net/core/wmem_max", "4194304");
-        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_rmem", "4096 131072 4194304");
-        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_wmem", "4096 131072 4194304");
     } else {
-        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_low_latency", "0");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_slow_start_after_idle", "1");
-        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_mtu_probing", "0");
-        let _ = std::fs::write("/proc/sys/net/core/rmem_max", "212992");
-        let _ = std::fs::write("/proc/sys/net/core/wmem_max", "212992");
-        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_rmem", "4096 87380 1048576");
-        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_wmem", "4096 87380 1048576");
     }
 
     read_tuning_status()
