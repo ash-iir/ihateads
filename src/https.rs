@@ -258,7 +258,17 @@ async fn handle_client(
             true
         } else if let Some(ref host) = sni {
             let cfg = config.read().await;
-            is_direct_passthrough_sni(host, &cfg.https_skip_domains)
+            let norm_host = host.trim().trim_end_matches('.');
+            let has_sni_spoof = cfg.sni_spoof_rules.iter().any(|r| {
+                r.enabled
+                    && !r.spoof_sni.trim().is_empty()
+                    && host_matches_domain(norm_host, &r.domain)
+            });
+            if has_sni_spoof {
+                false
+            } else {
+                is_direct_passthrough_sni(host, &cfg.https_skip_domains)
+            }
         } else {
             false
         };

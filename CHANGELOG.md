@@ -1,3 +1,10 @@
+## [1.0.66] - 2026-12-01
+- **Toast Z-Index Fix**: Raised `.toast` `z-index` to `80` so notifications appear above bottom sheets and modals.
+- **KernelSU WebView Backup Fallback**: Added clipboard copy and `#btn-import-paste` paste fallback for exporting/importing backups inside KernelSU WebView.
+- **Zero Background WebView Wakeups**: Paused WebUI polling timers when `document.hidden` is true to eliminate background CPU/battery wakeups.
+- **Sheet Scroll Reset**: Reset `#category-sheet-body` `scrollTop = 0` whenever opening a category sheet.
+- **SNI Spoof Priority**: Checked explicit `sni_spoof_rules` before `DIRECT_PASSTHROUGH_DOMAINS` / `https_skip_domains` in HTTPS MITM so user SNI spoof rules take precedence.
+
 ## [1.0.65] - 2026-12-01
 
 ### Fixed & Improved

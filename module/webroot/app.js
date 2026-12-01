@@ -2347,7 +2347,8 @@
 
   async function runPoll() {
     clearTimeout(pollTimer);
-    if (!document.hidden && !pollInFlight) {
+    if (document.hidden) return;
+    if (!pollInFlight) {
       pollInFlight = true;
       try {
         if (state.tab === 'dashboard') await refreshDashboard();
@@ -2359,10 +2360,11 @@
         pollDelayMs = state.online ? 2500 : Math.min(20000, pollDelayMs * 2);
       }
     }
-    pollTimer = setTimeout(runPoll, pollDelayMs);
+    if (!document.hidden) pollTimer = setTimeout(runPoll, pollDelayMs);
   }
 
   document.addEventListener('visibilitychange', () => {
+    clearTimeout(pollTimer);
     if (!document.hidden) {
       pollDelayMs = 2500;
       runPoll();
@@ -2903,22 +2905,39 @@
   $('btn-export-backup')?.addEventListener('click', async () => {
     try {
       const cfg = await api('/api/config');
-      const blob = new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `ihateads-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast('Backup exported');
+      const jsonStr = JSON.stringify(cfg, null, 2);
+      const copied = await copyText(jsonStr);
+      try {
+        const blob = new Blob([jsonStr], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `ihateads-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch {}
+      toast(copied ? 'Backup copied to clipboard & exported' : 'Backup exported');
     } catch (err) {
       toast(`Export failed: ${err.message}`);
     }
   });
 
   $('btn-import-backup')?.addEventListener('click', () => $('backup-file-input')?.click());
+  $('btn-import-paste')?.addEventListener('click', async () => {
+    const raw = window.prompt('Paste exported IHateAds backup JSON:');
+    if (!raw || !raw.trim()) return;
+    try {
+      const parsed = JSON.parse(raw.trim());
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Invalid backup JSON');
+      }
+      await savePartialConfig(parsed, 'Backup restored & applied');
+    } catch (err) {
+      toast(`Import failed: ${err.message}`, 3500);
+    }
+  });
   $('backup-file-input')?.addEventListener('change', (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
@@ -2945,6 +2964,8 @@
     document.querySelectorAll('#category-sheet-body .sheet-panel').forEach((p) =>
       p.classList.toggle('active', p.dataset.sheetPanel === panelId)
     );
+    const body = $('category-sheet-body');
+    if (body) body.scrollTop = 0;
     sheet.classList.remove('hidden');
     try {
       if (!(history.state && history.state.ihSheet)) {
