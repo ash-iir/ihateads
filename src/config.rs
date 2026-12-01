@@ -185,6 +185,16 @@ pub struct FirewallRule {
     pub block_mobile: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SniSpoofRule {
+    pub domain: String,
+    pub spoof_sni: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub uids: Vec<u32>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UserScript {
     pub id: String,
@@ -341,6 +351,9 @@ pub struct Config {
     /// Domains (exact or parent suffix) that bypass HTTPS MITM and stream directly.
     #[serde(default)]
     pub https_skip_domains: Vec<String>,
+    /// Per-domain / per-app SNI spoofing rules for DPI bypass.
+    #[serde(default)]
+    pub sni_spoof_rules: Vec<SniSpoofRule>,
     /// UserScripts injected into matching text/html responses.
     #[serde(default = "default_userscripts")]
     pub userscripts: Vec<UserScript>,
@@ -581,6 +594,7 @@ impl Default for Config {
             firewall_rules: Vec::new(),
             gaming_uids: Vec::new(),
             https_skip_domains: Vec::new(),
+            sni_spoof_rules: Vec::new(),
             userscripts: default_userscripts(),
             https_uids_customized: false,
             filter_lists: default_filter_lists(),

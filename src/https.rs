@@ -1,5 +1,5 @@
 use crate::ca::CaAuthority;
-use crate::config::{SharedConfig, UserScript};
+use crate::config::{SharedConfig, SniSpoofRule, UserScript};
 use crate::filter::FilterEngine;
 use crate::stats::Stats;
 use flate2::read::GzDecoder;
@@ -95,6 +95,82 @@ fn build_upstream_tls_config() -> ClientConfig {
     cfg
 }
 
+fn base_webpki_verifier() -> Arc<dyn rustls::client::danger::ServerCertVerifier> {
+    static VERIFIER: std::sync::OnceLock<Arc<dyn rustls::client::danger::ServerCertVerifier>> =
+        std::sync::OnceLock::new();
+    VERIFIER
+        .get_or_init(|| {
+            let mut root_store = rustls::RootCertStore::empty();
+            root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            rustls::client::WebPkiServerVerifier::builder(Arc::new(root_store))
+                .build()
+                .expect("WebPkiServerVerifier build")
+        })
+        .clone()
+}
+
+/// Verifies the upstream server certificate against the real `target_host` even when
+/// the TLS ClientHello SNI was spoofed to bypass ISP DPI.
+#[derive(Debug)]
+struct SniSpoofCertVerifier {
+    inner: Arc<dyn rustls::client::danger::ServerCertVerifier>,
+    real_server_name: ServerName<'static>,
+}
+
+impl rustls::client::danger::ServerCertVerifier for SniSpoofCertVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &rustls::pki_types::CertificateDer<'_>,
+        intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        ocsp_response: &[u8],
+        now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        self.inner.verify_server_cert(
+            end_entity,
+            intermediates,
+            &self.real_server_name,
+            ocsp_response,
+            now,
+        )
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        self.inner.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        self.inner.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.inner.supported_verify_schemes()
+    }
+}
+
+fn build_spoof_upstream_tls_config(real_server_name: ServerName<'static>) -> ClientConfig {
+    let verifier = Arc::new(SniSpoofCertVerifier {
+        inner: base_webpki_verifier(),
+        real_server_name,
+    });
+    let mut cfg = ClientConfig::builder()
+        .dangerous()
+        .with_custom_certificate_verifier(verifier)
+        .with_no_client_auth();
+    cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+    cfg
+}
+
 /// Recovers original destination IP:port redirected by iptables `REDIRECT` via `SO_ORIGINAL_DST`.
 pub fn get_original_dst(stream: &TcpStream) -> Option<SocketAddr> {
     let fd = stream.as_raw_fd();
@@ -187,6 +263,9 @@ async fn handle_client(
             false
         };
         if skip_mitm {
+            if let Some(ref host) = sni {
+                stats.record_country(orig_dst.map(|d| d.ip()), host);
+            }
             return passthrough_tcp(client, &config, orig_dst, sni.as_deref(), 443).await;
         }
         handle_https_mitm(
@@ -293,6 +372,7 @@ async fn handle_https_mitm(
             None => return Ok(()),
         },
     };
+    stats.record_country(orig_dst.map(|d| d.ip()), &target_host);
 
     let server_cfg = match ca.server_config_for_host(&target_host) {
         Ok(c) => c,
@@ -302,14 +382,29 @@ async fn handle_https_mitm(
         }
     };
 
-    let server_name = match ServerName::try_from(target_host.clone()) {
+    let real_server_name = match ServerName::try_from(target_host.clone()) {
         Ok(sn) => sn,
         Err(_) => return Ok(()),
     };
 
+    let spoofed_sni = {
+        let cfg = config.read().await;
+        match_sni_spoof(&target_host, client_uid, &cfg.sni_spoof_rules)
+    };
+    let (upstream_server_name, upstream_tls) = match spoofed_sni
+        .as_deref()
+        .and_then(|s| ServerName::try_from(s.to_string()).ok())
+    {
+        Some(spoof_sn) => (
+            spoof_sn,
+            Arc::new(build_spoof_upstream_tls_config(real_server_name)),
+        ),
+        None => (real_server_name, client_tls),
+    };
+
     // Run client TLS accept and upstream TCP+TLS handshake concurrently to cut 1+ RTT.
     let acceptor = TlsAcceptor::from(server_cfg);
-    let connector = TlsConnector::from(client_tls);
+    let connector = TlsConnector::from(upstream_tls);
 
     let client_fut = async {
         tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(client))
@@ -320,7 +415,7 @@ async fn handle_https_mitm(
         let upstream_tcp = connect_upstream_tcp(&config, orig_dst, Some(&target_host), 443).await?;
         tokio::time::timeout(
             HANDSHAKE_TIMEOUT,
-            connector.connect(server_name, upstream_tcp),
+            connector.connect(upstream_server_name, upstream_tcp),
         )
         .await
         .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream tls timeout"))?
@@ -1212,6 +1307,37 @@ fn host_matches_domain(norm_host: &str, domain: &str) -> bool {
             && norm_host[prefix_len..].eq_ignore_ascii_case(d);
     }
     false
+}
+
+/// Returns a spoofed SNI hostname if `host` (and optionally `client_uid`) matches an enabled `SniSpoofRule`.
+pub fn match_sni_spoof(
+    host: &str,
+    client_uid: Option<u32>,
+    rules: &[SniSpoofRule],
+) -> Option<String> {
+    let norm_host = host.trim().trim_end_matches('.');
+    if norm_host.is_empty() {
+        return None;
+    }
+    for rule in rules {
+        if !rule.enabled {
+            continue;
+        }
+        let spoof = rule.spoof_sni.trim().trim_end_matches('.');
+        if spoof.is_empty() {
+            continue;
+        }
+        if !rule.uids.is_empty() {
+            match client_uid {
+                Some(uid) if rule.uids.contains(&uid) => {}
+                _ => continue,
+            }
+        }
+        if host_matches_domain(norm_host, &rule.domain) {
+            return Some(spoof.to_string());
+        }
+    }
+    None
 }
 
 /// Returns true if `sni` should bypass TLS MITM completely and pass through directly
@@ -2888,5 +3014,51 @@ mod tests {
         assert!(!is_direct_passthrough_sni("translate.google.com", &custom));
         assert!(!is_direct_passthrough_sni("evil-paypal.com", &custom));
         assert!(!is_direct_passthrough_sni("example.com", &custom));
+    }
+
+    #[test]
+    fn test_match_sni_spoof_domain_and_uid() {
+        let rules = vec![
+            SniSpoofRule {
+                domain: "disabled.com".to_string(),
+                spoof_sni: "cloudflare.com".to_string(),
+                enabled: false,
+                uids: vec![],
+            },
+            SniSpoofRule {
+                domain: "x.com".to_string(),
+                spoof_sni: "cloudflare.com".to_string(),
+                enabled: true,
+                uids: vec![10123],
+            },
+            SniSpoofRule {
+                domain: "*.blocked.org".to_string(),
+                spoof_sni: "cdn.example.net".to_string(),
+                enabled: true,
+                uids: vec![],
+            },
+        ];
+
+        // Disabled rule never matches
+        assert_eq!(match_sni_spoof("disabled.com", Some(10123), &rules), None);
+
+        // UID-scoped rule matches exact & subdomain only for matching UID
+        assert_eq!(
+            match_sni_spoof("api.x.com", Some(10123), &rules),
+            Some("cloudflare.com".to_string())
+        );
+        assert_eq!(match_sni_spoof("api.x.com", Some(10999), &rules), None);
+        assert_eq!(match_sni_spoof("api.x.com", None, &rules), None);
+        assert_eq!(match_sni_spoof("notx.com", Some(10123), &rules), None);
+
+        // Global rule (empty uids) matches any UID or None
+        assert_eq!(
+            match_sni_spoof("sub.blocked.org.", None, &rules),
+            Some("cdn.example.net".to_string())
+        );
+        assert_eq!(
+            match_sni_spoof("blocked.org", Some(10999), &rules),
+            Some("cdn.example.net".to_string())
+        );
     }
 }

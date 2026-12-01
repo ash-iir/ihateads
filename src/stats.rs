@@ -81,6 +81,16 @@ pub struct StatsSnapshot {
     pub top_blocked: Vec<DomainCount>,
     #[serde(default)]
     pub top_apps: Vec<AppStatEntry>,
+    #[serde(default)]
+    pub top_countries: Vec<CountryStat>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CountryStat {
+    pub code: String,
+    pub name: String,
+    pub flag: String,
+    pub count: u64,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -94,6 +104,8 @@ pub struct StatsPersist {
     pub blocked_domains: HashMap<String, u64>,
     #[serde(default)]
     pub app_stats: HashMap<u32, (u64, u64)>,
+    #[serde(default)]
+    pub country_stats: HashMap<String, u64>,
     #[serde(default)]
     pub logs: Vec<QueryLog>,
     pub saved_at: u64,
@@ -115,6 +127,7 @@ pub struct Stats {
     logs: Mutex<VecDeque<QueryLog>>,
     blocked_domains: Mutex<HashMap<String, u64>>,
     app_stats: Mutex<HashMap<u32, (u64, u64)>>,
+    country_stats: Mutex<HashMap<String, u64>>,
 }
 
 impl Stats {
@@ -130,6 +143,7 @@ impl Stats {
             logs: Mutex::new(VecDeque::with_capacity(MAX_LOG_ENTRIES)),
             blocked_domains: Mutex::new(HashMap::new()),
             app_stats: Mutex::new(HashMap::new()),
+            country_stats: Mutex::new(HashMap::new()),
         })
     }
 
@@ -148,6 +162,9 @@ impl Stats {
                 }
                 if let Ok(mut amap) = s.app_stats.lock() {
                     *amap = p.app_stats;
+                }
+                if let Ok(mut cmap) = s.country_stats.lock() {
+                    *cmap = p.country_stats;
                 }
                 if let Ok(mut logs) = s.logs.lock() {
                     *logs = p.logs.into();
@@ -181,6 +198,11 @@ impl Stats {
                 .unwrap_or_default(),
             app_stats: self
                 .app_stats
+                .lock()
+                .map(|m| m.clone())
+                .unwrap_or_default(),
+            country_stats: self
+                .country_stats
                 .lock()
                 .map(|m| m.clone())
                 .unwrap_or_default(),
@@ -421,8 +443,228 @@ impl Stats {
             uptime_secs: self.uptime_secs(),
             top_blocked: self.top_blocked(top_n),
             top_apps: self.top_apps(top_n),
+            top_countries: self.top_countries(8),
         }
     }
+
+    pub fn record_country(&self, ip: Option<std::net::IpAddr>, domain: &str) {
+        let code = resolve_country_code(ip, domain);
+        self.dirty.store(true, Ordering::Relaxed);
+        if let Ok(mut map) = self.country_stats.lock() {
+            if let Some(cnt) = map.get_mut(code) {
+                *cnt += 1;
+            } else if map.len() < 64 {
+                map.insert(code.to_string(), 1);
+            }
+        }
+    }
+
+    pub fn top_countries(&self, top_n: usize) -> Vec<CountryStat> {
+        let Ok(map) = self.country_stats.lock() else {
+            return Vec::new();
+        };
+        let mut items: Vec<CountryStat> = map
+            .iter()
+            .map(|(code, &count)| {
+                let (name, flag) = country_meta(code);
+                CountryStat {
+                    code: code.clone(),
+                    name: name.to_string(),
+                    flag: flag.to_string(),
+                    count,
+                }
+            })
+            .collect();
+        items.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.code.cmp(&b.code)));
+        items.truncate(top_n);
+        items
+    }
+}
+
+fn country_meta(code: &str) -> (&'static str, &'static str) {
+    match code {
+        "US" => ("United States", "🇺🇸"),
+        "DE" => ("Germany", "🇩🇪"),
+        "NL" => ("Netherlands", "🇳🇱"),
+        "GB" => ("United Kingdom", "🇬🇧"),
+        "SE" => ("Sweden", "🇸🇪"),
+        "FR" => ("France", "🇫🇷"),
+        "IE" => ("Ireland", "🇮🇪"),
+        "SG" => ("Singapore", "🇸🇬"),
+        "JP" => ("Japan", "🇯🇵"),
+        "PK" => ("Pakistan", "🇵🇰"),
+        "IN" => ("India", "🇮🇳"),
+        "CA" => ("Canada", "🇨🇦"),
+        "AU" => ("Australia", "🇦🇺"),
+        "BR" => ("Brazil", "🇧🇷"),
+        "KR" => ("South Korea", "🇰🇷"),
+        "CN" => ("China", "🇨🇳"),
+        "RU" => ("Russia", "🇷🇺"),
+        "FI" => ("Finland", "🇫🇮"),
+        "CH" => ("Switzerland", "🇨🇭"),
+        _ => ("United States", "🇺🇸"),
+    }
+}
+
+fn resolve_country_code(ip: Option<std::net::IpAddr>, domain: &str) -> &'static str {
+    let lower = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    if let Some(tld) = lower.rsplit('.').next() {
+        match tld {
+            "se" => return "SE",
+            "pk" => return "PK",
+            "uk" => return "GB",
+            "de" => return "DE",
+            "nl" => return "NL",
+            "fr" => return "FR",
+            "ie" => return "IE",
+            "sg" => return "SG",
+            "jp" => return "JP",
+            "in" => return "IN",
+            "ca" => return "CA",
+            "au" => return "AU",
+            "br" => return "BR",
+            "kr" => return "KR",
+            "cn" => return "CN",
+            "ru" => return "RU",
+            "fi" => return "FI",
+            "ch" => return "CH",
+            _ => {}
+        }
+    }
+    if let Some(std::net::IpAddr::V4(v4)) = ip {
+        let [a, b, _, _] = v4.octets();
+        // Hetzner Finland / Germany
+        if (a == 95 && (b == 216 || b == 217))
+            || (a == 65 && (b == 108 || b == 109))
+            || (a == 135 && b == 181)
+        {
+            return "FI";
+        }
+        if (a == 116 && (b == 202 || b == 203))
+            || (a == 138 && b == 201)
+            || (a == 144 && b == 76)
+            || (a == 148 && b == 251)
+            || (a == 157 && b == 90)
+            || (a == 159 && b == 69)
+            || (a == 162 && b == 55)
+            || (a == 167 && b == 235)
+            || (a == 168 && b == 119)
+            || (a == 176 && b == 9)
+            || (a == 188 && b == 40)
+            || (a == 195 && b == 201)
+            || (a == 213 && (b == 133 || b == 239))
+            || (a == 49 && (b == 12 || b == 13))
+            || (a == 5 && b == 9)
+            || (a == 78 && b == 46)
+            || (a == 88 && (b == 99 || b == 198))
+            || (a == 94 && b == 130)
+            // AWS eu-central-1 (Frankfurt)
+            || (a == 3 && (64..=79).contains(&b))
+            || (a == 18 && (156..=199).contains(&b))
+            || (a == 52 && (b == 28 || b == 29 || b == 57 || b == 58 || b == 59))
+        {
+            return "DE";
+        }
+        // OVH France / Canada
+        if (a == 192 && b == 99)
+            || (a == 198 && (b == 27 || b == 50))
+            || (a == 142 && b == 44)
+            || (a == 144 && b == 217)
+            || (a == 149 && b == 56)
+            || (a == 158 && b == 69)
+            || (a == 167 && b == 114)
+            || (a == 51 && (b == 79 || b == 161 || b == 222))
+        {
+            return "CA";
+        }
+        if (a == 51 && matches!(b, 38 | 68 | 75 | 77 | 83 | 89 | 91))
+            || (a == 54 && matches!(b, 36..=38))
+            || (a == 137 && b == 74)
+            || (a == 145 && b == 239)
+            || (a == 147 && b == 135)
+            || (a == 151 && b == 80)
+            || (a == 164 && b == 132)
+            || (a == 176 && b == 31)
+            || (a == 178 && (b == 32 || b == 33))
+            || (a == 188 && b == 165)
+            || (a == 193 && b == 70)
+            || (a == 213 && b == 32)
+            || (a == 5 && (b == 135 || b == 196))
+            || (a == 37 && (b == 59 || b == 187))
+            || (a == 46 && b == 105)
+            || (a == 91 && (b == 121 || b == 134))
+        {
+            return "FR";
+        }
+        // AWS eu-west-1 (Ireland)
+        if (a == 34 && (240..=255).contains(&b))
+            || (a == 52 && matches!(b, 16..=21 | 30 | 31))
+            || (a == 54 && matches!(b, 72..=78 | 154 | 155 | 170 | 171 | 194 | 195 | 228 | 229))
+            || (a == 18 && (200..=203).contains(&b))
+        {
+            return "IE";
+        }
+        // AWS ap-southeast-1 (Singapore)
+        if (a == 13 && (b == 228 || b == 229 || b == 250 || b == 251))
+            || (a == 52 && (74..=77).contains(&b))
+            || (a == 54 && matches!(b, 169 | 179 | 251 | 254 | 255))
+        {
+            return "SG";
+        }
+        // AWS ap-northeast-1 (Tokyo)
+        if (a == 13 && ((112..=115).contains(&b) || b == 230 || b == 231))
+            || (a == 52 && (b == 68 || b == 69 || (192..=199).contains(&b)))
+            || (a == 54 && matches!(b, 64 | 65 | 92 | 178 | 199 | 238 | 248..=250))
+        {
+            return "JP";
+        }
+        // AWS ap-southeast-2 (Sydney)
+        if (a == 13 && (b == 210 || b == 211))
+            || (a == 52 && (62..=65).contains(&b))
+            || (a == 54 && matches!(b, 66 | 79 | 153 | 206 | 252 | 253))
+        {
+            return "AU";
+        }
+        // AWS ap-south-1 (Mumbai)
+        if (a == 13 && (b == 126 || b == 127 || (232..=235).contains(&b)))
+            || (a == 52 && b == 66)
+        {
+            return "IN";
+        }
+        // AWS sa-east-1 (Sao Paulo)
+        if (a == 18 && (228..=231).contains(&b))
+            || (a == 52 && b == 67)
+            || (a == 54 && matches!(b, 94 | 207 | 232 | 233))
+        {
+            return "BR";
+        }
+        // AWS ap-northeast-2 (Seoul)
+        if (a == 13 && (b == 124 || b == 125))
+            || (a == 52 && (b == 78 || b == 79))
+            || (a == 15 && (b == 164 || b == 165))
+        {
+            return "KR";
+        }
+        // Major US CDNs / clouds (Google, Cloudflare, Meta, Fastly, Akamai, Microsoft, GitHub)
+        if (a == 142 && (b == 250 || b == 251))
+            || (a == 172 && (b == 217 || b == 253 || (64..=71).contains(&b)))
+            || (a == 216 && b == 58)
+            || (a == 74 && b == 125)
+            || (a == 173 && b == 194)
+            || (a == 108 && b == 177)
+            || (a == 104 && ((16..=31).contains(&b) || (64..=127).contains(&b)))
+            || (a == 1 && (b == 1 || b == 0))
+            || (a == 157 && b == 240)
+            || (a == 31 && b == 13)
+            || (a == 151 && b == 101)
+            || (a == 199 && b == 232)
+            || (a == 23 && (192..=223).contains(&b))
+            || (a == 185 && b == 199)
+        {
+            return "US";
+        }
+    }
+    "US"
 }
 
 pub fn process_rss_kb() -> u64 {
@@ -482,5 +724,13 @@ mod tests {
         assert_eq!(snap2.top_apps[0].uid, 10431);
         assert_eq!(snap2.top_apps[0].blocked, 2);
         assert_eq!(snap2.top_apps[0].total, 2);
+
+        stats.record_country(Some("142.250.185.78".parse().unwrap()), "www.google.com");
+        stats.record_country(Some("116.202.1.1".parse().unwrap()), "api.example.de");
+        stats.record_country(None, "bank.example.pk");
+        let snap3 = stats.snapshot(5);
+        assert_eq!(snap3.top_countries.len(), 3);
+        assert!(snap3.top_countries.iter().any(|c| c.code == "DE" && c.count == 1));
+        assert!(snap3.top_countries.iter().any(|c| c.code == "PK" && c.count == 1));
     }
 }

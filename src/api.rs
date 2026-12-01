@@ -1788,36 +1788,40 @@ async fn get_app_icon_bytes(pkg: &str) -> Option<(Vec<u8>, &'static str)> {
         }
     }
 
-    let mut apk_path = {
+    let mut apk_paths: Vec<String> = Vec::new();
+    {
         let pcache = APK_PATH_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-        pcache.lock().ok().and_then(|m| m.get(pkg).cloned())
-    };
-    if apk_path.is_none() {
-        if let Ok(out) = tokio::process::Command::new("pm")
-            .args(["path", pkg])
-            .output()
-            .await
-        {
-            if out.status.success() {
-                let s = String::from_utf8_lossy(&out.stdout);
-                if let Some(line) = s.lines().next() {
-                    if let Some(p) = line.trim().strip_prefix("package:") {
-                        apk_path = Some(p.to_string());
+        if let Ok(m) = pcache.lock() {
+            if let Some(p) = m.get(pkg) {
+                apk_paths.push(p.clone());
+            }
+        }
+    }
+    if let Ok(out) = tokio::process::Command::new("pm")
+        .args(["path", pkg])
+        .output()
+        .await
+    {
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout);
+            for line in s.lines() {
+                if let Some(p) = line.trim().strip_prefix("package:") {
+                    let p_str = p.to_string();
+                    if !apk_paths.contains(&p_str) {
+                        apk_paths.push(p_str);
                     }
                 }
             }
         }
     }
 
-    let extracted = match apk_path {
-        Some(path) => {
-            let p_clone = path.clone();
-            tokio::task::spawn_blocking(move || extract_apk_icon(Path::new(&p_clone)))
-                .await
-                .ok()
-                .flatten()
-        }
-        None => None,
+    let extracted = if !apk_paths.is_empty() {
+        tokio::task::spawn_blocking(move || extract_best_icon_across_apks(&apk_paths))
+            .await
+            .ok()
+            .flatten()
+    } else {
+        None
     };
 
     if let Ok(mut map) = cache.lock() {
@@ -1829,8 +1833,45 @@ async fn get_app_icon_bytes(pkg: &str) -> Option<(Vec<u8>, &'static str)> {
     extracted
 }
 
-/// Pure-Rust ZIP central directory scanner extracting the best raster launcher icon from an APK.
+fn extract_best_icon_across_apks(apk_paths: &[String]) -> Option<(Vec<u8>, &'static str)> {
+    let mut candidates: Vec<PathBuf> = apk_paths.iter().map(PathBuf::from).collect();
+    if let Some(first) = candidates.first().cloned() {
+        if let Some(parent) = first.parent() {
+            if let Ok(entries) = std::fs::read_dir(parent) {
+                for ent in entries.flatten() {
+                    let p = ent.path();
+                    if let Some(fname) = p.file_name().and_then(|s| s.to_str()) {
+                        let lower = fname.to_ascii_lowercase();
+                        if lower.ends_with(".apk")
+                            && lower.contains("split_config")
+                            && lower.contains("dpi")
+                            && !candidates.contains(&p)
+                        {
+                            candidates.push(p);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut best: Option<(u32, Vec<u8>, &'static str)> = None;
+    for path in candidates {
+        if let Some((score, bytes, mime)) = extract_apk_icon_scored(&path) {
+            if best.as_ref().map(|b| score > b.0).unwrap_or(true) {
+                best = Some((score, bytes, mime));
+            }
+        }
+    }
+    best.map(|(_, bytes, mime)| (bytes, mime))
+}
+
+#[allow(dead_code)]
 fn extract_apk_icon(apk_path: &Path) -> Option<(Vec<u8>, &'static str)> {
+    extract_apk_icon_scored(apk_path).map(|(_, bytes, mime)| (bytes, mime))
+}
+
+/// Pure-Rust ZIP central directory scanner extracting the best raster launcher icon from an APK.
+fn extract_apk_icon_scored(apk_path: &Path) -> Option<(u32, Vec<u8>, &'static str)> {
     let mut file = std::fs::File::open(apk_path).ok()?;
     let file_len = file.metadata().ok()?.len();
     if file_len < 22 {
@@ -1867,6 +1908,7 @@ fn extract_apk_icon(apk_path: &Path) -> Option<(Vec<u8>, &'static str)> {
     file.read_exact(&mut cd).ok()?;
 
     let mut best: Option<(u32, u16, u32, u32, u64, &'static str)> = None;
+    let mut fallback_best: Option<(u32, u16, u32, u32, u64, &'static str)> = None;
     let mut pos = 0usize;
     while pos + 46 <= cd.len() {
         if &cd[pos..pos + 4] != b"PK\x01\x02" {
@@ -1892,13 +1934,38 @@ fn extract_apk_icon(apk_path: &Path) -> Option<(Vec<u8>, &'static str)> {
             continue;
         }
         if let Some((score, mime)) = score_icon_entry(&name) {
-            if best.map(|b| score > b.0).unwrap_or(true) {
-                best = Some((score, method, comp_size, uncomp_size, local_off, mime));
+            let full_score = score * 1000;
+            if best.map(|b| full_score > b.0).unwrap_or(true) {
+                best = Some((full_score, method, comp_size, uncomp_size, local_off, mime));
+            }
+        } else {
+            let lower = name.to_ascii_lowercase();
+            if lower.starts_with("res/")
+                && !lower.ends_with(".9.png")
+                && (1024..=131072).contains(&uncomp_size)
+            {
+                let mime_opt = if lower.ends_with(".png") {
+                    Some("image/png")
+                } else if lower.ends_with(".webp") {
+                    Some("image/webp")
+                } else {
+                    None
+                };
+                if let Some(mime) = mime_opt {
+                    let fb_score = if uncomp_size <= 65536 {
+                        20_000 + uncomp_size
+                    } else {
+                        10_000 + (131072 - uncomp_size)
+                    };
+                    if fallback_best.map(|b| fb_score > b.0).unwrap_or(true) {
+                        fallback_best = Some((fb_score, method, comp_size, uncomp_size, local_off, mime));
+                    }
+                }
             }
         }
     }
 
-    let (_, method, comp_size, uncomp_size, local_off, mime) = best?;
+    let (chosen_score, method, comp_size, uncomp_size, local_off, mime) = best.or(fallback_best)?;
     if local_off + 30 > file_len {
         return None;
     }
@@ -1923,12 +1990,12 @@ fn extract_apk_icon(apk_path: &Path) -> Option<(Vec<u8>, &'static str)> {
         dec.read_to_end(&mut out).ok()?;
         out
     };
-    Some((bytes, mime))
+    Some((chosen_score, bytes, mime))
 }
 
 fn score_icon_entry(name: &str) -> Option<(u32, &'static str)> {
     let lower = name.to_ascii_lowercase();
-    if lower.ends_with(".9.png") || lower.contains("foreground") || lower.contains("background") {
+    if lower.ends_with(".9.png") || lower.contains("background") {
         return None;
     }
     let mime = if lower.ends_with(".png") {
@@ -1939,14 +2006,14 @@ fn score_icon_entry(name: &str) -> Option<(u32, &'static str)> {
         return None;
     };
 
-    let density_bonus = if lower.contains("xxhdpi") {
+    let density_bonus = if lower.contains("xxxhdpi") {
+        32
+    } else if lower.contains("xxhdpi") {
         30
     } else if lower.contains("xhdpi") {
         25
     } else if lower.contains("hdpi") {
         20
-    } else if lower.contains("xxxhdpi") {
-        15
     } else if lower.contains("mdpi") {
         10
     } else {
@@ -1954,11 +2021,17 @@ fn score_icon_entry(name: &str) -> Option<(u32, &'static str)> {
     };
 
     if lower.contains("ic_launcher_round") {
-        Some((100 + density_bonus, mime))
+        Some((120 + density_bonus, mime))
     } else if lower.contains("ic_launcher") {
-        Some((90 + density_bonus, mime))
+        Some((110 + density_bonus, mime))
+    } else if lower.contains("app_icon") || lower.contains("icon_launcher") || lower.contains("ic_app") {
+        Some((95 + density_bonus, mime))
+    } else if lower.contains("launcher") {
+        Some((80 + density_bonus, mime))
+    } else if lower.contains("foreground") {
+        Some((60 + density_bonus, mime))
     } else if lower.contains("mipmap") {
-        Some((40 + density_bonus, mime))
+        Some((50 + density_bonus, mime))
     } else {
         None
     }
