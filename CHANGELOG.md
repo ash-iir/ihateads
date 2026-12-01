@@ -1,3 +1,11 @@
+## [1.0.59] - 2026-12-01
+
+### Improved
+- **Orbital Power Hero & Bento Sparkline WebUI Redesign (`module/webroot/`, `?v=1059`)**:
+  - Open-canvas Orbital Power Hero (`126px` ring + `156px` dashed orbital ring) with 4 color-coded quick-shortcut pills (`DNS`, `Firewall`, `VPN`, `Rules`).
+  - Rich Bento Stat Cards with mini SVG bar sparklines (Total Queries & Blocked), full-width Block Rate + Filter Rules card, and RAM/Uptime + Data Saved cards.
+  - Upgraded custom duotone/stroke SVG icons, floating capsule bottom nav, and cleaner rounded card layouts for Logs, Apps/Firewall, and Settings.
+
 ## [1.0.58] - 2026-12-01
 
 ### Added & Improved

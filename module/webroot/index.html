@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1058">
+  <link rel="stylesheet" href="style.css?v=1059">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -25,6 +25,9 @@
     <div class="topbar-badges">
       <button type="button" id="picker-active-pill" class="badge badge-picker hidden" title="Element Picker active — tap to manage">🎯 Picker ON</button>
       <span id="rules-badge" class="badge badge-glow">0 rules</span>
+      <button type="button" id="btn-topbar-refresh" class="btn btn-icon topbar-refresh-btn" title="Refresh Dashboard" aria-label="Refresh">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+      </button>
     </div>
   </header>
 
@@ -58,80 +61,135 @@
   <main class="content">
     <!-- DASHBOARD -->
     <section id="tab-dashboard" class="tab active">
-      <div class="card hero-card">
-        <div class="hero-top">
-          <div class="hero-ring-wrap">
-            <svg class="progress-ring" viewBox="0 0 120 120" aria-hidden="true">
-              <defs>
-                <linearGradient id="ring-grad-on" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#10b981"/>
-                  <stop offset="100%" stop-color="#06b6d4"/>
-                </linearGradient>
-                <linearGradient id="ring-grad-off" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#f59e0b"/>
-                  <stop offset="100%" stop-color="#ef4444"/>
-                </linearGradient>
-              </defs>
-              <circle class="ring-track" cx="60" cy="60" r="50"/>
-              <circle id="ring-progress" class="ring-fill" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16"/>
-            </svg>
-            <div class="ring-center">
-              <strong id="hero-rate">0.0%</strong>
-              <span>BLOCKED</span>
-            </div>
-          </div>
-
-          <div class="hero-info">
+      <div class="hero-orbital">
+        <div class="hero-status-head">
+          <h2 id="status-title" class="status-title">Protected</h2>
+          <p id="status-sub" class="status-sub">Your device is protected from ads</p>
+          <button type="button" id="hero-mode-pill" class="hero-mode-pill" data-jump-tab="settings">
             <span id="hero-status-badge" class="pill pill-offline pill-pulse">Connecting…</span>
-            <div class="hero-counts">
-              <span id="hero-blocked-num" class="hero-big">0</span>
-              <span class="hero-sep">/</span>
-              <span id="hero-total-num" class="hero-sub">0 queries</span>
-            </div>
-            <p id="hero-mode-line" class="muted">DoH · Waiting for daemon</p>
-          </div>
-
-          <button type="button" id="master-power" class="power-btn" aria-label="Toggle Protection" aria-pressed="true">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42A6.92 6.92 0 0119 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17A8.932 8.932 0 003 12a9 9 0 0018 0c0-2.74-1.23-5.18-3.17-6.83z"/></svg>
+            <span id="hero-mode-line" class="hero-mode-text">DoH · Waiting for daemon</span>
           </button>
+        </div>
+
+        <div class="orbit-stage">
+          <div class="orbit-ring-outer" aria-hidden="true"></div>
+          <svg class="orbit-progress-svg" viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="ring-track" cx="60" cy="60" r="50"/>
+            <circle id="ring-progress" class="ring-fill" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16"/>
+          </svg>
+          <button type="button" id="master-power" class="power-btn orbital-power" aria-label="Toggle Protection" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42A6.92 6.92 0 0119 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17A8.932 8.932 0 003 12a9 9 0 0018 0c0-2.74-1.23-5.18-3.17-6.83z"/></svg>
+            <span id="hero-rate" class="orbital-rate">0.0%</span>
+          </button>
+
+          <button type="button" class="orbit-chip orbit-tl" data-jump-tab="settings">
+            <span class="orbit-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 0 0 0 18M12 3a14.5 14.5 0 0 1 0 18"/></svg></span>
+            <span>DNS</span>
+          </button>
+
+          <button type="button" class="orbit-chip orbit-tr" data-jump-apps="firewall">
+            <span class="orbit-ico ico-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22c4-3 6-6.5 6-10a6 6 0 0 0-12 0c0 3.5 2 7 6 10z"/><path d="M12 16a2.5 2.5 0 0 0 2.5-2.5c0-1.5-2.5-3.5-2.5-3.5s-2.5 2-2.5 3.5A2.5 2.5 0 0 0 12 16z"/></svg></span>
+            <span>Firewall</span>
+          </button>
+
+          <button type="button" class="orbit-chip orbit-bl" data-jump-tab="settings">
+            <span class="orbit-ico ico-purple"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+            <span>VPN</span>
+          </button>
+
+          <button type="button" class="orbit-chip orbit-br" data-jump-tab="filters">
+            <span class="orbit-ico ico-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.97-3.05 9.18-7 10.93C8.05 20.18 5 15.97 5 11V6l7-3z"/><path d="M9.5 12l1.8 1.8 3.7-3.8"/></svg></span>
+            <span id="orbit-rules-count">0</span>
+          </button>
+        </div>
+
+        <div class="hero-counts-subtle">
+          <span id="hero-blocked-num">0</span> blocked · <span id="hero-total-num">0 queries</span>
         </div>
       </div>
 
-      <div class="stats-grid">
-        <div class="card stat-card accent-red">
-          <div class="stat-head">
-            <span class="stat-label">Blocked</span>
-            <svg class="stat-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8 0-1.85.63-3.55 1.69-4.9L16.9 18.31A7.902 7.902 0 0112 20zm6.31-3.1L7.1 5.69A7.902 7.902 0 0112 4c4.42 0 8 3.58 8 8 0 1.85-.63 3.55-1.69 4.9z"/></svg>
+      <!-- Row 1: Total Queries + Blocked with mini bar sparklines -->
+      <div class="bento-grid bento-2">
+        <div class="card bento-card" data-jump-tab="logs">
+          <div class="bento-head">
+            <span class="bento-title-row">
+              <span class="bento-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 3 5-6"/></svg></span>
+              <span class="stat-label">Total Queries</span>
+            </span>
+            <svg class="bento-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
           </div>
-          <strong id="stat-blocked" class="stat-value">0</strong>
-          <span id="stat-blocked-pct" class="stat-sub">0.0% of queries</span>
+          <div class="bento-body">
+            <div>
+              <strong id="stat-total" class="stat-value">0</strong>
+              <span id="stat-breakdown" class="stat-sub">0 DNS · 0 HTTPS</span>
+            </div>
+            <div class="spark-bars spark-blue" aria-hidden="true">
+              <i style="height:36%"></i><i style="height:58%"></i><i style="height:44%"></i><i style="height:78%"></i><i style="height:64%"></i><i style="height:95%"></i>
+            </div>
+          </div>
         </div>
 
-        <div class="card stat-card accent-cyan">
-          <div class="stat-head">
-            <span class="stat-label">Queries</span>
-            <svg class="stat-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/></svg>
+        <div class="card bento-card" data-jump-tab="logs">
+          <div class="bento-head">
+            <span class="bento-title-row">
+              <span class="bento-ico ico-red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg></span>
+              <span class="stat-label">Blocked</span>
+            </span>
+            <svg class="bento-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
           </div>
-          <strong id="stat-total" class="stat-value">0</strong>
-          <span id="stat-breakdown" class="stat-sub">0 DNS · 0 HTTPS</span>
+          <div class="bento-body">
+            <div>
+              <strong id="stat-blocked" class="stat-value">0</strong>
+              <span id="stat-blocked-pct" class="stat-sub">0.0% of queries</span>
+            </div>
+            <div class="spark-bars spark-red" aria-hidden="true">
+              <i style="height:45%"></i><i style="height:70%"></i><i style="height:52%"></i><i style="height:88%"></i><i style="height:60%"></i><i style="height:82%"></i>
+            </div>
+          </div>
         </div>
+      </div>
 
-        <div class="card stat-card accent-emerald">
-          <div class="stat-head">
-            <span class="stat-label">Cache Hit</span>
-            <svg class="stat-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg>
+      <!-- Row 2: Full-width Block Rate + Filter Rules -->
+      <div class="card bento-rate-card" data-jump-tab="filters">
+        <div class="bento-rate-left">
+          <span class="bento-shield-glow">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2L4 5.5v5.5c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5.5L12 2zm-1.1 13.4l-3.2-3.2 1.4-1.4 1.8 1.8 4.2-4.2 1.4 1.4-5.6 5.6z"/></svg>
+          </span>
+          <div>
+            <span class="stat-label">Block Rate</span>
+            <strong id="stat-rate" class="stat-value rate-val">0.0%</strong>
+          </div>
+        </div>
+        <div class="bento-rate-right">
+          <span class="stat-label">Filter Rules</span>
+          <strong id="stat-rules" class="rules-val">0</strong>
+        </div>
+      </div>
+
+      <!-- Row 3: Cache Hit & RAM/Uptime with subtle wave accents -->
+      <div class="bento-grid bento-2">
+        <div class="card bento-card bento-wave">
+          <div class="bento-head">
+            <span class="bento-title-row">
+              <span class="bento-ico ico-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
+              <span class="stat-label">Cache Hit</span>
+            </span>
           </div>
           <strong id="stat-cache" class="stat-value">0%</strong>
           <span id="stat-cache-sub" class="stat-sub">0 cached</span>
+          <svg class="wave-svg wave-cyan" viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 16 Q 25 4, 55 14 T 120 8 L 120 24 L 0 24 Z"/></svg>
         </div>
 
-        <div class="card stat-card accent-violet">
-          <div class="stat-head">
-            <span class="stat-label">RAM &amp; Uptime</span>
-            <svg class="stat-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 9H9v6h6V9zm-2 4h-2v-2h2v2zm8-2V9h-2V7c0-1.1-.9-2-2-2h-2V3h-2v2h-2V3H9v2H7c-1.1 0-2 .9-2 2v2H3v2h2v2H3v2h2v2c0 1.1.9 2 2 2h2v2h2v-2h2v2h2v-2h2c1.1 0 2-.9 2-2v-2h2v-2h-2v-2h2zm-4 6H7V7h10v10z"/></svg>
+        <div class="card bento-card bento-wave">
+          <div class="bento-head">
+            <span class="bento-title-row">
+              <span class="bento-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><polyline points="12 9 12 13 15 15"/><line x1="9" y1="2" x2="15" y2="2"/></svg></span>
+              <span class="stat-label">RAM &amp; Uptime</span>
+            </span>
           </div>
           <strong id="stat-ram" class="stat-value">0 MB</strong>
           <span id="stat-uptime" class="stat-sub">Up 0m</span>
+          <svg class="wave-svg wave-blue" viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 18 Q 30 8, 65 15 T 120 6 L 120 24 L 0 24 Z"/></svg>
         </div>
       </div>
 
@@ -919,23 +977,23 @@
 
   <nav class="bottom-nav" aria-label="Main Navigation">
     <button class="nav-btn active" data-tab="dashboard">
-      <svg viewBox="0 0 24 24"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>
-      <span>Dashboard</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
+      <span>Home</span>
     </button>
     <button class="nav-btn" data-tab="filters">
-      <svg viewBox="0 0 24 24"><path d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.97-3.05 9.18-7 10.93C8.05 20.18 5 15.97 5 11V6l7-3z"/><path d="M9.5 12l1.8 1.8 3.7-3.8"/></svg>
       <span>Filters</span>
     </button>
     <button class="nav-btn" data-tab="https">
-      <svg viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/></svg>
-      <span>HTTPS</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22c4-3 6-6.5 6-10a6 6 0 0 0-12 0c0 3.5 2 7 6 10z"/><path d="M12 16a2.5 2.5 0 0 0 2.5-2.5c0-1.5-2.5-3.5-2.5-3.5s-2.5 2-2.5 3.5A2.5 2.5 0 0 0 12 16z"/></svg>
+      <span>Apps</span>
     </button>
     <button class="nav-btn" data-tab="logs">
-      <svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
       <span>Logs</span>
     </button>
     <button class="nav-btn" data-tab="settings">
-      <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96a7.03 7.03 0 00-1.62-.94l-.36-2.54a.48.48 0 00-.48-.41h-3.84a.48.48 0 00-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.59.22L2.74 8.87a.48.48 0 00.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 00-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1115.6 12 3.61 3.61 0 0112 15.6z"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       <span>Settings</span>
     </button>
   </nav>
@@ -970,6 +1028,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1058"></script>
+  <script src="app.js?v=1059"></script>
 </body>
 </html>
