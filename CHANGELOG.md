@@ -1,3 +1,8 @@
+## [1.0.64] - 2026-12-01
+
+### Improved
+- **Native Android Back-Button Handling (`module/webroot/app.js`, `?v=1064`)**: `history.pushState`/`popstate` navigation closes open category sheets (`#category-sheet`) first, then update modals (`#update-modal`), then returns to Home (`dashboard`) before allowing Android Back to exit the WebUI.
+
 ## [1.0.63] - 2026-12-01
 
 ### Fixed

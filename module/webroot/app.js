@@ -1438,13 +1438,23 @@
     $('modal-download-link').href = res.download_url || res.release_url || '#';
     $('modal-notes-link').href = res.release_url || '#';
     $('update-modal').classList.remove('hidden');
+    try {
+      if (!(history.state && history.state.ihModal)) {
+        history.pushState({ ihModal: true, ihTab: state.tab }, '');
+      }
+    } catch {}
   }
 
-  function closeUpdateModal(rememberDismiss = false) {
+  function closeUpdateModal(rememberDismiss = false, fromPop = false) {
     $('update-modal').classList.add('hidden');
     if (rememberDismiss && updateInfo && updateInfo.latest_version) {
       try {
         sessionStorage.setItem(DISMISSED_UPDATE_KEY, updateInfo.latest_version);
+      } catch {}
+    }
+    if (!fromPop) {
+      try {
+        if (history.state && history.state.ihModal) history.back();
       } catch {}
     }
   }
@@ -1533,8 +1543,20 @@
     );
   }
 
-  function switchTab(tab) {
+  function switchTab(tab, fromPop = false) {
+    const prevTab = state.tab;
     state.tab = tab;
+    if (!fromPop && tab !== prevTab) {
+      try {
+        if (prevTab === 'dashboard' && tab !== 'dashboard') {
+          history.pushState({ ihTab: tab }, '');
+        } else if (tab !== 'dashboard') {
+          history.replaceState({ ihTab: tab }, '');
+        } else if (history.state && history.state.ihTab) {
+          history.back();
+        }
+      } catch {}
+    }
     document.querySelectorAll('.tab').forEach((s) => s.classList.toggle('active', s.id === `tab-${tab}`));
     document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     if (tab === 'dashboard') refreshDashboard().catch(() => {});
@@ -2916,23 +2938,50 @@
       p.classList.toggle('active', p.dataset.sheetPanel === panelId)
     );
     sheet.classList.remove('hidden');
+    try {
+      if (!(history.state && history.state.ihSheet)) {
+        history.pushState({ ihSheet: true, ihTab: state.tab }, '');
+      }
+    } catch {}
   }
 
-  function closeSheet() {
-    $('category-sheet')?.classList.add('hidden');
+  function closeSheet(fromPop = false) {
+    const sheet = $('category-sheet');
+    if (!sheet || sheet.classList.contains('hidden')) return;
+    sheet.classList.add('hidden');
+    if (!fromPop) {
+      try {
+        if (history.state && history.state.ihSheet) history.back();
+      } catch {}
+    }
   }
 
   document.querySelectorAll('[data-open-sheet]').forEach((btn) =>
     btn.addEventListener('click', () => openSheet(btn.dataset.openSheet, btn.dataset.sheetTitle || btn.textContent.trim()))
   );
-  $('btn-sheet-back')?.addEventListener('click', closeSheet);
-  $('btn-sheet-close')?.addEventListener('click', closeSheet);
+  $('btn-sheet-back')?.addEventListener('click', () => closeSheet());
+  $('btn-sheet-close')?.addEventListener('click', () => closeSheet());
   $('category-sheet')?.addEventListener('click', (e) => {
     if (e.target === $('category-sheet')) closeSheet();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && $('category-sheet') && !$('category-sheet').classList.contains('hidden')) {
       closeSheet();
+    }
+  });
+  window.addEventListener('popstate', () => {
+    const sheet = $('category-sheet');
+    if (sheet && !sheet.classList.contains('hidden')) {
+      closeSheet(true);
+      return;
+    }
+    const modal = $('update-modal');
+    if (modal && !modal.classList.contains('hidden')) {
+      closeUpdateModal(false, true);
+      return;
+    }
+    if (state.tab !== 'dashboard') {
+      switchTab('dashboard', true);
     }
   });
 
