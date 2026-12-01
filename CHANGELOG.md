@@ -1,3 +1,8 @@
+## [1.0.57] - 2026-12-01
+
+### Improved
+- **Upgraded Empty Ad-Space Cleaner (`empty-ad-collapser` in `src/config.rs`)**: Collapses grey `"Advertisement"` / `"Advertising"` placeholder boxes (e.g., TechCrunch sticky top bar and mid-article ad slots) and up to 2 empty parent wrappers to `0px`, while strictly guarding SPA shells, text/media content, and `naturalWidth > 2` real images.
+
 ## [1.0.56] - 2026-12-01
 
 ### Fixed
