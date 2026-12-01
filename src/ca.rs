@@ -17,8 +17,8 @@ const CA_ORG_NAME: &str = "IHateAds";
 
 struct LruCertCache {
     capacity: usize,
-    map: HashMap<String, Arc<ServerConfig>>,
-    order: VecDeque<String>,
+    map: HashMap<Arc<str>, Arc<ServerConfig>>,
+    order: VecDeque<Arc<str>>,
 }
 
 impl LruCertCache {
@@ -31,21 +31,23 @@ impl LruCertCache {
     }
 
     fn get(&mut self, host: &str) -> Option<Arc<ServerConfig>> {
-        let cfg = self.map.get(host)?.clone();
-        if let Some(pos) = self.order.iter().position(|k| k == host) {
+        let (key_arc, cfg) = self.map.get_key_value(host)?;
+        let cfg = cfg.clone();
+        let key_arc = key_arc.clone();
+        if let Some(pos) = self.order.iter().position(|k| k.as_ref() == host) {
             self.order.remove(pos);
         }
-        self.order.push_back(host.to_string());
+        self.order.push_back(key_arc);
         Some(cfg)
     }
 
-    fn insert(&mut self, host: String, cfg: Arc<ServerConfig>) {
-        if self.map.contains_key(&host) {
-            if let Some(pos) = self.order.iter().position(|k| k == &host) {
+    fn insert(&mut self, host: &str, cfg: Arc<ServerConfig>) {
+        if let Some(existing_key) = self.map.get_key_value(host).map(|(k, _)| k.clone()) {
+            if let Some(pos) = self.order.iter().position(|k| k.as_ref() == host) {
                 self.order.remove(pos);
             }
-            self.order.push_back(host.clone());
-            self.map.insert(host, cfg);
+            self.order.push_back(existing_key.clone());
+            self.map.insert(existing_key, cfg);
             return;
         }
         while self.map.len() >= self.capacity {
@@ -55,8 +57,9 @@ impl LruCertCache {
                 break;
             }
         }
-        self.order.push_back(host.clone());
-        self.map.insert(host, cfg);
+        let key: Arc<str> = Arc::from(host);
+        self.order.push_back(key.clone());
+        self.map.insert(key, cfg);
     }
 
     #[allow(dead_code)]
@@ -223,7 +226,7 @@ impl CaAuthority {
         let arc_cfg = Arc::new(server_cfg);
 
         if let Ok(mut cache) = self.cache.lock() {
-            cache.insert(norm, arc_cfg.clone());
+            cache.insert(&norm, arc_cfg.clone());
         }
 
         Ok(arc_cfg)
@@ -507,15 +510,15 @@ mod tests {
         let c2 = ca.server_config_for_host("b.example").unwrap();
         let c3 = ca.server_config_for_host("c.example").unwrap();
 
-        lru.insert("a.example".into(), c1.clone());
-        lru.insert("b.example".into(), c2.clone());
+        lru.insert("a.example", c1.clone());
+        lru.insert("b.example", c2.clone());
         assert_eq!(lru.len(), 2);
 
         // Touch a.example so b.example becomes LRU
         assert!(Arc::ptr_eq(&lru.get("a.example").unwrap(), &c1));
 
         // Insert c.example -> b.example should be evicted
-        lru.insert("c.example".into(), c3.clone());
+        lru.insert("c.example", c3.clone());
         assert_eq!(lru.len(), 2);
         assert!(lru.get("b.example").is_none());
         assert!(lru.get("a.example").is_some());

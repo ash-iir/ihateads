@@ -493,6 +493,37 @@
     else document.body.classList.add(state.enabled ? 'state-on' : 'state-off');
   }
 
+  function debounce(fn, ms = 120) {
+    let t = null;
+    return function (...args) {
+      clearTimeout(t);
+      t = setTimeout(() => fn.apply(this, args), ms);
+    };
+  }
+
+  async function copyText(txt) {
+    if (!txt) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(txt);
+        return true;
+      }
+    } catch {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
   async function api(path, opts = {}) {
     if (!window.__WEBUI_TOKEN) await ensureToken();
     const ctrl = new AbortController();
@@ -718,12 +749,16 @@
   }
 
   function updateShieldsPill() {
+    const pickerOn = !!$('settings-element-picker-toggle')?.checked;
+    const pickerPill = $('picker-active-pill');
+    if (pickerPill) pickerPill.classList.toggle('hidden', !pickerOn);
+
     const pill = $('shields-count-pill');
     if (!pill) return;
     const on =
       ($('settings-anti-adblock-toggle')?.checked ? 1 : 0) +
       ($('settings-tracking-toggle')?.checked ? 1 : 0) +
-      ($('settings-element-picker-toggle')?.checked ? 1 : 0);
+      (pickerOn ? 1 : 0);
     pill.textContent = `${on}/3 active`;
     pill.className = on ? 'badge badge-glow' : 'badge';
   }
@@ -919,6 +954,10 @@
     updateShieldsPill();
     renderUserScripts();
     renderFilterLists();
+    if (state.apps) {
+      renderFirewallApps();
+      renderExcludedApps();
+    }
 
     const mode = cfg.upstream_mode || 'doh';
     const radio = document.querySelector(`input[name="upstream_mode"][value="${mode}"]`);
@@ -1044,8 +1083,6 @@
       return;
     }
     el.innerHTML = filtered.map((a) => renderAppRowHTML(a, 'mitm')).join('');
-    renderFirewallApps();
-    renderExcludedApps();
   }
 
   function renderAppIconHTML(a) {
@@ -1209,6 +1246,10 @@
       .join('');
   }
 
+  let lastLogsSig = '';
+  let logsScrollPaused = false;
+  let logsPendingRender = false;
+
   function renderLogs() {
     const el = $('log-list');
     const q = $('log-search').value.trim().toLowerCase();
@@ -1223,6 +1264,11 @@
         (l.url || '').toLowerCase().includes(q)
       );
     });
+    const first = filtered[0];
+    const last = filtered[filtered.length - 1];
+    const sig = `${state.logFilter}|${q}|${filtered.length}|${first ? `${first.timestamp}:${first.domain}:${first.blocked}` : ''}|${last ? `${last.timestamp}:${last.domain}:${last.blocked}` : ''}`;
+    if (sig === lastLogsSig) return;
+    lastLogsSig = sig;
     if (!filtered.length) {
       el.innerHTML = '<p class="empty">No matching log entries.</p>';
       return;
@@ -1237,7 +1283,7 @@
         const btnCls = l.blocked ? 'btn-allow' : 'btn-danger';
         return `<div class="log-row">
           <div class="log-main">
-            <div class="log-domain" title="${esc(l.url || l.domain)}">${esc(l.domain)}</div>
+            <div class="log-domain" data-copy-domain="${esc(l.domain)}" title="${esc(l.url || l.domain)} (tap to copy)">${esc(l.domain)}</div>
             <div class="log-meta">
               <span class="badge ${badgeCls}">${badgeTxt}</span>
               <span class="badge badge-proto">${esc((l.kind || 'dns').toUpperCase())}</span>
@@ -1282,6 +1328,8 @@
         }
       } catch {}
       renderApps();
+      renderFirewallApps();
+      renderExcludedApps();
     } catch {
       $('app-list').innerHTML = '<p class="empty">Failed to load installed apps.</p>';
       $('excl-list').innerHTML = '<p class="empty">Failed to load installed apps.</p>';
@@ -1363,6 +1411,11 @@
   async function refreshLogs() {
     const data = await api('/api/logs?limit=200');
     state.logs = data.logs || [];
+    if (logsScrollPaused) {
+      logsPendingRender = true;
+      return;
+    }
+    logsPendingRender = false;
     renderLogs();
   }
 
@@ -1408,9 +1461,21 @@
   );
 
   $('btn-retry').addEventListener('click', async () => {
+    pollDelayMs = 2500;
     await ensureToken();
     refreshDashboard().then(() => loadConfig()).catch(() => toast('Still offline'));
   });
+
+  const pickerPillEl = $('picker-active-pill');
+  if (pickerPillEl) {
+    pickerPillEl.addEventListener('click', () => {
+      switchTab('filters');
+      setTimeout(() => {
+        const el = $('settings-element-picker-toggle');
+        if (el) (el.closest('.setting-row') || el).scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 80);
+    });
+  }
 
   $('master-power').addEventListener('click', async () => {
     const want = !state.enabled;
@@ -1525,7 +1590,7 @@
     }
   });
 
-  $('app-search').addEventListener('input', renderApps);
+  $('app-search').addEventListener('input', debounce(renderApps, 120));
   document.querySelectorAll('[data-app-filter]').forEach((btn) =>
     btn.addEventListener('click', () => {
       state.appFilter = btn.dataset.appFilter;
@@ -1552,7 +1617,7 @@
     }
   });
 
-  $('log-search').addEventListener('input', renderLogs);
+  $('log-search').addEventListener('input', debounce(renderLogs, 120));
   document.querySelectorAll('[data-log-filter]').forEach((btn) =>
     btn.addEventListener('click', () => {
       state.logFilter = btn.dataset.logFilter;
@@ -1561,7 +1626,41 @@
     })
   );
 
+  function updateLogsScrollPause() {
+    if (state.tab !== 'logs') return;
+    const scrolled = window.scrollY > 120 || ($('log-list')?.scrollTop || 0) > 20;
+    const paused = scrolled && !!$('logs-autorefresh')?.checked;
+    if (paused === logsScrollPaused) return;
+    logsScrollPaused = paused;
+    const pill = $('logs-paused-pill');
+    if (pill) {
+      pill.textContent = paused ? 'Paused while scrolling' : 'Paused';
+      pill.classList.toggle('hidden', !paused);
+    }
+    if (!paused && logsPendingRender) {
+      logsPendingRender = false;
+      renderLogs();
+    }
+  }
+  window.addEventListener('scroll', updateLogsScrollPause, { passive: true });
+  $('log-list').addEventListener('scroll', updateLogsScrollPause, { passive: true });
+  $('logs-autorefresh').addEventListener('change', updateLogsScrollPause);
+  if ($('logs-paused-pill')) {
+    $('logs-paused-pill').addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      logsScrollPaused = false;
+      $('logs-paused-pill').classList.add('hidden');
+      refreshLogs().catch(() => {});
+    });
+  }
+
   $('log-list').addEventListener('click', async (e) => {
+    const domEl = e.target.closest('[data-copy-domain]');
+    if (domEl) {
+      const dom = domEl.dataset.copyDomain || domEl.textContent.trim();
+      if (dom && (await copyText(dom))) toast(`Copied ${dom}`);
+      return;
+    }
     const btn = e.target.closest('[data-quick]');
     if (!btn) return;
     btn.disabled = true;
@@ -1833,7 +1932,7 @@
     if (btn) switchAppsMode(btn.dataset.appsMode);
   });
 
-  $('fw-search').addEventListener('input', renderFirewallApps);
+  $('fw-search').addEventListener('input', debounce(renderFirewallApps, 120));
   document.querySelectorAll('[data-fw-filter]').forEach((btn) =>
     btn.addEventListener('click', () => {
       state.fwFilter = btn.dataset.fwFilter;
@@ -1877,7 +1976,7 @@
     scheduleFirewallSave();
   });
 
-  $('excl-search').addEventListener('input', renderExcludedApps);
+  $('excl-search').addEventListener('input', debounce(renderExcludedApps, 120));
   document.querySelectorAll('[data-excl-filter]').forEach((btn) =>
     btn.addEventListener('click', () => {
       state.exclFilter = btn.dataset.exclFilter;
@@ -2117,20 +2216,35 @@
     }
   });
 
-  // Periodic polling
+  // Adaptive periodic polling (exponential backoff while offline, immediate resume on visibilitychange)
   let pollInFlight = false;
-  setInterval(async () => {
-    if (document.hidden || pollInFlight) return;
-    pollInFlight = true;
-    try {
-      if (state.tab === 'dashboard') await refreshDashboard();
-      else if (state.tab === 'logs' && $('logs-autorefresh').checked) await refreshLogs();
-    } catch (_) {
-      // Errors handled inside refreshDashboard/refreshLogs
-    } finally {
-      pollInFlight = false;
+  let pollDelayMs = 2500;
+  let pollTimer = null;
+
+  async function runPoll() {
+    clearTimeout(pollTimer);
+    if (!document.hidden && !pollInFlight) {
+      pollInFlight = true;
+      try {
+        if (state.tab === 'dashboard') await refreshDashboard();
+        else if (state.tab === 'logs' && $('logs-autorefresh').checked) await refreshLogs();
+      } catch (_) {
+        // Errors handled inside refreshDashboard/refreshLogs via setOnline(false)
+      } finally {
+        pollInFlight = false;
+        pollDelayMs = state.online ? 2500 : Math.min(20000, pollDelayMs * 2);
+      }
     }
-  }, 2500);
+    pollTimer = setTimeout(runPoll, pollDelayMs);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      pollDelayMs = 2500;
+      runPoll();
+    }
+  });
+  pollTimer = setTimeout(runPoll, pollDelayMs);
 
   // Root VPN / Proxy & Saved Profiles bindings
   document.querySelectorAll('input[name="proxy_protocol"]').forEach((r) =>

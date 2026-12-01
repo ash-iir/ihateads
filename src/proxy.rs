@@ -507,18 +507,31 @@ async fn connect_http_proxy_inner(
     stream.flush().await?;
 
     let mut buf = Vec::with_capacity(512);
-    let mut byte = [0u8; 1];
-    while buf.len() < 8192 {
-        let n = stream.read(&mut byte).await?;
+    let mut chunk = [0u8; 512];
+    loop {
+        let n = stream.peek(&mut chunk).await?;
         if n == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 "HTTP proxy closed connection",
             ));
         }
-        buf.push(byte[0]);
-        if buf.ends_with(b"\r\n\r\n") {
+        let prev_len = buf.len();
+        let search_start = prev_len.saturating_sub(3);
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(rel) = buf[search_start..].windows(4).position(|w| w == b"\r\n\r\n") {
+            let header_end = search_start + rel + 4;
+            let to_consume = header_end - prev_len;
+            stream.read_exact(&mut chunk[..to_consume]).await?;
+            buf.truncate(header_end);
             break;
+        }
+        stream.read_exact(&mut chunk[..n]).await?;
+        if buf.len() >= 8192 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "HTTP proxy headers too large",
+            ));
         }
     }
     let header_str = String::from_utf8_lossy(&buf);

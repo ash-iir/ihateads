@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -10,6 +10,7 @@ const MAX_TRACKED_DOMAINS: usize = 4096;
 /// Total live blocked-query counter shared with module.prop status rendering.
 pub static LIVE_BLOCKED: AtomicU64 = AtomicU64::new(0);
 static LAST_PROP_REFRESH: AtomicU64 = AtomicU64::new(0);
+static LAST_PROP_STATE: AtomicU64 = AtomicU64::new(u64::MAX);
 
 const MULTI_LABEL_SUFFIXES: &[&str] = &[
     "co.uk", "org.uk", "gov.uk", "ac.uk", "com.au", "net.au", "org.au", "co.jp", "or.jp", "ne.jp",
@@ -109,6 +110,7 @@ pub struct Stats {
     pub dns_cached: AtomicU64,
     pub https_total: AtomicU64,
     pub https_blocked: AtomicU64,
+    dirty: AtomicBool,
     started_at: Instant,
     logs: Mutex<VecDeque<QueryLog>>,
     blocked_domains: Mutex<HashMap<String, u64>>,
@@ -123,6 +125,7 @@ impl Stats {
             dns_cached: AtomicU64::new(0),
             https_total: AtomicU64::new(0),
             https_blocked: AtomicU64::new(0),
+            dirty: AtomicBool::new(false),
             started_at: Instant::now(),
             logs: Mutex::new(VecDeque::with_capacity(MAX_LOG_ENTRIES)),
             blocked_domains: Mutex::new(HashMap::new()),
@@ -152,6 +155,15 @@ impl Stats {
             }
         }
         s
+    }
+
+    /// Write stats to disk only when new queries/logs were recorded since the last flush.
+    pub fn save_if_dirty(&self, path: &std::path::Path) -> bool {
+        if !self.dirty.swap(false, Ordering::Relaxed) {
+            return false;
+        }
+        self.save_to_file(path);
+        true
     }
 
     /// Atomically write current stats to disk (tmp file + rename).
@@ -212,6 +224,14 @@ impl Stats {
         };
         let rules = filter.stats().total_rules;
         self.sync_live_counters();
+        let total_blocked = LIVE_BLOCKED.load(Ordering::Relaxed);
+        let state_key = ((enabled as u64) << 63)
+            | ((mitm as u64) << 62)
+            | (total_blocked & 0x3FFF_FFFF_FFFF_FFFF);
+        if state_key == LAST_PROP_STATE.load(Ordering::Relaxed) {
+            return;
+        }
+        LAST_PROP_STATE.store(state_key, Ordering::Relaxed);
         crate::config::update_module_prop_status(true, enabled, mitm, rules, process_rss_kb());
     }
 
@@ -223,6 +243,7 @@ impl Stats {
         reason: Option<&str>,
         latency_ms: u32,
     ) {
+        self.dirty.store(true, Ordering::Relaxed);
         self.dns_total.fetch_add(1, Ordering::Relaxed);
         if blocked {
             self.dns_blocked.fetch_add(1, Ordering::Relaxed);
@@ -251,6 +272,7 @@ impl Stats {
         reason: Option<&str>,
         latency_ms: u32,
     ) {
+        self.dirty.store(true, Ordering::Relaxed);
         self.https_total.fetch_add(1, Ordering::Relaxed);
         if blocked {
             self.https_blocked.fetch_add(1, Ordering::Relaxed);
@@ -272,6 +294,7 @@ impl Stats {
         if uid == 0 {
             return;
         }
+        self.dirty.store(true, Ordering::Relaxed);
         if let Ok(mut map) = self.app_stats.lock() {
             if let Some(entry) = map.get_mut(&uid) {
                 entry.1 += 1;
@@ -340,6 +363,7 @@ impl Stats {
     }
 
     pub fn clear_logs(&self) {
+        self.dirty.store(true, Ordering::Relaxed);
         if let Ok(mut logs) = self.logs.lock() {
             logs.clear();
         }

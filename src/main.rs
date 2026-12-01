@@ -256,7 +256,7 @@ async fn async_main() {
             let path = crate::stats::stats_file();
             loop {
                 tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-                st.save_to_file(&path);
+                st.save_if_dirty(&path);
                 st.maybe_refresh_module_prop(&cfg2, &flt2).await;
             }
         });
@@ -383,7 +383,7 @@ async fn async_main() {
                 };
 
                 let mut net_changed = false;
-                if let Some(curr_fp) = detect_active_net_fingerprint().await {
+                if let Some(curr_fp) = read_proc_net_fingerprint() {
                     if let Some(ref prev) = last_fp {
                         if prev != &curr_fp {
                             net_changed = true;
@@ -407,13 +407,13 @@ async fn async_main() {
                     last_fp = Some(curr_fp);
                 }
 
-                // Periodically ensure OPLUS/Android hasn't moved us back into an app cgroup (every 30s)
+                // Periodically ensure OPLUS/Android hasn't moved us back into an app cgroup (every 30s, pure Rust)
                 if ticks % 2 == 0 {
                     ensure_root_cgroups_quiet();
                 }
 
-                // Firewall survival check on network change or every 60s (4 ticks)
-                if enabled && unsafe { libc::geteuid() } == 0 && (net_changed || ticks % 4 == 0) {
+                // Firewall survival check on network change or every 300s (20 ticks)
+                if enabled && unsafe { libc::geteuid() } == 0 && (net_changed || ticks % 20 == 0) {
                     let script = std::path::Path::new("/data/adb/modules/ihateads/scripts/iptables.sh");
                     if script.exists() {
                         let ok = tokio::process::Command::new("iptables")
@@ -457,116 +457,40 @@ async fn async_main() {
     crate::config::update_module_prop_status(false, false, false, 0, 0);
 }
 
-async fn detect_active_net_fingerprint() -> Option<String> {
-    let tbl = detect_active_net_table().await?;
-    let ipv4 = detect_iface_ipv4(&tbl).await.unwrap_or_default();
-    Some(format!("{}|{}", tbl, ipv4))
-}
-
-async fn detect_iface_ipv4(dev: &str) -> Option<String> {
-    let out = tokio::process::Command::new("ip")
-        .args(["-4", "-o", "addr", "show", "dev", dev])
-        .output()
-        .await
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    for line in stdout.lines() {
-        let mut iter = line.split_whitespace();
-        while let Some(tok) = iter.next() {
-            if tok == "inet" {
-                if let Some(cidr) = iter.next() {
-                    return Some(cidr.to_string());
+/// Pure-Rust network fingerprint from `/proc/net/route` and `/proc/net/if_inet6`
+/// (zero subprocess forks when idle).
+fn read_proc_net_fingerprint() -> Option<String> {
+    let mut routes: Vec<String> = Vec::new();
+    if let Ok(raw) = std::fs::read_to_string("/proc/net/route") {
+        for line in raw.lines().skip(1) {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            if cols.len() >= 8 && cols[1] == "00000000" {
+                let iface = cols[0];
+                if iface != "lo" && iface != "dummy0" {
+                    routes.push(format!("{}:{}:{}", iface, cols[2], cols[6]));
                 }
             }
         }
     }
-    None
-}
+    routes.sort();
 
-async fn detect_active_net_table() -> Option<String> {
-    // Mirror scripts/wireguard.sh get_active_net_table(): Android marks its ACTIVE
-    // network with `fwmark 0x0/0xffff lookup <table>` or `fwmark 0x100../0x1ffff lookup <table>`.
-    // The 32000 rule is the `from all unreachable` trap and must never be treated as a table name.
-    let out = tokio::process::Command::new("ip")
-        .args(["rule", "show"])
-        .output()
-        .await
-        .ok()?;
-    if out.status.success() {
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        let mut tbl_exact: Option<String> = None;
-        let mut tbl_mark: Option<String> = None;
-        for line in stdout.lines() {
-            if !line.contains("lookup") {
-                continue;
-            }
-            let last = match line.split_whitespace().last() {
-                Some(t) => t,
-                None => continue,
-            };
-            if last == "unreachable"
-                || last == "local_network"
-                || last == "local"
-                || last == "main"
-                || last == "dummy0"
-                || last == "198"
-                || last == "197"
-            {
-                continue;
-            }
-            if line.contains("fwmark 0x0/0xffff") {
-                tbl_exact = Some(last.to_string());
-            } else if line.contains("fwmark 0x100") && line.contains("/0x1ffff") {
-                tbl_mark = Some(last.to_string());
-            }
-        }
-        if let Some(t) = tbl_exact.or(tbl_mark) {
-            return Some(t);
-        }
-    }
-
-    // Fallback: the default route through wlan/rmnet/eth/ccmni carries the table id (prefer IPv4).
-    let out = tokio::process::Command::new("ip")
-        .args(["route", "show", "table", "all"])
-        .output()
-        .await
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let mut v6_fallback: Option<String> = None;
-    for line in stdout.lines() {
-        if !line.starts_with("default via ") {
-            continue;
-        }
-        let tokens: Vec<&str> = line.split_whitespace().collect();
-        let dev_ok = tokens.iter().any(|d| {
-            d.starts_with("wlan")
-                || d.starts_with("rmnet")
-                || d.starts_with("eth")
-                || d.starts_with("ccmni")
-        });
-        if !dev_ok {
-            continue;
-        }
-        let via_is_v6 = tokens.get(2).map(|g| g.contains(':')).unwrap_or(false);
-        for (i, tok) in tokens.iter().enumerate() {
-            if *tok == "table" {
-                if let Some(t) = tokens.get(i + 1) {
-                    if !t.is_empty() && *t != "198" && *t != "197" {
-                        if !via_is_v6 {
-                            return Some((*t).to_string());
-                        } else if v6_fallback.is_none() {
-                            v6_fallback = Some((*t).to_string());
-                        }
-                    }
+    let mut v6s: Vec<String> = Vec::new();
+    if let Ok(raw) = std::fs::read_to_string("/proc/net/if_inet6") {
+        for line in raw.lines() {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            // Global-scope IPv6 addresses have scope == "00"
+            if cols.len() >= 6 && cols[3] == "00" {
+                let iface = cols[5];
+                if iface != "lo" && iface != "dummy0" {
+                    v6s.push(format!("{}:{}", iface, cols[0]));
                 }
             }
         }
     }
-    v6_fallback
+    v6s.sort();
+
+    if routes.is_empty() && v6s.is_empty() {
+        return None;
+    }
+    Some(format!("{}|{}", routes.join(","), v6s.join(",")))
 }

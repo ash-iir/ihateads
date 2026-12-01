@@ -170,9 +170,98 @@ pub struct BlockDecision {
 }
 
 #[derive(Default)]
+struct DomainSet {
+    arena: String,
+    spans: Vec<(u32, u32)>,
+    sorted: bool,
+}
+
+impl DomainSet {
+    fn insert(&mut self, dom: &str) {
+        let start = self.arena.len();
+        if start.saturating_add(dom.len()) > u32::MAX as usize {
+            return;
+        }
+        self.arena.push_str(dom);
+        self.spans.push((start as u32, dom.len() as u32));
+        self.sorted = false;
+    }
+
+    #[inline]
+    fn slice(&self, span: (u32, u32)) -> &str {
+        let s = span.0 as usize;
+        let e = s + span.1 as usize;
+        &self.arena[s..e]
+    }
+
+    fn finalize(&mut self) {
+        if self.spans.is_empty() {
+            self.arena.clear();
+            self.arena.shrink_to_fit();
+            self.spans.shrink_to_fit();
+            self.sorted = true;
+            return;
+        }
+        let arena_ref = &self.arena;
+        self.spans.sort_unstable_by(|&(s1, l1), &(s2, l2)| {
+            arena_ref[s1 as usize..s1 as usize + l1 as usize]
+                .cmp(&arena_ref[s2 as usize..s2 as usize + l2 as usize])
+        });
+        let mut unique_spans: Vec<(u32, u32)> = Vec::with_capacity(self.spans.len());
+        let mut total_bytes: usize = 0;
+        let mut prev: Option<&str> = None;
+        for &(s, l) in &self.spans {
+            let cur = &self.arena[s as usize..s as usize + l as usize];
+            if prev == Some(cur) {
+                continue;
+            }
+            prev = Some(cur);
+            total_bytes += l as usize;
+        }
+        let mut compact = String::with_capacity(total_bytes);
+        prev = None;
+        for &(s, l) in &self.spans {
+            let cur = &self.arena[s as usize..s as usize + l as usize];
+            if prev == Some(cur) {
+                continue;
+            }
+            prev = Some(cur);
+            let new_start = compact.len() as u32;
+            compact.push_str(cur);
+            unique_spans.push((new_start, l));
+        }
+        unique_spans.shrink_to_fit();
+        self.arena = compact;
+        self.spans = unique_spans;
+        self.sorted = true;
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        self.spans.len()
+    }
+
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.spans.is_empty()
+    }
+
+    #[inline]
+    fn contains(&self, domain: &str) -> bool {
+        if self.sorted {
+            self.spans
+                .binary_search_by(|&span| self.slice(span).cmp(domain))
+                .is_ok()
+        } else {
+            self.spans.iter().any(|&span| self.slice(span) == domain)
+        }
+    }
+}
+
+#[derive(Default)]
 struct FilterState {
-    blocked_domains: HashSet<String>,
-    allowed_domains: HashSet<String>,
+    blocked_domains: DomainSet,
+    allowed_domains: DomainSet,
     custom_blocked_domains: HashSet<String>,
     custom_allowed_domains: HashSet<String>,
     url_patterns: Vec<String>,
@@ -214,7 +303,7 @@ impl FilterEngine {
 
         // Built-in Essential Push & Messaging Safety Allowlist (overrideable by custom_block)
         for dom in ESSENTIAL_PUSH_ALLOWLIST {
-            next.allowed_domains.insert((*dom).to_string());
+            next.allowed_domains.insert(dom);
         }
 
         // Custom block rules
@@ -234,13 +323,16 @@ impl FilterEngine {
             next.global_cosmetic.truncate(MAX_GLOBAL_COSMETIC);
         }
 
-        // Release slack capacity to keep daemon RSS lean on Android
-        next.blocked_domains.shrink_to_fit();
-        next.allowed_domains.shrink_to_fit();
+        // Compact sorted arenas & release slack capacity to keep daemon RSS lean on Android
+        next.blocked_domains.finalize();
+        next.allowed_domains.finalize();
         next.custom_blocked_domains.shrink_to_fit();
         next.custom_allowed_domains.shrink_to_fit();
         next.url_patterns.shrink_to_fit();
         next.global_cosmetic.shrink_to_fit();
+        for v in next.domain_cosmetic.values_mut() {
+            v.shrink_to_fit();
+        }
         next.domain_cosmetic.shrink_to_fit();
         next.domain_cosmetic_except.shrink_to_fit();
 
@@ -327,13 +419,13 @@ impl FilterEngine {
                 reason: Some("custom_block"),
             };
         }
-        if matches_domain_or_parent(&norm, &guard.allowed_domains) {
+        if matches_domain_set_or_parent(&norm, &guard.allowed_domains) {
             return BlockDecision {
                 blocked: false,
                 reason: Some("allow_rule"),
             };
         }
-        if matches_domain_or_parent(&norm, &guard.blocked_domains) {
+        if matches_domain_set_or_parent(&norm, &guard.blocked_domains) {
             return BlockDecision {
                 blocked: true,
                 reason: Some("domain_rule"),
@@ -376,13 +468,13 @@ impl FilterEngine {
                     reason: Some("custom_block"),
                 };
             }
-            if matches_domain_or_parent(&norm, &guard.allowed_domains) {
+            if matches_domain_set_or_parent(&norm, &guard.allowed_domains) {
                 return BlockDecision {
                     blocked: false,
                     reason: Some("allow_rule"),
                 };
             }
-            if matches_domain_or_parent(&norm, &guard.blocked_domains) {
+            if matches_domain_set_or_parent(&norm, &guard.blocked_domains) {
                 return BlockDecision {
                     blocked: true,
                     reason: Some("domain_rule"),
@@ -616,6 +708,23 @@ fn domain_ancestors(domain: &str) -> Vec<&str> {
     out
 }
 
+fn matches_domain_set_or_parent(domain: &str, set: &DomainSet) -> bool {
+    if set.is_empty() {
+        return false;
+    }
+    if set.contains(domain) {
+        return true;
+    }
+    let mut rest = domain;
+    while let Some(pos) = rest.find('.') {
+        rest = &rest[pos + 1..];
+        if set.contains(rest) {
+            return true;
+        }
+    }
+    false
+}
+
 fn matches_domain_or_parent(domain: &str, set: &HashSet<String>) -> bool {
     if set.is_empty() {
         return false;
@@ -764,7 +873,7 @@ fn parse_rule_line(
                 if is_custom || force_allow {
                     state.custom_allowed_domains.insert(dom);
                 } else {
-                    state.allowed_domains.insert(dom);
+                    state.allowed_domains.insert(&dom);
                 }
             }
         }
@@ -868,7 +977,7 @@ fn insert_domain(state: &mut FilterState, dom: String, is_custom: bool, force_al
     } else if is_custom {
         state.custom_blocked_domains.insert(dom);
     } else {
-        state.blocked_domains.insert(dom);
+        state.blocked_domains.insert(&dom);
     }
 }
 
@@ -1368,8 +1477,10 @@ example.com##.promo-banner
 ";
         parse_filter_content(dns_sample, &mut state, false, false);
         for dom in ESSENTIAL_PUSH_ALLOWLIST {
-            state.allowed_domains.insert((*dom).to_string());
+            state.allowed_domains.insert(dom);
         }
+        state.blocked_domains.finalize();
+        state.allowed_domains.finalize();
         *engine.state.write().unwrap() = state;
 
         assert!(!engine.is_domain_blocked("some-app-api.example.com"));
@@ -1419,6 +1530,21 @@ example.com##.promo-banner
         let url_dec = engine.check_url("tracker.example.com", "https://tracker.example.com/pixel.js");
         assert!(url_dec.blocked);
         assert_eq!(url_dec.reason, Some("custom_block"));
+    }
+
+    #[test]
+    fn test_domain_set_arena_dedup_and_parent_match() {
+        let mut set = DomainSet::default();
+        set.insert("ads.example.com");
+        set.insert("track.net");
+        set.insert("ads.example.com"); // duplicate
+        set.finalize();
+        assert_eq!(set.len(), 2);
+        assert!(set.contains("ads.example.com"));
+        assert!(set.contains("track.net"));
+        assert!(!set.contains("example.com"));
+        assert!(matches_domain_set_or_parent("sub.ads.example.com", &set));
+        assert!(!matches_domain_set_or_parent("good.example.com", &set));
     }
 }
 
