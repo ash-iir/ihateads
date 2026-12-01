@@ -1,3 +1,10 @@
+## [1.0.58] - 2026-12-01
+
+### Added & Improved
+- **Zero-MITM Direct SNI Passthrough & 64KB Streaming (`src/https.rs`)**: Automatically bypasses TLS MITM for video/download/upload CDNs (`googlevideo.com`, `nflxvideo.net`, `ttvnw.net`, `v.redd.it`, GitHub/Google/Mozilla/Ubuntu/Steam CDNs), curated banking/payment/gov domains, and user-configured `https_skip_domains`; upgrades passthrough/WebSocket streams to `64 KB` buffers and zero-`memmove` `ConnBuf::copy_exact_to`.
+- **5G Gigabit Kernel TCP Tuning (`src/config.rs`)**: Configures `tcp_slow_start_after_idle=0`, `tcp_mtu_probing=1`, `rmem_max`/`wmem_max=4MB`, and `tcp_rmem`/`tcp_wmem="4096 131072 4194304"` (while keeping `tcp_low_latency=0` for Qualcomm hotspot smoothness).
+- **Liquid Glass AMOLED WebUI (`module/webroot/`, `?v=1058`)**: Floating frosted capsule bottom navigation bar, glossy liquid-glass switches, refined Bento dashboard, 7 Accent Color presets (persisted in `localStorage`), HTTPS Bypassed Domains manager (`https_skip_domains`), and 1-tap JSON Backup Export/Import.
+
 ## [1.0.57] - 2026-12-01
 
 ### Improved

@@ -178,7 +178,15 @@ async fn handle_client(
 
     if is_tls_client_hello(head) {
         let sni = parse_tls_sni(head);
-        if !enabled || !mitm_enabled {
+        let skip_mitm = if !enabled || !mitm_enabled {
+            true
+        } else if let Some(ref host) = sni {
+            let cfg = config.read().await;
+            is_direct_passthrough_sni(host, &cfg.https_skip_domains)
+        } else {
+            false
+        };
+        if skip_mitm {
             return passthrough_tcp(client, &config, orig_dst, sni.as_deref(), 443).await;
         }
         handle_https_mitm(
@@ -207,7 +215,7 @@ async fn passthrough_tcp(
     default_port: u16,
 ) -> std::io::Result<()> {
     let mut upstream = connect_upstream_tcp(config, orig_dst, fallback_host, default_port).await?;
-    let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+    let _ = tokio::io::copy_bidirectional_with_sizes(&mut client, &mut upstream, 65536, 65536).await;
     Ok(())
 }
 
@@ -333,7 +341,9 @@ async fn handle_https_mitm(
     if !is_http_request(&cbuf.buf) {
         ubuf.inner.write_all(&cbuf.buf).await?;
         cbuf.buf.clear();
-        let _ = tokio::io::copy_bidirectional(&mut cbuf.inner, &mut ubuf.inner).await;
+        let _ =
+            tokio::io::copy_bidirectional_with_sizes(&mut cbuf.inner, &mut ubuf.inner, 65536, 65536)
+                .await;
         return Ok(());
     }
 
@@ -474,24 +484,36 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
         Ok(out)
     }
 
-    /// Streams exactly `len` bytes to `dst`.
+    /// Streams exactly `len` bytes to `dst` using a zero-memmove 64 KB stack buffer
+    /// once any pre-buffered bytes in `self.buf` are flushed.
     async fn copy_exact_to<W: AsyncWrite + Unpin>(
         &mut self,
         mut len: usize,
         dst: &mut W,
     ) -> std::io::Result<()> {
+        if len > 0 && !self.buf.is_empty() {
+            let take = len.min(self.buf.len());
+            dst.write_all(&self.buf[..take]).await?;
+            self.buf.drain(..take);
+            len -= take;
+        }
+        if len == 0 {
+            return Ok(());
+        }
+        let mut tmp = [0u8; 65536];
         while len > 0 {
-            if !self.buf.is_empty() {
-                let take = len.min(self.buf.len());
-                dst.write_all(&self.buf[..take]).await?;
-                self.buf.drain(..take);
-                len -= take;
-            } else if self.fill_more().await? == 0 {
+            let to_read = len.min(tmp.len());
+            let n = tokio::time::timeout(IO_TIMEOUT, self.inner.read(&mut tmp[..to_read]))
+                .await
+                .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "read timeout"))??;
+            if n == 0 {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::UnexpectedEof,
                     "unexpected EOF copying fixed body",
                 ));
             }
+            dst.write_all(&tmp[..n]).await?;
+            len -= n;
         }
         Ok(())
     }
@@ -961,7 +983,13 @@ where
                 upstream.inner.write_all(&client.buf).await?;
                 client.buf.clear();
             }
-            let _ = tokio::io::copy_bidirectional(&mut client.inner, &mut upstream.inner).await;
+            let _ = tokio::io::copy_bidirectional_with_sizes(
+                &mut client.inner,
+                &mut upstream.inner,
+                65536,
+                65536,
+            )
+            .await;
             return Ok(());
         }
 
@@ -1130,6 +1158,73 @@ where
             return Ok(());
         }
     }
+}
+
+const DIRECT_PASSTHROUGH_DOMAINS: &[&str] = &[
+    // Pure video / download / upload CDNs (native HTTP/2 + full 5G speed, zero TLS CPU)
+    "googlevideo.com",
+    "nflxvideo.net",
+    "ttvnw.net",
+    "v.redd.it",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "codeload.github.com",
+    "upload.youtube.com",
+    "upload.drive.google.com",
+    "download.cdn.mozilla.net",
+    "dl.google.com",
+    "releases.ubuntu.com",
+    "cdn.cloudflare.steamstatic.com",
+    // Curated banking / payments / gov domains
+    "paypal.com",
+    "stripe.com",
+    "wise.com",
+    "revolut.com",
+    "bankid.com",
+    "klarna.com",
+    "swish.nu",
+    "easypaisa.com.pk",
+    "jazzcash.com.pk",
+    "meezanbank.com",
+    "hbl.com",
+    "ubldigital.com",
+    "nayapay.com",
+    "sadapay.pk",
+    "skatteverket.se",
+    "irs.gov",
+    "gov.uk",
+    "gov.pk",
+];
+
+fn host_matches_domain(norm_host: &str, domain: &str) -> bool {
+    let d = domain.trim().trim_start_matches("*.").trim_end_matches('.');
+    if d.is_empty() {
+        return false;
+    }
+    if norm_host.eq_ignore_ascii_case(d) {
+        return true;
+    }
+    if norm_host.len() > d.len() {
+        let prefix_len = norm_host.len() - d.len();
+        return norm_host.as_bytes()[prefix_len - 1] == b'.'
+            && norm_host[prefix_len..].eq_ignore_ascii_case(d);
+    }
+    false
+}
+
+/// Returns true if `sni` should bypass TLS MITM completely and pass through directly
+/// (high-bandwidth video/download/upload CDNs, banking/gov domains, or user `https_skip_domains`).
+pub fn is_direct_passthrough_sni(sni: &str, custom_skip: &[String]) -> bool {
+    let norm = sni.trim().trim_end_matches('.');
+    if norm.is_empty() {
+        return false;
+    }
+    DIRECT_PASSTHROUGH_DOMAINS
+        .iter()
+        .any(|d| host_matches_domain(norm, d))
+        || custom_skip
+            .iter()
+            .any(|d| host_matches_domain(norm, d))
 }
 
 /// Returns true if `buf` begins with a TLS ClientHello record (`0x16 0x03 <minor> <len> 0x01`).
@@ -2764,5 +2859,32 @@ mod tests {
 
         // 3. Corrupt Brotli returns None safely
         assert_eq!(try_decompress_br_bounded(b"not-brotli", 1024), None);
+    }
+
+    #[test]
+    fn test_direct_passthrough_sni_media_banking_and_custom() {
+        let custom = vec!["mybank.example".to_string(), "*.corp.internal.".to_string()];
+
+        // Media / Download / Upload CDNs
+        assert!(is_direct_passthrough_sni("rr3---sn-4g5e6nsz.googlevideo.com", &custom));
+        assert!(is_direct_passthrough_sni("objects.githubusercontent.com", &custom));
+        assert!(is_direct_passthrough_sni("dl.google.com", &custom));
+
+        // Banking / Payments / Gov
+        assert!(is_direct_passthrough_sni("api-m.paypal.com", &custom));
+        assert!(is_direct_passthrough_sni("checkout.stripe.com", &custom));
+        assert!(is_direct_passthrough_sni("WWW.HBL.COM.", &custom));
+        assert!(is_direct_passthrough_sni("login.gov.uk", &custom));
+
+        // Custom user skip domains
+        assert!(is_direct_passthrough_sni("mybank.example", &custom));
+        assert!(is_direct_passthrough_sni("app.mybank.example", &custom));
+        assert!(is_direct_passthrough_sni("sso.corp.internal", &custom));
+
+        // Non-matching / lookalike domains still get MITM
+        assert!(!is_direct_passthrough_sni("www.google.com", &custom));
+        assert!(!is_direct_passthrough_sni("translate.google.com", &custom));
+        assert!(!is_direct_passthrough_sni("evil-paypal.com", &custom));
+        assert!(!is_direct_passthrough_sni("example.com", &custom));
     }
 }
