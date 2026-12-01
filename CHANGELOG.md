@@ -1,3 +1,8 @@
+## [1.0.54] - 2026-12-01
+
+### Fixed
+- **Element Picker Blink Fix (`src/https.rs`)**: Fixed `ELEMENT_PICKER_SCRIPTLET`'s floating 🎯 button blinking on/off every 1.5s by exempting `[data-ihateads]` elements in `ANTI_ADBLOCK_SCRIPTLET` `isShell()` and making the Shadow DOM `host` `0x0` (`overflow:visible`) so it is never mistaken for an invisible full-screen overlay.
+
 ## [1.0.53] - 2026-12-01
 
 ### Fixed & Optimized
