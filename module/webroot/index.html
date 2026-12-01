@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1068">
+  <link rel="stylesheet" href="style.css?v=1069">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -794,90 +794,98 @@
 
         <!-- Sheet: SNI Spoof (DPI Bypass) -->
         <div id="sheet-sni" class="sheet-panel" data-sheet-panel="sni">
-          <div class="sni-info-banner">
-            <p><strong>Want Ad-Free YouTube via Albania?</strong> That uses Geo-IP (VPN), not SNI — tap below to set up YouTube-only Albania Split-Tunnel VPN!</p>
-            <button type="button" id="btn-sni-goto-vpn" class="btn btn-subtle btn-xs">Open VPN Split-Tunnel →</button>
+          <div id="sni-subtab-bar" class="segmented segmented-2" role="tablist" aria-label="SNI Spoof Views">
+            <button type="button" class="seg-btn active" data-sni-tab="rules">My Rules (<span id="sni-rules-tab-count">0</span>)</button>
+            <button type="button" class="seg-btn" data-sni-tab="presets">Presets (6)</button>
           </div>
-          <div id="sni-presets" class="sni-preset-grid">
-            <div class="sni-preset-card">
-              <div class="sni-preset-body">
-                <strong>YouTube Video Throttle Bypass</strong>
-                <span class="sni-spoof-pill">googlevideo.com → www.google.com</span>
-                <p class="muted">Stops ISP 4K/HD video throttling on 5G/4G without VPN.</p>
-              </div>
-              <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="googlevideo.com" data-sni-add-spoof="www.google.com">Add</button>
-            </div>
-            <div class="sni-preset-card">
-              <div class="sni-preset-body">
-                <strong>Netflix / Streaming Unthrottle</strong>
-                <span class="sni-spoof-pill">nflxvideo.net → www.netflix.com</span>
-                <p class="muted">Prevents carrier bandwidth limits on streaming video.</p>
-              </div>
-              <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="nflxvideo.net" data-sni-add-spoof="www.netflix.com">Add</button>
-            </div>
-            <div class="sni-preset-card">
-              <div class="sni-preset-body">
-                <strong>X / Twitter DPI Unblock</strong>
-                <span class="sni-spoof-pill">x.com → cloudflare.com</span>
-                <p class="muted">Unblocks X/Twitter on DPI-restricted ISPs with zero VPN slowdown.</p>
-              </div>
-              <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="x.com" data-sni-add-spoof="cloudflare.com">Add</button>
-            </div>
-            <div class="sni-preset-card">
-              <div class="sni-preset-body">
-                <strong>Discord DPI Unblock</strong>
-                <span class="sni-spoof-pill">discord.com → cloudflare.com</span>
-                <p class="muted">Bypasses ISP SNI blocks on Discord without raising ping.</p>
-              </div>
-              <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="discord.com" data-sni-add-spoof="cloudflare.com">Add</button>
-            </div>
-            <div class="sni-preset-card">
-              <div class="sni-preset-body">
-                <strong>Reddit DPI Unblock</strong>
-                <span class="sni-spoof-pill">reddit.com → fastly.net</span>
-                <p class="muted">Unblocks Reddit directly on SNI-filtered networks.</p>
-              </div>
-              <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="reddit.com" data-sni-add-spoof="fastly.net">Add</button>
-            </div>
-            <div class="sni-preset-card">
-              <div class="sni-preset-body">
-                <strong>Instagram Media Unthrottle</strong>
-                <span class="sni-spoof-pill">cdninstagram.com → www.instagram.com</span>
-                <p class="muted">Bypasses ISP CDN throttling for faster Reels &amp; Stories.</p>
-              </div>
-              <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="cdninstagram.com" data-sni-add-spoof="www.instagram.com">Add</button>
-            </div>
-          </div>
-          <form id="sni-spoof-form" class="proxy-panel sheet-subcard">
-            <div class="field-grid-2">
-              <div class="field">
-                <label for="sni-domain-input">Target Domain</label>
-                <input type="text" id="sni-domain-input" placeholder="x.com" required>
+
+          <div id="sni-panel-rules" class="sni-subpanel">
+            <div id="sni-spoof-list" class="sni-rule-list"></div>
+            <form id="sni-spoof-form" class="proxy-panel sheet-subcard">
+              <h3>+ Add Custom Rule</h3>
+              <div class="field-grid-2">
+                <div class="field">
+                  <label for="sni-domain-input">Target Domain</label>
+                  <input type="text" id="sni-domain-input" placeholder="x.com" required>
+                </div>
+                <div class="field">
+                  <label for="sni-spoof-input">Spoof SNI</label>
+                  <input type="text" id="sni-spoof-input" placeholder="cloudflare.com" required>
+                </div>
               </div>
               <div class="field">
-                <label for="sni-spoof-input">Spoof SNI</label>
-                <input type="text" id="sni-spoof-input" placeholder="cloudflare.com" required>
+                <label>App Scope</label>
+                <div id="sni-scope-bar" class="segmented segmented-2" role="tablist" aria-label="SNI App Scope">
+                  <button type="button" class="seg-btn active" data-sni-scope="all">All MITM Apps</button>
+                  <button type="button" class="seg-btn" data-sni-scope="apps">Specific Apps (<span id="sni-app-count">0</span>)</button>
+                </div>
+              </div>
+              <div id="sni-app-picker" class="sni-app-picker hidden">
+                <div class="search-wrap">
+                  <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+                  <input type="search" id="sni-app-search" placeholder="Search apps by name or package…">
+                </div>
+                <div id="sni-app-list" class="sni-app-list">
+                  <p class="empty">Loading apps…</p>
+                </div>
+              </div>
+              <button type="submit" id="btn-add-sni-rule" class="btn btn-primary btn-block btn-sm">Add SNI Spoof Rule</button>
+            </form>
+          </div>
+
+          <div id="sni-panel-presets" class="sni-subpanel hidden">
+            <div id="sni-presets" class="sni-preset-grid">
+              <div class="sni-preset-card">
+                <div class="sni-preset-body">
+                  <strong>YouTube Video Throttle Bypass</strong>
+                  <span class="sni-spoof-pill">googlevideo.com → www.google.com</span>
+                  <p class="muted">Stops ISP 4K/HD video throttling on 5G/4G without VPN.</p>
+                </div>
+                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="googlevideo.com" data-sni-add-spoof="www.google.com">Add</button>
+              </div>
+              <div class="sni-preset-card">
+                <div class="sni-preset-body">
+                  <strong>Netflix / Streaming Unthrottle</strong>
+                  <span class="sni-spoof-pill">nflxvideo.net → www.netflix.com</span>
+                  <p class="muted">Prevents carrier bandwidth limits on streaming video.</p>
+                </div>
+                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="nflxvideo.net" data-sni-add-spoof="www.netflix.com">Add</button>
+              </div>
+              <div class="sni-preset-card">
+                <div class="sni-preset-body">
+                  <strong>X / Twitter DPI Unblock</strong>
+                  <span class="sni-spoof-pill">x.com → cloudflare.com</span>
+                  <p class="muted">Unblocks X/Twitter on DPI-restricted ISPs with zero VPN slowdown.</p>
+                </div>
+                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="x.com" data-sni-add-spoof="cloudflare.com">Add</button>
+              </div>
+              <div class="sni-preset-card">
+                <div class="sni-preset-body">
+                  <strong>Discord DPI Unblock</strong>
+                  <span class="sni-spoof-pill">discord.com → cloudflare.com</span>
+                  <p class="muted">Bypasses ISP SNI blocks on Discord without raising ping.</p>
+                </div>
+                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="discord.com" data-sni-add-spoof="cloudflare.com">Add</button>
+              </div>
+              <div class="sni-preset-card">
+                <div class="sni-preset-body">
+                  <strong>Reddit DPI Unblock</strong>
+                  <span class="sni-spoof-pill">reddit.com → fastly.net</span>
+                  <p class="muted">Unblocks Reddit directly on SNI-filtered networks.</p>
+                </div>
+                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="reddit.com" data-sni-add-spoof="fastly.net">Add</button>
+              </div>
+              <div class="sni-preset-card">
+                <div class="sni-preset-body">
+                  <strong>Instagram Media Unthrottle</strong>
+                  <span class="sni-spoof-pill">cdninstagram.com → www.instagram.com</span>
+                  <p class="muted">Bypasses ISP CDN throttling for faster Reels &amp; Stories.</p>
+                </div>
+                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="cdninstagram.com" data-sni-add-spoof="www.instagram.com">Add</button>
               </div>
             </div>
-            <div class="field">
-              <label>App Scope</label>
-              <div id="sni-scope-bar" class="segmented segmented-2" role="tablist" aria-label="SNI App Scope">
-                <button type="button" class="seg-btn active" data-sni-scope="all">All MITM Apps</button>
-                <button type="button" class="seg-btn" data-sni-scope="apps">Specific Apps (<span id="sni-app-count">0</span>)</button>
-              </div>
-            </div>
-            <div id="sni-app-picker" class="sni-app-picker hidden">
-              <div class="search-wrap">
-                <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-                <input type="search" id="sni-app-search" placeholder="Search apps by name or package…">
-              </div>
-              <div id="sni-app-list" class="sni-app-list">
-                <p class="empty">Loading apps…</p>
-              </div>
-            </div>
-            <button type="submit" id="btn-add-sni-rule" class="btn btn-primary btn-block btn-sm">Add SNI Spoof Rule</button>
-          </form>
-          <div id="sni-spoof-list" class="sni-rule-list"></div>
+            <button type="button" id="btn-sni-goto-vpn" class="sni-vpn-link">Want Ad-Free YouTube? Set up Albania Split-Tunnel VPN →</button>
+          </div>
         </div>
 
         <!-- Sheet: Privacy & Tracking Shield -->
@@ -946,11 +954,13 @@
               <input type="radio" name="proxy_vpn_mode" id="vpn-mode-include" value="include">
               <label for="vpn-mode-include">Include Mode</label>
             </div>
+            <div id="vpn-scope-summary" class="vpn-scope-summary"></div>
           </div>
           <div class="sheet-subcard yt-split-card">
             <h3>YouTube Ad-Free Split-Tunnel (Albania / Moldova / Myanmar)</h3>
-            <p class="muted">Routes ONLY YouTube (<code>com.google.android.youtube</code>) through your Albania WireGuard profile so YouTube plays 100% ad-free while all other apps stay on full-speed 5G.</p>
+            <p class="muted">Routes ONLY YouTube through your Albania WireGuard profile — all other apps stay on full-speed 5G.</p>
             <button type="button" id="btn-yt-split-tunnel" class="btn btn-primary btn-block btn-sm">Apply YouTube-Only Split-Tunnel</button>
+            <p id="yt-split-status" class="yt-split-status hidden"></p>
           </div>
           <div class="vpn-quick-bar">
             <button type="button" id="btn-test-proxy" class="btn btn-subtle btn-sm">
@@ -1191,6 +1201,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1068"></script>
+  <script src="app.js?v=1069"></script>
 </body>
 </html>

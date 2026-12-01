@@ -1,3 +1,7 @@
+## [1.0.69] - 2026-12-01
+- **Clean 2-Tab SNI Spoof Sheet (`#sheet-sni`)**: Added a segmented `My Rules (<N>)` / `Presets (6)` tab switcher so active rules and the `+ Add Custom Rule` form stay at the top without a long scrolling wall, with `✓ Added` state on applied presets.
+- **YouTube Split-Tunnel Live Status (`#sheet-vpn`)**: Added `#vpn-scope-summary` showing selected Include Mode apps with icon pills, a `✓ YouTube-Only Active` toggle state on the YouTube Split-Tunnel card, and clear Step 2 / Active status guidance.
+
 ## [1.0.68] - 2026-12-01
 - **SNI Spoof Preset Cards**: Replaced minimal preset chips in `#sheet-sni` with 6 one-tap `.sni-preset-card`s (YouTube, Netflix, X/Twitter, Discord, Reddit, Instagram) showing `domain → spoof_sni` pills and 1-line benefits, plus a link to `#sheet-vpn` for Albania Geo-IP YouTube Split-Tunnel.
 - **1-Tap YouTube Ad-Free Split-Tunnel Preset**: Added `.yt-split-card` (`#btn-yt-split-tunnel`) in `#sheet-vpn` to route only `com.google.android.youtube` through WireGuard (`vpn_mode = "include"`).
