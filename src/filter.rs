@@ -256,6 +256,62 @@ impl DomainSet {
             self.spans.iter().any(|&span| self.slice(span) == domain)
         }
     }
+
+    fn is_covered_by_parent(
+        &self,
+        domain: &str,
+        allowed: &DomainSet,
+        custom_allowed: &HashSet<String>,
+    ) -> bool {
+        if allowed.contains(domain) || custom_allowed.contains(domain) {
+            return false;
+        }
+        let mut rest = domain;
+        while let Some(pos) = rest.find('.') {
+            rest = &rest[pos + 1..];
+            if allowed.contains(rest) || custom_allowed.contains(rest) {
+                return false;
+            }
+            if self.contains(rest) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Prune subdomains whose parent domain is already in `self`, unless an exact or
+    /// intermediate suffix is present in `allowed` or `custom_allowed`.
+    fn prune_covered_subdomains(&mut self, allowed: &DomainSet, custom_allowed: &HashSet<String>) {
+        if !self.sorted || self.spans.is_empty() {
+            return;
+        }
+        let mut kept_bytes: usize = 0;
+        let mut kept_count: usize = 0;
+        for &span in &self.spans {
+            let dom = self.slice(span);
+            if !self.is_covered_by_parent(dom, allowed, custom_allowed) {
+                kept_bytes += span.1 as usize;
+                kept_count += 1;
+            }
+        }
+        if kept_count == self.spans.len() {
+            return;
+        }
+        let mut compact = String::with_capacity(kept_bytes);
+        let mut new_spans: Vec<(u32, u32)> = Vec::with_capacity(kept_count);
+        for &span in &self.spans {
+            let dom = self.slice(span);
+            if !self.is_covered_by_parent(dom, allowed, custom_allowed) {
+                let start = compact.len() as u32;
+                compact.push_str(dom);
+                new_spans.push((start, span.1));
+            }
+        }
+        compact.shrink_to_fit();
+        new_spans.shrink_to_fit();
+        self.arena = compact;
+        self.spans = new_spans;
+    }
 }
 
 #[derive(Default)]
@@ -323,9 +379,11 @@ impl FilterEngine {
             next.global_cosmetic.truncate(MAX_GLOBAL_COSMETIC);
         }
 
-        // Compact sorted arenas & release slack capacity to keep daemon RSS lean on Android
+        // Compact sorted arenas & prune redundant subdomains before releasing slack capacity
         next.blocked_domains.finalize();
         next.allowed_domains.finalize();
+        next.blocked_domains
+            .prune_covered_subdomains(&next.allowed_domains, &next.custom_allowed_domains);
         next.custom_blocked_domains.shrink_to_fit();
         next.custom_allowed_domains.shrink_to_fit();
         next.url_patterns.shrink_to_fit();
@@ -1545,6 +1603,35 @@ example.com##.promo-banner
         assert!(!set.contains("example.com"));
         assert!(matches_domain_set_or_parent("sub.ads.example.com", &set));
         assert!(!matches_domain_set_or_parent("good.example.com", &set));
+    }
+
+    #[test]
+    fn test_subdomain_pruning_preserves_allowlist_exceptions() {
+        let engine = FilterEngine::new();
+        let mut state = FilterState::default();
+        for dom in ["ads.com", "a.ads.com", "b.ads.com", "bad.good.ads.com"] {
+            state.blocked_domains.insert(dom);
+        }
+        state.allowed_domains.insert("good.ads.com");
+        state.blocked_domains.finalize();
+        state.allowed_domains.finalize();
+        state
+            .blocked_domains
+            .prune_covered_subdomains(&state.allowed_domains, &state.custom_allowed_domains);
+
+        // a.ads.com and b.ads.com are pruned; ads.com and bad.good.ads.com remain
+        assert_eq!(state.blocked_domains.len(), 2);
+        assert!(state.blocked_domains.contains("ads.com"));
+        assert!(state.blocked_domains.contains("bad.good.ads.com"));
+        assert!(!state.blocked_domains.contains("a.ads.com"));
+        assert!(!state.blocked_domains.contains("b.ads.com"));
+
+        *engine.state.write().unwrap() = state;
+        assert!(engine.is_domain_blocked("a.ads.com"));
+        assert!(engine.is_domain_blocked("b.ads.com"));
+        assert!(!engine.is_domain_blocked("good.ads.com"));
+        assert!(!engine.is_domain_blocked("other.good.ads.com"));
+        assert!(!engine.is_domain_blocked("bad.good.ads.com"));
     }
 }
 
