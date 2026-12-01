@@ -338,6 +338,9 @@ pub struct Config {
     /// Gaming low-latency UIDs that bypass HTTPS MITM inspection.
     #[serde(default)]
     pub gaming_uids: Vec<u32>,
+    /// Domains (exact or parent suffix) that bypass HTTPS MITM and stream directly.
+    #[serde(default)]
+    pub https_skip_domains: Vec<String>,
     /// UserScripts injected into matching text/html responses.
     #[serde(default = "default_userscripts")]
     pub userscripts: Vec<UserScript>,
@@ -577,6 +580,7 @@ impl Default for Config {
             excluded_uids: Vec::new(),
             firewall_rules: Vec::new(),
             gaming_uids: Vec::new(),
+            https_skip_domains: Vec::new(),
             userscripts: default_userscripts(),
             https_uids_customized: false,
             filter_lists: default_filter_lists(),
@@ -1174,8 +1178,8 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_mtu_probing", "1");
         let _ = std::fs::write("/proc/sys/net/core/rmem_max", "4194304");
         let _ = std::fs::write("/proc/sys/net/core/wmem_max", "4194304");
-        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_rmem", "4096 87380 4194304");
-        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_wmem", "4096 87380 4194304");
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_rmem", "4096 131072 4194304");
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_wmem", "4096 131072 4194304");
     } else {
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_low_latency", "0");
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_slow_start_after_idle", "1");

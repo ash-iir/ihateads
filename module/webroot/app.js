@@ -37,6 +37,31 @@
   const TRASH_SVG =
     '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
 
+  const ACCENT_PRESETS = {
+    emerald: { name: 'Emerald', hex: '#10b981', soft: 'rgba(16, 185, 129, 0.16)', glow: 'rgba(16, 185, 129, 0.34)' },
+    indigo:  { name: 'Indigo',  hex: '#6366f1', soft: 'rgba(99, 102, 241, 0.16)', glow: 'rgba(99, 102, 241, 0.36)' },
+    sky:     { name: 'Sky',     hex: '#0ea5e9', soft: 'rgba(14, 165, 233, 0.16)', glow: 'rgba(14, 165, 233, 0.36)' },
+    rose:    { name: 'Rose',    hex: '#f43f5e', soft: 'rgba(244, 63, 94, 0.16)',  glow: 'rgba(244, 63, 94, 0.36)' },
+    amber:   { name: 'Amber',   hex: '#f59e0b', soft: 'rgba(245, 158, 11, 0.16)', glow: 'rgba(245, 158, 11, 0.36)' },
+    violet:  { name: 'Violet',  hex: '#8b5cf6', soft: 'rgba(139, 92, 246, 0.16)', glow: 'rgba(139, 92, 246, 0.36)' },
+    teal:    { name: 'Teal',    hex: '#14b8a6', soft: 'rgba(20, 184, 166, 0.16)', glow: 'rgba(20, 184, 166, 0.36)' },
+  };
+
+  function applyAccent(key) {
+    const p = ACCENT_PRESETS[key] || ACCENT_PRESETS.emerald;
+    const k = ACCENT_PRESETS[key] ? key : 'emerald';
+    const root = document.documentElement.style;
+    root.setProperty('--accent', p.hex);
+    root.setProperty('--accent-soft', p.soft);
+    root.setProperty('--accent-glow', p.glow);
+    try { localStorage.setItem('ihateads_accent', k); } catch {}
+    const pill = $('accent-name-pill');
+    if (pill) pill.textContent = p.name;
+    document.querySelectorAll('#accent-grid .accent-swatch').forEach((btn) =>
+      btn.classList.toggle('active', btn.dataset.accent === k)
+    );
+  }
+
   const DNS_PROVIDERS = [
     {
       id: 'adguard',
@@ -951,6 +976,8 @@
     renderDnsBlockModes();
 
     state.userscripts = Array.isArray(cfg.userscripts) ? cfg.userscripts : [];
+    state.httpsSkipDomains = Array.isArray(cfg.https_skip_domains) ? cfg.https_skip_domains : [];
+    renderSkipDomains();
     updateShieldsPill();
     renderUserScripts();
     renderFilterLists();
@@ -2724,7 +2751,98 @@
     }
   });
 
+  function renderSkipDomains() {
+    const el = $('https-skip-list');
+    if (!el) return;
+    const list = state.httpsSkipDomains || [];
+    if (!list.length) {
+      el.innerHTML = '<span class="muted">No custom bypassed domains yet.</span>';
+      return;
+    }
+    el.innerHTML = list
+      .map((d) => `<span class="skip-chip">${esc(d)}<button type="button" data-del-skip="${esc(d)}" aria-label="Remove ${esc(d)}">&times;</button></span>`)
+      .join('');
+  }
+
+  async function addSkipDomain() {
+    const inp = $('https-skip-input');
+    const raw = (inp.value || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
+    if (!raw || !raw.includes('.')) {
+      toast('Enter a valid domain (e.g. mybank.com)');
+      return;
+    }
+    const next = Array.from(new Set([...(state.httpsSkipDomains || []), raw]));
+    inp.value = '';
+    try {
+      await savePartialConfig({ https_skip_domains: next }, `Bypassed ${raw}`);
+    } catch (err) {
+      toast(`Save failed: ${err.message}`);
+    }
+  }
+
+  $('btn-add-skip-domain')?.addEventListener('click', addSkipDomain);
+  $('https-skip-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); addSkipDomain(); }
+  });
+  $('https-skip-list')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-del-skip]');
+    if (!btn) return;
+    const dom = btn.dataset.delSkip;
+    const next = (state.httpsSkipDomains || []).filter((d) => d !== dom);
+    try {
+      await savePartialConfig({ https_skip_domains: next }, `Removed ${dom}`);
+    } catch (err) {
+      toast(`Remove failed: ${err.message}`);
+    }
+  });
+
+  $('accent-grid')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-accent]');
+    if (!btn) return;
+    applyAccent(btn.dataset.accent);
+    toast(`Accent: ${ACCENT_PRESETS[btn.dataset.accent]?.name || 'Updated'}`);
+  });
+
+  $('btn-export-backup')?.addEventListener('click', async () => {
+    try {
+      const cfg = await api('/api/config');
+      const blob = new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ihateads-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('Backup exported');
+    } catch (err) {
+      toast(`Export failed: ${err.message}`);
+    }
+  });
+
+  $('btn-import-backup')?.addEventListener('click', () => $('backup-file-input')?.click());
+  $('backup-file-input')?.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('Invalid backup JSON');
+        }
+        await savePartialConfig(parsed, 'Backup restored & applied');
+      } catch (err) {
+        toast(`Import failed: ${err.message}`, 3500);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+
   // Initial load
+  try { applyAccent(localStorage.getItem('ihateads_accent') || 'emerald'); } catch { applyAccent('emerald'); }
   renderProviders();
   renderDnsBlockModes();
   syncProxyPanels();

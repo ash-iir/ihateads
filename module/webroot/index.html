@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1052">
+  <link rel="stylesheet" href="style.css?v=1058">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -462,6 +462,31 @@
 
     <!-- SETTINGS -->
     <section id="tab-settings" class="tab">
+      <!-- 0. Appearance (Accent Color) Accordion -->
+      <details id="appearance-acc" class="card acc-card" data-settings-acc>
+        <summary class="acc-head">
+          <div class="card-title">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 000 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+            <h2>Appearance</h2>
+          </div>
+          <div class="acc-right">
+            <span id="accent-name-pill" class="badge badge-glow">Emerald</span>
+            <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
+          </div>
+        </summary>
+        <div class="acc-body">
+          <p class="muted">Choose your Liquid Glass accent color across switches, rings, and highlights.</p>
+          <div id="accent-grid" class="accent-grid" role="radiogroup" aria-label="Accent Color">
+            <button type="button" class="accent-swatch active" data-accent="emerald" style="--sw:#10b981" title="Emerald" aria-label="Emerald"></button>
+            <button type="button" class="accent-swatch" data-accent="indigo" style="--sw:#6366f1" title="Indigo" aria-label="Indigo"></button>
+            <button type="button" class="accent-swatch" data-accent="sky" style="--sw:#0ea5e9" title="Sky" aria-label="Sky"></button>
+            <button type="button" class="accent-swatch" data-accent="rose" style="--sw:#f43f5e" title="Rose" aria-label="Rose"></button>
+            <button type="button" class="accent-swatch" data-accent="amber" style="--sw:#f59e0b" title="Amber" aria-label="Amber"></button>
+            <button type="button" class="accent-swatch" data-accent="violet" style="--sw:#8b5cf6" title="Violet" aria-label="Violet"></button>
+            <button type="button" class="accent-swatch" data-accent="teal" style="--sw:#14b8a6" title="Teal" aria-label="Teal"></button>
+          </div>
+        </div>
+      </details>
       <!-- 1. DNS Server Accordion -->
       <details class="card acc-card" data-settings-acc>
         <summary class="acc-head">
@@ -699,6 +724,18 @@
             </button>
           </div>
 
+          <div class="setting-subrow skip-domains-box">
+            <div class="card-title-block">
+              <span class="subrow-title">Bypassed Domains (Zero-MITM)</span>
+              <p class="muted">Domains routed directly without TLS decryption (video/banking CDNs are already bypassed).</p>
+            </div>
+            <div class="add-row">
+              <input type="text" id="https-skip-input" placeholder="e.g. mybank.com, cdn.example.net">
+              <button type="button" id="btn-add-skip-domain" class="btn btn-subtle btn-sm nowrap">Add</button>
+            </div>
+            <div id="https-skip-list" class="skip-chips"></div>
+          </div>
+
           <div class="setting-subrow version-update-row">
             <div class="version-meta">
               <span class="muted">Version</span>
@@ -849,6 +886,18 @@
           </div>
 
           <div class="dual-actions">
+            <button type="button" id="btn-export-backup" class="btn btn-subtle btn-sm">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+              Export Backup
+            </button>
+            <button type="button" id="btn-import-backup" class="btn btn-subtle btn-sm">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>
+              Import Backup
+            </button>
+            <input type="file" id="backup-file-input" class="hidden" accept=".json,application/json">
+          </div>
+
+          <div class="dual-actions">
             <button type="button" id="btn-settings-clear-logs" class="btn btn-danger btn-sm">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
               Clear Logs
@@ -921,6 +970,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1052"></script>
+  <script src="app.js?v=1058"></script>
 </body>
 </html>
