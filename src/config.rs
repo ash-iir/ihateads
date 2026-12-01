@@ -331,6 +331,8 @@ pub struct Config {
     #[serde(default)]
     pub element_picker_enabled: bool,
     #[serde(default = "default_true")]
+    pub query_logging_enabled: bool,
+    #[serde(default = "default_true")]
     pub dns_rebinding_protection: bool,
     #[serde(default)]
     pub safe_search_enabled: bool,
@@ -586,6 +588,7 @@ impl Default for Config {
             privacy_shield_enabled: default_true(),
             strip_tracking_params: default_true(),
             element_picker_enabled: false,
+            query_logging_enabled: default_true(),
             dns_rebinding_protection: default_true(),
             safe_search_enabled: false,
             dns_block_mode: default_dns_block_mode(),
@@ -1172,6 +1175,17 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
         .unwrap_or(false)
     {
         let _ = std::fs::write("/proc/sys/net/core/default_qdisc", "pfifo_fast");
+        if let Ok(entries) = std::fs::read_dir("/sys/class/net") {
+            for ent in entries.flatten() {
+                if let Some(dev) = ent.file_name().to_str() {
+                    if dev.starts_with("rmnet_data") {
+                        let _ = std::process::Command::new("tc")
+                            .args(["qdisc", "replace", "dev", dev, "root", "pfifo_fast"])
+                            .output();
+                    }
+                }
+            }
+        }
     }
 
     if t.tcp_bbr && bbr_available {

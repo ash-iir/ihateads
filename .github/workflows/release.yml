@@ -162,12 +162,36 @@ jobs:
           name: ihateads-${{ steps.meta.outputs.tag }}-universal
           path: dist/*
 
+      - name: Extract Release Notes from CHANGELOG.md
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VER="${TAG#v}"
+          python3 - "$TAG" "$VER" <<'EOF' > dist/RELEASE_NOTES.md
+          import sys, re
+          tag, ver = sys.argv[1], sys.argv[2]
+          try:
+              text = open("CHANGELOG.md", encoding="utf-8").read()
+          except FileNotFoundError:
+              text = ""
+          pattern = re.compile(
+              rf"^##\s+\[?(?:{re.escape(ver)}|{re.escape(tag)})\]?[^\n]*\n(.*?)(?=^##\s|\Z)",
+              re.MULTILINE | re.DOTALL,
+          )
+          m = pattern.search(text)
+          notes = m.group(1).strip() if m else ""
+          if notes:
+              print(notes)
+          else:
+              print(f"Release {tag}")
+          EOF
+          cat dist/RELEASE_NOTES.md
+
       - name: Publish Universal ZIP to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: IHateAds ${{ steps.meta.outputs.tag }}
+          body_path: dist/RELEASE_NOTES.md
           files: |
             dist/ihateads-${{ steps.meta.outputs.tag }}-universal.zip
             dist/SHA256SUMS.txt
-          generate_release_notes: true
