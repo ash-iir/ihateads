@@ -690,7 +690,7 @@
 
     // Hero circular ring & Block Rate card
     $('ring-progress').style.strokeDashoffset = (RING_CIRC * (1 - rate / 100)).toFixed(2);
-    animateNum($('hero-rate'), rate, (v) => `${v.toFixed(1)}%`);
+    if ($('hero-rate')) animateNum($('hero-rate'), rate, (v) => `${v.toFixed(1)}%`);
     if ($('stat-rate')) animateNum($('stat-rate'), rate, (v) => `${v.toFixed(1)}%`);
     animateNum($('hero-blocked-num'), blocked, fmtInt);
     animateNum($('hero-total-num'), total, (v) => `${fmtInt(v)} queries`);
@@ -712,6 +712,7 @@
       lastTopSig = '';
       list.innerHTML = '<p class="empty">No blocked domains yet.</p>';
       renderTopApps(st.top_apps || []);
+      renderTopCountries(st.top_countries || []);
       return;
     }
     const sig = items.map((it) => `${it.domain}:${it.count}`).join('|');
@@ -746,6 +747,7 @@
     }
 
     renderTopApps(st.top_apps || []);
+    renderTopCountries(st.top_countries || []);
   }
 
   let lastTopAppsSig = null;
@@ -786,6 +788,41 @@
             <span class="bar-count">${fmt(val)} / ${fmt(tot)}</span>
           </div>
           <div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  let lastTopCountriesSig = '';
+  function renderTopCountries(countries) {
+    const list = $('top-countries-list');
+    const badge = $('top-countries-badge');
+    if (!list) return;
+    if (!countries || !countries.length) {
+      lastTopCountriesSig = '';
+      if (badge) badge.textContent = 'Live';
+      list.innerHTML = '<p class="empty">No destination country data yet.</p>';
+      return;
+    }
+    if (badge) badge.textContent = `${countries.length} ${countries.length === 1 ? 'region' : 'regions'}`;
+    const sig = countries.map((c) => `${c.code}:${c.count}`).join('|');
+    if (sig === lastTopCountriesSig) return;
+    lastTopCountriesSig = sig;
+    const total = Math.max(1, countries.reduce((acc, c) => acc + Number(c.count || 0), 0));
+    list.innerHTML = countries
+      .slice(0, 8)
+      .map((c) => {
+        const cnt = Number(c.count || 0);
+        const pct = Math.round((cnt / total) * 100);
+        return `<div class="bar-row">
+          <div class="bar-meta">
+            <div class="bar-left">
+              <span class="bar-flag">${esc(c.flag || '🌐')}</span>
+              <span class="bar-domain">${esc(c.name || c.code || 'Unknown')}</span>
+            </div>
+            <span class="bar-count">${fmt(cnt)}<span class="bar-pct">${pct}%</span></span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="width:${Math.max(5, pct)}%"></div></div>
         </div>`;
       })
       .join('');
@@ -995,7 +1032,15 @@
 
     state.userscripts = Array.isArray(cfg.userscripts) ? cfg.userscripts : [];
     state.httpsSkipDomains = Array.isArray(cfg.https_skip_domains) ? cfg.https_skip_domains : [];
+    state.sniSpoofRules = Array.isArray(cfg.sni_spoof_rules) ? cfg.sni_spoof_rules : [];
     renderSkipDomains();
+    renderSniSpoofRules();
+    const privPill = $('privacy-sheet-pill');
+    if (privPill) {
+      const privOn = cfg.privacy_shield_enabled !== false;
+      privPill.textContent = privOn ? 'On' : 'Off';
+      privPill.className = privOn ? 'badge badge-glow' : 'badge';
+    }
     updateShieldsPill();
     renderUserScripts();
     renderFilterLists();
@@ -1515,10 +1560,7 @@
   if (pickerPillEl) {
     pickerPillEl.addEventListener('click', () => {
       switchTab('filters');
-      setTimeout(() => {
-        const el = $('settings-element-picker-toggle');
-        if (el) (el.closest('.setting-row') || el).scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 80);
+      openSheet('shields', 'Browser Shields & Picker');
     });
   }
 
@@ -1738,7 +1780,7 @@
     state.selectedProvider = id;
     if (id === 'custom') {
       renderProviders();
-      $('advanced-settings-acc').open = true;
+      $('upstream-dns').scrollIntoView({ behavior: 'smooth', block: 'center' });
       $('upstream-dns').focus();
       return;
     }
@@ -1963,11 +2005,13 @@
   });
 
   $('btn-goto-apps').addEventListener('click', () => {
+    closeSheet();
     switchAppsMode('mitm');
     switchTab('https');
   });
 
   $('btn-goto-excluded').addEventListener('click', () => {
+    closeSheet();
     switchAppsMode('exclude');
     switchTab('https');
   });
@@ -2859,8 +2903,123 @@
     e.target.value = '';
   });
 
+  function openSheet(panelId, title) {
+    const sheet = $('category-sheet');
+    if (!sheet) return;
+    $('category-sheet-title').textContent = title || 'Settings';
+    document.querySelectorAll('#category-sheet-body .sheet-panel').forEach((p) =>
+      p.classList.toggle('active', p.dataset.sheetPanel === panelId)
+    );
+    sheet.classList.remove('hidden');
+  }
+
+  function closeSheet() {
+    $('category-sheet')?.classList.add('hidden');
+  }
+
+  document.querySelectorAll('[data-open-sheet]').forEach((btn) =>
+    btn.addEventListener('click', () => openSheet(btn.dataset.openSheet, btn.dataset.sheetTitle || btn.textContent.trim()))
+  );
+  $('btn-sheet-back')?.addEventListener('click', closeSheet);
+  $('btn-sheet-close')?.addEventListener('click', closeSheet);
+  $('category-sheet')?.addEventListener('click', (e) => {
+    if (e.target === $('category-sheet')) closeSheet();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('category-sheet') && !$('category-sheet').classList.contains('hidden')) {
+      closeSheet();
+    }
+  });
+
+  function renderSniSpoofRules() {
+    const el = $('sni-spoof-list');
+    const pill = $('sni-spoof-pill');
+    const rules = state.sniSpoofRules || [];
+    if (pill) {
+      const activeCnt = rules.filter((r) => r.enabled !== false).length;
+      pill.textContent = rules.length ? `${activeCnt}/${rules.length} active` : '0 rules';
+      pill.className = activeCnt ? 'badge badge-glow' : 'badge';
+    }
+    if (!el) return;
+    if (!rules.length) {
+      el.innerHTML = '<p class="empty">No SNI spoof rules configured yet.</p>';
+      return;
+    }
+    el.innerHTML = rules
+      .map((r, idx) => {
+        const uidsTxt = Array.isArray(r.uids) && r.uids.length ? `UIDs: ${r.uids.join(', ')}` : 'All MITM apps';
+        return `<div class="list-item">
+          <div class="list-info">
+            <div class="list-name">${esc(r.domain)} → ${esc(r.spoof_sni)}</div>
+            <div class="list-meta"><span>${esc(uidsTxt)}</span></div>
+          </div>
+          <div class="list-controls">
+            <label class="switch switch-sm" aria-label="Toggle SNI rule">
+              <input type="checkbox" data-sni-toggle="${idx}" ${r.enabled !== false ? 'checked' : ''}>
+              <span class="slider"></span>
+            </label>
+            <button type="button" class="btn-trash" data-sni-del="${idx}" aria-label="Delete SNI rule">${TRASH_SVG}</button>
+          </div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  $('sni-spoof-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const dom = ($('sni-domain-input').value || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
+    const spoof = ($('sni-spoof-input').value || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
+    const uidsRaw = ($('sni-uids-input').value || '').trim();
+    const uids = uidsRaw
+      ? uidsRaw.split(/[\s,]+/).map((s) => parseInt(s, 10)).filter((n) => Number.isFinite(n) && n > 0)
+      : [];
+    if (!dom || !spoof) {
+      toast('Enter both Target Domain and Spoof SNI');
+      return;
+    }
+    const next = [...(state.sniSpoofRules || []), { domain: dom, spoof_sni: spoof, enabled: true, uids }];
+    try {
+      await savePartialConfig({ sni_spoof_rules: next }, `SNI spoof: ${dom} → ${spoof}`);
+      $('sni-spoof-form').reset();
+    } catch (err) {
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('sni-spoof-list')?.addEventListener('change', async (e) => {
+    const idx = e.target.dataset.sniToggle;
+    if (idx === undefined) return;
+    const next = (state.sniSpoofRules || []).map((r, i) =>
+      i === Number(idx) ? { ...r, enabled: e.target.checked } : r
+    );
+    try {
+      await savePartialConfig({ sni_spoof_rules: next }, 'SNI rule updated');
+    } catch (err) {
+      e.target.checked = !e.target.checked;
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('sni-spoof-list')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-sni-del]');
+    if (!btn) return;
+    const idx = Number(btn.dataset.sniDel);
+    const next = (state.sniSpoofRules || []).filter((_, i) => i !== idx);
+    try {
+      await savePartialConfig({ sni_spoof_rules: next }, 'SNI rule removed');
+    } catch (err) {
+      toast(`Delete failed: ${err.message}`);
+    }
+  });
+
   document.querySelectorAll('[data-jump-tab]').forEach((el) =>
-    el.addEventListener('click', () => switchTab(el.dataset.jumpTab))
+    el.addEventListener('click', () => {
+      switchTab(el.dataset.jumpTab);
+      if (el.dataset.jumpSheet) {
+        const targetCard = document.querySelector(`[data-open-sheet="${el.dataset.jumpSheet}"]`);
+        openSheet(el.dataset.jumpSheet, targetCard?.dataset.sheetTitle || el.dataset.jumpSheet.toUpperCase());
+      }
+    })
   );
   document.querySelectorAll('[data-jump-apps]').forEach((el) =>
     el.addEventListener('click', () => {

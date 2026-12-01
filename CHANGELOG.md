@@ -1,3 +1,11 @@
+## [1.0.61] - 2026-12-01
+
+### Added & Fixed
+- **SNI Spoofing / DPI Bypass (`sni_spoof_rules` in `src/config.rs`, `src/https.rs`)**: Per-domain and per-app UID SNI spoofing in TLS ClientHello while keeping the real `Host:` header and verifying server certificates against the true target host.
+- **Traffic Destinations / Countries Analytics (`src/stats.rs`, `src/https.rs`)**: Local IP/CDN prefix + ccTLD country resolver populating `top_countries` in `/api/stats` and the Dashboard.
+- **Split-APK & AAPT2 App Icon Extraction (`src/api.rs`)**: Scans sibling `split_config.*dpi*.apk` files and includes an AAPT2 obfuscated-resource raster icon fallback so Play Store App Bundle apps show real icons.
+- **Modal-Sheet Categorized UI & Original Brand Logo (`module/webroot/`, `?v=1061`)**: Replaced `<details>` accordions in Settings & Filters with native slide-up category modal sheets (`#category-sheet`), added an original `ihateads` geometric monogram logo, removed the duplicate Block Rate display, and added Traffic Destinations + SNI Spoof management UI.
+
 ## [1.0.60] - 2026-12-01
 
 ### Fixed
