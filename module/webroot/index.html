@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1070">
+  <link rel="stylesheet" href="style.css?v=1071">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -490,12 +490,12 @@
           </span>
         </button>
 
-        <button type="button" class="cat-row" data-open-sheet="sni" data-sheet-title="SNI Proxy &amp; DPI Bypass">
+        <button type="button" class="cat-row" data-open-sheet="sni" data-sheet-title="SNI Proxy">
           <span class="cat-row-left">
             <span class="cat-ico ico-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/><path d="M9 12h6"/></svg></span>
             <span class="cat-row-text">
-              <strong>SNI Proxy &amp; DPI Bypass</strong>
-              <span class="muted">Zero-VPN SNI proxy routing &amp; TLS SNI spoofing</span>
+              <strong>SNI Proxy</strong>
+              <span class="muted">Route app TLS 443 traffic to a custom SNI Proxy IP</span>
             </span>
           </span>
           <span class="cat-row-right">
@@ -646,7 +646,7 @@
           </div>
           <div class="setting-subrow">
             <div class="card-title-block">
-              <span class="subrow-title">Element Picker (In-Page Blocker)</span>
+              <span class="subrow-title">Element Picker</span>
               <p class="muted">Shows a floating 🎯 button in Chrome to tap &amp; block any popup forever</p>
             </div>
             <label class="switch" aria-label="Toggle Element Picker">
@@ -781,7 +781,7 @@
           </div>
           <div class="setting-subrow skip-domains-box">
             <div class="card-title-block">
-              <span class="subrow-title">Bypassed Domains (Zero-MITM)</span>
+              <span class="subrow-title">Bypassed Domains</span>
               <p class="muted">Domains routed directly without TLS decryption (video/banking CDNs are already bypassed).</p>
             </div>
             <div class="add-row">
@@ -795,7 +795,7 @@
         <!-- Sheet: SNI Proxy & DPI Bypass -->
         <div id="sheet-sni" class="sheet-panel" data-sheet-panel="sni">
           <div id="sni-subtab-bar" class="segmented segmented-2" role="tablist" aria-label="SNI Routing Views">
-            <button type="button" class="seg-btn active" data-sni-tab="proxy">SNI Proxy (No VPN) (<span id="sni-proxy-tab-count">0</span>)</button>
+            <button type="button" class="seg-btn active" data-sni-tab="proxy">SNI Proxy (<span id="sni-proxy-tab-count">0</span>)</button>
             <button type="button" class="seg-btn" data-sni-tab="spoof">SNI Spoof (<span id="sni-rules-tab-count">0</span>)</button>
           </div>
 
@@ -1243,6 +1243,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1070"></script>
+  <script src="app.js?v=1071"></script>
 </body>
 </html>

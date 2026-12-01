@@ -1,3 +1,6 @@
+## [1.0.71] - 2026-12-01
+- **Clean Minimal WebUI Labels**: Simplified category titles and tab labels (`SNI Proxy`, `SNI Spoof`, `Bypassed Domains`, `Element Picker`, `Appearance`) by removing redundant parenthetical tags (`?v=1071`).
+
 ## [1.0.70] - 2026-12-01
 - **SNI Proxy Routing (`SniProxyRule`)**: Added zero-VPN, zero-MITM TLS/443 SNI Proxy forwarding in `src/https.rs` (`match_sni_proxy`) and `src/config.rs` (`sni_proxy_rules`) with automatic `iptables.sh` UID redirect and passthrough safety for non-MITM apps.
 - **SNI Proxy & DPI Bypass UI (`#sheet-sni`)**: Replaced the SNI sheet with a 2-tab switcher (`SNI Proxy (No VPN)` default + `SNI Spoof (DPI)`), adding YouTube and Reddit 1-tap presets, visual App Scope Picker, and saved SNI Proxy rule cards (`?v=1070`).
