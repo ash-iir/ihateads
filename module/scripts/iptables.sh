@@ -184,6 +184,47 @@ json_get_firewall_rules() {
     }' 2>/dev/null
 }
 
+# Extract enabled SNI proxy rule UIDs from "sni_proxy_rules":[...]
+json_get_sni_proxy_uids() {
+    [ -f "$CONFIG_FILE" ] || return 0
+    json_strip_userscripts | awk '
+    { content = content $0 " "; }
+    END {
+        if (!match(content, /"sni_proxy_rules"[[:space:]]*:[[:space:]]*\[/)) exit 0;
+        rest = substr(content, RSTART + RLENGTH);
+        depth = 1; in_str = 0; esc = 0; n = length(rest); end_pos = n;
+        for (i = 1; i <= n; i++) {
+            c = substr(rest, i, 1);
+            if (in_str) {
+                if (esc) esc = 0;
+                else if (c == "\\") esc = 1;
+                else if (c == "\"") in_str = 0;
+            } else {
+                if (c == "\"") in_str = 1;
+                else if (c == "[") depth++;
+                else if (c == "]") {
+                    depth--;
+                    if (depth == 0) { end_pos = i; break; }
+                }
+            }
+        }
+        arr = substr(rest, 1, end_pos - 1);
+        while (match(arr, /\{[^}]*\}/)) {
+            obj = substr(arr, RSTART, RLENGTH);
+            arr = substr(arr, RSTART + RLENGTH);
+            if (match(obj, /"enabled"[[:space:]]*:[[:space:]]*false/)) continue;
+            if (match(obj, /"uids"[[:space:]]*:[[:space:]]*\[[^\]]*\]/)) {
+                u = substr(obj, RSTART, RLENGTH);
+                sub(/.*\[/, "", u);
+                sub(/\].*/, "", u);
+                gsub(/[^0-9]+/, " ", u);
+                out = out " " u;
+            }
+        }
+        print out;
+    }' 2>/dev/null
+}
+
 load_config() {
     if [ -f "$CONFIG_FILE" ]; then
         val="$(json_get_top_scalar enabled)"
@@ -202,6 +243,7 @@ load_config() {
         [ -n "$val" ] && HTTPS_MITM_ENABLED="$val"
 
         HTTPS_UIDS="$(json_get_uint_array https_uids)"
+        SNI_PROXY_UIDS="$(json_get_sni_proxy_uids)"
         EXCLUDED_UIDS="$(json_get_uint_array excluded_uids)"
         GAMING_UIDS="$(json_get_uint_array gaming_uids)"
         FIREWALL_RULES="$(json_get_firewall_rules)"
@@ -381,8 +423,11 @@ start_dot_block() {
 }
 
 start_http_mitm() {
-    [ "$HTTPS_MITM_ENABLED" = "true" ] || return 0
-    [ -n "$(echo "$HTTPS_UIDS" | tr -d ' ')" ] || return 0
+    TARGET_UIDS=""
+    [ "$HTTPS_MITM_ENABLED" = "true" ] && TARGET_UIDS="$HTTPS_UIDS"
+    [ -n "$(echo "$SNI_PROXY_UIDS" | tr -d ' ')" ] && TARGET_UIDS="$TARGET_UIDS $SNI_PROXY_UIDS"
+    TARGET_UIDS="$(echo "$TARGET_UIDS" | tr ' ' '\n' | grep -E '^[0-9]+$' | sort -u | tr '\n' ' ')"
+    [ -n "$(echo "$TARGET_UIDS" | tr -d ' ')" ] || return 0
 
     # --- IPv4 HTTP/HTTPS TCP redirect (nat table) ---
     ipt4 -t nat -N "$HTTP_CHAIN" 2>/dev/null || true
@@ -402,7 +447,7 @@ start_http_mitm() {
     add_excluded_returns ipt4 filter "$HTTP_CHAIN"
     add_gaming_returns ipt4 filter "$HTTP_CHAIN"
 
-    for uid in $HTTPS_UIDS; do
+    for uid in $TARGET_UIDS; do
         case "$uid" in
             ''|*[!0-9]*) continue ;;
         esac
@@ -427,7 +472,7 @@ start_http_mitm() {
         ipt6 -t nat -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 nat "$HTTP_CHAIN"
         add_gaming_returns ipt6 nat "$HTTP_CHAIN"
-        for uid in $HTTPS_UIDS; do
+        for uid in $TARGET_UIDS; do
             case "$uid" in
                 ''|*[!0-9]*) continue ;;
             esac
@@ -450,7 +495,7 @@ start_http_mitm() {
         ipt6 -t filter -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 filter "$HTTP_CHAIN"
         add_gaming_returns ipt6 filter "$HTTP_CHAIN"
-        for uid in $HTTPS_UIDS; do
+        for uid in $TARGET_UIDS; do
             case "$uid" in
                 ''|*[!0-9]*) continue ;;
             esac
