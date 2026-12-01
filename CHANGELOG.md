@@ -1,3 +1,8 @@
+## [1.0.62] - 2026-12-01
+
+### Improved
+- **Persistent Live Logs Toggle (`module/webroot/app.js`, `?v=1062`)**: Saves `#logs-autorefresh` (`ihateads_logs_live` in `localStorage`) across reloads and module updates, restoring paused/live state on startup with toast feedback.
+
 ## [1.0.61] - 2026-12-01
 
 ### Added & Fixed
