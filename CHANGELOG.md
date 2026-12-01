@@ -1,3 +1,9 @@
+## [1.0.56] - 2026-12-01
+
+### Fixed
+- **Admiral / TechCrunch Anti-Adblock Wall Killer (`src/https.rs`)**: Expanded `ANTI_ADBLOCK_SCRIPTLET` to detect and remove Admiral, Blockthrough, Funding Choices, and generic "Disable your adblocker / add us to your allowlist / turn off your ad blocker" overlays and restore page scroll safely.
+- **Smart Anti-Hash Element Picker Selectors (`src/https.rs`)**: `genSel(el)` now filters out randomized CSS-in-JS / Admiral hash classes (`css-*`, `sc-*`, mixed-case gibberish) and prefers stable `id` / `data-testid` / `data-ad*` / `aria-label` / semantic classes or structural `:nth-of-type` paths.
+
 ## [1.0.55] - 2026-12-01
 
 ### Performance
