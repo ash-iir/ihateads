@@ -1,5 +1,5 @@
 use crate::ca::CaAuthority;
-use crate::config::{SharedConfig, SniSpoofRule, UserScript};
+use crate::config::{SharedConfig, SniProxyRule, SniSpoofRule, UserScript};
 use crate::filter::FilterEngine;
 use crate::stats::Stats;
 use flate2::read::GzDecoder;
@@ -254,24 +254,61 @@ async fn handle_client(
 
     if is_tls_client_hello(head) {
         let sni = parse_tls_sni(head);
-        let skip_mitm = if !enabled || !mitm_enabled {
-            true
-        } else if let Some(ref host) = sni {
+        let (proxy_target, skip_mitm) = {
             let cfg = config.read().await;
-            let norm_host = host.trim().trim_end_matches('.');
-            let has_sni_spoof = cfg.sni_spoof_rules.iter().any(|r| {
-                r.enabled
-                    && !r.spoof_sni.trim().is_empty()
-                    && host_matches_domain(norm_host, &r.domain)
-            });
-            if has_sni_spoof {
-                false
+            let has_proxy_rules = !cfg.sni_proxy_rules.is_empty();
+            let need_uid = has_proxy_rules || !cfg.https_uids.is_empty();
+            let client_uid = if need_uid {
+                client.peer_addr().ok().and_then(lookup_local_tcp_uid)
             } else {
-                is_direct_passthrough_sni(host, &cfg.https_skip_domains)
-            }
-        } else {
-            false
+                None
+            };
+            let proxy_target = if has_proxy_rules {
+                match_sni_proxy(sni.as_deref(), client_uid, &cfg.sni_proxy_rules)
+            } else {
+                None
+            };
+            let uid_allowed_mitm = cfg.https_uids.is_empty()
+                || client_uid
+                    .map(|u| cfg.https_uids.contains(&u))
+                    .unwrap_or(false);
+            let skip = if proxy_target.is_some() {
+                false
+            } else if !enabled || !mitm_enabled || !uid_allowed_mitm {
+                true
+            } else if let Some(ref host) = sni {
+                let norm_host = host.trim().trim_end_matches('.');
+                let has_sni_spoof = cfg.sni_spoof_rules.iter().any(|r| {
+                    r.enabled
+                        && !r.spoof_sni.trim().is_empty()
+                        && host_matches_domain(norm_host, &r.domain)
+                });
+                if has_sni_spoof {
+                    false
+                } else {
+                    is_direct_passthrough_sni(host, &cfg.https_skip_domains)
+                }
+            } else {
+                false
+            };
+            (proxy_target, skip)
         };
+
+        if let Some(proxy_addr) = proxy_target {
+            stats.record_country(Some(proxy_addr.ip()), sni.as_deref().unwrap_or(""));
+            let mut client = client;
+            let mut upstream =
+                tokio::time::timeout(HANDSHAKE_TIMEOUT, TcpStream::connect(proxy_addr))
+                    .await
+                    .map_err(|_| {
+                        std::io::Error::new(std::io::ErrorKind::TimedOut, "sni proxy connect timeout")
+                    })??;
+            let _ = upstream.set_nodelay(true);
+            let _ = tokio::io::copy_bidirectional_with_sizes(&mut client, &mut upstream, 65536, 65536)
+                .await;
+            return Ok(());
+        }
+
         if skip_mitm {
             if let Some(ref host) = sni {
                 stats.record_country(orig_dst.map(|d| d.ip()), host);
@@ -1345,6 +1382,47 @@ pub fn match_sni_spoof(
         }
         if host_matches_domain(norm_host, &rule.domain) {
             return Some(spoof.to_string());
+        }
+    }
+    None
+}
+
+/// Returns a custom SNI Proxy `SocketAddr` if `host` / `client_uid` matches an enabled `SniProxyRule`.
+pub fn match_sni_proxy(
+    host: Option<&str>,
+    client_uid: Option<u32>,
+    rules: &[SniProxyRule],
+) -> Option<SocketAddr> {
+    let norm_host = host.map(|h| h.trim().trim_end_matches('.')).filter(|h| !h.is_empty());
+    for rule in rules {
+        if !rule.enabled {
+            continue;
+        }
+        let raw_ip = rule.target_ip.trim();
+        if raw_ip.is_empty() {
+            continue;
+        }
+        let port = if rule.target_port == 0 { 443 } else { rule.target_port };
+        let proxy_addr = if let Ok(ip) = raw_ip.parse::<IpAddr>() {
+            SocketAddr::new(ip, port)
+        } else if let Ok(sa) = raw_ip.parse::<SocketAddr>() {
+            sa
+        } else {
+            continue;
+        };
+
+        let uid_ok = rule.uids.is_empty()
+            || client_uid.map(|u| rule.uids.contains(&u)).unwrap_or(false);
+        if !uid_ok {
+            continue;
+        }
+
+        let domain_ok = rule.domains.is_empty()
+            || norm_host
+                .map(|h| rule.domains.iter().any(|d| host_matches_domain(h, d)))
+                .unwrap_or(false);
+        if domain_ok {
+            return Some(proxy_addr);
         }
     }
     None
@@ -3069,6 +3147,70 @@ mod tests {
         assert_eq!(
             match_sni_spoof("blocked.org", Some(10999), &rules),
             Some("cdn.example.net".to_string())
+        );
+    }
+
+    #[test]
+    fn test_match_sni_proxy_youtube_app_and_domains() {
+        let yt_uid = 10207u32;
+        let chrome_uid = 10155u32;
+        let rules = vec![
+            SniProxyRule {
+                name: "Disabled".to_string(),
+                target_ip: "1.2.3.4".to_string(),
+                target_port: 443,
+                domains: vec!["youtube.com".to_string()],
+                uids: vec![yt_uid],
+                enabled: false,
+            },
+            SniProxyRule {
+                name: "YouTube SNI Proxy".to_string(),
+                target_ip: "91.239.7.227".to_string(),
+                target_port: 443,
+                domains: vec![
+                    "youtubei.googleapis.com".to_string(),
+                    "googlevideo.com".to_string(),
+                    "youtube.com".to_string(),
+                ],
+                uids: vec![yt_uid],
+                enabled: true,
+            },
+            SniProxyRule {
+                name: "Catch-all App Proxy".to_string(),
+                target_ip: "10.0.0.5".to_string(),
+                target_port: 8443,
+                domains: vec![],
+                uids: vec![10333],
+                enabled: true,
+            },
+        ];
+
+        // YouTube app matching YouTube/googlevideo domains routes to 91.239.7.227:443
+        assert_eq!(
+            match_sni_proxy(Some("rr3---sn-4g5e6nsz.googlevideo.com"), Some(yt_uid), &rules),
+            Some("91.239.7.227:443".parse().unwrap())
+        );
+        assert_eq!(
+            match_sni_proxy(Some("youtubei.googleapis.com."), Some(yt_uid), &rules),
+            Some("91.239.7.227:443".parse().unwrap())
+        );
+
+        // Non-matching domain for YouTube app does not match YouTube rule
+        assert_eq!(
+            match_sni_proxy(Some("accounts.google.com"), Some(yt_uid), &rules),
+            None
+        );
+
+        // Other app (Chrome) does not match YouTube-UID-scoped rule
+        assert_eq!(
+            match_sni_proxy(Some("www.youtube.com"), Some(chrome_uid), &rules),
+            None
+        );
+
+        // Empty domains matches any SNI (even None) for the scoped UID
+        assert_eq!(
+            match_sni_proxy(None, Some(10333), &rules),
+            Some("10.0.0.5:8443".parse().unwrap())
         );
     }
 }

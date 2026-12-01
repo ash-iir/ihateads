@@ -185,6 +185,10 @@ pub struct FirewallRule {
     pub block_mobile: bool,
 }
 
+fn default_443() -> u16 {
+    443
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SniSpoofRule {
     pub domain: String,
@@ -193,6 +197,21 @@ pub struct SniSpoofRule {
     pub enabled: bool,
     #[serde(default)]
     pub uids: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SniProxyRule {
+    #[serde(default)]
+    pub name: String,
+    pub target_ip: String,
+    #[serde(default = "default_443")]
+    pub target_port: u16,
+    #[serde(default)]
+    pub domains: Vec<String>,
+    #[serde(default)]
+    pub uids: Vec<u32>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -356,6 +375,9 @@ pub struct Config {
     /// Per-domain / per-app SNI spoofing rules for DPI bypass.
     #[serde(default)]
     pub sni_spoof_rules: Vec<SniSpoofRule>,
+    /// Per-app / per-domain SNI proxy routing rules (zero-VPN, zero-MITM TCP/443 forwarding).
+    #[serde(default)]
+    pub sni_proxy_rules: Vec<SniProxyRule>,
     /// UserScripts injected into matching text/html responses.
     #[serde(default = "default_userscripts")]
     pub userscripts: Vec<UserScript>,
@@ -598,6 +620,7 @@ impl Default for Config {
             gaming_uids: Vec::new(),
             https_skip_domains: Vec::new(),
             sni_spoof_rules: Vec::new(),
+            sni_proxy_rules: Vec::new(),
             userscripts: default_userscripts(),
             https_uids_customized: false,
             filter_lists: default_filter_lists(),

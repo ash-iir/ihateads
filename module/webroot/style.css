@@ -1365,7 +1365,7 @@ input[type="range"]::-webkit-slider-thumb {
   background: var(--accent-soft);
   color: var(--accent);
 }
-.sni-rule-meta { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 11.5px; color: var(--muted); }
+.sni-rule-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 5px; font-size: 11.5px; color: var(--muted); }
 
 .sni-info-banner {
   background: rgba(59, 130, 246, 0.12);

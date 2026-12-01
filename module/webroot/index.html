@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1069">
+  <link rel="stylesheet" href="style.css?v=1070">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -490,12 +490,12 @@
           </span>
         </button>
 
-        <button type="button" class="cat-row" data-open-sheet="sni" data-sheet-title="SNI Spoof (DPI Bypass)">
+        <button type="button" class="cat-row" data-open-sheet="sni" data-sheet-title="SNI Proxy &amp; DPI Bypass">
           <span class="cat-row-left">
             <span class="cat-ico ico-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/><path d="M9 12h6"/></svg></span>
             <span class="cat-row-text">
-              <strong>SNI Spoof (DPI Bypass)</strong>
-              <span class="muted">Per-domain / per-app TLS ClientHello SNI spoofing</span>
+              <strong>SNI Proxy &amp; DPI Bypass</strong>
+              <span class="muted">Zero-VPN SNI proxy routing &amp; TLS SNI spoofing</span>
             </span>
           </span>
           <span class="cat-row-right">
@@ -792,17 +792,62 @@
           </div>
         </div>
 
-        <!-- Sheet: SNI Spoof (DPI Bypass) -->
+        <!-- Sheet: SNI Proxy & DPI Bypass -->
         <div id="sheet-sni" class="sheet-panel" data-sheet-panel="sni">
-          <div id="sni-subtab-bar" class="segmented segmented-2" role="tablist" aria-label="SNI Spoof Views">
-            <button type="button" class="seg-btn active" data-sni-tab="rules">My Rules (<span id="sni-rules-tab-count">0</span>)</button>
-            <button type="button" class="seg-btn" data-sni-tab="presets">Presets (6)</button>
+          <div id="sni-subtab-bar" class="segmented segmented-2" role="tablist" aria-label="SNI Routing Views">
+            <button type="button" class="seg-btn active" data-sni-tab="proxy">SNI Proxy (No VPN) (<span id="sni-proxy-tab-count">0</span>)</button>
+            <button type="button" class="seg-btn" data-sni-tab="spoof">SNI Spoof (<span id="sni-rules-tab-count">0</span>)</button>
           </div>
 
-          <div id="sni-panel-rules" class="sni-subpanel">
+          <!-- Tab 1: SNI Proxy (No VPN) -->
+          <div id="sni-panel-proxy" class="sni-subpanel">
+            <p class="muted">Route TLS 443 of specific apps (e.g. YouTube) directly to a custom SNI Proxy IP — works without WireGuard VPN and without SSL pinning issues.</p>
+            <div class="dual-actions">
+              <button type="button" id="btn-sni-proxy-yt" class="btn btn-subtle btn-sm">▶ YouTube Preset</button>
+              <button type="button" id="btn-sni-proxy-reddit" class="btn btn-subtle btn-sm">🟠 Reddit Preset</button>
+            </div>
+            <div id="sni-proxy-list" class="sni-rule-list"></div>
+            <form id="sni-proxy-form" class="proxy-panel sheet-subcard">
+              <h3>+ Add SNI Proxy Rule</h3>
+              <div class="field-grid-2">
+                <div class="field">
+                  <label for="sni-proxy-name">Rule Name (Optional)</label>
+                  <input type="text" id="sni-proxy-name" placeholder="e.g. YouTube SNI Proxy">
+                </div>
+                <div class="field">
+                  <label for="sni-proxy-ip">Target SNI Proxy IP</label>
+                  <input type="text" id="sni-proxy-ip" placeholder="91.239.7.227 or 91.239.7.227:443" required>
+                </div>
+              </div>
+              <div class="field">
+                <label>App Scope</label>
+                <div id="sni-proxy-scope-bar" class="segmented segmented-2" role="tablist" aria-label="SNI Proxy App Scope">
+                  <button type="button" class="seg-btn active" data-sni-proxy-scope="all">All Apps</button>
+                  <button type="button" class="seg-btn" data-sni-proxy-scope="apps">Select Apps (<span id="sni-proxy-app-count">0</span>)</button>
+                </div>
+              </div>
+              <div id="sni-proxy-app-picker" class="sni-app-picker hidden">
+                <div class="search-wrap">
+                  <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+                  <input type="search" id="sni-proxy-app-search" placeholder="Search apps by name or package…">
+                </div>
+                <div id="sni-proxy-app-list" class="sni-app-list">
+                  <p class="empty">Loading apps…</p>
+                </div>
+              </div>
+              <div class="field">
+                <label for="sni-proxy-domains">Domains (comma or newline separated, optional)</label>
+                <textarea id="sni-proxy-domains" rows="2" spellcheck="false" placeholder="youtubei.googleapis.com, googlevideo.com, www.youtube.com"></textarea>
+              </div>
+              <button type="submit" id="btn-add-sni-proxy" class="btn btn-primary btn-block btn-sm">Save SNI Proxy Rule</button>
+            </form>
+          </div>
+
+          <!-- Tab 2: SNI Spoof (DPI) -->
+          <div id="sni-panel-spoof" class="sni-subpanel hidden">
             <div id="sni-spoof-list" class="sni-rule-list"></div>
             <form id="sni-spoof-form" class="proxy-panel sheet-subcard">
-              <h3>+ Add Custom Rule</h3>
+              <h3>+ Add Custom SNI Spoof</h3>
               <div class="field-grid-2">
                 <div class="field">
                   <label for="sni-domain-input">Target Domain</label>
@@ -831,9 +876,6 @@
               </div>
               <button type="submit" id="btn-add-sni-rule" class="btn btn-primary btn-block btn-sm">Add SNI Spoof Rule</button>
             </form>
-          </div>
-
-          <div id="sni-panel-presets" class="sni-subpanel hidden">
             <div id="sni-presets" class="sni-preset-grid">
               <div class="sni-preset-card">
                 <div class="sni-preset-body">
@@ -1201,6 +1243,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1069"></script>
+  <script src="app.js?v=1070"></script>
 </body>
 </html>

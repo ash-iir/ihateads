@@ -1,3 +1,7 @@
+## [1.0.70] - 2026-12-01
+- **SNI Proxy Routing (`SniProxyRule`)**: Added zero-VPN, zero-MITM TLS/443 SNI Proxy forwarding in `src/https.rs` (`match_sni_proxy`) and `src/config.rs` (`sni_proxy_rules`) with automatic `iptables.sh` UID redirect and passthrough safety for non-MITM apps.
+- **SNI Proxy & DPI Bypass UI (`#sheet-sni`)**: Replaced the SNI sheet with a 2-tab switcher (`SNI Proxy (No VPN)` default + `SNI Spoof (DPI)`), adding YouTube and Reddit 1-tap presets, visual App Scope Picker, and saved SNI Proxy rule cards (`?v=1070`).
+
 ## [1.0.69] - 2026-12-01
 - **Clean 2-Tab SNI Spoof Sheet (`#sheet-sni`)**: Added a segmented `My Rules (<N>)` / `Presets (6)` tab switcher so active rules and the `+ Add Custom Rule` form stay at the top without a long scrolling wall, with `✓ Added` state on applied presets.
 - **YouTube Split-Tunnel Live Status (`#sheet-vpn`)**: Added `#vpn-scope-summary` showing selected Include Mode apps with icon pills, a `✓ YouTube-Only Active` toggle state on the YouTube Split-Tunnel card, and clear Step 2 / Active status guidance.

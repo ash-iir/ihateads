@@ -1035,8 +1035,10 @@
     if ($('logs-autorefresh')) $('logs-autorefresh').checked = loggingOn;
     try { localStorage.setItem('ihateads_logs_live', loggingOn ? '1' : '0'); } catch {}
     state.httpsSkipDomains = Array.isArray(cfg.https_skip_domains) ? cfg.https_skip_domains : [];
+    state.sniProxyRules = Array.isArray(cfg.sni_proxy_rules) ? cfg.sni_proxy_rules : [];
     state.sniSpoofRules = Array.isArray(cfg.sni_spoof_rules) ? cfg.sni_spoof_rules : [];
     renderSkipDomains();
+    renderSniProxyRules();
     renderSniSpoofRules();
     const privPill = $('privacy-sheet-pill');
     if (privPill) {
@@ -1426,6 +1428,7 @@
       renderFirewallApps();
       renderExcludedApps();
       if (typeof renderVpnScopeUI === 'function') renderVpnScopeUI();
+      if (typeof renderSniProxyRules === 'function') renderSniProxyRules();
     } catch {
       $('app-list').innerHTML = '<p class="empty">Failed to load installed apps.</p>';
       $('excl-list').innerHTML = '<p class="empty">Failed to load installed apps.</p>';
@@ -3120,8 +3123,224 @@
     document.querySelectorAll('#sni-subtab-bar [data-sni-tab]').forEach((b) =>
       b.classList.toggle('active', b === btn)
     );
-    $('sni-panel-rules')?.classList.toggle('hidden', tab !== 'rules');
-    $('sni-panel-presets')?.classList.toggle('hidden', tab !== 'presets');
+    $('sni-panel-proxy')?.classList.toggle('hidden', tab !== 'proxy');
+    $('sni-panel-spoof')?.classList.toggle('hidden', tab !== 'spoof');
+  });
+
+  state.sniProxyScope = 'all';
+  state.sniProxySelectedUids = new Set();
+
+  function renderSniProxyAppPicker() {
+    const el = $('sni-proxy-app-list');
+    if (!el) return;
+    if ($('sni-proxy-app-count')) $('sni-proxy-app-count').textContent = state.sniProxySelectedUids.size;
+    if (!state.apps) {
+      el.innerHTML = '<p class="empty">Loading installed apps…</p>';
+      return;
+    }
+    const q = ($('sni-proxy-app-search')?.value || '').trim().toLowerCase();
+    const filtered = state.apps.filter((a) => matchesAppQuery(a, q));
+    if (!filtered.length) {
+      el.innerHTML = '<p class="empty">No matching apps.</p>';
+      return;
+    }
+    el.innerHTML = filtered
+      .slice(0, 80)
+      .map((a) => `<label class="sni-app-item">
+        <input type="checkbox" data-sni-proxy-uid="${a.uid}" ${state.sniProxySelectedUids.has(a.uid) ? 'checked' : ''}>
+        ${renderAppIconHTML(a)}
+      </label>`)
+      .join('');
+  }
+
+  function setSniProxyScope(scope) {
+    state.sniProxyScope = scope;
+    document.querySelectorAll('#sni-proxy-scope-bar [data-sni-proxy-scope]').forEach((b) =>
+      b.classList.toggle('active', b.dataset.sniProxyScope === scope)
+    );
+    $('sni-proxy-app-picker')?.classList.toggle('hidden', scope !== 'apps');
+    if (scope === 'apps') {
+      if (!state.apps) loadApps().then(() => renderSniProxyAppPicker()).catch(() => {});
+      else renderSniProxyAppPicker();
+    }
+  }
+
+  $('sni-proxy-scope-bar')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-sni-proxy-scope]');
+    if (btn) setSniProxyScope(btn.dataset.sniProxyScope);
+  });
+  $('sni-proxy-app-search')?.addEventListener('input', debounce(renderSniProxyAppPicker, 120));
+  $('sni-proxy-app-list')?.addEventListener('change', (e) => {
+    const uid = e.target.dataset.sniProxyUid;
+    if (uid === undefined) return;
+    if (e.target.checked) state.sniProxySelectedUids.add(Number(uid));
+    else state.sniProxySelectedUids.delete(Number(uid));
+    if ($('sni-proxy-app-count')) $('sni-proxy-app-count').textContent = state.sniProxySelectedUids.size;
+  });
+
+  async function applySniProxyPreset(name, pkg, domains) {
+    if ($('sni-proxy-name')) $('sni-proxy-name').value = name;
+    if ($('sni-proxy-domains')) $('sni-proxy-domains').value = domains;
+    if (!state.apps) await loadApps().catch(() => {});
+    const app = (state.apps || []).find((a) => a.package === pkg);
+    state.sniProxySelectedUids.clear();
+    if (app) {
+      state.sniProxySelectedUids.add(app.uid);
+      setSniProxyScope('apps');
+      toast(`${name} pre-filled — enter Target SNI Proxy IP`);
+    } else {
+      setSniProxyScope('all');
+      toast(`${name} pre-filled (${pkg} not found, set to All Apps)`);
+    }
+    $('sni-proxy-ip')?.focus();
+  }
+
+  $('btn-sni-proxy-yt')?.addEventListener('click', () =>
+    applySniProxyPreset(
+      'YouTube SNI Proxy',
+      'com.google.android.youtube',
+      'youtubei.googleapis.com, googlevideo.com, www.youtube.com, m.youtube.com, youtube.com'
+    )
+  );
+  $('btn-sni-proxy-reddit')?.addEventListener('click', () =>
+    applySniProxyPreset(
+      'Reddit SNI Proxy',
+      'com.reddit.frontpage',
+      'www.reddit.com, gql-fed.reddit.com'
+    )
+  );
+
+  function updateCombinedSniPill() {
+    const pill = $('sni-spoof-pill');
+    if (!pill) return;
+    const proxyRules = state.sniProxyRules || [];
+    const spoofRules = state.sniSpoofRules || [];
+    const total = proxyRules.length + spoofRules.length;
+    const activeCnt =
+      proxyRules.filter((r) => r.enabled !== false).length +
+      spoofRules.filter((r) => r.enabled !== false).length;
+    pill.textContent = total ? `${activeCnt}/${total} active` : '0 rules';
+    pill.className = activeCnt ? 'badge badge-glow' : 'badge';
+  }
+
+  function renderSniProxyRules() {
+    const el = $('sni-proxy-list');
+    const rules = state.sniProxyRules || [];
+    if ($('sni-proxy-tab-count')) $('sni-proxy-tab-count').textContent = rules.length;
+    updateCombinedSniPill();
+    if (!el) return;
+    if (!rules.length) {
+      el.innerHTML = '<p class="empty">No SNI proxy rules configured yet.</p>';
+      return;
+    }
+    el.innerHTML = rules
+      .map((r, idx) => {
+        const on = r.enabled !== false;
+        const label = r.name || 'SNI Proxy';
+        const addr = `${r.target_ip}:${r.target_port || 443}`;
+        let scopeTxt = 'All Apps';
+        if (Array.isArray(r.uids) && r.uids.length) {
+          if (state.apps) {
+            const names = r.uids.map((u) => state.apps.find((a) => a.uid === u)?.label || `UID ${u}`);
+            scopeTxt = names.length <= 2 ? names.join(', ') : `${names[0]} +${names.length - 1} more`;
+          } else {
+            scopeTxt = `${r.uids.length} ${r.uids.length === 1 ? 'app' : 'apps'}`;
+          }
+        }
+        const doms = Array.isArray(r.domains) ? r.domains : [];
+        const domChips = doms.slice(0, 3).map((d) => `<span class="badge">${esc(d)}</span>`).join('') +
+          (doms.length > 3 ? `<span class="badge">+${doms.length - 3}</span>` : '');
+        return `<div class="sni-rule-card">
+          <div class="sni-rule-left">
+            <span class="sni-dot${on ? ' on' : ''}"></span>
+            <div class="list-info">
+              <div class="sni-rule-flow">
+                <span>${esc(label)}</span>
+                <span class="sni-spoof-pill">${esc(addr)}</span>
+              </div>
+              <div class="sni-rule-meta">
+                <span class="badge">${esc(scopeTxt)}</span>
+                ${domChips}
+              </div>
+            </div>
+          </div>
+          <div class="list-controls">
+            <label class="switch switch-sm" aria-label="Toggle SNI proxy rule">
+              <input type="checkbox" data-sni-proxy-toggle="${idx}" ${on ? 'checked' : ''}>
+              <span class="slider"></span>
+            </label>
+            <button type="button" class="btn-trash" data-sni-proxy-del="${idx}" aria-label="Delete SNI proxy rule">${TRASH_SVG}</button>
+          </div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  $('sni-proxy-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = ($('sni-proxy-name')?.value || '').trim();
+    const rawIp = ($('sni-proxy-ip')?.value || '').trim();
+    if (!rawIp) {
+      toast('Enter a Target SNI Proxy IP');
+      return;
+    }
+    let target_ip = rawIp;
+    let target_port = 443;
+    const colonIdx = rawIp.lastIndexOf(':');
+    if (colonIdx > 0 && !rawIp.includes(']')) {
+      const maybePort = parseInt(rawIp.slice(colonIdx + 1), 10);
+      if (Number.isFinite(maybePort) && maybePort >= 1 && maybePort <= 65535) {
+        target_ip = rawIp.slice(0, colonIdx).trim();
+        target_port = maybePort;
+      }
+    }
+    const uids = state.sniProxyScope === 'apps' ? [...state.sniProxySelectedUids].sort((a, b) => a - b) : [];
+    if (state.sniProxyScope === 'apps' && !uids.length) {
+      toast('Select at least one app or switch to All Apps');
+      return;
+    }
+    const domains = ($('sni-proxy-domains')?.value || '')
+      .split(/[\s,]+/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const next = [
+      ...(state.sniProxyRules || []),
+      { name: name || `SNI Proxy (${target_ip})`, target_ip, target_port, domains, uids, enabled: true },
+    ];
+    try {
+      await savePartialConfig({ sni_proxy_rules: next }, `SNI Proxy saved: ${target_ip}:${target_port}`);
+      $('sni-proxy-form').reset();
+      state.sniProxySelectedUids.clear();
+      setSniProxyScope('all');
+    } catch (err) {
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('sni-proxy-list')?.addEventListener('change', async (e) => {
+    const idx = e.target.dataset.sniProxyToggle;
+    if (idx === undefined) return;
+    const next = (state.sniProxyRules || []).map((r, i) =>
+      i === Number(idx) ? { ...r, enabled: e.target.checked } : r
+    );
+    try {
+      await savePartialConfig({ sni_proxy_rules: next }, 'SNI Proxy rule updated');
+    } catch (err) {
+      e.target.checked = !e.target.checked;
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('sni-proxy-list')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-sni-proxy-del]');
+    if (!btn) return;
+    const idx = Number(btn.dataset.sniProxyDel);
+    const next = (state.sniProxyRules || []).filter((_, i) => i !== idx);
+    try {
+      await savePartialConfig({ sni_proxy_rules: next }, 'SNI Proxy rule removed');
+    } catch (err) {
+      toast(`Delete failed: ${err.message}`);
+    }
   });
 
   $('btn-sni-goto-vpn')?.addEventListener('click', () => {
@@ -3225,11 +3444,7 @@
       btn.textContent = added ? '✓ Added' : 'Add';
       btn.classList.toggle('btn-added', added);
     });
-    if (pill) {
-      const activeCnt = rules.filter((r) => r.enabled !== false).length;
-      pill.textContent = rules.length ? `${activeCnt}/${rules.length} active` : '0 rules';
-      pill.className = activeCnt ? 'badge badge-glow' : 'badge';
-    }
+    updateCombinedSniPill();
     if (!el) return;
     if (!rules.length) {
       el.innerHTML = '<p class="empty">No SNI spoof rules configured yet.</p>';
