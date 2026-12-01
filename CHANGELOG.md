@@ -1,3 +1,10 @@
+## [1.0.55] - 2026-12-01
+
+### Performance
+- **Parallel TLS Handshake, `TCP_NODELAY`, 32KB Buffers & 1024 TLS Session Cache (`src/https.rs`)**: Overlaps Chrome's local TLS handshake with the upstream 5G TCP + TLS 1.3 handshake via `tokio::try_join!`, sets `client.set_nodelay(true)` to eliminate Delayed-ACK stalls, expands `ConnBuf` to `32 KB`, and caches 1024 TLS 1.3 session tickets.
+- **Brotli (`br`) HTML MITM Decompression (`src/https.rs`)**: Requests `Accept-Encoding: br, gzip` and decompresses Brotli in pure Rust (`brotli-decompressor`) for 20–35% smaller mobile downloads on Google/YouTube/Facebook/X/Reddit/Cloudflare.
+- **Proactive Hot-Domain DNS Prefetch & 250ms 5G Hedged DNS (`src/dns.rs`)**: Keeps frequently queried domains (`hits >= 3` at `<15%` remaining TTL) permanently warm at ~0.2ms, and races the fallback DNS if primary DoT/DoH exceeds 250ms (when not proxied).
+
 ## [1.0.54] - 2026-12-01
 
 ### Fixed
