@@ -1454,7 +1454,10 @@
     }
     if (!fromPop) {
       try {
-        if (history.state && history.state.ihModal) history.back();
+        if (history.state && history.state.ihModal) {
+          suppressPopCount++;
+          history.back();
+        }
       } catch {}
     }
   }
@@ -1543,17 +1546,22 @@
     );
   }
 
+  let suppressPopCount = 0;
+
   function switchTab(tab, fromPop = false) {
     const prevTab = state.tab;
     state.tab = tab;
     if (!fromPop && tab !== prevTab) {
       try {
-        if (prevTab === 'dashboard' && tab !== 'dashboard') {
+        if (tab === 'dashboard') {
+          if (history.state && (history.state.ihTab || history.state.ihSheet || history.state.ihModal)) {
+            suppressPopCount++;
+            history.back();
+          }
+        } else if (prevTab === 'dashboard' && !(history.state && (history.state.ihTab || history.state.ihSheet || history.state.ihModal))) {
           history.pushState({ ihTab: tab }, '');
-        } else if (tab !== 'dashboard') {
+        } else {
           history.replaceState({ ihTab: tab }, '');
-        } else if (history.state && history.state.ihTab) {
-          history.back();
         }
       } catch {}
     }
@@ -2032,13 +2040,13 @@
   });
 
   $('btn-goto-apps').addEventListener('click', () => {
-    closeSheet();
+    closeSheet(true);
     switchAppsMode('mitm');
     switchTab('https');
   });
 
   $('btn-goto-excluded').addEventListener('click', () => {
-    closeSheet();
+    closeSheet(true);
     switchAppsMode('exclude');
     switchTab('https');
   });
@@ -2951,7 +2959,10 @@
     sheet.classList.add('hidden');
     if (!fromPop) {
       try {
-        if (history.state && history.state.ihSheet) history.back();
+        if (history.state && history.state.ihSheet) {
+          suppressPopCount++;
+          history.back();
+        }
       } catch {}
     }
   }
@@ -2970,6 +2981,10 @@
     }
   });
   window.addEventListener('popstate', () => {
+    if (suppressPopCount > 0) {
+      suppressPopCount--;
+      return;
+    }
     const sheet = $('category-sheet');
     if (sheet && !sheet.classList.contains('hidden')) {
       closeSheet(true);
@@ -2983,6 +2998,64 @@
     if (state.tab !== 'dashboard') {
       switchTab('dashboard', true);
     }
+  });
+
+  state.sniScope = 'all';
+  state.sniSelectedUids = new Set();
+
+  function renderSniAppPicker() {
+    const el = $('sni-app-list');
+    if (!el) return;
+    if ($('sni-app-count')) $('sni-app-count').textContent = state.sniSelectedUids.size;
+    if (!state.apps) {
+      el.innerHTML = '<p class="empty">Loading installed apps…</p>';
+      return;
+    }
+    const q = ($('sni-app-search')?.value || '').trim().toLowerCase();
+    const filtered = state.apps.filter((a) => matchesAppQuery(a, q));
+    if (!filtered.length) {
+      el.innerHTML = '<p class="empty">No matching apps.</p>';
+      return;
+    }
+    el.innerHTML = filtered
+      .slice(0, 80)
+      .map((a) => `<label class="sni-app-item">
+        <input type="checkbox" data-sni-uid="${a.uid}" ${state.sniSelectedUids.has(a.uid) ? 'checked' : ''}>
+        ${renderAppIconHTML(a)}
+      </label>`)
+      .join('');
+  }
+
+  $('sni-presets')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-sni-dom]');
+    if (!btn) return;
+    $('sni-domain-input').value = btn.dataset.sniDom || '';
+    $('sni-spoof-input').value = btn.dataset.sniSpoof || 'cloudflare.com';
+    toast(`Preset: ${btn.dataset.sniDom} → ${btn.dataset.sniSpoof}`);
+  });
+
+  $('sni-scope-bar')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-sni-scope]');
+    if (!btn) return;
+    state.sniScope = btn.dataset.sniScope;
+    document.querySelectorAll('#sni-scope-bar [data-sni-scope]').forEach((b) =>
+      b.classList.toggle('active', b === btn)
+    );
+    const picker = $('sni-app-picker');
+    if (picker) picker.classList.toggle('hidden', state.sniScope !== 'apps');
+    if (state.sniScope === 'apps') {
+      if (!state.apps) loadApps().then(() => renderSniAppPicker()).catch(() => {});
+      else renderSniAppPicker();
+    }
+  });
+
+  $('sni-app-search')?.addEventListener('input', debounce(renderSniAppPicker, 120));
+  $('sni-app-list')?.addEventListener('change', (e) => {
+    const uid = e.target.dataset.sniUid;
+    if (uid === undefined) return;
+    if (e.target.checked) state.sniSelectedUids.add(Number(uid));
+    else state.sniSelectedUids.delete(Number(uid));
+    if ($('sni-app-count')) $('sni-app-count').textContent = state.sniSelectedUids.size;
   });
 
   function renderSniSpoofRules() {
@@ -3001,15 +3074,33 @@
     }
     el.innerHTML = rules
       .map((r, idx) => {
-        const uidsTxt = Array.isArray(r.uids) && r.uids.length ? `UIDs: ${r.uids.join(', ')}` : 'All MITM apps';
-        return `<div class="list-item">
-          <div class="list-info">
-            <div class="list-name">${esc(r.domain)} → ${esc(r.spoof_sni)}</div>
-            <div class="list-meta"><span>${esc(uidsTxt)}</span></div>
+        const on = r.enabled !== false;
+        let scopeTxt = 'All MITM Apps';
+        if (Array.isArray(r.uids) && r.uids.length) {
+          if (state.apps) {
+            const names = r.uids.map((u) => state.apps.find((a) => a.uid === u)?.label || `UID ${u}`);
+            scopeTxt = names.length <= 2 ? names.join(', ') : `${names[0]} +${names.length - 1} more`;
+          } else {
+            scopeTxt = `${r.uids.length} ${r.uids.length === 1 ? 'app' : 'apps'}`;
+          }
+        }
+        return `<div class="sni-rule-card">
+          <div class="sni-rule-left">
+            <span class="sni-dot${on ? ' on' : ''}"></span>
+            <div class="list-info">
+              <div class="sni-rule-flow">
+                <span>${esc(r.domain)}</span>
+                <span class="sni-arrow">→</span>
+                <span class="sni-spoof-pill">${esc(r.spoof_sni)}</span>
+              </div>
+              <div class="sni-rule-meta">
+                <span class="badge">${esc(scopeTxt)}</span>
+              </div>
+            </div>
           </div>
           <div class="list-controls">
             <label class="switch switch-sm" aria-label="Toggle SNI rule">
-              <input type="checkbox" data-sni-toggle="${idx}" ${r.enabled !== false ? 'checked' : ''}>
+              <input type="checkbox" data-sni-toggle="${idx}" ${on ? 'checked' : ''}>
               <span class="slider"></span>
             </label>
             <button type="button" class="btn-trash" data-sni-del="${idx}" aria-label="Delete SNI rule">${TRASH_SVG}</button>
@@ -3023,18 +3114,26 @@
     e.preventDefault();
     const dom = ($('sni-domain-input').value || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
     const spoof = ($('sni-spoof-input').value || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
-    const uidsRaw = ($('sni-uids-input').value || '').trim();
-    const uids = uidsRaw
-      ? uidsRaw.split(/[\s,]+/).map((s) => parseInt(s, 10)).filter((n) => Number.isFinite(n) && n > 0)
-      : [];
+    const uids = state.sniScope === 'apps' ? [...state.sniSelectedUids].sort((a, b) => a - b) : [];
     if (!dom || !spoof) {
       toast('Enter both Target Domain and Spoof SNI');
+      return;
+    }
+    if (state.sniScope === 'apps' && !uids.length) {
+      toast('Select at least one app or switch to All MITM Apps');
       return;
     }
     const next = [...(state.sniSpoofRules || []), { domain: dom, spoof_sni: spoof, enabled: true, uids }];
     try {
       await savePartialConfig({ sni_spoof_rules: next }, `SNI spoof: ${dom} → ${spoof}`);
       $('sni-spoof-form').reset();
+      state.sniSelectedUids.clear();
+      state.sniScope = 'all';
+      document.querySelectorAll('#sni-scope-bar [data-sni-scope]').forEach((b) =>
+        b.classList.toggle('active', b.dataset.sniScope === 'all')
+      );
+      $('sni-app-picker')?.classList.add('hidden');
+      if ($('sni-app-count')) $('sni-app-count').textContent = '0';
     } catch (err) {
       toast(`Save failed: ${err.message}`);
     }

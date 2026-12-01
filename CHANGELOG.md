@@ -1,3 +1,9 @@
+## [1.0.65] - 2026-12-01
+
+### Fixed & Improved
+- **Sheet & Back-Button Navigation Fix (`module/webroot/app.js`, `?v=1065`)**: Added `suppressPopCount` guard and clean `closeSheet(true)` + `history.replaceState` handoff so tapping `← Back`, `✕`, `HTTPS Apps`, or `Excluded` inside sheets no longer bounces back to Dashboard.
+- **Single-Row Sheet Inputs & SNI Spoof Visual App Picker (`module/webroot/`)**: Aligned `.input-row` / Bypassed Domains / Custom Rules inputs onto single horizontal rows, polished Modal Sheet spacing, and upgraded SNI Spoof with `All MITM Apps` vs `Specific Apps` visual app picker (with real icons) + 1-tap presets (`X / Twitter`, `Reddit`, `Discord`, `Telegram Web`).
+
 ## [1.0.64] - 2026-12-01
 
 ### Improved

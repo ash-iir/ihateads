@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1064">
+  <link rel="stylesheet" href="style.css?v=1065">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -795,6 +795,12 @@
         <!-- Sheet: SNI Spoof (DPI Bypass) -->
         <div id="sheet-sni" class="sheet-panel" data-sheet-panel="sni">
           <p class="muted">Spoofs the TLS ClientHello SNI seen by ISP Deep Packet Inspection while keeping the real HTTP Host header and full certificate verification.</p>
+          <div id="sni-presets" class="chips">
+            <button type="button" class="chip" data-sni-dom="x.com" data-sni-spoof="cloudflare.com">X / Twitter</button>
+            <button type="button" class="chip" data-sni-dom="reddit.com" data-sni-spoof="cloudflare.com">Reddit</button>
+            <button type="button" class="chip" data-sni-dom="discord.com" data-sni-spoof="cloudflare.com">Discord</button>
+            <button type="button" class="chip" data-sni-dom="web.telegram.org" data-sni-spoof="cloudflare.com">Telegram Web</button>
+          </div>
           <form id="sni-spoof-form" class="proxy-panel sheet-subcard">
             <div class="field-grid-2">
               <div class="field">
@@ -807,12 +813,24 @@
               </div>
             </div>
             <div class="field">
-              <label for="sni-uids-input">Optional App UIDs (comma-separated, blank = all MITM apps)</label>
-              <input type="text" id="sni-uids-input" placeholder="e.g. 10189">
+              <label>App Scope</label>
+              <div id="sni-scope-bar" class="segmented segmented-2" role="tablist" aria-label="SNI App Scope">
+                <button type="button" class="seg-btn active" data-sni-scope="all">All MITM Apps</button>
+                <button type="button" class="seg-btn" data-sni-scope="apps">Specific Apps (<span id="sni-app-count">0</span>)</button>
+              </div>
+            </div>
+            <div id="sni-app-picker" class="sni-app-picker hidden">
+              <div class="search-wrap">
+                <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+                <input type="search" id="sni-app-search" placeholder="Search apps by name or package…">
+              </div>
+              <div id="sni-app-list" class="sni-app-list">
+                <p class="empty">Loading apps…</p>
+              </div>
             </div>
             <button type="submit" id="btn-add-sni-rule" class="btn btn-primary btn-block btn-sm">Add SNI Spoof Rule</button>
           </form>
-          <div id="sni-spoof-list" class="item-list"></div>
+          <div id="sni-spoof-list" class="sni-rule-list"></div>
         </div>
 
         <!-- Sheet: Privacy & Tracking Shield -->
@@ -1120,6 +1138,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1064"></script>
+  <script src="app.js?v=1065"></script>
 </body>
 </html>
