@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.10; defaults to version in module/module.prop)'
+        description: 'Release tag (e.g. v1.0.10; defaults to version in module.prop)'
         required: false
         default: ''
 
@@ -55,7 +55,7 @@ jobs:
       - name: Install Rust stable + 4 Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: >-
+          targets: |-
             aarch64-linux-android,
             armv7-linux-androideabi,
             x86_64-linux-android,
@@ -97,7 +97,7 @@ jobs:
           elif [ -n "${{ inputs.tag }}" ]; then
             TAG="${{ inputs.tag }}"
           else
-            TAG="$(sed -n 's/^version=//p' module/module.prop | head -n 1 | tr -d '\r')"
+            TAG="$(sed -n 's/^version=//p' module.prop | head -n 1 | tr -d '\r')"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Release tag: ${TAG}"
