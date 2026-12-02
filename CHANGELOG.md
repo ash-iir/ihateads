@@ -1,3 +1,7 @@
+## [1.0.79] - 2026-12-02
+- **Upstream Happy-Eyeballs Multi-IP Fallback**: Updated `connect_upstream_tcp` in `src/https.rs` to give `orig_dst` a 1500ms head-start and race alternate DNS-resolved IPs on failure/timeout, eliminating dead-anycast-IP hangs on Fastly/Reddit.
+- **4 Consolidated Built-In UserScripts**: Streamlined the 9 legacy built-in UserScripts in `src/config.rs` into 4 clean scripts (`ad-space-cleaner`, `social-web-clean`, `youtube-clean`, `reddit-web-clean`) with automatic migration while preserving custom user scripts.
+
 ## [1.0.78] - 2026-12-02
 - **Top Apps Live Tracking & Sorting**: Added UDP UID attribution (`lookup_local_udp_uid`) in `src/dns.rs`, SNI-proxy/passthrough `record_app_hit` in `src/https.rs`, `total` descending sorting in `Stats::top_apps()`, and unified `req` + `blocked` bar/chip rendering in `renderTopApps()` (`?v=1078`).
 
