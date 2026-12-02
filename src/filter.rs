@@ -70,6 +70,40 @@ const BUILTIN_CMP_SELECTORS: &[&str] = &[
     "#cookie-consent",
     ".cc-window",
     ".cc-banner",
+    // Google Funding Choices
+    ".fc-consent-root",
+    ".fc-dialog-overlay",
+    ".fc-dialog-container",
+    // ConsentManager / CMP
+    "#cmpbox",
+    "#cmpbox2",
+    "#cmpwrapper",
+    ".cmp-root",
+    // CookieHub / CookieFirst / Axeptio / Ketch / Civic / Termly / UniConsent / Sirdata / LiveRamp
+    ".ch2",
+    ".ch2-container",
+    ".cookiefirst-root",
+    "#axeptio_overlay",
+    "#lanyard_root",
+    "#ccc",
+    "#ccc-overlay",
+    "#termly-code-snippet-support",
+    "#uniccmp",
+    ".sd-cmp",
+    "[id^=\"sp_message_container_\"]",
+    // Standard ARIA & semantic cookie modals
+    "[role=\"dialog\"][aria-label*=\"cookie\" i]",
+    "[role=\"dialog\"][aria-label*=\"consent\" i]",
+    "[role=\"alertdialog\"][aria-label*=\"cookie\" i]",
+    "[data-testid*=\"cookie\" i]",
+    "#gdpr-cookie-message",
+    ".gdpr-banner",
+    ".cookie-modal",
+    "#cookie-modal",
+    "#cookieModal",
+    ".cookie-overlay",
+    ".cookie-popup",
+    "#cookiePopup",
 ];
 const MAX_PAGE_GENERIC_COSMETIC: usize = 120;
 const MAX_PAGE_CSS_BYTES: usize = 16 * 1024;
