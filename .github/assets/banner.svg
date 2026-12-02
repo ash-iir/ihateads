@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#05070a"/>
+      <stop offset="0.55" stop-color="#0a1214"/>
+      <stop offset="1" stop-color="#04110d"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="0.2" cy="0.35" r="0.5">
+      <stop offset="0" stop-color="#10b981" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="0.9" cy="0.9" r="0.5">
+      <stop offset="0" stop-color="#06b6d4" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#06b6d4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="shield" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#06b6d4"/>
+    </linearGradient>
+    <linearGradient id="title" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#a7f3d0"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="420" rx="28" fill="url(#bg)"/>
+  <rect width="1280" height="420" rx="28" fill="url(#grid)"/>
+  <rect width="1280" height="420" rx="28" fill="url(#glow1)"/>
+  <rect width="1280" height="420" rx="28" fill="url(#glow2)"/>
+  <rect x="1" y="1" width="1278" height="418" rx="27" fill="none" stroke="#10b981" stroke-opacity="0.25"/>
+
+  <!-- shield -->
+  <g transform="translate(150 95)">
+    <circle cx="105" cy="115" r="125" fill="#10b981" fill-opacity="0.08"/>
+    <path d="M105 0 L200 36 V112 C200 172 160 214 105 232 C50 214 10 172 10 112 V36 Z" fill="url(#shield)"/>
+    <path d="M105 18 L184 48 V112 C184 162 151 198 105 214 C59 198 26 162 26 112 V48 Z" fill="#05070a" fill-opacity="0.88"/>
+    <rect x="58" y="78" width="94" height="66" rx="12" fill="none" stroke="#34d399" stroke-width="9"/>
+    <text x="105" y="122" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="30" font-weight="800" fill="#34d399" text-anchor="middle">AD</text>
+    <line x1="48" y1="166" x2="162" y2="56" stroke="#f43f5e" stroke-width="11" stroke-linecap="round"/>
+  </g>
+
+  <!-- text -->
+  <text x="430" y="170" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="92" font-weight="800" fill="url(#title)" letter-spacing="-2">IHateAds</text>
+  <text x="434" y="218" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="27" fill="#cbd5e1">Rust DNS + HTTPS AdBlocker for rooted Android</text>
+  <text x="434" y="254" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="22" fill="#64748b">Firewall · Root WireGuard VPN · AMOLED WebUI · Zero reboot</text>
+
+  <!-- chips -->
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="600">
+    <rect x="434" y="292" width="175" height="44" rx="22" fill="#10b981" fill-opacity="0.14" stroke="#10b981" stroke-opacity="0.5"/>
+    <text x="521.5" y="320" fill="#6ee7b7" text-anchor="middle">~38 MB RAM</text>
+    <rect x="623" y="292" width="165" height="44" rx="22" fill="#06b6d4" fill-opacity="0.14" stroke="#06b6d4" stroke-opacity="0.5"/>
+    <text x="705.5" y="320" fill="#67e8f9" text-anchor="middle">0% idle CPU</text>
+    <rect x="802" y="292" width="160" height="44" rx="22" fill="#a855f7" fill-opacity="0.14" stroke="#a855f7" stroke-opacity="0.5"/>
+    <text x="882.0" y="320" fill="#d8b4fe" text-anchor="middle">497k+ rules</text>
+    <rect x="976" y="292" width="230" height="44" rx="22" fill="#f59e0b" fill-opacity="0.14" stroke="#f59e0b" stroke-opacity="0.5"/>
+    <text x="1091.0" y="320" fill="#fcd34d" text-anchor="middle">VPN slot stays free</text>
+  </g>
+</svg>
