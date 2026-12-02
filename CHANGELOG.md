@@ -1,3 +1,6 @@
+## [v1.0.93-canary.3] (canary)
+- **Action shows timed progress (`module/action.sh`)**: each step prints `[+Ns]` so a slow Action can be pinned to the exact step. Root managers that are not installed are skipped without calling `am`, and a missing token file no longer prints a shell error.
+
 ## [v1.0.93-canary.2] (canary)
 - **Action opens the built-in WebUI on KernelSU / APatch (`module/action.sh`)**: instead of launching Chrome, the Action button now opens the root manager's own WebUI screen for IHateAds (KernelSU, KSU Next, SukiSU, APatch), falling back to the browser only if that fails (and always on Magisk). The daemon check also falls back to `pidof` when the PID file is stale, and waits for start-up with a short poll instead of a fixed sleep, so Action no longer restarts a daemon that is already running.
 - **Dashboard shows live state**: orbit chips now read `DNS · DoH`, `Firewall · N` and `VPN On/Off` instead of static labels; the rule count is no longer repeated in the hero line.

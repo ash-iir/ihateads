@@ -4,6 +4,9 @@
 #  - Magisk (or if that fails): open the default browser with the session token.
 
 MODDIR="${0%/*}"
+T0="$(date +%s 2>/dev/null)"
+step() { echo "- [+$(( $(date +%s 2>/dev/null) - T0 ))s] $*"; }
+step "IHateAds Action started (KSU=${KSU:-no} APATCH=${APATCH:-no})"
 MODID="ihateads"
 DATA_DIR="/data/adb/ihateads"
 CONFIG_FILE="${DATA_DIR}/config.json"
@@ -24,8 +27,11 @@ daemon_running() {
     pidof ihateadsd >/dev/null 2>&1
 }
 
-if ! daemon_running && [ -f "$MODDIR/service.sh" ]; then
-    echo "- ihateadsd is not running; starting it..."
+step "Checking daemon..."
+if daemon_running; then
+    step "Daemon is running"
+elif [ -f "$MODDIR/service.sh" ]; then
+    step "ihateadsd is not running; starting it..."
     IHATEADS_IMMEDIATE=1 sh "$MODDIR/service.sh" </dev/null >/dev/null 2>&1 &
     # Wait until the daemon is up (max ~4s) instead of a fixed sleep.
     i=0
@@ -49,22 +55,28 @@ open_manager_webui() {
         return 1
     fi
     for comp in "$@"; do
+        pkg="${comp%%/*}"
+        # Skip managers that are not installed (cheap check, no am call)
+        [ -d "/data/data/$pkg" ] || continue
+        step "Opening built-in WebUI via $pkg..."
         out="$(am start -n "$comp" -e id "$MODID" -e name "IHateAds" 2>&1)"
         case "$out" in
-            *Error*|*error*|*Exception*|*"does not exist"*) continue ;;
+            *Error*|*error*|*Exception*|*"does not exist"*) step "Failed: $out"; continue ;;
         esac
-        echo "- Opened IHateAds WebUI"
+        step "Opened IHateAds WebUI"
         return 0
     done
+    step "Built-in WebUI not available, using browser"
     return 1
 }
 
 open_manager_webui && exit 0
 
 URL="http://127.0.0.1:${API_PORT}"
-TOKEN="$(tr -dc '0-9a-fA-F' < "${DATA_DIR}/webui_token" 2>/dev/null)"
+TOKEN="$(tr -dc '0-9a-fA-F' 2>/dev/null < "${DATA_DIR}/webui_token")"
 OPEN_URL="$URL"
 [ "${#TOKEN}" -eq 32 ] && OPEN_URL="${URL}/?t=${TOKEN}"
-echo "- Opening IHateAds WebUI in browser: ${URL}"
+step "Opening IHateAds WebUI in browser: ${URL}"
 am start -a android.intent.action.VIEW -d "$OPEN_URL" >/dev/null 2>&1 || \
     echo "! Failed to launch browser automatically. Open ${URL} manually."
+step "Done"
