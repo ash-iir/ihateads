@@ -1,3 +1,9 @@
+## [1.0.91] - 2026-12-02
+- **Android 14–17+ WebView 157 & Conscrypt CT Fix (`module/scripts/cacert.sh`)**: Fixed `X509Util.isKnownRoot()` and Conscrypt Certificate Transparency enforcement on Android 14–17+ by injecting the IHateAds Root CA cleanly into `/apex/com.android.conscrypt/cacerts` (leaving `/system/etc/security/cacerts` untouched when `HAS_APEX=1`).
+- **Cloudflare/CDN ECH Suppression & Outer-SNI Passthrough (`src/dns.rs`, `src/https.rs`)**: Added fast `NODATA` responses for `QTYPE_HTTPS` (65) and `QTYPE_SVCB` (64) when `https_mitm_enabled` is true, and added `cloudflare-ech.com`, `ech.cloudflare.com`, and `public.tls-ech.dev` to `DIRECT_PASSTHROUGH_DOMAINS`.
+- **Leaf Cert `AuthorityKeyIdentifier` (`src/ca.rs`)**: Added `AuthorityKeyIdentifier` extension to generated leaf certificates for strict X.509 validators.
+- **Android 10–13 `HAS_APEX=0` Compatibility & Clean Uninstall (`module/scripts/cacert.sh`, `module/uninstall.sh`)**: Fixed `HAS_APEX` detection (`>= 50` certs in APEX) so Android 10–13 cleanly mounts `/system/etc/security/cacerts`, and updated `uninstall.sh` to cleanly unmount all `tmpfs` overlays.
+
 ## [1.0.90] - 2026-12-02
 - **Ad-Shield Inline Script Stripping (`src/https.rs`)**: Extended `strip_anti_adblock_loader_scripts()` to also strip the secondary inline `data-cfasync="false" nowprocket` Ad-Shield recovery script, eliminating residual black-screen/blink on TechRadar and all Ad-Shield sites.
 

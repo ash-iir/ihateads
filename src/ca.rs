@@ -239,6 +239,7 @@ impl CaAuthority {
     ) -> Result<(CertificateDer<'static>, PrivateKeyDer<'static>), String> {
         let mut params = CertificateParams::default();
         params.is_ca = IsCa::NoCa;
+        params.use_authority_key_identifier_extension = true;
         // ECDSA P-256 leaf certs MUST use DigitalSignature (RFC 5480 / BoringSSL strict mode).
         params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
@@ -277,6 +278,7 @@ impl CaAuthority {
 fn build_ca_params() -> CertificateParams {
     let mut params = CertificateParams::default();
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    params.use_authority_key_identifier_extension = true;
     params.key_usages = vec![
         KeyUsagePurpose::KeyCertSign,
         KeyUsagePurpose::CrlSign,
@@ -578,6 +580,22 @@ mod tests {
         }
         assert!(!client.is_handshaking(), "client handshake did not complete");
         assert!(!server.is_handshaking(), "server handshake did not complete");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_leaf_cert_has_authority_key_identifier() {
+        let dir = temp_dir("aki_check");
+        let ca = CaAuthority::load_or_generate_in(&dir).expect("generate CA");
+        let (leaf_der, _) = ca.sign_leaf_cert("smailpro.com").expect("sign leaf");
+
+        // OID 2.5.29.35 (AuthorityKeyIdentifier) = DER bytes [0x55, 0x1d, 0x23]
+        let aki_oid = [0x55u8, 0x1d, 0x23];
+        assert!(
+            leaf_der.as_ref().windows(aki_oid.len()).any(|w| w == aki_oid),
+            "leaf certificate must include AuthorityKeyIdentifier (2.5.29.35)"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

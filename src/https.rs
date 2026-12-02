@@ -1428,6 +1428,11 @@ where
 }
 
 const DIRECT_PASSTHROUGH_DOMAINS: &[&str] = &[
+    // ECH (Encrypted Client Hello) outer SNI public names — never MITM with a mismatched
+    // outer-SNI cert if a browser still has a stale cached HTTPS/SVCB ECH record.
+    "cloudflare-ech.com",
+    "ech.cloudflare.com",
+    "public.tls-ech.dev",
     // Pure video / download / upload CDNs (native HTTP/2 + full 5G speed, zero TLS CPU)
     "googlevideo.com",
     "nflxvideo.net",
@@ -3388,6 +3393,11 @@ mod tests {
         assert!(is_direct_passthrough_sni("rr3---sn-4g5e6nsz.googlevideo.com", &custom));
         assert!(is_direct_passthrough_sni("objects.githubusercontent.com", &custom));
         assert!(is_direct_passthrough_sni("dl.google.com", &custom));
+
+        // TLS ECH outer SNIs
+        assert!(is_direct_passthrough_sni("cloudflare-ech.com", &custom));
+        assert!(is_direct_passthrough_sni("ech.cloudflare.com", &custom));
+        assert!(is_direct_passthrough_sni("public.tls-ech.dev", &custom));
 
         // Banking / Payments / Gov
         assert!(is_direct_passthrough_sni("api-m.paypal.com", &custom));
