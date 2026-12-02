@@ -1,3 +1,6 @@
+## [1.0.89] - 2026-12-02
+- **Server-Side CMP Loader Stripping & `__tcfapi` Stub (`src/https.rs`)**: Added `cdn.privacy-mgmt.com`, `fundingchoicesmessages.google.com`, `cdn.cookielaw.org`, `consent.cookiebot.com`, `sdk.privacy-center.org`, `app.usercentrics.eu`, and `cmp.osano.com` to `strip_anti_adblock_loader_scripts()` (plus `cdn.privacy-mgmt.com` in `is_anti_adblock_loader_domain()`), and added a harmless `window.__tcfapi` stub in `ANTI_ADBLOCK_SCRIPTLET`.
+
 ## [1.0.88] - 2026-12-02
 - **Sourcepoint `.sp_veil` / CMP Backdrop Killer**: Added `.sp_veil`, `.sp-veil`, `.didomi-popup-backdrop`, `.qc-cmp2-backdrop`, `.cmp-backdrop`, and `.fc-monetization-dialog-container` to `BUILTIN_CMP_SELECTORS` in `src/filter.rs`, plus `sp-message-open` scroll-unlock and veil-hiding CSS in `ad-space-cleaner` (`src/config.rs`).
 
