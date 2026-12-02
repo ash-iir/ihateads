@@ -767,7 +767,7 @@
     const sig = apps.map((a) => `${a.uid}:${a.blocked}:${a.total}`).join('|');
     if (sig === lastTopAppsSig) return;
     lastTopAppsSig = sig;
-    const max = Math.max(1, ...apps.map((a) => Number(a.blocked || a.total || 1)));
+    const max = Math.max(1, ...apps.map((a) => Number(a.total || a.blocked || 1)));
     list.innerHTML = apps
       .slice(0, 10)
       .map((a) => {
@@ -775,7 +775,7 @@
         const pkg = a.package || String(a.uid);
         const val = Number(a.blocked || 0);
         const tot = Number(a.total || val);
-        const w = Math.max(5, Math.round(((val || tot) / max) * 100));
+        const w = Math.max(5, Math.round((tot / max) * 100));
         const hue = appAvatarHue(pkg);
         const initial = (label.trim()[0] || '?').toUpperCase();
         const iconUrl = a.package
@@ -784,10 +784,11 @@
         const icoHtml = iconUrl
           ? `<img class="top-app-ico" loading="lazy" src="${iconUrl}" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="top-app-ico letter hidden" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>`
           : `<span class="top-app-ico letter" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>`;
+        const blkChip = val > 0 ? `<span class="bar-blocked-chip">${fmt(val)} blocked</span>` : '';
         return `<div class="bar-row">
           <div class="bar-meta">
-            <div class="bar-left">${icoHtml}<span class="bar-domain">${esc(label)}</span></div>
-            <span class="bar-count">${fmt(val)} / ${fmt(tot)}</span>
+            <div class="bar-left">${icoHtml}<span class="bar-domain">${esc(label)}</span>${blkChip}</div>
+            <span class="bar-count">${fmt(tot)} req</span>
           </div>
           <div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div>
         </div>`;

@@ -1,3 +1,6 @@
+## [1.0.78] - 2026-12-02
+- **Top Apps Live Tracking & Sorting**: Added UDP UID attribution (`lookup_local_udp_uid`) in `src/dns.rs`, SNI-proxy/passthrough `record_app_hit` in `src/https.rs`, `total` descending sorting in `Stats::top_apps()`, and unified `req` + `blocked` bar/chip rendering in `renderTopApps()` (`?v=1078`).
+
 ## [1.0.77] - 2026-12-02
 - **VPN Options Cleanup**: Removed the leftover YouTube-Only Split-Tunnel button (`#btn-yt-split-tunnel`) and status text (`#yt-split-status`) from `#vpn-panel-options`, keeping only Kill Switch, Routing Mode + scope summary, and Test Connection (`?v=1077`).
 

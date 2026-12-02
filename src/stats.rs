@@ -356,9 +356,9 @@ impl Stats {
                 })
                 .collect();
             items.sort_by(|a, b| {
-                b.blocked
-                    .cmp(&a.blocked)
-                    .then_with(|| b.total.cmp(&a.total))
+                b.total
+                    .cmp(&a.total)
+                    .then_with(|| b.blocked.cmp(&a.blocked))
                     .then_with(|| a.uid.cmp(&b.uid))
             });
             items.truncate(top_n);

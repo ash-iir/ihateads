@@ -1311,6 +1311,16 @@ impl DnsContext {
 
     /// Process a single raw DNS query packet and return the wire response.
     pub async fn handle_query(self: &Arc<Self>, query: &[u8], is_tcp: bool) -> Option<Vec<u8>> {
+        self.handle_query_with_uid(query, is_tcp, None).await
+    }
+
+    /// Process a single raw DNS query packet with optional client app UID attribution (`uid >= 10000`).
+    pub async fn handle_query_with_uid(
+        self: &Arc<Self>,
+        query: &[u8],
+        is_tcp: bool,
+        client_uid: Option<u32>,
+    ) -> Option<Vec<u8>> {
         let started = Instant::now();
         let parsed = match parse_dns_query(query) {
             Ok(q) => q,
@@ -1338,6 +1348,11 @@ impl DnsContext {
                 let ms = started.elapsed().as_millis() as u32;
                 self.stats
                     .record_dns(&parsed.qname, true, false, decision.reason, ms);
+                if let Some(uid) = client_uid {
+                    if uid >= 10000 {
+                        self.stats.record_app_hit(uid, true);
+                    }
+                }
                 return Some(resp);
             }
             decision_reason = decision.reason;
@@ -1348,6 +1363,11 @@ impl DnsContext {
                     let ms = started.elapsed().as_millis() as u32;
                     self.stats
                         .record_dns(&parsed.qname, false, false, Some("safesearch"), ms);
+                    if let Some(uid) = client_uid {
+                        if uid >= 10000 {
+                            self.stats.record_app_hit(uid, false);
+                        }
+                    }
                     return Some(enforce_udp_limit(ss_resp, query, &parsed, is_tcp));
                 }
             }
@@ -1383,6 +1403,11 @@ impl DnsContext {
                     let ms = started.elapsed().as_millis() as u32;
                     self.stats
                         .record_dns(&parsed.qname, true, false, Some("rebinding"), ms);
+                    if let Some(uid) = client_uid {
+                        if uid >= 10000 {
+                            self.stats.record_app_hit(uid, true);
+                        }
+                    }
                     return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
                 }
                 if hit.needs_refresh {
@@ -1420,6 +1445,11 @@ impl DnsContext {
                 let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
                 self.stats
                     .record_dns(&parsed.qname, false, true, reason, ms);
+                if let Some(uid) = client_uid {
+                    if uid >= 10000 {
+                        self.stats.record_app_hit(uid, false);
+                    }
+                }
                 return Some(resp);
             }
         }
@@ -1454,6 +1484,11 @@ impl DnsContext {
                             let ms = started.elapsed().as_millis() as u32;
                             self.stats
                                 .record_dns(&parsed.qname, true, false, Some("rebinding"), ms);
+                            if let Some(uid) = client_uid {
+                                if uid >= 10000 {
+                                    self.stats.record_app_hit(uid, true);
+                                }
+                            }
                             return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
                         }
                         let patched =
@@ -1466,6 +1501,11 @@ impl DnsContext {
                 let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
                 self.stats
                     .record_dns(&parsed.qname, false, false, reason, ms);
+                if let Some(uid) = client_uid {
+                    if uid >= 10000 {
+                        self.stats.record_app_hit(uid, false);
+                    }
+                }
                 return Some(resp);
             }
         }
@@ -1514,6 +1554,11 @@ impl DnsContext {
                     let ms = started.elapsed().as_millis() as u32;
                     self.stats
                         .record_dns(&parsed.qname, true, false, Some("rebinding"), ms);
+                    if let Some(uid) = client_uid {
+                        if uid >= 10000 {
+                            self.stats.record_app_hit(uid, true);
+                        }
+                    }
                     return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
                 }
                 if cache_size > 0 {
@@ -1535,6 +1580,11 @@ impl DnsContext {
         let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
         self.stats
             .record_dns(&parsed.qname, false, false, reason, ms);
+        if let Some(uid) = client_uid {
+            if uid >= 10000 {
+                self.stats.record_app_hit(uid, false);
+            }
+        }
         Some(resp)
     }
 
@@ -2459,6 +2509,42 @@ pub async fn run_dns_server(
     }
 }
 
+fn parse_proc_net_udp_uid(contents: &str, port_hex: &str) -> Option<u32> {
+    for line in contents.lines().skip(1) {
+        let mut cols = line.split_whitespace();
+        let _sl = cols.next()?;
+        let local_addr = cols.next()?;
+        if !local_addr.ends_with(port_hex) {
+            continue;
+        }
+        // Columns: 0:sl 1:local_address 2:rem_address 3:st 4:tx_queue:rx_queue 5:tr:tm->when 6:retrnsmt 7:uid
+        if let Some(uid_str) = cols.nth(5) {
+            if let Ok(uid) = uid_str.parse::<u32>() {
+                return Some(uid);
+            }
+        }
+    }
+    None
+}
+
+/// Best-effort lookup of the local app UID for a UDP DNS peer by scanning `/proc/net/udp{,6}`.
+pub fn lookup_local_udp_uid(peer: SocketAddr) -> Option<u32> {
+    let port_hex = format!(":{:04X}", peer.port());
+    let paths = if peer.is_ipv6() {
+        ["/proc/net/udp6", "/proc/net/udp"]
+    } else {
+        ["/proc/net/udp", "/proc/net/udp6"]
+    };
+    for path in paths {
+        if let Ok(contents) = std::fs::read_to_string(path) {
+            if let Some(uid) = parse_proc_net_udp_uid(&contents, &port_hex) {
+                return Some(uid);
+            }
+        }
+    }
+    None
+}
+
 async fn run_udp_loop(sock: Arc<UdpSocket>, ctx: Arc<DnsContext>) {
     let mut buf = vec![0u8; MAX_UDP_PACKET];
     loop {
@@ -2471,7 +2557,8 @@ async fn run_udp_loop(sock: Arc<UdpSocket>, ctx: Arc<DnsContext>) {
                 let sock_c = sock.clone();
                 let ctx_c = ctx.clone();
                 tokio::spawn(async move {
-                    if let Some(resp) = ctx_c.handle_query(&packet, false).await {
+                    let uid = lookup_local_udp_uid(peer);
+                    if let Some(resp) = ctx_c.handle_query_with_uid(&packet, false, uid).await {
                         let _ = sock_c.send_to(&resp, peer).await;
                     }
                 });
@@ -2853,7 +2940,8 @@ async fn run_udp_tproxy_v6_loop(
                 let listener_c = listener.clone();
                 let ctx_c = ctx.clone();
                 tokio::spawn(async move {
-                    if let Some(resp) = ctx_c.handle_query(&packet, false).await {
+                    let uid = lookup_local_udp_uid(SocketAddr::V6(src_addr));
+                    if let Some(resp) = ctx_c.handle_query_with_uid(&packet, false, uid).await {
                         let use_tproxy_reply = match orig_dst {
                             Some(dst) => !(dst.ip().is_loopback() && dst.port() == listen_port),
                             None => false,
@@ -3625,5 +3713,17 @@ mod tests {
         // Hit #5 at +89s (already refreshing) -> deduplicated, needs_refresh == false
         let h5 = cache.get(&key, 0x8805, FLAG_RD, base + Duration::from_secs(89)).unwrap();
         assert!(!h5.needs_refresh);
+    }
+
+    #[test]
+    fn test_parse_proc_net_udp_uid() {
+        let sample = "\
+  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops
+  12: 0100007F:9F1A 00000000:0000 07 00000000:00000000 00:00000000 00000000 10189        0 12345 2 0000000000000000 0
+  13: 00000000:0035 00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 12346 2 0000000000000000 0
+";
+        assert_eq!(parse_proc_net_udp_uid(sample, ":9F1A"), Some(10189));
+        assert_eq!(parse_proc_net_udp_uid(sample, ":0035"), Some(0));
+        assert_eq!(parse_proc_net_udp_uid(sample, ":FFFF"), None);
     }
 }

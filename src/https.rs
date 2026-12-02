@@ -254,7 +254,7 @@ async fn handle_client(
 
     if is_tls_client_hello(head) {
         let sni = parse_tls_sni(head);
-        let (proxy_target, skip_mitm) = {
+        let (mut client_uid, proxy_target, skip_mitm) = {
             let cfg = config.read().await;
             let has_proxy_rules = !cfg.sni_proxy_rules.is_empty();
             let need_uid = has_proxy_rules || !cfg.https_uids.is_empty();
@@ -291,10 +291,17 @@ async fn handle_client(
             } else {
                 false
             };
-            (proxy_target, skip)
+            (client_uid, proxy_target, skip)
         };
 
+        if (proxy_target.is_some() || skip_mitm) && client_uid.is_none() {
+            client_uid = client.peer_addr().ok().and_then(lookup_local_tcp_uid);
+        }
+
         if let Some(proxy_addr) = proxy_target {
+            if let Some(uid) = client_uid.filter(|&u| u >= 10000) {
+                stats.record_app_hit(uid, false);
+            }
             stats.record_country(Some(proxy_addr.ip()), sni.as_deref().unwrap_or(""));
             let mut client = client;
             let mut upstream =
@@ -310,6 +317,9 @@ async fn handle_client(
         }
 
         if skip_mitm {
+            if let Some(uid) = client_uid.filter(|&u| u >= 10000) {
+                stats.record_app_hit(uid, false);
+            }
             if let Some(ref host) = sni {
                 stats.record_country(orig_dst.map(|d| d.ip()), host);
             }
@@ -329,6 +339,14 @@ async fn handle_client(
     } else if is_http_request(head) && enabled {
         handle_plain_http(client, orig_dst, config, filter, stats).await
     } else {
+        if let Some(uid) = client
+            .peer_addr()
+            .ok()
+            .and_then(lookup_local_tcp_uid)
+            .filter(|&u| u >= 10000)
+        {
+            stats.record_app_hit(uid, false);
+        }
         passthrough_tcp(client, &config, orig_dst, None, 80).await
     }
 }
