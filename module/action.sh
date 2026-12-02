@@ -29,6 +29,11 @@ if [ "$DAEMON_RUNNING" -eq 0 ] && [ -f "$MODDIR/service.sh" ]; then
 fi
 
 URL="http://127.0.0.1:${API_PORT}"
+# Pass the WebUI token in the URL so the browser (an ordinary app UID) is authorised;
+# the daemon no longer hands the token to arbitrary local apps.
+TOKEN="$(tr -dc '0-9a-fA-F' < "${DATA_DIR}/webui_token" 2>/dev/null)"
+OPEN_URL="$URL"
+[ "${#TOKEN}" -eq 32 ] && OPEN_URL="${URL}/?t=${TOKEN}"
 echo "- Opening IHateAds WebUI: ${URL}"
-am start -a android.intent.action.VIEW -d "$URL" >/dev/null 2>&1 || \
+am start -a android.intent.action.VIEW -d "$OPEN_URL" >/dev/null 2>&1 || \
     echo "! Failed to launch browser automatically. Open ${URL} manually."

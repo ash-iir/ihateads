@@ -1487,3 +1487,10 @@ input[type="range"]::-webkit-slider-thumb {
 .discover-row .btn { min-height: 30px !important; height: 30px; padding: 0 12px; border-radius: 9999px; flex-shrink: 0; }
 .app-scope-bar { margin-bottom: 10px; }
 .bar-blocked-chip { font-size: 10px; font-weight: 600; color: #f87171; background: rgba(239, 68, 68, 0.14); padding: 1px 6px; border-radius: 9999px; flex-shrink: 0; }
+
+/* Stroke-style (outline) icons declare fill="none" on the <svg>; keep them outlined
+   instead of letting the generic `fill: currentColor` rules turn them into solid blobs. */
+svg[fill="none"] { fill: none !important; }
+
+/* The hero title already states the protection status; don't repeat it inside the mode pill. */
+.hero-mode-pill #hero-status-badge { display: none; }

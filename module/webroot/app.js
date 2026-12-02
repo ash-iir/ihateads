@@ -10,6 +10,15 @@
   // When the WebUI is opened through the root manager, index.html is served by
   // the manager itself and window.__WEBUI_TOKEN is never injected by the
   // daemon. Fetch the daemon-served index page once and pick up the token.
+  // A browser opened via the module's Action button carries the token in ?t=.
+  // Keep it for this tab so in-app navigation and reloads stay authorised.
+  try {
+    const qt = new URLSearchParams(location.search).get('t');
+    if (qt && /^[0-9a-f]{32}$/i.test(qt)) window.__WEBUI_TOKEN = qt;
+    if (window.__WEBUI_TOKEN) sessionStorage.setItem('ihateads_token', window.__WEBUI_TOKEN);
+    else window.__WEBUI_TOKEN = sessionStorage.getItem('ihateads_token') || window.__WEBUI_TOKEN;
+  } catch (e) { /* storage unavailable */ }
+
   let tokenPromise = null;
   async function ensureToken() {
     if (window.__WEBUI_TOKEN) return;
@@ -568,6 +577,10 @@
       }
       const res = await fetch(API_BASE + path, init);
       const data = await res.json().catch(() => ({}));
+      if (res.status === 403 && data.error === 'unauthorized') {
+        setOnline(false, 'WebUI is locked. Open IHateAds from your root manager (KernelSU / APatch WebUI, or the Magisk Action button).');
+        throw new Error('unauthorized');
+      }
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       setOnline(true);
       return data;
