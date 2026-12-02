@@ -81,7 +81,7 @@ TCP BBR, TCP Fast Open, a **< 0.5 ms** stale‑while‑revalidate DNS cache and 
 
 <div align="center">
 
-| | **IHateAds** `v1.0.88` | Typical Java / Kotlin VPN blocker |
+| | **IHateAds** `v1.0.89` | Typical Java / Kotlin VPN blocker |
 | :--- | :---: | :---: |
 | 🧠 **RAM with 497k+ rules** | **~38 MB** | 180–270 MB |
 | 🔋 **Idle CPU** | **0.0 %** | Periodic GC + wakelocks |
