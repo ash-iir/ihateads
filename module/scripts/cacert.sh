@@ -28,6 +28,36 @@ if ! has_custom_certs; then
     exit 0
 fi
 
+# 0. Disable Android 16/17 Conscrypt default Certificate Transparency (CT) enforcement
+# so locally-signed MITM leaf certs (0 SCTs) are not rejected with NOT_ENOUGH_SCTS.
+if command -v device_config >/dev/null 2>&1; then
+    device_config put network_security com.android.org.conscrypt.net.flags.certificate_transparency_default_enabled false 2>/dev/null || true
+    device_config put network_security CertificateTransparencyLogList__service_enabled false 2>/dev/null || true
+fi
+
+# Mount a clean, read-only, non-destructive tmpfs overlay over /data/misc/keychain/ct so
+# system_server cannot recreate v3/log_list.ctfb and Conscrypt skips CT on MITM leaf certs.
+CT_DIR="/data/misc/keychain/ct"
+if [ -d "$CT_DIR" ]; then
+    if command -v nsenter >/dev/null 2>&1 && [ -r /proc/1/ns/mnt ]; then
+        if ! nsenter --mount=/proc/1/ns/mnt -- grep -Eq " $CT_DIR ro,.* - tmpfs " /proc/self/mountinfo 2>/dev/null; then
+            while nsenter --mount=/proc/1/ns/mnt -- grep -q " $CT_DIR " /proc/self/mountinfo 2>/dev/null; do
+                nsenter --mount=/proc/1/ns/mnt -- umount -l "$CT_DIR" 2>/dev/null || break
+            done
+            nsenter --mount=/proc/1/ns/mnt -- mount -t tmpfs -o mode=0555,uid=0,gid=0 tmpfs "$CT_DIR" 2>/dev/null || true
+            nsenter --mount=/proc/1/ns/mnt -- chcon u:object_r:keychain_data_file:s0 "$CT_DIR" 2>/dev/null || true
+            nsenter --mount=/proc/1/ns/mnt -- mount -o remount,ro,mode=0555,uid=0,gid=0 "$CT_DIR" 2>/dev/null || true
+        fi
+    elif ! grep -Eq " $CT_DIR ro,.* - tmpfs " /proc/self/mountinfo 2>/dev/null; then
+        while grep -q " $CT_DIR " /proc/self/mountinfo 2>/dev/null; do
+            umount -l "$CT_DIR" 2>/dev/null || break
+        done
+        mount -t tmpfs -o mode=0555,uid=0,gid=0 tmpfs "$CT_DIR" 2>/dev/null || true
+        chcon u:object_r:keychain_data_file:s0 "$CT_DIR" 2>/dev/null || true
+        mount -o remount,ro,mode=0555,uid=0,gid=0 "$CT_DIR" 2>/dev/null || true
+    fi
+fi
+
 # 1. Sync custom CA(s) into /data/misc/user/0/cacerts-added/ (user cert store for Chrome/Conscrypt)
 if [ -d "/data/misc/user/0" ]; then
     mkdir -p "$USER_CACERTS"
@@ -63,13 +93,19 @@ for candidate in /apex/com.android.conscrypt@*/cacerts; do
     fi
 done
 
+HAS_APEX=0
 if [ -n "$APEX_SOURCE" ] && [ -d "$APEX_SOURCE" ]; then
     cp -a "$APEX_SOURCE"/. "$TMP_STAGE/apex/" 2>/dev/null || cp -f "$APEX_SOURCE"/* "$TMP_STAGE/apex/" 2>/dev/null
+    HAS_APEX=1
 elif [ -d "$APEX_CACERTS" ]; then
-    cp -a "$APEX_CACERTS"/. "$TMP_STAGE/apex/" 2>/dev/null || cp -f "$APEX_CACERTS"/* "$TMP_STAGE/apex/" 2>/dev/null
+    apex_cnt="$(ls -1 "$APEX_CACERTS" 2>/dev/null | wc -l | tr -d ' ')"
+    if [ "${apex_cnt:-0}" -ge 50 ] 2>/dev/null; then
+        cp -a "$APEX_CACERTS"/. "$TMP_STAGE/apex/" 2>/dev/null || cp -f "$APEX_CACERTS"/* "$TMP_STAGE/apex/" 2>/dev/null
+        HAS_APEX=1
+    fi
 fi
 
-if [ -d "$SYS_CACERTS" ]; then
+if [ "$HAS_APEX" -eq 0 ] && [ -d "$SYS_CACERTS" ]; then
     cp -a "$SYS_CACERTS"/. "$TMP_STAGE/system/" 2>/dev/null || cp -f "$SYS_CACERTS"/* "$TMP_STAGE/system/" 2>/dev/null
 fi
 
@@ -77,8 +113,8 @@ COUNT=0
 for cert in "$DATA_CACERTS"/*.0; do
     [ -f "$cert" ] || continue
     name="$(basename "$cert")"
-    [ -d "$APEX_CACERTS" ] && cp -f "$cert" "$TMP_STAGE/apex/$name"
-    [ -d "$SYS_CACERTS" ] && cp -f "$cert" "$TMP_STAGE/system/$name"
+    [ "$HAS_APEX" -eq 1 ] && cp -f "$cert" "$TMP_STAGE/apex/$name"
+    [ "$HAS_APEX" -eq 0 ] && [ -d "$SYS_CACERTS" ] && cp -f "$cert" "$TMP_STAGE/system/$name"
     COUNT=$((COUNT + 1))
 done
 
@@ -107,7 +143,7 @@ inject_ns() {
     target_pid="$1"
     [ -r "/proc/$target_pid/ns/mnt" ] || return 1
 
-    if [ -d "$APEX_CACERTS" ] && ! ns_has_all_certs "$target_pid" "$APEX_CACERTS"; then
+    if [ "$HAS_APEX" -eq 1 ] && ! ns_has_all_certs "$target_pid" "$APEX_CACERTS"; then
         while nsenter --mount="/proc/$target_pid/ns/mnt" -- grep -q " $APEX_CACERTS " /proc/self/mountinfo 2>/dev/null; do
             nsenter --mount="/proc/$target_pid/ns/mnt" -- umount -l "$APEX_CACERTS" 2>/dev/null || break
         done
@@ -118,7 +154,13 @@ inject_ns() {
         fi
     fi
 
-    if [ -d "$SYS_CACERTS" ] && ! ns_has_all_certs "$target_pid" "$SYS_CACERTS"; then
+    if [ "$HAS_APEX" -eq 1 ]; then
+        if [ -d "$SYS_CACERTS" ] && ns_has_all_certs "$target_pid" "$SYS_CACERTS"; then
+            while nsenter --mount="/proc/$target_pid/ns/mnt" -- grep -q " $SYS_CACERTS " /proc/self/mountinfo 2>/dev/null; do
+                nsenter --mount="/proc/$target_pid/ns/mnt" -- umount -l "$SYS_CACERTS" 2>/dev/null || break
+            done
+        fi
+    elif [ -d "$SYS_CACERTS" ] && ! ns_has_all_certs "$target_pid" "$SYS_CACERTS"; then
         while nsenter --mount="/proc/$target_pid/ns/mnt" -- grep -q " $SYS_CACERTS " /proc/self/mountinfo 2>/dev/null; do
             nsenter --mount="/proc/$target_pid/ns/mnt" -- umount -l "$SYS_CACERTS" 2>/dev/null || break
         done
@@ -132,7 +174,7 @@ inject_ns() {
 
 # Fallback direct mount in current namespace when nsenter is unavailable (e.g. early post-fs-data)
 inject_current_ns() {
-    if [ -d "$SYS_CACERTS" ]; then
+    if [ "$HAS_APEX" -eq 0 ] && [ -d "$SYS_CACERTS" ]; then
         if mount -t tmpfs -o mode=0755,uid=0,gid=0 tmpfs "$SYS_CACERTS" 2>/dev/null; then
             if cp -af "$TMP_STAGE/system/." "$SYS_CACERTS/" 2>/dev/null || cp -f "$TMP_STAGE/system/"* "$SYS_CACERTS/" 2>/dev/null; then
                 chown -R 0:0 "$SYS_CACERTS" 2>/dev/null || true
@@ -144,7 +186,7 @@ inject_current_ns() {
             fi
         fi
     fi
-    if [ -d "$APEX_CACERTS" ]; then
+    if [ "$HAS_APEX" -eq 1 ] && [ -d "$APEX_CACERTS" ]; then
         if mount -t tmpfs -o mode=0755,uid=0,gid=0 tmpfs "$APEX_CACERTS" 2>/dev/null; then
             if cp -af "$TMP_STAGE/apex/." "$APEX_CACERTS/" 2>/dev/null || cp -f "$TMP_STAGE/apex/"* "$APEX_CACERTS/" 2>/dev/null; then
                 chown -R 0:0 "$APEX_CACERTS" 2>/dev/null || true

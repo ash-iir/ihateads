@@ -1328,13 +1328,21 @@ impl DnsContext {
         };
 
         // Zero-clone config hot path: read only Copy/static fields for filter & cache hits.
-        let (enabled, cache_size, dns_rebinding_protection, safe_search_enabled, dns_block_mode) = {
+        let (
+            enabled,
+            cache_size,
+            dns_rebinding_protection,
+            safe_search_enabled,
+            https_mitm_enabled,
+            dns_block_mode,
+        ) = {
             let cfg = self.config.read().await;
             (
                 cfg.enabled,
                 cfg.cache_size,
                 cfg.dns_rebinding_protection,
                 cfg.safe_search_enabled,
+                cfg.https_mitm_enabled,
                 block_mode_static(&cfg.dns_block_mode),
             )
         };
@@ -1370,6 +1378,14 @@ impl DnsContext {
                     }
                     return Some(enforce_udp_limit(ss_resp, query, &parsed, is_tcp));
                 }
+            }
+
+            // 1c. Suppress HTTPS (65) / SVCB (64) records when HTTPS MITM is active so
+            // browsers do not negotiate Cloudflare/CDN ECH (outer SNI `cloudflare-ech.com`)
+            // or HTTP/3 QUIC, preventing TLS certificate name-mismatch warnings.
+            if https_mitm_enabled && (parsed.qtype == QTYPE_HTTPS || parsed.qtype == QTYPE_SVCB) {
+                let nodata = build_synthetic_ip_response(query, &parsed, None, None, 60);
+                return Some(enforce_udp_limit(nodata, query, &parsed, is_tcp));
             }
         }
 
@@ -3725,5 +3741,49 @@ mod tests {
         assert_eq!(parse_proc_net_udp_uid(sample, ":9F1A"), Some(10189));
         assert_eq!(parse_proc_net_udp_uid(sample, ":0035"), Some(0));
         assert_eq!(parse_proc_net_udp_uid(sample, ":FFFF"), None);
+    }
+
+    #[tokio::test]
+    async fn test_https_svcb_nodata_when_mitm_enabled() {
+        let mut cfg = Config::default();
+        cfg.filter_lists.clear();
+        cfg.custom_block.push("blocked.example.com".to_string());
+        cfg.dns_block_mode = "nxdomain".to_string();
+        cfg.https_mitm_enabled = true;
+
+        let filter = FilterEngine::new();
+        filter.load_from_disk(&cfg);
+        let stats = Stats::new();
+        let ctx = DnsContext::new(Arc::new(RwLock::new(cfg)), filter, stats, 64);
+
+        // Allowed domain HTTPS (65) with EDNS0 over UDP -> NOERROR, ANCOUNT=0, NSCOUNT=1, ARCOUNT=1
+        let mut q_https = make_query(0x5001, "smailpro.com", QTYPE_HTTPS);
+        q_https[10] = 0;
+        q_https[11] = 1;
+        q_https.push(0x00);
+        q_https.extend_from_slice(&QTYPE_OPT.to_be_bytes());
+        q_https.extend_from_slice(&1232u16.to_be_bytes());
+        q_https.extend_from_slice(&0u32.to_be_bytes());
+        q_https.extend_from_slice(&0u16.to_be_bytes());
+
+        let r_https = ctx.handle_query(&q_https, false).await.unwrap();
+        assert_eq!(u16::from_be_bytes([r_https[0], r_https[1]]), 0x5001);
+        assert_eq!(u16::from_be_bytes([r_https[2], r_https[3]]) & 0x000F, RCODE_NOERROR);
+        assert_eq!(u16::from_be_bytes([r_https[6], r_https[7]]), 0); // ANCOUNT=0
+        assert_eq!(u16::from_be_bytes([r_https[8], r_https[9]]), 1); // NSCOUNT=1 (SOA)
+        assert_eq!(u16::from_be_bytes([r_https[10], r_https[11]]), 1); // ARCOUNT=1 (EDNS0)
+
+        // Allowed domain SVCB (64) over TCP -> NOERROR, ANCOUNT=0, NSCOUNT=1
+        let q_svcb = make_query(0x5002, "smailpro.com", QTYPE_SVCB);
+        let r_svcb = ctx.handle_query(&q_svcb, true).await.unwrap();
+        assert_eq!(u16::from_be_bytes([r_svcb[0], r_svcb[1]]), 0x5002);
+        assert_eq!(u16::from_be_bytes([r_svcb[2], r_svcb[3]]) & 0x000F, RCODE_NOERROR);
+        assert_eq!(u16::from_be_bytes([r_svcb[6], r_svcb[7]]), 0); // ANCOUNT=0
+        assert_eq!(u16::from_be_bytes([r_svcb[8], r_svcb[9]]), 1); // NSCOUNT=1 (SOA)
+
+        // Blocked domain still respects dns_block_mode (NXDOMAIN) before step 1c
+        let q_blk = make_query(0x5003, "blocked.example.com", QTYPE_HTTPS);
+        let r_blk = ctx.handle_query(&q_blk, false).await.unwrap();
+        assert_eq!(u16::from_be_bytes([r_blk[2], r_blk[3]]) & 0x000F, RCODE_NXDOMAIN);
     }
 }

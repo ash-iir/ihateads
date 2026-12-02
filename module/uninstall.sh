@@ -88,5 +88,22 @@ if [ -d "${DATA_DIR}/cacerts" ] && [ -d "/data/misc/user/0/cacerts-added" ]; the
     done
 fi
 
+# 3b. Restore default Android Conscrypt Certificate Transparency settings & unmount tmpfs overlays
+if command -v device_config >/dev/null 2>&1; then
+    device_config delete network_security com.android.org.conscrypt.net.flags.certificate_transparency_default_enabled 2>/dev/null || true
+    device_config delete network_security CertificateTransparencyLogList__service_enabled 2>/dev/null || true
+fi
+for mp in /data/misc/keychain/ct /system/etc/security/cacerts /apex/com.android.conscrypt/cacerts; do
+    if command -v nsenter >/dev/null 2>&1 && [ -r /proc/1/ns/mnt ]; then
+        while nsenter --mount=/proc/1/ns/mnt -- grep -Eq " $mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null; do
+            nsenter --mount=/proc/1/ns/mnt -- umount -l "$mp" 2>/dev/null || break
+        done
+    else
+        while grep -Eq " $mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null; do
+            umount -l "$mp" 2>/dev/null || break
+        done
+    fi
+done
+
 # 4. Remove persistent data directory
 rm -rf "$DATA_DIR"
