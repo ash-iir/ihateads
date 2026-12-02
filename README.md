@@ -22,7 +22,7 @@
 
 <br><br>
 
-[Features](#-features) · [Why IHateAds](#-why-ihateads) · [Install](#-install-in-3-steps) · [WebUI](#-the-webui) · [FAQ](#-faq) · [Changelog](CHANGELOG.md)
+[Features](#-features) · [Advanced](#-advanced-features) · [Why IHateAds](#-why-ihateads) · [Install](#-install-in-3-steps) · [WebUI](#-the-webui) · [FAQ](#-faq) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -74,6 +74,139 @@ TCP BBR, TCP Fast Open, a **< 0.5 ms** stale‑while‑revalidate DNS cache and 
 </td>
 </tr>
 </table>
+
+<br>
+
+## 🧬 Advanced features
+
+Everything below ships in the same ~38 MB daemon — no extra apps, no extra services. Tap a group to expand it.
+
+<details open>
+<summary><b>🌐 DNS engine</b> — fast, private and hard to bypass</summary>
+<br>
+
+| Feature | What it does |
+| :--- | :--- |
+| **Stale‑while‑revalidate cache** | Expired entries are served in **< 0.5 ms** while a fresh answer is fetched in the background |
+| **Hot‑domain prefetch** | Domains you hit often are refreshed before their TTL runs out, so they stay warm at ~0.2 ms |
+| **Hedged upstream (250 ms)** | If the primary DoH / DoT server is slow, the fallback server is raced automatically |
+| **Singleflight coalescing** | Many identical in‑flight queries become **one** upstream request |
+| **4 block modes** | `Null IP` · `NXDOMAIN` · `NODATA` · `REFUSED`, with EDNS0 preserved |
+| **DNS rebinding protection** | Blocks public domains that resolve to private / LAN IPs (`.local`, `.lan`, `.home` etc. stay exempt) |
+| **SafeSearch enforcement** | Optional forced SafeSearch for Google, YouTube, Bing and DuckDuckGo |
+| **DoT bypass guard** | Port 853 is rejected so apps can't silently skip filtering with their own DNS‑over‑TLS |
+| **DNS benchmark & leak test** | Built into the WebUI — pick the fastest upstream and confirm nothing leaks |
+| **IPv6 / 5G coverage** | UDP + TCP 53 are captured on IPv6 too, with a clear warning if the kernel lacks support |
+
+</details>
+
+<details>
+<summary><b>🔓 HTTPS filtering (per‑app MITM)</b> — cosmetic blocking inside apps and browsers</summary>
+<br>
+
+- **Opt‑in per app** — only the apps you pick are filtered; everything else gets DNS blocking only.
+- **Parallel TLS handshakes**, `TCP_NODELAY`, 32 KB buffers and a **1024‑entry TLS 1.3 session cache** for near‑native page loads.
+- **Gzip + Brotli aware** — compressed HTML is decoded in pure Rust, cleaned and served back.
+- **Smart passthrough** — video / download CDNs (YouTube, Netflix, Twitch, Steam, GitHub…), banking, payment and government domains are never intercepted. Add your own in **Bypassed Domains**.
+- **Happy‑Eyeballs upstream** — races alternate IPs so a dead anycast address never hangs a page.
+- **CSP‑nonce aware injection** — scripts and styles still run on strict sites like Facebook, Instagram, X and YouTube.
+- **ECH handling** — HTTPS/SVCB records are answered with `NODATA` so filtered apps fall back to normal TLS.
+- **Android 10 → 17+ CA install** — the root CA is mounted into the Conscrypt APEX store on newer Android, and into the system store on older versions.
+
+</details>
+
+<details>
+<summary><b>🧱 Anti‑adblock & annoyance killer</b> — the walls other blockers can't remove</summary>
+<br>
+
+- **Ad‑Shield, Admiral, Blockthrough, Funding Choices** walls removed — including walls hidden inside **closed Shadow DOM**.
+- **Server‑side loader stripping** — known anti‑adblock and consent‑loader `<script>` tags are removed before the browser ever parses them (no black‑screen blink).
+- **Bait stubs** — anti‑adblock probes get a harmless `200 OK`, so sites think nothing is blocked. Real adblock test sites are exempt, so benchmark scores stay honest.
+- **Nag dialogs muted** — "please disable your adblocker" `alert()` / `confirm()` pop‑ups are silently suppressed.
+- **Cookie & consent popups** — always‑on rules for 30+ consent platforms (OneTrust, Cookiebot, Didomi, Sourcepoint, Usercentrics, Quantcast…), a smart generic banner detector, and automatic scroll‑unlock.
+- **Empty ad‑space cleaner** — collapses leftover "Advertisement" boxes so pages don't have holes.
+
+</details>
+
+<details>
+<summary><b>🎯 Element picker & user scripts</b> — block anything, your way</summary>
+<br>
+
+- **uBlock‑style element picker** — a floating 🎯 button in your browser. Tap any ad or popup, adjust with **Parent**, then **Block Forever**. The rule is saved and applied instantly.
+- **Stable selectors** — the picker skips random CSS‑in‑JS hash classes and prefers IDs, `data-testid`, ARIA labels and structural paths, so rules keep working.
+- **Built‑in site scripts** — `ad-space-cleaner`, `social-web-clean`, `youtube-clean` and `reddit-web-clean`.
+- **Your own scripts** — add domain‑matched JavaScript; it's kept across updates.
+
+</details>
+
+<details>
+<summary><b>🕵️ Privacy shield</b> — fewer ways to track you</summary>
+<br>
+
+- **WebRTC IP‑leak protection** — your real IP is scrubbed from WebRTC candidates.
+- **URL tracking stripper** — removes `utm_*`, `fbclid`, `gclid`, `msclkid`, `igshid` and more, while keeping login / OAuth parameters intact.
+- **Header hardening** — strips `X-Client-Data` and full‑version client hints, adds `Sec-GPC: 1` (Global Privacy Control).
+- **Anti‑fingerprinting** — neutralises the Battery API and `<a ping>` tracking.
+
+</details>
+
+<details>
+<summary><b>🔐 Root VPN, proxy & DPI bypass</b> — without using Android's VPN slot</summary>
+<br>
+
+| Feature | What it does |
+| :--- | :--- |
+| **Pure‑Rust kernel WireGuard** | Talks to the kernel over Generic Netlink — no `wg` binary needed |
+| **Multi‑profile switching** | Save NordVPN, Mullvad, ProtonVPN, WARP, SOCKS5 or HTTP profiles with country flags; switch in one tap |
+| **NordVPN endpoint matching** | Round‑robin hostnames are resolved to the exact server matching your `.conf` key |
+| **Kill Switch** | Non‑tunnel traffic is rejected if the tunnel drops |
+| **Include / Exclude modes** | Route only chosen apps through the VPN, or exclude apps from it |
+| **Proxy chaining** | HTTPS and DoH / DoT upstreams can go through SOCKS5 or HTTP CONNECT |
+| **SNI proxy (no VPN, no MITM)** | Forward selected TLS traffic through an SNI proxy, per app |
+| **SNI spoofing (DPI bypass)** | Send a different SNI in the ClientHello while still verifying the real server certificate |
+| **Live public‑proxy finder** | Scans 7 public sources in parallel, tests real TLS / speed / ping, and lets you use one in a tap |
+| **Wi‑Fi ⇄ 5G auto‑recovery** | Routes, DNS sockets and the tunnel are refreshed automatically when your network changes |
+
+</details>
+
+<details>
+<summary><b>🔥 Firewall, gaming & per‑app control</b></summary>
+<br>
+
+- **Per‑app firewall** — block Wi‑Fi, mobile data or both; enforced even when WireGuard is on.
+- **Per‑app exclusion** — one tap removes an app from DNS, HTTPS, DoT blocking and the VPN.
+- **Gaming bypass** — selected games skip HTTPS filtering and QUIC rules for zero added jitter.
+- **Real app names & icons** — including Play Store split‑APK apps, with **User / System / All** filters.
+
+</details>
+
+<details>
+<summary><b>📊 Insights</b></summary>
+<br>
+
+- **Top apps** — requests and blocks attributed to each app via its UID.
+- **Top blocked domains** — grouped by site, with subdomain counts.
+- **Traffic destinations** — see which countries your traffic goes to.
+- **Live query log** — RAM‑only, pausable, never written to flash.
+- **Persistent stats** — counters survive restarts and updates.
+
+</details>
+
+<details>
+<summary><b>⚙️ Reliability, battery & updates</b></summary>
+<br>
+
+- **Self‑healing daemon** — DNS, HTTPS and API tasks restart automatically with exponential backoff if anything crashes.
+- **Never frozen by Android** — `oom_score_adj = -1000` and root cgroups, so ColorOS / HANS / LMKD can't freeze filtering in the background.
+- **Battery friendly** — no idle shell polling, no idle disk writes, and the WebUI stops polling when hidden.
+- **Compact rule engine** — sorted domain arena with binary search and parent‑domain pruning keeps 497k+ rules at ~38 MB.
+- **Network tuning** — optional TCP BBR, TCP Fast Open and 5G / hotspot‑safe kernel settings.
+- **1‑tap in‑app updates** — download, verify and install from GitHub Releases with a progress bar; no reboot.
+- **Backup & restore** — export / import your full config as JSON; uninstall keeps a backup of config, WireGuard keys and custom lists.
+- **Secured local API** — random token on first start, strict CORS allowlist.
+- **Curated filter presets** — AdGuard, HaGeZi, OISD, StevenBlack, EasyList and more, auto‑refreshed every 24 h.
+
+</details>
 
 <br>
 
