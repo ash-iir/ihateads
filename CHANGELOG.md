@@ -1,3 +1,6 @@
+## [1.0.77] - 2026-12-02
+- **VPN Options Cleanup**: Removed the leftover YouTube-Only Split-Tunnel button (`#btn-yt-split-tunnel`) and status text (`#yt-split-status`) from `#vpn-panel-options`, keeping only Kill Switch, Routing Mode + scope summary, and Test Connection (`?v=1077`).
+
 ## [1.0.76] - 2026-12-02
 - **Apps Tab `User` / `System` / `All` Filter & Accurate Bypass Counts**: Added `is_system` on `/api/apps`, a `User | System | All` scope switcher (defaulting to `User`), and live `state.apps`-filtered badge counts so orphan UIDs never inflate `Bypass` counts (`?v=1076`).
 - **Square Fallback App Icon Verification**: Updated `extract_apk_icon_scored` in `src/api.rs` to inspect PNG `IHDR` / WebP headers and accept only strictly square (`48..=512` px) fallback icons.
