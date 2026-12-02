@@ -1494,3 +1494,9 @@ svg[fill="none"] { fill: none !important; }
 
 /* The hero title already states the protection status; don't repeat it inside the mode pill. */
 .hero-mode-pill #hero-status-badge { display: none; }
+
+/* Update channel picker (Updates & Diagnostics sheet) */
+.update-channel-row { gap: 12px; margin: 4px 0 12px; }
+.update-channel-row .version-meta { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; min-width: 0; }
+.update-channel-row .small { font-size: 12px; }
+.update-channel-row .chips { flex-shrink: 0; margin: 0; }

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1092">
+  <link rel="stylesheet" href="style.css?v=1094">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -1223,6 +1223,16 @@
               <span id="check-update-label">Check Updates</span>
             </button>
           </div>
+          <div class="row-between update-channel-row">
+            <div class="version-meta">
+              <span class="muted">Update channel</span>
+              <span id="update-channel-hint" class="muted small">Stable releases only</span>
+            </div>
+            <div id="update-channel-bar" class="chips" role="tablist" aria-label="Update channel">
+              <button type="button" class="chip active" data-update-channel="stable">Stable</button>
+              <button type="button" class="chip" data-update-channel="canary">Canary</button>
+            </div>
+          </div>
           <div class="meta-card">
             <div class="row-between"><span class="muted">API Endpoint</span><span id="meta-api" class="mono">—</span></div>
             <div class="row-between"><span class="muted">Ports</span><span id="meta-ports" class="mono">—</span></div>
@@ -1289,6 +1299,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1092"></script>
+  <script src="app.js?v=1094"></script>
 </body>
 </html>

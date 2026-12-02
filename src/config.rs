@@ -313,6 +313,10 @@ pub struct Config {
     pub element_picker_enabled: bool,
     #[serde(default = "default_true")]
     pub query_logging_enabled: bool,
+    /// In-app update channel: "stable" (GitHub latest release) or "canary"
+    /// (newest release including pre-releases such as v1.0.92-canary.1).
+    #[serde(default = "default_update_channel")]
+    pub update_channel: String,
     #[serde(default = "default_true")]
     pub dns_rebinding_protection: bool,
     #[serde(default)]
@@ -363,6 +367,18 @@ pub struct Config {
     pub active_proxy_id: String,
     #[serde(default)]
     pub tuning: TuningConfig,
+}
+
+fn default_update_channel() -> String {
+    "stable".to_string()
+}
+
+/// Normalise the update channel to one of the supported values.
+pub fn normalize_update_channel(v: &str) -> String {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "canary" | "dev" | "developer" | "beta" => "canary".to_string(),
+        _ => "stable".to_string(),
+    }
 }
 
 fn default_true() -> bool {
@@ -573,6 +589,7 @@ impl Default for Config {
             strip_tracking_params: default_true(),
             element_picker_enabled: false,
             query_logging_enabled: default_true(),
+            update_channel: default_update_channel(),
             dns_rebinding_protection: default_true(),
             safe_search_enabled: false,
             dns_block_mode: default_dns_block_mode(),
@@ -831,6 +848,7 @@ impl Config {
         let mut updated: Config = serde_json::from_value(current).map_err(|e| e.to_string())?;
         updated.tuning.clamp_bounds();
         updated.dns_block_mode = normalize_dns_block_mode(&updated.dns_block_mode);
+        updated.update_channel = normalize_update_channel(&updated.update_channel);
         *self = updated;
         Ok(())
     }

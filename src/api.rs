@@ -23,7 +23,7 @@ static APK_PATH_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new(
 static UID_APP_CACHE: OnceLock<Mutex<HashMap<u32, (String, String)>>> = OnceLock::new();
 static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<(Vec<u8>, &'static str)>>>> =
     OnceLock::new();
-static UPDATE_CACHE: OnceLock<Mutex<Option<(Instant, UpdateInfo)>>> = OnceLock::new();
+static UPDATE_CACHE: OnceLock<Mutex<Option<(Instant, String, UpdateInfo)>>> = OnceLock::new();
 #[allow(dead_code)]
 static UPDATE_JOB: OnceLock<Mutex<serde_json::Value>> = OnceLock::new();
 
@@ -732,7 +732,8 @@ async fn handle_connection(
         }
         ("GET", "/api/update") => {
             let force = parse_query_str(query, "force").as_deref() == Some("1");
-            let info = check_github_update(force).await;
+            let channel = config.read().await.update_channel.clone();
+            let info = check_github_update(force, &channel).await;
             write_json(&mut stream, 200, &info).await?;
         }
         ("GET", "/api/update/status") => {
@@ -748,7 +749,8 @@ async fn handle_connection(
                 )
                 .await?;
             } else {
-                let info = check_github_update(true).await;
+                let channel = config.read().await.update_channel.clone();
+                let info = check_github_update(true, &channel).await;
                 if !info.update_available
                     || info.download_url.is_empty()
                     || !info.download_url.ends_with(".zip")
@@ -2237,38 +2239,44 @@ fn read_installed_module_version() -> String {
     format!("v{}", env!("CARGO_PKG_VERSION"))
 }
 
-fn parse_semver_tuple(v: &str) -> (u32, u32, u32) {
+/// Parse "v1.2.3" / "v1.2.3-canary.4" into a sortable key:
+/// (major, minor, patch, is_final_release, pre_release_number).
+/// A final release sorts above any pre-release of the same version, and
+/// canary.2 sorts above canary.1.
+fn parse_semver_tuple(v: &str) -> (u32, u32, u32, u8, u32) {
     let clean = v.trim().trim_start_matches(['v', 'V']);
-    let mut parts = clean.split('.');
-    let major = parts
-        .next()
-        .and_then(|s| s.split('-').next())
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
-    let minor = parts
-        .next()
-        .and_then(|s| s.split('-').next())
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
-    let patch = parts
-        .next()
-        .and_then(|s| s.split('-').next())
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
-    (major, minor, patch)
+    let (core, pre) = match clean.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (clean, None),
+    };
+    let mut parts = core.split('.');
+    let mut next = || parts.next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+    let (major, minor, patch) = (next(), next(), next());
+    match pre {
+        None => (major, minor, patch, 1, 0),
+        Some(p) => {
+            let num = p
+                .rsplit(|c: char| !c.is_ascii_digit())
+                .find(|s| !s.is_empty())
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            (major, minor, patch, 0, num)
+        }
+    }
 }
 
 fn is_newer_version(current: &str, latest: &str) -> bool {
     parse_semver_tuple(latest) > parse_semver_tuple(current)
 }
 
-async fn check_github_update(force: bool) -> UpdateInfo {
+async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
+    let canary = channel == "canary";
     let current_version = read_installed_module_version();
     let cache = UPDATE_CACHE.get_or_init(|| Mutex::new(None));
     if !force {
         if let Ok(guard) = cache.lock() {
-            if let Some((ts, ref cached)) = *guard {
-                if ts.elapsed().as_secs() < UPDATE_CACHE_TTL_SECS {
+            if let Some((ts, ref cached_channel, ref cached)) = *guard {
+                if cached_channel == channel && ts.elapsed().as_secs() < UPDATE_CACHE_TTL_SECS {
                     let mut out = cached.clone();
                     out.current_version = current_version.clone();
                     out.update_available = is_newer_version(&current_version, &out.latest_version);
@@ -2278,7 +2286,7 @@ async fn check_github_update(force: bool) -> UpdateInfo {
         }
     }
 
-    match fetch_github_latest_release().await {
+    match fetch_github_release(canary).await {
         Ok(val) => {
             let latest_version = val
                 .get("tag_name")
@@ -2334,7 +2342,7 @@ async fn check_github_update(force: bool) -> UpdateInfo {
                 notes,
             };
             if let Ok(mut guard) = cache.lock() {
-                *guard = Some((Instant::now(), info.clone()));
+                *guard = Some((Instant::now(), channel.to_string(), info.clone()));
             }
             info
         }
@@ -2351,7 +2359,26 @@ async fn check_github_update(force: bool) -> UpdateInfo {
     }
 }
 
-async fn fetch_github_latest_release() -> Result<serde_json::Value, String> {
+/// Stable: GitHub's "latest" release (pre-releases excluded by GitHub).
+/// Canary: the highest-versioned non-draft release, pre-releases included.
+async fn fetch_github_release(canary: bool) -> Result<serde_json::Value, String> {
+    if !canary {
+        return fetch_github_json("/repos/ash-iir/ihateads/releases/latest").await;
+    }
+    let list = fetch_github_json("/repos/ash-iir/ihateads/releases?per_page=15").await?;
+    let releases = list
+        .as_array()
+        .ok_or_else(|| "unexpected GitHub releases payload".to_string())?;
+    releases
+        .iter()
+        .filter(|r| !r.get("draft").and_then(|d| d.as_bool()).unwrap_or(false))
+        .filter(|r| r.get("tag_name").and_then(|t| t.as_str()).is_some())
+        .max_by_key(|r| parse_semver_tuple(r.get("tag_name").and_then(|t| t.as_str()).unwrap_or("")))
+        .cloned()
+        .ok_or_else(|| "no releases found".to_string())
+}
+
+async fn fetch_github_json(api_path: &str) -> Result<serde_json::Value, String> {
     let host = "api.github.com";
     let mut addrs: Vec<std::net::SocketAddr> = tokio::time::timeout(
         Duration::from_secs(3),
@@ -2378,7 +2405,10 @@ async fn fetch_github_latest_release() -> Result<serde_json::Value, String> {
             .connect(sni, tcp)
             .await
             .map_err(|e| format!("tls error: {}", e))?;
-        let req = "GET /repos/ash-iir/ihateads/releases/latest HTTP/1.1\r\nHost: api.github.com\r\nUser-Agent: ihateadsd\r\nAccept: application/vnd.github+json\r\nConnection: close\r\n\r\n";
+        let req = format!(
+            "GET {} HTTP/1.1\r\nHost: api.github.com\r\nUser-Agent: ihateadsd\r\nAccept: application/vnd.github+json\r\nConnection: close\r\n\r\n",
+            api_path
+        );
         tls.write_all(req.as_bytes())
             .await
             .map_err(|e| format!("write error: {}", e))?;
@@ -2750,6 +2780,13 @@ mod tests {
         assert!(is_newer_version("v1.0.9", "v1.0.10"));
         assert!(!is_newer_version("v1.0.14", "v1.0.14"));
         assert!(!is_newer_version("v1.1.0", "v1.0.99"));
+        // Canary / pre-release ordering
+        assert!(is_newer_version("v1.0.91", "v1.0.92-canary.1"));
+        assert!(is_newer_version("v1.0.92-canary.1", "v1.0.92-canary.2"));
+        assert!(is_newer_version("v1.0.92-canary.9", "v1.0.92"));
+        assert!(!is_newer_version("v1.0.92", "v1.0.92-canary.3"));
+        assert!(!is_newer_version("v1.0.92-canary.2", "v1.0.92-canary.2"));
+        assert!(is_newer_version("v1.0.92-canary.10", "v1.0.93-canary.1"));
     }
 
     #[test]
