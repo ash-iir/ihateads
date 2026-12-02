@@ -1041,7 +1041,12 @@ fn peer_may_receive_token(peer: Option<std::net::SocketAddr>) -> bool {
         None => true,
         Some(uid) => {
             let app_id = uid % 100_000;
-            matches!(app_id, 0 | 1000 | 2000) || trusted_manager_uids().contains(&uid)
+            if matches!(app_id, 0 | 1000 | 2000) {
+                return true;
+            }
+            let trusted = trusted_manager_uids();
+            // packages.list unreadable (SELinux / odd ROM): fail open rather than lock the WebUI.
+            trusted.is_empty() || trusted.contains(&uid)
         }
     }
 }
