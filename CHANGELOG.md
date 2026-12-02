@@ -1,3 +1,6 @@
+## [1.0.85] - 2026-12-02
+- **Universal Privacy Policy & EU TCF v2.2 Consent Blocker**: Added privacy/consent iframe & modal selectors (`sp_message_iframe`, `privacy-mgmt`, `privacy-modal`, `privacy-banner`) to `BUILTIN_CMP_SELECTORS` in `src/filter.rs`, and expanded `ad-space-cleaner` in `src/config.rs` to catch Privacy Policy / TCF v2.2 dialogs and fixed CMP iframes with scroll-unlock.
+
 ## [1.0.84] - 2026-12-02
 - **Anti-Adblock `alert` / `confirm` Suppressor (`src/https.rs`)**: Wrapped `window.alert` and `window.confirm` in `ANTI_ADBLOCK_SCRIPTLET` using the universal anti-adblock regex `re` so native browser adblock nag dialogs are silently suppressed.
 
