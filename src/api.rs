@@ -38,6 +38,7 @@ struct AppInfo {
     block_mobile: bool,
     vpn_include: bool,
     gaming: bool,
+    is_system: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -864,10 +865,28 @@ async fn list_android_apps(cfg: &Config) -> Vec<AppInfo> {
         .map(|r| (r.uid, (r.block_wifi, r.block_mobile)))
         .collect();
 
-    let output = tokio::process::Command::new("pm")
-        .args(["list", "packages", "-f", "-U"])
-        .output()
-        .await;
+    let (output, output_3p) = tokio::join!(
+        tokio::process::Command::new("pm")
+            .args(["list", "packages", "-f", "-U"])
+            .output(),
+        tokio::process::Command::new("pm")
+            .args(["list", "packages", "-3"])
+            .output()
+    );
+
+    let mut third_party: HashSet<String> = HashSet::new();
+    if let Ok(out3) = output_3p {
+        if out3.status.success() {
+            let s3 = String::from_utf8_lossy(&out3.stdout);
+            for line in s3.lines() {
+                if let Some(p) = line.trim().strip_prefix("package:") {
+                    if !p.is_empty() {
+                        third_party.insert(p.to_string());
+                    }
+                }
+            }
+        }
+    }
 
     let mut apps = Vec::new();
     let mut path_updates: Vec<(String, String)> = Vec::new();
@@ -893,6 +912,11 @@ async fn list_android_apps(cfg: &Config) -> Vec<AppInfo> {
                 }
             }
             if let (Some(package), Some(u)) = (pkg, uid) {
+                let is_system = if !third_party.is_empty() {
+                    !third_party.contains(&package)
+                } else {
+                    !apk.as_deref().unwrap_or("").starts_with("/data/app/")
+                };
                 if let Some(path) = apk {
                     path_updates.push((package.clone(), path));
                 }
@@ -909,6 +933,7 @@ async fn list_android_apps(cfg: &Config) -> Vec<AppInfo> {
                     block_mobile,
                     vpn_include: vpn_inc_uids.contains(&u),
                     gaming: gaming_uids.contains(&u),
+                    is_system,
                 });
             }
         }
@@ -1945,7 +1970,7 @@ fn extract_apk_icon_scored(apk_path: &Path) -> Option<(u32, Vec<u8>, &'static st
     file.read_exact(&mut cd).ok()?;
 
     let mut best: Option<(u32, u16, u32, u32, u64, &'static str)> = None;
-    let mut fallback_best: Option<(u32, u16, u32, u32, u64, &'static str)> = None;
+    let mut fallback_cands: Vec<(u32, u16, u32, u32, u64, &'static str)> = Vec::new();
     let mut pos = 0usize;
     while pos + 46 <= cd.len() {
         if &cd[pos..pos + 4] != b"PK\x01\x02" {
@@ -1994,15 +2019,40 @@ fn extract_apk_icon_scored(apk_path: &Path) -> Option<(u32, Vec<u8>, &'static st
                     } else {
                         10_000 + (131072 - uncomp_size)
                     };
-                    if fallback_best.map(|b| fb_score > b.0).unwrap_or(true) {
-                        fallback_best = Some((fb_score, method, comp_size, uncomp_size, local_off, mime));
-                    }
+                    fallback_cands.push((fb_score, method, comp_size, uncomp_size, local_off, mime));
                 }
             }
         }
     }
 
-    let (chosen_score, method, comp_size, uncomp_size, local_off, mime) = best.or(fallback_best)?;
+    if let Some((chosen_score, method, comp_size, uncomp_size, local_off, mime)) = best {
+        let bytes = read_zip_entry(&mut file, file_len, method, comp_size, uncomp_size, local_off)?;
+        return Some((chosen_score, bytes, mime));
+    }
+
+    fallback_cands.sort_by(|a, b| b.0.cmp(&a.0));
+    fallback_cands.truncate(16);
+    for (chosen_score, method, comp_size, uncomp_size, local_off, mime) in fallback_cands {
+        let Some(bytes) = read_zip_entry(&mut file, file_len, method, comp_size, uncomp_size, local_off) else {
+            continue;
+        };
+        if let Some((w, h)) = image_dimensions(&bytes) {
+            if w == h && (48..=512).contains(&w) {
+                return Some((chosen_score, bytes, mime));
+            }
+        }
+    }
+    None
+}
+
+fn read_zip_entry(
+    file: &mut std::fs::File,
+    file_len: u64,
+    method: u16,
+    comp_size: u32,
+    uncomp_size: u32,
+    local_off: u64,
+) -> Option<Vec<u8>> {
     if local_off + 30 > file_len {
         return None;
     }
@@ -2019,15 +2069,45 @@ fn extract_apk_icon_scored(apk_path: &Path) -> Option<(u32, Vec<u8>, &'static st
 
     let mut comp_buf = vec![0u8; comp_size as usize];
     file.read_exact(&mut comp_buf).ok()?;
-    let bytes = if method == 0 {
-        comp_buf
+    if method == 0 {
+        Some(comp_buf)
     } else {
         let mut dec = DeflateDecoder::new(&comp_buf[..]);
         let mut out = Vec::with_capacity(uncomp_size as usize);
         dec.read_to_end(&mut out).ok()?;
-        out
-    };
-    Some((chosen_score, bytes, mime))
+        Some(out)
+    }
+}
+
+fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    // PNG: 8-byte signature + IHDR chunk (width @ 16..20, height @ 20..24)
+    if bytes.len() >= 24
+        && &bytes[0..8] == b"\x89PNG\r\n\x1a\n"
+        && &bytes[12..16] == b"IHDR"
+    {
+        let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+        let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+        return Some((w, h));
+    }
+    // WebP: RIFF....WEBP + VP8 / VP8L / VP8X
+    if bytes.len() >= 30 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        let chunk = &bytes[12..16];
+        if chunk == b"VP8 " && &bytes[23..26] == b"\x9d\x01\x2a" {
+            let w = (u16::from_le_bytes([bytes[26], bytes[27]]) as u32) & 0x3FFF;
+            let h = (u16::from_le_bytes([bytes[28], bytes[29]]) as u32) & 0x3FFF;
+            return Some((w, h));
+        } else if chunk == b"VP8L" && bytes[20] == 0x2f {
+            let bits = u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]);
+            let w = (bits & 0x3FFF) + 1;
+            let h = ((bits >> 14) & 0x3FFF) + 1;
+            return Some((w, h));
+        } else if chunk == b"VP8X" {
+            let w = 1 + (bytes[24] as u32 | ((bytes[25] as u32) << 8) | ((bytes[26] as u32) << 16));
+            let h = 1 + (bytes[27] as u32 | ((bytes[28] as u32) << 8) | ((bytes[29] as u32) << 16));
+            return Some((w, h));
+        }
+    }
+    None
 }
 
 fn score_icon_entry(name: &str) -> Option<(u32, &'static str)> {
@@ -2730,6 +2810,27 @@ mod tests {
         set_job("idle", 0, 0, "", "");
         assert!(try_begin_update_check());
         set_job("idle", 0, 0, "", "");
+    }
+
+    #[test]
+    fn test_image_dimensions_png_and_webp() {
+        // Minimal 24-byte PNG IHDR (192x192)
+        let mut png = Vec::new();
+        png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+        png.extend_from_slice(&13u32.to_be_bytes());
+        png.extend_from_slice(b"IHDR");
+        png.extend_from_slice(&192u32.to_be_bytes());
+        png.extend_from_slice(&192u32.to_be_bytes());
+        assert_eq!(image_dimensions(&png), Some((192, 192)));
+
+        // Minimal 30-byte WebP VP8X (144x144)
+        let mut webp = vec![0u8; 30];
+        webp[0..4].copy_from_slice(b"RIFF");
+        webp[8..12].copy_from_slice(b"WEBP");
+        webp[12..16].copy_from_slice(b"VP8X");
+        webp[24] = 143; // w - 1
+        webp[27] = 143; // h - 1
+        assert_eq!(image_dimensions(&webp), Some((144, 144)));
     }
 }
 

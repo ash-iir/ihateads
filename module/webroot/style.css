@@ -1485,3 +1485,4 @@ input[type="range"]::-webkit-slider-thumb {
 .ping-mid { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
 .ping-slow { background: rgba(239, 68, 68, 0.15); color: #f87171; }
 .discover-row .btn { min-height: 30px !important; height: 30px; padding: 0 12px; border-radius: 9999px; flex-shrink: 0; }
+.app-scope-bar { margin-bottom: 10px; }
