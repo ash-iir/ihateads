@@ -1012,7 +1012,19 @@
     }
   }
 
+  function renderUpdateChannel(channel) {
+    const ch = channel === 'canary' ? 'canary' : 'stable';
+    document.querySelectorAll('[data-update-channel]').forEach((b) => {
+      const on = b.dataset.updateChannel === ch;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const hint = $('update-channel-hint');
+    if (hint) hint.textContent = ch === 'canary' ? 'Early test builds, may be unstable' : 'Stable releases only';
+  }
+
   function applyConfigUI(cfg) {
+    if (cfg) renderUpdateChannel(cfg.update_channel);
     state.config = cfg;
     renderFilterLists();
     $('custom-block').value = (cfg.custom_block || []).join('\n');
@@ -2766,6 +2778,20 @@
   });
 
   $('btn-check-update').addEventListener('click', () => checkForUpdates(true));
+  document.querySelectorAll('[data-update-channel]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const ch = btn.dataset.updateChannel;
+      if (state.config && state.config.update_channel === ch) return;
+      renderUpdateChannel(ch);
+      try {
+        await savePartialConfig({ update_channel: ch }, ch === 'canary' ? 'Canary channel on: you will get test builds' : 'Stable channel on');
+        await checkForUpdates(true);
+      } catch (err) {
+        toast(`Could not switch channel: ${err.message}`);
+        renderUpdateChannel(state.config && state.config.update_channel);
+      }
+    });
+  });
 
   async function applyUpdate() {
     const btns = [$('btn-apply-update'), $('btn-modal-apply-update')];

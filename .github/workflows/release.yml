@@ -121,6 +121,9 @@ jobs:
           rm -rf dist stage_module
           mkdir -p dist stage_module
           cp -a module/. stage_module/
+          # Stamp the release tag into module.prop so canary builds (e.g. v1.0.92-canary.1)
+          # report their own version to the in-app updater.
+          sed -i "s/^version=.*/version=${TAG}/" stage_module/module.prop
           rm -rf stage_module/bin
           mkdir -p \
             stage_module/bin/arm64-v8a \
@@ -192,6 +195,10 @@ jobs:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: IHateAds ${{ steps.meta.outputs.tag }}
           body_path: dist/RELEASE_NOTES.md
+          # Tags with a suffix (v1.0.92-canary.1) are canary builds: publish as pre-release so
+          # stable users (GitHub "latest") never see them; only the Canary channel does.
+          prerelease: ${{ contains(steps.meta.outputs.tag, '-') }}
+          make_latest: ${{ contains(steps.meta.outputs.tag, '-') && 'false' || 'true' }}
           files: |
             dist/ihateads-${{ steps.meta.outputs.tag }}-universal.zip
             dist/SHA256SUMS.txt
