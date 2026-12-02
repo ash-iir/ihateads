@@ -68,6 +68,16 @@ pub struct AppStatEntry {
     pub total: u64,
 }
 
+/// One hour of activity for the dashboard chart (`hour` = unix seconds / 3600).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HourBucket {
+    pub hour: u64,
+    pub total: u64,
+    pub blocked: u64,
+}
+
+const HOURLY_BUCKETS: usize = 24;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StatsSnapshot {
     pub dns_total: u64,
@@ -83,6 +93,9 @@ pub struct StatsSnapshot {
     pub top_apps: Vec<AppStatEntry>,
     #[serde(default)]
     pub top_countries: Vec<CountryStat>,
+    /// Last 24 hours, oldest first, zero-filled (always 24 entries).
+    #[serde(default)]
+    pub hourly: Vec<HourBucket>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -108,6 +121,8 @@ pub struct StatsPersist {
     pub country_stats: HashMap<String, u64>,
     #[serde(default)]
     pub logs: Vec<QueryLog>,
+    #[serde(default)]
+    pub hourly: Vec<HourBucket>,
     pub saved_at: u64,
 }
 
@@ -129,6 +144,7 @@ pub struct Stats {
     blocked_domains: Mutex<HashMap<String, u64>>,
     app_stats: Mutex<HashMap<u32, (u64, u64)>>,
     country_stats: Mutex<HashMap<String, u64>>,
+    hourly: Mutex<VecDeque<HourBucket>>,
 }
 
 impl Stats {
@@ -146,6 +162,7 @@ impl Stats {
             blocked_domains: Mutex::new(HashMap::new()),
             app_stats: Mutex::new(HashMap::new()),
             country_stats: Mutex::new(HashMap::new()),
+            hourly: Mutex::new(VecDeque::with_capacity(HOURLY_BUCKETS)),
         })
     }
 
@@ -170,6 +187,12 @@ impl Stats {
                 }
                 if let Ok(mut logs) = s.logs.lock() {
                     *logs = p.logs.into();
+                }
+                if let Ok(mut h) = s.hourly.lock() {
+                    let mut v = p.hourly;
+                    let keep = v.len().saturating_sub(HOURLY_BUCKETS);
+                    v.drain(..keep);
+                    *h = v.into();
                 }
             }
         }
@@ -212,6 +235,11 @@ impl Stats {
                 .logs
                 .lock()
                 .map(|l| l.iter().cloned().collect())
+                .unwrap_or_default(),
+            hourly: self
+                .hourly
+                .lock()
+                .map(|h| h.iter().copied().collect())
                 .unwrap_or_default(),
             saved_at: unix_now(),
         };
@@ -279,6 +307,7 @@ impl Stats {
     ) {
         self.dirty.store(true, Ordering::Relaxed);
         self.dns_total.fetch_add(1, Ordering::Relaxed);
+        self.bump_hourly(blocked);
         if blocked {
             self.dns_blocked.fetch_add(1, Ordering::Relaxed);
             self.bump_blocked_domain(domain);
@@ -310,6 +339,7 @@ impl Stats {
     ) {
         self.dirty.store(true, Ordering::Relaxed);
         self.https_total.fetch_add(1, Ordering::Relaxed);
+        self.bump_hourly(blocked);
         if blocked {
             self.https_blocked.fetch_add(1, Ordering::Relaxed);
             self.bump_blocked_domain(domain);
@@ -326,6 +356,43 @@ impl Stats {
                 latency_ms,
             });
         }
+    }
+
+    fn bump_hourly(&self, blocked: bool) {
+        let hour = unix_now() / 3600;
+        if let Ok(mut h) = self.hourly.lock() {
+            match h.back_mut() {
+                Some(b) if b.hour == hour => {
+                    b.total += 1;
+                    if blocked {
+                        b.blocked += 1;
+                    }
+                }
+                _ => {
+                    h.push_back(HourBucket { hour, total: 1, blocked: blocked as u64 });
+                    while h.len() > HOURLY_BUCKETS {
+                        h.pop_front();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Last 24 hours ending at the current hour, oldest first, zero-filled.
+    pub fn hourly_series(&self) -> Vec<HourBucket> {
+        let now_h = unix_now() / 3600;
+        let start = now_h + 1 - HOURLY_BUCKETS as u64;
+        let mut out: Vec<HourBucket> = (start..=now_h)
+            .map(|hour| HourBucket { hour, total: 0, blocked: 0 })
+            .collect();
+        if let Ok(h) = self.hourly.lock() {
+            for b in h.iter() {
+                if b.hour >= start && b.hour <= now_h {
+                    out[(b.hour - start) as usize] = *b;
+                }
+            }
+        }
+        out
     }
 
     pub fn record_app_hit(&self, uid: u32, blocked: bool) {
@@ -460,6 +527,7 @@ impl Stats {
             top_blocked: self.top_blocked(top_n),
             top_apps: self.top_apps(top_n),
             top_countries: self.top_countries(8),
+            hourly: self.hourly_series(),
         }
     }
 
@@ -771,5 +839,23 @@ mod tests {
         stats.set_logging_enabled(true);
         stats.record_dns("ok.example.com", false, true, None, 0);
         assert_eq!(stats.recent_logs(10).len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod hourly_tests {
+    use super::*;
+
+    #[test]
+    fn hourly_series_is_24_and_counts_current_hour() {
+        let s = Stats::new();
+        s.record_dns("ads.example.com", true, false, None, 1);
+        s.record_dns("example.com", false, false, None, 1);
+        let h = s.hourly_series();
+        assert_eq!(h.len(), 24);
+        let last = h.last().unwrap();
+        assert_eq!(last.total, 2);
+        assert_eq!(last.blocked, 1);
+        assert!(h[..23].iter().all(|b| b.total == 0));
     }
 }

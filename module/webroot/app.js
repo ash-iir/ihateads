@@ -757,6 +757,35 @@
   }
 
   let lastTopSig = null;
+  let lastActSig = null;
+
+  // 24h stacked bar chart: allowed (accent) + blocked (red) per hour.
+  function renderActivity(hourly) {
+    const chart = $('act-chart');
+    if (!chart) return;
+    const buckets = hourly.length ? hourly : Array.from({ length: 24 }, () => ({ total: 0, blocked: 0 }));
+    let sumT = 0;
+    let sumB = 0;
+    buckets.forEach((b) => { sumT += b.total || 0; sumB += b.blocked || 0; });
+    $('act-total').textContent = `${fmtInt(sumT)} queries`;
+    $('act-sub').textContent = sumT
+      ? `${fmtInt(sumB)} blocked · ${((sumB / sumT) * 100).toFixed(1)}%`
+      : 'No activity yet';
+    const sig = buckets.map((b) => `${b.total}:${b.blocked}`).join('|');
+    if (sig === lastActSig) return;
+    lastActSig = sig;
+    const max = Math.max(1, ...buckets.map((b) => b.total || 0));
+    chart.innerHTML = buckets
+      .map((b, i) => {
+        const t = b.total || 0;
+        const bl = Math.min(t, b.blocked || 0);
+        const hA = ((t - bl) / max) * 100;
+        const hB = (bl / max) * 100;
+        const when = i === buckets.length - 1 ? 'this hour' : `${buckets.length - 1 - i}h ago`;
+        return `<div class="act-col${i === buckets.length - 1 ? ' now' : ''}" title="${when}: ${fmtInt(t)} queries, ${fmtInt(bl)} blocked"><i class="seg-a" style="height:${hA.toFixed(1)}%"></i><i class="seg-b" style="height:${hB.toFixed(1)}%"></i></div>`;
+      })
+      .join('');
+  }
 
   function updateStatsUI(st) {
     const blocked = (st.dns_blocked || 0) + (st.https_blocked || 0);
@@ -773,8 +802,9 @@
     $('ring-progress').style.strokeDashoffset = (RING_CIRC * (1 - rate / 100)).toFixed(2);
     if ($('hero-rate')) animateNum($('hero-rate'), rate, (v) => `${v.toFixed(1)}%`);
     if ($('stat-rate')) animateNum($('stat-rate'), rate, (v) => `${v.toFixed(1)}%`);
-    animateNum($('hero-blocked-num'), blocked, fmtInt);
-    animateNum($('hero-total-num'), total, (v) => `${fmtInt(v)} queries`);
+    if ($('hero-blocked-num')) animateNum($('hero-blocked-num'), blocked, fmtInt);
+    if ($('hero-total-num')) animateNum($('hero-total-num'), total, (v) => `${fmtInt(v)} queries`);
+    renderActivity(st.hourly || []);
 
     // 2x2 stat cards
     animateNum($('stat-blocked'), blocked, fmtInt);
@@ -1818,6 +1848,23 @@
       btn.classList.remove('spinning');
       lbl.textContent = 'Update Lists';
     }
+  });
+
+  $('qa-update-lists')?.addEventListener('click', async () => {
+    const qa = $('qa-update-lists');
+    if (qa.disabled) return;
+    qa.disabled = true;
+    qa.classList.add('busy');
+    $('qa-update-label').textContent = 'Updating…';
+    $('btn-update-lists').click();
+    // The filters handler re-enables its own button when done; mirror it here.
+    const done = () => {
+      if ($('btn-update-lists').disabled) return setTimeout(done, 400);
+      qa.disabled = false;
+      qa.classList.remove('busy');
+      $('qa-update-label').textContent = 'Update lists';
+    };
+    setTimeout(done, 400);
   });
 
   $('btn-save-rules').addEventListener('click', async () => {
