@@ -1,3 +1,6 @@
+## [1.0.82] - 2026-12-02
+- **Universal Anti-Adblock Wall Killer (`src/https.rs`)**: Expanded `ANTI_ADBLOCK_SCRIPTLET` `baitRe` (`btloader.com`, `error-report.com`, `fundingchoicesmessages.google.com`, `ad-delivery.net`, `getadmiral.com`), added a universal anti-adblock wall regex, and added open `shadowRoot` scanning + unblur/scroll-unlock recovery in `sweep()`.
+
 ## [1.0.81] - 2026-12-02
 - **Expanded Cookie Banner & Consent Popup Blocker**: Added 30+ global/EU CMP CSS selectors (Google Funding Choices, ConsentManager, CookieHub, CookieFirst, Axeptio, Ketch, Civic, Termly, UniConsent, Sirdata, Sourcepoint, and ARIA cookie dialogs) to `BUILTIN_CMP_SELECTORS` in `src/filter.rs`.
 - **Smart Generic Cookie Banner Killer (`ad-space-cleaner`)**: Added a fixed/sticky cookie-banner heuristic with strict shell/form guards, backdrop removal, and scroll-unlock inside `ad-space-cleaner` in `src/config.rs`.
