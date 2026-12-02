@@ -1,3 +1,6 @@
+## [1.0.84] - 2026-12-02
+- **Anti-Adblock `alert` / `confirm` Suppressor (`src/https.rs`)**: Wrapped `window.alert` and `window.confirm` in `ANTI_ADBLOCK_SCRIPTLET` using the universal anti-adblock regex `re` so native browser adblock nag dialogs are silently suppressed.
+
 ## [1.0.83] - 2026-12-02
 - **Ad-Shield & Closed Shadow-DOM Anti-Adblock Killer (`src/https.rs`)**: Hooked `Element.prototype.attachShadow` via `WeakMap` in `ANTI_ADBLOCK_SCRIPTLET` to inspect and remove `mode: 'closed'` anti-adblock Shadow-DOM walls, expanded `baitRe` for `html-load.com`/`css-load.com`/`js-load.com`/`ad-shield.*`, and added `is_anti_adblock_loader_domain()` to serve harmless `200 OK` JS stubs at the MITM layer.
 
