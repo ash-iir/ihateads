@@ -1020,7 +1020,7 @@
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     const hint = $('update-channel-hint');
-    if (hint) hint.textContent = ch === 'canary' ? 'Early test builds, may be unstable' : 'Stable releases only';
+    if (hint) hint.textContent = ch === 'canary' ? 'Early test builds, may be unstable' : 'Official releases only';
   }
 
   function applyConfigUI(cfg) {
@@ -2784,7 +2784,7 @@
       if (state.config && state.config.update_channel === ch) return;
       renderUpdateChannel(ch);
       try {
-        await savePartialConfig({ update_channel: ch }, ch === 'canary' ? 'Canary channel on: you will get test builds' : 'Stable channel on');
+        await savePartialConfig({ update_channel: ch }, ch === 'canary' ? 'Canary channel on: you will get test builds' : 'Release channel on');
         await checkForUpdates(true);
       } catch (err) {
         toast(`Could not switch channel: ${err.message}`);

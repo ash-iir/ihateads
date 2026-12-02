@@ -1499,4 +1499,7 @@ svg[fill="none"] { fill: none !important; }
 .update-channel-row { gap: 12px; margin: 4px 0 12px; }
 .update-channel-row .version-meta { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; min-width: 0; }
 .update-channel-row .small { font-size: 12px; }
-.update-channel-row .chips { flex-shrink: 0; margin: 0; }
+.seg-toggle { display: inline-flex; flex-shrink: 0; padding: 3px; gap: 2px; border-radius: 9999px; background: rgba(255,255,255,.06); border: 1px solid var(--border); }
+.seg-opt { border: 0; background: transparent; color: #d4d4d8; font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 9999px; cursor: pointer; transition: background .15s, color .15s; }
+.seg-opt.active { background: #fafafa; color: #09090b; }
+.seg-opt:not(.active):hover { background: rgba(255,255,255,.08); }
