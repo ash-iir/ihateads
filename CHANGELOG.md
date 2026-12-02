@@ -1,3 +1,6 @@
+## [1.0.86] - 2026-12-02
+- **Zero-Blink Ad-Shield Hide-in-Place (`src/https.rs`)**: Replaced `el.remove()` on anti-adblock walls with in-place `hideWall(el, sr)` (plus ShadowRoot `<style>` injection and idempotent `_ihaHid` / `_ihaCss` guards) so Ad-Shield's `childList` MutationObserver never triggers a black-screen blink loop, guarded `unblurAndUnlock()` style removals, and added `Cache-Control: no-store` to bait stubs.
+
 ## [1.0.85] - 2026-12-02
 - **Universal Privacy Policy & EU TCF v2.2 Consent Blocker**: Added privacy/consent iframe & modal selectors (`sp_message_iframe`, `privacy-mgmt`, `privacy-modal`, `privacy-banner`) to `BUILTIN_CMP_SELECTORS` in `src/filter.rs`, and expanded `ad-space-cleaner` in `src/config.rs` to catch Privacy Policy / TCF v2.2 dialogs and fixed CMP iframes with scroll-unlock.
 
