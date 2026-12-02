@@ -496,7 +496,7 @@ fn default_filter_lists() -> Vec<FilterList> {
         ),
         mk(
             "EasyList Cookie",
-            "https://easylist.to/easylist/easylist-cookie.txt",
+            "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
             true,
             "annoyances",
         ),
@@ -727,6 +727,17 @@ impl Config {
     /// without duplicating or overwriting existing user entries, and backfill missing categories.
     pub fn merge_default_lists(&mut self) -> bool {
         let mut changed = false;
+        // Migrate list URLs that went dead upstream (matched exactly, user lists untouched).
+        const MOVED: &[(&str, &str)] = &[(
+            "https://easylist.to/easylist/easylist-cookie.txt",
+            "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
+        )];
+        for l in &mut self.filter_lists {
+            if let Some((_, new)) = MOVED.iter().find(|(old, _)| l.url == *old) {
+                l.url = (*new).to_string();
+                changed = true;
+            }
+        }
         for existing in &mut self.filter_lists {
             if existing.category.trim().is_empty() {
                 existing.category = infer_filter_category(&existing.name, &existing.url);
