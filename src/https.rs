@@ -2506,7 +2506,9 @@ pub fn strip_anti_adblock_loader_scripts(html: &[u8]) -> Vec<u8> {
         let open_tag = &html[pos..=tag_end];
         let matched = ANTI_ADBLOCK_SCRIPT_SIGNATURES
             .iter()
-            .any(|sig| contains_ascii_ci(open_tag, sig));
+            .any(|sig| contains_ascii_ci(open_tag, sig))
+            || (contains_ascii_ci(open_tag, b"data-cfasync=")
+                && contains_ascii_ci(open_tag, b"nowprocket"));
 
         if matched {
             let buf = out.get_or_insert_with(|| Vec::with_capacity(html.len()));
@@ -3599,6 +3601,19 @@ mod tests {
         assert!(!injected.contains("html-load.com"));
         assert!(!injected.contains("DUrYulQrRTJOTA"));
         assert!(injected.contains("<script src=\"/app.js\"></script>"));
+
+        let inline_adshield = concat!(
+            "<html><head>",
+            "<script data-cfasync=\"false\" nowprocket=\"\">((e,t,r)=>{r.alert('adblock')})()</script>",
+            "<script>console.log('keep inline');</script>",
+            "</head><body>ok</body></html>"
+        );
+        let stripped_inline =
+            String::from_utf8(strip_anti_adblock_loader_scripts(inline_adshield.as_bytes()))
+                .unwrap();
+        assert!(!stripped_inline.contains("nowprocket"));
+        assert!(!stripped_inline.contains("r.alert('adblock')"));
+        assert!(stripped_inline.contains("<script>console.log('keep inline');</script>"));
     }
 
     #[test]

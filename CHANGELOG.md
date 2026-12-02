@@ -1,3 +1,6 @@
+## [1.0.90] - 2026-12-02
+- **Ad-Shield Inline Script Stripping (`src/https.rs`)**: Extended `strip_anti_adblock_loader_scripts()` to also strip the secondary inline `data-cfasync="false" nowprocket` Ad-Shield recovery script, eliminating residual black-screen/blink on TechRadar and all Ad-Shield sites.
+
 ## [1.0.89] - 2026-12-02
 - **Server-Side CMP Loader Stripping & `__tcfapi` Stub (`src/https.rs`)**: Added `cdn.privacy-mgmt.com`, `fundingchoicesmessages.google.com`, `cdn.cookielaw.org`, `consent.cookiebot.com`, `sdk.privacy-center.org`, `app.usercentrics.eu`, and `cmp.osano.com` to `strip_anti_adblock_loader_scripts()` (plus `cdn.privacy-mgmt.com` in `is_anti_adblock_loader_domain()`), and added a harmless `window.__tcfapi` stub in `ANTI_ADBLOCK_SCRIPTLET`.
 
