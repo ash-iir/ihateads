@@ -1,3 +1,6 @@
+## [1.0.88] - 2026-12-02
+- **Sourcepoint `.sp_veil` / CMP Backdrop Killer**: Added `.sp_veil`, `.sp-veil`, `.didomi-popup-backdrop`, `.qc-cmp2-backdrop`, `.cmp-backdrop`, and `.fc-monetization-dialog-container` to `BUILTIN_CMP_SELECTORS` in `src/filter.rs`, plus `sp-message-open` scroll-unlock and veil-hiding CSS in `ad-space-cleaner` (`src/config.rs`).
+
 ## [1.0.87] - 2026-12-02
 - **Server-Side Ad-Shield `<script>` Tag Stripping (`src/https.rs`)**: Added `strip_anti_adblock_loader_scripts()` in `inject_html_payload` to strip `<script>` tags referencing `html-load.com`, `css-load.com`, `js-load.com`, `ad-shield.*`, `data-sdk="l/`, `btloader.com`, `getadmiral.com`, `error-report.com`, or `ad-delivery.net` before Chrome parses the HTML, eliminating `onload`/`onerror` black-screen/blink/alert payloads at the source.
 

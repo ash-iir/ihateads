@@ -117,6 +117,15 @@ const BUILTIN_CMP_SELECTORS: &[&str] = &[
     "[id*=\"privacy-modal\"]",
     "[id*=\"privacy-banner\"]",
     "[role=\"dialog\"][aria-label*=\"privacy\" i]",
+    // CMP dark backdrops / veils
+    ".sp_veil",
+    ".sp-veil",
+    "[class*=\"sp_veil\"]",
+    ".didomi-popup-backdrop",
+    ".qc-cmp2-backdrop",
+    ".cmp-backdrop",
+    "#didomi-popup",
+    ".fc-monetization-dialog-container",
 ];
 const MAX_PAGE_GENERIC_COSMETIC: usize = 120;
 const MAX_PAGE_CSS_BYTES: usize = 16 * 1024;
