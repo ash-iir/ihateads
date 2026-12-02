@@ -1,3 +1,7 @@
+## [1.0.81] - 2026-12-02
+- **Expanded Cookie Banner & Consent Popup Blocker**: Added 30+ global/EU CMP CSS selectors (Google Funding Choices, ConsentManager, CookieHub, CookieFirst, Axeptio, Ketch, Civic, Termly, UniConsent, Sirdata, Sourcepoint, and ARIA cookie dialogs) to `BUILTIN_CMP_SELECTORS` in `src/filter.rs`.
+- **Smart Generic Cookie Banner Killer (`ad-space-cleaner`)**: Added a fixed/sticky cookie-banner heuristic with strict shell/form guards, backdrop removal, and scroll-unlock inside `ad-space-cleaner` in `src/config.rs`.
+
 ## [1.0.80] - 2026-12-02
 - **AdBlock Benchmark Score Fix**: Exempted adblock test domains (`adblock.turtlecute.org`, `d3ward.github.io`, `adblock-tester.com`, `canyoublockit.com`, etc., and subresources with matching `Referer`) from Anti-Adblock `200 OK` bait spoofing in `src/https.rs` so real block scores (98–100%) report accurately.
 - **Toggle DNS Pool Refresh**: Cleared the upstream DoT/DoH TLS pool on `POST /api/toggle` when re-enabling blocking in `src/api.rs`.
