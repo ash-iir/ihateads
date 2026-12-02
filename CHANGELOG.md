@@ -1,3 +1,6 @@
+## [1.0.87] - 2026-12-02
+- **Server-Side Ad-Shield `<script>` Tag Stripping (`src/https.rs`)**: Added `strip_anti_adblock_loader_scripts()` in `inject_html_payload` to strip `<script>` tags referencing `html-load.com`, `css-load.com`, `js-load.com`, `ad-shield.*`, `data-sdk="l/`, `btloader.com`, `getadmiral.com`, `error-report.com`, or `ad-delivery.net` before Chrome parses the HTML, eliminating `onload`/`onerror` black-screen/blink/alert payloads at the source.
+
 ## [1.0.86] - 2026-12-02
 - **Zero-Blink Ad-Shield Hide-in-Place (`src/https.rs`)**: Replaced `el.remove()` on anti-adblock walls with in-place `hideWall(el, sr)` (plus ShadowRoot `<style>` injection and idempotent `_ihaHid` / `_ihaCss` guards) so Ad-Shield's `childList` MutationObserver never triggers a black-screen blink loop, guarded `unblurAndUnlock()` style removals, and added `Cache-Control: no-store` to bait stubs.
 
