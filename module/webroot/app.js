@@ -1455,6 +1455,9 @@
     'facebook-clean',
     'quora-medium-unblock',
     'scroll-unlock',
+    'adguard-extra',
+    'adguard-popup-blocker',
+    'adguard-disable-amp',
   ]);
   function renderUserScripts() {
     const el = $('userscripts-list');
@@ -1474,10 +1477,20 @@
         const domains = (u.domains || []).slice(0, 4);
         const domChips = domains.map((d) => `<span class="badge badge-proto">${esc(d === '*' ? 'All Sites' : d)}</span>`).join('');
         const extra = (u.domains || []).length > 4 ? `<span class="badge">+${u.domains.length - 4}</span>` : '';
+        const remote = !!u.source_url;
+        const verified = remote && u.source && u.source !== 'Custom URL';
+        const srcChip = remote
+          ? `<span class="badge ${verified ? 'badge-verified' : 'badge-proto'}">${verified ? '✓ ' : ''}${esc(u.source || 'Remote')}</span>`
+          : '';
+        const verChip = remote
+          ? (u.version
+              ? `<span class="badge">v${esc(u.version)}</span>`
+              : `<span class="badge badge-warn">${u.enabled ? 'Downloading…' : 'Not downloaded'}</span>`)
+          : '';
         return `<div class="list-item">
           <div class="list-info">
             <div class="list-name">${esc(u.name || u.id)}</div>
-            <div class="log-meta">${domChips}${extra}</div>
+            <div class="log-meta">${srcChip}${verChip}${remote ? '' : domChips + extra}</div>
           </div>
           <div class="list-actions">
             <label class="switch switch-sm">
@@ -1500,6 +1513,7 @@
   let logsPendingRender = false;
 
   function renderLogs() {
+    renderLogSummary();
     const el = $('log-list');
     const q = $('log-search').value.trim().toLowerCase();
     const filtered = state.logs.filter((l) => {
@@ -1523,29 +1537,80 @@
       el.innerHTML = `<p class="empty">${!liveOn && !state.logs.length ? 'Query logging is OFF — toggle Live ON to capture new queries.' : (state.logs.length ? 'No entries match this filter.' : 'No queries yet. Open any app or site and they appear here live.')}</p>`;
       return;
     }
-    el.innerHTML = filtered
-      .slice(0, 150)
+    // Collapse consecutive identical queries (same domain + verdict) into one row with a ×N count.
+    const rows = [];
+    for (const l of filtered) {
+      if (rows.length >= 150) break;
+      const prev = rows[rows.length - 1];
+      if (prev && prev.domain === l.domain && prev.blocked === l.blocked && !!prev.cached === !!l.cached && (prev.kind || '') === (l.kind || '')) {
+        prev._n += 1;
+        continue;
+      }
+      rows.push({ ...l, _n: 1 });
+    }
+    el.innerHTML = rows
       .map((l) => {
-        const badgeCls = l.blocked ? 'badge-blocked' : l.cached ? 'badge-cached' : 'badge-allowed';
-        const badgeTxt = l.blocked ? 'BLOCKED' : l.cached ? 'CACHED' : 'ALLOWED';
+        const st = l.blocked ? 'blocked' : l.cached ? 'cached' : 'allowed';
+        const stTxt = l.blocked ? 'Blocked' : l.cached ? 'Cached' : 'Allowed';
         const act = l.blocked ? 'allow' : 'block';
         const actTxt = l.blocked ? 'Allow' : 'Block';
-        const btnCls = l.blocked ? 'btn-allow' : 'btn-danger';
-        return `<div class="log-row">
-          <div class="log-main">
-            <div class="log-domain" data-copy-domain="${esc(l.domain)}" title="${esc(l.url || l.domain)} (tap to copy)">${esc(l.domain)}</div>
-            <div class="log-meta">
-              <span class="badge ${badgeCls}">${badgeTxt}</span>
-              <span class="badge badge-proto">${esc((l.kind || 'dns').toUpperCase())}</span>
+        const actIco = l.blocked
+          ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>'
+          : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9A7.902 7.902 0 014 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1A7.902 7.902 0 0120 12c0 4.42-3.58 8-8 8z"/></svg>';
+        const reason = l.blocked && l.reason ? `<span class="lg-reason">${esc(String(l.reason).replace(/_/g, ' '))}</span>` : '';
+        return `<div class="lg-row lgr-${st}">
+          <span class="lg-dot" aria-hidden="true"></span>
+          <div class="lg-main">
+            <div class="lg-top">
+              <span class="lg-domain" data-copy-domain="${esc(l.domain)}" title="${esc(l.url || l.domain)} (tap to copy)">${esc(l.domain)}</span>
+              ${l._n > 1 ? `<span class="lg-count">×${l._n}</span>` : ''}
+            </div>
+            <div class="lg-meta">
+              <span class="lg-st">${stTxt}</span>
+              <span>${esc((l.kind || 'dns').toUpperCase())}</span>
               <span>${fmtTime(l.timestamp)}</span>
-              <span>${l.latency_ms ?? 0}ms</span>
-              ${l.reason ? `<span>${esc(l.reason)}</span>` : ''}
+              ${l.blocked || l.cached ? '' : `<span>${l.latency_ms ?? 0} ms</span>`}
+              ${reason}
             </div>
           </div>
-          <button type="button" class="btn btn-xs ${btnCls}" data-quick="${act}" data-domain="${esc(l.domain)}">${actTxt}</button>
+          <button type="button" class="lg-act lg-act-${act}" data-quick="${act}" data-domain="${esc(l.domain)}" aria-label="${actTxt} ${esc(l.domain)}" title="${actTxt}">${actIco}</button>
         </div>`;
       })
       .join('');
+  }
+
+  function renderLogSummary() {
+    const logs = state.logs || [];
+    let blocked = 0;
+    let cached = 0;
+    const top = new Map();
+    for (const l of logs) {
+      if (l.blocked) {
+        blocked++;
+        top.set(l.domain, (top.get(l.domain) || 0) + 1);
+      } else if (l.cached) cached++;
+    }
+    const allowed = logs.length - blocked - cached;
+    const set = (id, v) => { const n = $(id); if (n) n.textContent = fmt(v); };
+    set('lc-all', logs.length);
+    set('lc-blocked', blocked);
+    set('lc-allowed', allowed);
+    set('lc-cached', cached);
+    const box = $('log-top');
+    if (!box) return;
+    const items = [...top.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+    if (!items.length) {
+      box.classList.add('hidden');
+      return;
+    }
+    const max = items[0][1];
+    box.classList.remove('hidden');
+    box.innerHTML = `<div class="log-top-title">Top blocked</div>${items
+      .map(([d, n]) => `<button type="button" class="log-top-item" data-log-search="${esc(d)}">
+          <span class="log-top-bar" style="width:${Math.max(8, Math.round((n / max) * 100))}%"></span>
+          <span class="log-top-name">${esc(d)}</span><span class="log-top-n">${fmt(n)}</span>
+        </button>`)
+      .join('')}`;
   }
 
   async function refreshDashboard() {
@@ -1729,6 +1794,7 @@
     }
     document.querySelectorAll('.tab').forEach((s) => s.classList.toggle('active', s.id === `tab-${tab}`));
     document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    document.body.classList.toggle('on-dashboard', tab === 'dashboard');
     if (tab === 'dashboard') refreshDashboard().catch(() => {});
     if (tab === 'filters' || tab === 'settings') loadConfig().catch(() => {});
     if (tab === 'https') {
@@ -1914,6 +1980,13 @@
   });
 
   $('log-search').addEventListener('input', debounce(renderLogs, 120));
+  $('log-top')?.addEventListener('click', (e) => {
+    const it = e.target.closest('[data-log-search]');
+    if (!it) return;
+    const inp = $('log-search');
+    inp.value = inp.value === it.dataset.logSearch ? '' : it.dataset.logSearch;
+    renderLogs();
+  });
   document.querySelectorAll('[data-log-filter]').forEach((btn) =>
     btn.addEventListener('click', () => {
       state.logFilter = btn.dataset.logFilter;
@@ -2190,6 +2263,12 @@
     const next = state.userscripts.map((u, i) => (i === Number(idx) ? { ...u, enabled: e.target.checked } : u));
     try {
       await savePartialConfig({ userscripts: next }, 'UserScript updated');
+      const t = next[Number(idx)];
+      if (t && t.enabled && t.source_url && !t.version) {
+        // Remote script: the daemon downloads it in the background; refresh to show its version.
+        setTimeout(() => loadConfig().catch(() => {}), 5000);
+        setTimeout(() => loadConfig().catch(() => {}), 15000);
+      }
     } catch (err) {
       e.target.checked = !e.target.checked;
       toast(`Save failed: ${err.message}`);
@@ -2211,19 +2290,35 @@
   $('us-add-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = $('us-name').value.trim();
-    const domains = $('us-domains').value.split(',').map((s) => s.trim()).filter(Boolean);
+    const url = ($('us-url')?.value || '').trim();
+    let domains = $('us-domains').value.split(',').map((s) => s.trim()).filter(Boolean);
     const code = $('us-code').value.trim();
-    if (!name || !domains.length || !code) return;
+    if (!name) return;
+    if (url && !/^https:\/\/\S+$/i.test(url)) {
+      toast('Script URL must start with https://');
+      return;
+    }
+    if (!url && (!code || !domains.length)) {
+      toast('Add a script URL, or code + domains');
+      return;
+    }
+    if (url && !domains.length) domains = ['*'];
     const script = {
       id: `us-${Date.now().toString(36)}`,
       name,
       enabled: true,
       domains,
-      code,
+      code: url ? '' : code,
+      ...(url ? { source_url: url, source: 'Custom URL' } : {}),
     };
     try {
       await savePartialConfig({ userscripts: [...state.userscripts, script] }, `Added "${name}"`);
+      if (script.source_url) {
+        setTimeout(() => loadConfig().catch(() => {}), 5000);
+        setTimeout(() => loadConfig().catch(() => {}), 15000);
+      }
       $('us-name').value = '';
+      if ($('us-url')) $('us-url').value = '';
       $('us-domains').value = '';
       $('us-code').value = '';
     } catch (err) {

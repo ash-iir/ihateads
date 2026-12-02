@@ -1,3 +1,11 @@
+## [v1.0.93-canary.6] (canary)
+- **Verified remote UserScripts (`src/userscripts.rs`)**: added AdGuard's official userscripts as presets: **AdGuard Extra** (stops sites from re-inserting ads), **AdGuard Popup Blocker** and **AdGuard Disable AMP**. They are off by default. When enabled, the daemon downloads them from `userscripts.adtidy.org`, wraps them with a small Greasemonkey API shim and their own `@match` / `@exclude` rules, caches them in `/data/adb/ihateads/userscripts/`, and refreshes them with every filter update (Action button included). Pages load them from a same-origin path (`/__ihateads_us__/<id>.js`) that the browser caches, so big scripts are not pasted into every page.
+- **Add a UserScript by URL**: the Add Custom Script form now takes an `https://…user.js` link as well as pasted code. The WebUI shows the source (✓ AdGuard) and the downloaded version for each remote script.
+- **18 new filter list presets, all checked live**: HaGeZi Light, Pro++, Pop-Up Ads, Badware Hoster and native tracker lists (Xiaomi, Samsung, OPPO / Realme / OnePlus); EasyList, EasyPrivacy, Fanboy Annoyances; uBlock Origin Filters, Privacy, Badware Risks, Quick Fixes and Unbreak; AdGuard URL Tracking, Other Annoyances and Widgets. **HaGeZi Pop-Up Ads** and **uBlock Badware Risks** are on by default; the rest are opt-in.
+- **Logs tab redesign**: tappable counters (All / Blocked / Allowed / Cached), a **Top blocked** panel (tap a domain to filter), compact rows with a status dot, repeated queries folded into one row with ×N, and a small icon button to block or allow.
+- **Apps tab redesign**: flat app rows with switches instead of checkboxes, larger icons, and a compact User / System / All selector.
+- **No more double "Protected"**: the header status pill is hidden on Home, where the big status title already says it (`?v=1099`).
+
 ## [v1.0.93-canary.5] (canary)
 - **New dashboard**: a real **24-hour activity chart** (allowed vs blocked per hour, with totals and block rate) replaces the decorative sparkline bars, which never showed real data.
 - **Quick actions** on the dashboard: Update lists (with live spinner), Live logs and DNS test in one tap.

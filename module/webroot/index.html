@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1098">
+  <link rel="stylesheet" href="style.css?v=1099">
 </head>
-<body class="state-on">
+<body class="state-on on-dashboard">
   <div class="ambient-glow" aria-hidden="true"></div>
 
   <header class="topbar">
@@ -419,13 +419,14 @@
             <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
             <input type="search" id="log-search" placeholder="Search domain, URL, or protocol…">
           </div>
-          <div class="chips">
-            <button type="button" class="chip active" data-log-filter="all">All</button>
-            <button type="button" class="chip" data-log-filter="blocked">Blocked</button>
-            <button type="button" class="chip" data-log-filter="allowed">Allowed</button>
-            <button type="button" class="chip" data-log-filter="cached">Cached</button>
+          <div class="log-filters" role="tablist" aria-label="Log filter">
+            <button type="button" class="lf-btn active" data-log-filter="all"><span class="lf-n" id="lc-all">0</span><span class="lf-l">All</span></button>
+            <button type="button" class="lf-btn lf-blocked" data-log-filter="blocked"><span class="lf-n" id="lc-blocked">0</span><span class="lf-l">Blocked</span></button>
+            <button type="button" class="lf-btn lf-allowed" data-log-filter="allowed"><span class="lf-n" id="lc-allowed">0</span><span class="lf-l">Allowed</span></button>
+            <button type="button" class="lf-btn lf-cached" data-log-filter="cached"><span class="lf-n" id="lc-cached">0</span><span class="lf-l">Cached</span></button>
           </div>
         </div>
+        <div id="log-top" class="log-top hidden"></div>
         <div id="log-list" class="log-list">
           <p class="empty">Waiting for queries…</p>
         </div>
@@ -637,8 +638,10 @@
             <h3>+ Add Custom Script</h3>
             <form id="us-add-form" class="proxy-panel us-add-form">
               <input type="text" id="us-name" placeholder="Script name (e.g. Clean Reader)" required>
-              <input type="text" id="us-domains" placeholder="Domains (comma-separated, or *)" required>
-              <textarea id="us-code" rows="4" spellcheck="false" placeholder="// JS code to inject before &lt;/body&gt;" required></textarea>
+              <input type="url" id="us-url" placeholder="Script URL (https://…/script.user.js) — optional">
+              <input type="text" id="us-domains" placeholder="Domains (comma-separated, or *)">
+              <textarea id="us-code" rows="4" spellcheck="false" placeholder="// Or paste JS code to inject before &lt;/body&gt;"></textarea>
+              <p class="setting-desc us-hint">A URL script is downloaded by the daemon and refreshed with filter updates. Only add scripts from sources you trust.</p>
               <button type="submit" class="btn btn-primary btn-sm">+ Add UserScript</button>
             </form>
           </div>
@@ -1267,6 +1270,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1098"></script>
+  <script src="app.js?v=1099"></script>
 </body>
 </html>
