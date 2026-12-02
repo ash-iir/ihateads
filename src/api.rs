@@ -684,7 +684,7 @@ async fn handle_connection(
                 .unwrap_or_else(|| "ALL".to_string())
                 .chars()
                 .filter(|c| c.is_ascii_alphabetic())
-                .take(4)
+                .take(8)
                 .map(|c| c.to_ascii_uppercase())
                 .collect();
             let country = if raw_country.is_empty() {

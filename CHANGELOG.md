@@ -1,3 +1,8 @@
+## [1.0.74] - 2026-12-02
+- **Real TLS 1.3 YouTube SNI Proxy Verification**: Upgraded `probe_sni_proxy` in `src/proxy.rs` to verify `www.youtube.com` via `tokio_rustls::TlsConnector` with WebPKI roots, ensuring only genuine working YouTube SNI proxies pass.
+- **Ad-Free YT Country Filter (`ADFREE` / `AL` / `MD` / `MM`) & 80-Candidate Proxy Discovery**: Added `ADFREE` (`AL`/`MD`/`MM`) filtering and `91.239.7.227:443` Albania seed, and fixed `socks5`/`http` discovery by probing up to 80 score-sorted candidates against `1.1.1.1:443`.
+- **Simplified `#sheet-vpn` & `#sheet-sni` UI**: Reorganized `#sheet-vpn` into 3 clean tabs (`Profiles`, `Free Proxies`, `Options`) with a collapsible `+ Add Profile` form and defaulted `#sheet-sni` discovery to `country=ADFREE` (`?v=1074`).
+
 ## [1.0.73] - 2026-12-01
 - **Live Public Proxy & SNI Discovery Engine (`GET /api/proxies/discover`)**: Added pure-Rust parallel proxy discovery in `src/proxy.rs` (`discover_public_proxies`) across Proxifly, TheSpeedX, and monosans lists with real TLS ServerHello SNI probing, SOCKS5/HTTP CONNECT `/cdn-cgi/trace` speed & ping measurement, and country filtering.
 - **Live Proxy & SNI Finder UI**: Added `🔍 Find Live SNI` (`#sni-discover-list`) in `#sheet-sni` and the **Free Public Proxies** (`#public-proxy-finder`) scanner with 1-tap `Use` in `#sheet-vpn` (`?v=1073`).
