@@ -1530,7 +1530,9 @@
     const first = filtered[0];
     const last = filtered[filtered.length - 1];
     const liveOn = !!$('logs-autorefresh')?.checked;
-    const sig = `${liveOn}|${state.logFilter}|${q}|${filtered.length}|${first ? `${first.timestamp}:${first.domain}:${first.blocked}` : ''}|${last ? `${last.timestamp}:${last.domain}:${last.blocked}` : ''}`;
+    const userBlock = new Set((state.config && state.config.custom_block) || []);
+    const userAllow = new Set((state.config && state.config.custom_allow) || []);
+    const sig = `${userBlock.size}:${userAllow.size}:${[...userBlock].slice(-1)}:${[...userAllow].slice(-1)}|${liveOn}|${state.logFilter}|${q}|${filtered.length}|${first ? `${first.timestamp}:${first.domain}:${first.blocked}` : ''}|${last ? `${last.timestamp}:${last.domain}:${last.blocked}` : ''}`;
     if (sig === lastLogsSig) return;
     lastLogsSig = sig;
     if (!filtered.length) {
@@ -1550,15 +1552,32 @@
     }
     el.innerHTML = rows
       .map((l) => {
-        const st = l.blocked ? 'blocked' : l.cached ? 'cached' : 'allowed';
-        const stTxt = l.blocked ? 'Blocked' : l.cached ? 'Cached' : 'Allowed';
-        const act = l.blocked ? 'allow' : 'block';
-        const actTxt = l.blocked ? 'Allow' : 'Block';
-        const actIco = l.blocked
-          ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>'
-          : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9A7.902 7.902 0 014 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1A7.902 7.902 0 0120 12c0 4.42-3.58 8-8 8z"/></svg>';
-        const reason = l.blocked && l.reason ? `<span class="lg-reason">${esc(String(l.reason).replace(/_/g, ' '))}</span>` : '';
-        return `<div class="lg-row lgr-${st}">
+        // A rule the user just added wins over what this (older) log entry recorded.
+        const ruled = userBlock.has(l.domain) ? 'block' : userAllow.has(l.domain) ? 'allow' : '';
+        const isBlocked = ruled ? ruled === 'block' : l.blocked;
+        const st = isBlocked ? 'blocked' : !ruled && l.cached ? 'cached' : 'allowed';
+        const stTxt = ruled ? (ruled === 'block' ? 'Blocked by you' : 'Allowed by you') : l.blocked ? 'Blocked' : l.cached ? 'Cached' : 'Allowed';
+        const ICO_CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
+        const ICO_BLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9A7.902 7.902 0 014 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1A7.902 7.902 0 0120 12c0 4.42-3.58 8-8 8z"/></svg>';
+        const ICO_UNDO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>';
+        let act;
+        let actTxt;
+        let actIco;
+        if (ruled) {
+          act = ruled === 'block' ? 'unblock' : 'unallow';
+          actTxt = 'Undo';
+          actIco = ICO_UNDO;
+        } else if (l.blocked) {
+          act = 'allow';
+          actTxt = 'Allow';
+          actIco = ICO_CHECK;
+        } else {
+          act = 'block';
+          actTxt = 'Block';
+          actIco = ICO_BLOCK;
+        }
+        const reason = !ruled && l.blocked && l.reason ? `<span class="lg-reason">${esc(String(l.reason).replace(/_/g, ' '))}</span>` : '';
+        return `<div class="lg-row lgr-${st}${ruled ? ' lgr-ruled' : ''}">
           <span class="lg-dot" aria-hidden="true"></span>
           <div class="lg-main">
             <div class="lg-top">
@@ -1760,17 +1779,41 @@
     if (!state.config) await loadConfig();
     const block = new Set(state.config.custom_block || []);
     const allow = new Set(state.config.custom_allow || []);
+    let msg;
     if (action === 'allow') {
       block.delete(domain);
       allow.add(domain);
+      msg = `Allowed ${domain}`;
+    } else if (action === 'unblock') {
+      block.delete(domain);
+      msg = `Removed block rule for ${domain}`;
+    } else if (action === 'unallow') {
+      allow.delete(domain);
+      msg = `Removed allow rule for ${domain}`;
     } else {
       allow.delete(domain);
       block.add(domain);
+      msg = `Blocked ${domain}`;
     }
-    await savePartialConfig(
-      { custom_block: [...block], custom_allow: [...allow] },
-      action === 'allow' ? `Allowed ${domain}` : `Blocked ${domain}`
-    );
+    // Optimistic: show the new state on the log rows right away (the daemon's
+    // filter reload can take a few seconds before the POST returns).
+    const prevBlock = state.config.custom_block;
+    const prevAllow = state.config.custom_allow;
+    state.config.custom_block = [...block];
+    state.config.custom_allow = [...allow];
+    lastLogsSig = '';
+    renderLogs();
+    try {
+      await savePartialConfig({ custom_block: [...block], custom_allow: [...allow] }, msg);
+    } catch (err) {
+      state.config.custom_block = prevBlock;
+      state.config.custom_allow = prevAllow;
+      lastLogsSig = '';
+      renderLogs();
+      throw err;
+    }
+    lastLogsSig = '';
+    renderLogs();
   }
 
   let suppressPopCount = 0;
