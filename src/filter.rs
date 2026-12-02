@@ -104,6 +104,19 @@ const BUILTIN_CMP_SELECTORS: &[&str] = &[
     ".cookie-overlay",
     ".cookie-popup",
     "#cookiePopup",
+    // Privacy Policy & EU TCF v2.2 consent iframes & modals
+    "iframe[id^=\"sp_message_iframe\"]",
+    "iframe[title*=\"privacy\" i]",
+    "iframe[title*=\"consent\" i]",
+    "iframe[title*=\"cookie\" i]",
+    "iframe[src*=\"privacy-mgmt\"]",
+    "iframe[src*=\"consent.\"]",
+    "[id^=\"sp_message_container\"]",
+    "[class*=\"privacy-modal\"]",
+    "[class*=\"privacy-banner\"]",
+    "[id*=\"privacy-modal\"]",
+    "[id*=\"privacy-banner\"]",
+    "[role=\"dialog\"][aria-label*=\"privacy\" i]",
 ];
 const MAX_PAGE_GENERIC_COSMETIC: usize = 120;
 const MAX_PAGE_CSS_BYTES: usize = 16 * 1024;
