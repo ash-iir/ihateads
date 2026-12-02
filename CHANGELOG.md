@@ -1,3 +1,6 @@
+## [1.0.83] - 2026-12-02
+- **Ad-Shield & Closed Shadow-DOM Anti-Adblock Killer (`src/https.rs`)**: Hooked `Element.prototype.attachShadow` via `WeakMap` in `ANTI_ADBLOCK_SCRIPTLET` to inspect and remove `mode: 'closed'` anti-adblock Shadow-DOM walls, expanded `baitRe` for `html-load.com`/`css-load.com`/`js-load.com`/`ad-shield.*`, and added `is_anti_adblock_loader_domain()` to serve harmless `200 OK` JS stubs at the MITM layer.
+
 ## [1.0.82] - 2026-12-02
 - **Universal Anti-Adblock Wall Killer (`src/https.rs`)**: Expanded `ANTI_ADBLOCK_SCRIPTLET` `baitRe` (`btloader.com`, `error-report.com`, `fundingchoicesmessages.google.com`, `ad-delivery.net`, `getadmiral.com`), added a universal anti-adblock wall regex, and added open `shadowRoot` scanning + unblur/scroll-unlock recovery in `sweep()`.
 
