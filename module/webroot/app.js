@@ -558,13 +558,12 @@
     const pill = $('acc-https-pill');
     if (!pill) return;
     const on = $('settings-https-toggle').checked;
-    const anti = $('settings-anti-adblock-toggle').checked;
     const n = state.selectedUids.size;
     if (!on) {
       pill.textContent = 'Off';
       pill.className = 'badge';
     } else {
-      pill.textContent = `${n} ${n === 1 ? 'App' : 'Apps'} · Anti-Adblock ${anti ? 'ON' : 'OFF'}`;
+      pill.textContent = `${n} ${n === 1 ? 'app' : 'apps'}`;
       pill.className = 'badge badge-glow';
     }
   }
@@ -701,7 +700,18 @@
 
     const mode = (s.upstream_mode || 'doh').toUpperCase();
     const mitm = s.https_mitm_enabled ? 'MITM On' : 'DNS Only';
-    $('hero-mode-line').textContent = `${mode} · ${mitm} · ${fmt(totalRules)} rules`;
+    const modeLabel = mode === 'DOH' ? 'DoH' : mode === 'DOT' ? 'DoT' : mode;
+    $('hero-mode-line').textContent = `${modeLabel} · ${mitm}`;
+    // Orbit chips show live state instead of static labels
+    if ($('orbit-dns-label')) $('orbit-dns-label').textContent = `DNS · ${modeLabel}`;
+    if ($('orbit-fw-label')) {
+      const fw = Number(s.firewall_count || 0);
+      $('orbit-fw-label').textContent = fw ? `Firewall · ${fw}` : 'Firewall';
+    }
+    if ($('orbit-vpn-label')) {
+      const on = !!(s.proxy && s.proxy.enabled && s.proxy.active);
+      $('orbit-vpn-label').textContent = on ? 'VPN On' : 'VPN Off';
+    }
 
     const caTxt = s.ca_installed ? 'CA Installed' : 'Not Installed';
     const caCls = `pill ${s.ca_installed ? 'pill-on' : 'pill-warn'}`;
@@ -1480,7 +1490,7 @@
     if (sig === lastLogsSig) return;
     lastLogsSig = sig;
     if (!filtered.length) {
-      el.innerHTML = `<p class="empty">${!liveOn && !state.logs.length ? 'Query logging is OFF — toggle Live ON to capture new queries.' : 'No matching log entries.'}</p>`;
+      el.innerHTML = `<p class="empty">${!liveOn && !state.logs.length ? 'Query logging is OFF — toggle Live ON to capture new queries.' : (state.logs.length ? 'No entries match this filter.' : 'No queries yet. Open any app or site and they appear here live.')}</p>`;
       return;
     }
     el.innerHTML = filtered

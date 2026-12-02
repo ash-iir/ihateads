@@ -1,3 +1,8 @@
+## [v1.0.93-canary.2] (canary)
+- **Action opens the built-in WebUI on KernelSU / APatch (`module/action.sh`)**: instead of launching Chrome, the Action button now opens the root manager's own WebUI screen for IHateAds (KernelSU, KSU Next, SukiSU, APatch), falling back to the browser only if that fails (and always on Magisk). The daemon check also falls back to `pidof` when the PID file is stale, and waits for start-up with a short poll instead of a fixed sleep, so Action no longer restarts a daemon that is already running.
+- **Dashboard shows live state**: orbit chips now read `DNS · DoH`, `Firewall · N` and `VPN On/Off` instead of static labels; the rule count is no longer repeated in the hero line.
+- **Clearer icons & labels**: Firewall uses a brick-wall icon (was a map-pin look-alike), Updates & Diagnostics uses a neutral update icon instead of a red warning, the HTTPS summary pill is a short `N apps`, and the empty Logs screen explains that queries appear live.
+
 ## [v1.0.93-canary.1] (canary)
 - **Fix: KernelSU / APatch built-in WebUI showed "WebUI is locked" (`app.js`, `src/api.rs`)**: the WebUI got its token only if the daemon recognised the manager app's UID, which fails for forks or renamed manager packages. Inside the root manager the WebUI now reads the token directly as root through the manager's `ksu.exec` bridge, so it works whatever the manager's package name is. A stale token is dropped and refetched once on 403, and the daemon fails open if `/data/system/packages.list` is unreadable.
 
