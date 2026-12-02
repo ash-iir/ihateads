@@ -87,7 +87,7 @@ pub async fn run_api_server(
     eprintln!("[api] listening on http://{}", addr);
 
     loop {
-        let (stream, _) = listener.accept().await?;
+        let (stream, _peer) = listener.accept().await?;
         let cfg = config.clone();
         let flt = filter.clone();
         let st = stats.clone();
@@ -104,6 +104,7 @@ async fn handle_connection(
     filter: Arc<FilterEngine>,
     stats: Arc<Stats>,
 ) -> std::io::Result<()> {
+    let peer = raw_stream.peer_addr().ok();
     let mut stream = ApiStream {
         inner: raw_stream,
         cors_origin: None,
@@ -782,7 +783,11 @@ async fn handle_connection(
             }
         }
         ("GET", _) => {
-            serve_static(&mut stream, path).await?;
+            let query_token_ok = parse_query_str(query, "t")
+                .map(|t| t == crate::config::webui_token())
+                .unwrap_or(false);
+            let may_inject_token = query_token_ok || peer_may_receive_token(peer);
+            serve_static(&mut stream, path, may_inject_token).await?;
         }
         _ => {
             write_json(&mut stream, 404, &json!({ "ok": false, "error": "not found" })).await?;
@@ -985,7 +990,65 @@ fn webroot_dir() -> PathBuf {
     PathBuf::from("./module/webroot")
 }
 
-async fn serve_static(stream: &mut ApiStream, req_path: &str) -> std::io::Result<()> {
+/// Android root-manager / WebUI host apps whose UID may read the WebUI token from
+/// the daemon-served index page (KernelSU, KernelSU Next, SukiSU, APatch, Magisk
+/// variants, KsuWebUI standalone and MMRL).
+const TOKEN_TRUSTED_PACKAGES: &[&str] = &[
+    "me.weishu.kernelsu",
+    "com.rifsxd.ksunext",
+    "com.sukisu.ultra",
+    "me.bmax.apatch",
+    "com.topjohnwu.magisk",
+    "io.github.vvb2060.magisk",
+    "io.github.huskydg.magisk",
+    "io.github.a13e300.ksuwebui",
+    "com.dergoogler.mmrl",
+    "com.dergoogler.mmrl.wx",
+];
+
+fn trusted_manager_uids() -> HashSet<u32> {
+    let mut uids = HashSet::new();
+    if let Ok(list) = std::fs::read_to_string("/data/system/packages.list") {
+        for line in list.lines() {
+            let mut cols = line.split_whitespace();
+            if let (Some(pkg), Some(uid)) = (cols.next(), cols.next()) {
+                if TOKEN_TRUSTED_PACKAGES.contains(&pkg) {
+                    if let Ok(u) = uid.parse::<u32>() {
+                        uids.insert(u);
+                    }
+                }
+            }
+        }
+    }
+    uids
+}
+
+/// Decide whether the local client behind `peer` may receive the WebUI token embedded
+/// in index.html. Previously every local app could GET `/` and scrape the token, which
+/// made the API token useless against other apps on the device. Now only root, system,
+/// shell and the root-manager apps get it automatically; a browser opened through the
+/// module's Action button carries the token in `?t=` instead.
+fn peer_may_receive_token(peer: Option<std::net::SocketAddr>) -> bool {
+    // Non-root dev/desktop runs: /proc UID attribution is meaningless, keep old behaviour.
+    if unsafe { libc::geteuid() } != 0 {
+        return true;
+    }
+    let Some(peer) = peer else { return true };
+    match crate::https::lookup_local_tcp_uid(peer) {
+        // Fail open if the kernel hides /proc/net/tcp so the WebUI never bricks.
+        None => true,
+        Some(uid) => {
+            let app_id = uid % 100_000;
+            matches!(app_id, 0 | 1000 | 2000) || trusted_manager_uids().contains(&uid)
+        }
+    }
+}
+
+async fn serve_static(
+    stream: &mut ApiStream,
+    req_path: &str,
+    may_inject_token: bool,
+) -> std::io::Result<()> {
     let rel = if req_path == "/" || req_path.is_empty() {
         "index.html"
     } else {
@@ -1008,7 +1071,9 @@ async fn serve_static(stream: &mut ApiStream, req_path: &str) -> std::io::Result
     match tokio::fs::read(&full).await {
         Ok(bytes) => {
             let mime = guess_mime(&full);
-            if mime.starts_with("text/html") {
+            if mime.starts_with("text/html") && !may_inject_token {
+                write_raw(stream, 200, mime, &bytes).await
+            } else if mime.starts_with("text/html") {
                 let token = crate::config::webui_token();
                 let inject = format!(
                     "<script>window.__WEBUI_TOKEN='{}';</script></head>",

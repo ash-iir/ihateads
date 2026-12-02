@@ -258,7 +258,7 @@ Protection is live —<br>**no reboot needed**
 </table>
 
 > [!TIP]
-> Open the WebUI straight from **KernelSU / APatch**. On **Magisk**, tap **Action** or visit **`http://127.0.0.1:15380`** in your browser.
+> Open the WebUI straight from **KernelSU / APatch**. On **Magisk**, tap **Action** — it opens the WebUI in your browser with a private access token, so other apps on your phone can't control it.
 
 <br>
 

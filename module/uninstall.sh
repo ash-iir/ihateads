@@ -9,7 +9,14 @@ PID_FILE="${DATA_DIR}/ihateadsd.pid"
 # so uninstalling never silently destroys credentials or customizations.
 if [ -d "$DATA_DIR" ] && command -v tar >/dev/null 2>&1; then
     BACKUP="/data/adb/ihateads-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
-    if (cd /data/adb && tar -czf "ihateads-backup.tmp.tar.gz" ihateads/config.json ihateads/wg*.conf ihateads/lists 2>/dev/null && mv -f ihateads-backup.tmp.tar.gz "${BACKUP#/data/adb/}"); then
+    # Only pass paths that exist: a missing wg*.conf glob or lists/ dir used to make tar
+    # fail, which silently skipped the whole backup before the data dir was deleted.
+    ITEMS=""
+    for item in "$DATA_DIR"/config.json "$DATA_DIR"/wg*.conf "$DATA_DIR"/lists; do
+        [ -e "$item" ] && ITEMS="$ITEMS ihateads/${item##*/}"
+    done
+    # shellcheck disable=SC2086
+    if [ -n "$ITEMS" ] && (cd /data/adb && tar -czf "ihateads-backup.tmp.tar.gz" $ITEMS 2>/dev/null && mv -f ihateads-backup.tmp.tar.gz "${BACKUP#/data/adb/}"); then
         echo "[ihateads-uninstall] Backup saved: $BACKUP"
     else
         rm -f "/data/adb/ihateads-backup.tmp.tar.gz" 2>/dev/null
