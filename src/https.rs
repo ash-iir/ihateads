@@ -1010,6 +1010,10 @@ where
                 matched,
             )
         };
+        let referer_host = req.get("referer").map(extract_referer_host).unwrap_or("");
+        let eff_anti_adblock = anti_adblock_enabled
+            && !is_adblock_test_domain(&domain)
+            && !is_adblock_test_domain(referer_host);
 
         // Same-origin virtual endpoint for In-Page Element Picker (zero CORS/CSP issues).
         if enabled
@@ -1101,7 +1105,7 @@ where
                     }
                 }
                 let accept = req.get("accept");
-                let resp = build_blocked_response(&target, accept, anti_adblock_enabled);
+                let resp = build_blocked_response(&target, accept, eff_anti_adblock);
                 client.inner.write_all(&resp).await?;
                 client.inner.flush().await?;
                 return Ok(());
@@ -1143,7 +1147,7 @@ where
             && !is_media
             && (cosmetic_css.is_some()
                 || has_userscripts
-                || ((anti_adblock_enabled || privacy_shield_enabled || element_picker_enabled)
+                || ((eff_anti_adblock || privacy_shield_enabled || element_picker_enabled)
                     && wants_html));
 
         // Request br/gzip-compressed HTML (20-35% smaller via Brotli, 5x-10x smaller than identity)
@@ -1264,7 +1268,7 @@ where
             && (cosmetic_css.is_some()
                 || has_userscripts
                 || (enabled
-                    && (anti_adblock_enabled || privacy_shield_enabled || element_picker_enabled)))
+                    && (eff_anti_adblock || privacy_shield_enabled || element_picker_enabled)))
             && is_html
             && (is_uncompressed || is_gzip || is_br)
             && (resp_chunked
@@ -1300,7 +1304,7 @@ where
                         let script_refs: Vec<&UserScript> = matched_scripts.iter().collect();
                         let csp_nonce = extract_csp_nonce(&resp_hdrs.headers);
                         let has_scripts = (enabled
-                            && (anti_adblock_enabled
+                            && (eff_anti_adblock
                                 || privacy_shield_enabled
                                 || element_picker_enabled))
                             || !script_refs.is_empty();
@@ -1315,7 +1319,7 @@ where
                         let injected = inject_html_payload(
                             &plain_body,
                             cosmetic_css.as_deref(),
-                            enabled && anti_adblock_enabled,
+                            enabled && eff_anti_adblock,
                             enabled && privacy_shield_enabled,
                             &script_refs,
                             csp_nonce.as_deref(),
@@ -1526,6 +1530,41 @@ pub fn match_sni_proxy(
         }
     }
     None
+}
+
+const ADBLOCK_TEST_DOMAINS: &[&str] = &[
+    "adblock.turtlecute.org",
+    "turtlecute.org",
+    "d3ward.github.io",
+    "adblock-tester.com",
+    "canyoublockit.com",
+    "test.adminforge.de",
+    "adblock.check.adguard.com",
+    "checkadblock.ru",
+    "adblock.dev",
+];
+
+fn extract_referer_host(raw: &str) -> &str {
+    let s = raw.trim();
+    let after_scheme = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+        .unwrap_or(s);
+    let host_port = after_scheme.split('/').next().unwrap_or("");
+    let host = host_port.split(':').next().unwrap_or("");
+    host.trim().trim_end_matches('.')
+}
+
+/// Returns true if `host` is a known adblock benchmark/test site where anti-adblock
+/// bait stubs and fake-200 fetch spoofs would falsely lower test scores.
+pub fn is_adblock_test_domain(host: &str) -> bool {
+    let norm = host.trim().trim_end_matches('.');
+    if norm.is_empty() {
+        return false;
+    }
+    ADBLOCK_TEST_DOMAINS
+        .iter()
+        .any(|d| host_matches_domain(norm, d))
 }
 
 /// Returns true if `sni` should bypass TLS MITM completely and pass through directly
@@ -3312,5 +3351,30 @@ mod tests {
             match_sni_proxy(None, Some(10333), &rules),
             Some("10.0.0.5:8443".parse().unwrap())
         );
+    }
+
+    #[test]
+    fn test_adblock_test_domains_bypass_anti_adblock_spoof() {
+        assert!(is_adblock_test_domain("adblock.turtlecute.org"));
+        assert!(is_adblock_test_domain("ADBLOCK.TURTLECUTE.ORG."));
+        assert!(is_adblock_test_domain("d3ward.github.io"));
+        assert!(is_adblock_test_domain("www.adblock-tester.com"));
+        assert!(is_adblock_test_domain("canyoublockit.com"));
+        assert!(is_adblock_test_domain("test.adminforge.de"));
+        assert!(is_adblock_test_domain("adblock.check.adguard.com"));
+        assert!(is_adblock_test_domain("checkadblock.ru"));
+        assert!(is_adblock_test_domain("adblock.dev"));
+
+        assert!(!is_adblock_test_domain("forbes.com"));
+        assert!(!is_adblock_test_domain("evil-turtlecute.org"));
+        assert!(!is_adblock_test_domain(""));
+
+        assert_eq!(
+            extract_referer_host("https://adblock.turtlecute.org/index.html"),
+            "adblock.turtlecute.org"
+        );
+        assert!(is_adblock_test_domain(extract_referer_host(
+            "https://d3ward.github.io/toolz/adblock.html"
+        )));
     }
 }

@@ -408,12 +408,16 @@ async fn handle_connection(
             let requested: Option<bool> = serde_json::from_slice::<serde_json::Value>(body)
                 .ok()
                 .and_then(|v| v.get("enabled").and_then(|b| b.as_bool()));
-            let (enabled, https_mitm) = {
+            let (was_enabled, enabled, https_mitm) = {
                 let mut cfg = config.write().await;
+                let prev = cfg.enabled;
                 cfg.enabled = requested.unwrap_or(!cfg.enabled);
                 let _ = cfg.save();
-                (cfg.enabled, cfg.https_mitm_enabled)
+                (prev, cfg.enabled, cfg.https_mitm_enabled)
             };
+            if !was_enabled && enabled {
+                crate::dns::clear_tls_pool();
+            }
             crate::config::update_module_prop_status(
                 true,
                 enabled,
