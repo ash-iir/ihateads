@@ -1,3 +1,8 @@
+## [1.0.76] - 2026-12-02
+- **Apps Tab `User` / `System` / `All` Filter & Accurate Bypass Counts**: Added `is_system` on `/api/apps`, a `User | System | All` scope switcher (defaulting to `User`), and live `state.apps`-filtered badge counts so orphan UIDs never inflate `Bypass` counts (`?v=1076`).
+- **Square Fallback App Icon Verification**: Updated `extract_apk_icon_scored` in `src/api.rs` to inspect PNG `IHDR` / WebP headers and accept only strictly square (`48..=512` px) fallback icons.
+- **7 Fault-Tolerant Proxy Sources & 10s Hard Cap**: Expanded `discover_public_proxies` in `src/proxy.rs` to fetch from 7 independent sources in parallel with 4s per-source timeouts and a 10s overall cap, plus expanded `ADFREE` (`AL`, `MD`, `MM`, `RU`, `BY`, `UZ`, `MN`) and 15s WebUI timeout/retry UX.
+
 ## [1.0.74] - 2026-12-02
 - **Real TLS 1.3 YouTube SNI Proxy Verification**: Upgraded `probe_sni_proxy` in `src/proxy.rs` to verify `www.youtube.com` via `tokio_rustls::TlsConnector` with WebPKI roots, ensuring only genuine working YouTube SNI proxies pass.
 - **Ad-Free YT Country Filter (`ADFREE` / `AL` / `MD` / `MM`) & 80-Candidate Proxy Discovery**: Added `ADFREE` (`AL`/`MD`/`MM`) filtering and `91.239.7.227:443` Albania seed, and fixed `socks5`/`http` discovery by probing up to 80 score-sorted candidates against `1.1.1.1:443`.

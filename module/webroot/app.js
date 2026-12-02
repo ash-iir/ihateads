@@ -1162,16 +1162,40 @@
     );
   }
 
+  state.appScope = 'user';
+
+  function matchesAppScope(a) {
+    if (state.appScope === 'all' || a.is_system === undefined) return true;
+    return state.appScope === 'system' ? !!a.is_system : !a.is_system;
+  }
+
+  function countInstalledUids(uidSet) {
+    if (!state.apps) return uidSet.size;
+    const installed = new Set(state.apps.map((a) => a.uid));
+    let n = 0;
+    uidSet.forEach((u) => { if (installed.has(u)) n++; });
+    return n;
+  }
+
+  function countInstalledFirewall() {
+    if (!state.apps) return state.firewallMap.size;
+    const installed = new Set(state.apps.map((a) => a.uid));
+    let n = 0;
+    state.firewallMap.forEach((_, u) => { if (installed.has(u)) n++; });
+    return n;
+  }
+
   function renderApps() {
     const el = $('app-list');
     if (!state.apps) {
       el.innerHTML = '<p class="empty">Loading installed apps…</p>';
       return;
     }
-    $('total-app-count').textContent = state.apps.length;
-    $('selected-app-count').textContent = state.selectedUids.size;
+    const scoped = state.apps.filter(matchesAppScope);
+    $('total-app-count').textContent = scoped.length;
+    $('selected-app-count').textContent = countInstalledUids(state.selectedUids);
     const q = $('app-search').value.trim().toLowerCase();
-    const filtered = state.apps.filter((a) => {
+    const filtered = scoped.filter((a) => {
       if (state.appFilter === 'selected' && !state.selectedUids.has(a.uid)) return false;
       return matchesAppQuery(a, q);
     });
@@ -1204,12 +1228,14 @@
       el.innerHTML = '<p class="empty">Loading installed apps…</p>';
       return;
     }
-    $('fw-total-count').textContent = state.apps.length;
-    $('fw-blocked-chip').textContent = state.firewallMap.size;
-    $('fw-tab-count').textContent = state.firewallMap.size;
-    $('fw-count-badge').textContent = state.firewallMap.size;
+    const scoped = state.apps.filter(matchesAppScope);
+    const fwCnt = countInstalledFirewall();
+    $('fw-total-count').textContent = scoped.length;
+    $('fw-blocked-chip').textContent = fwCnt;
+    $('fw-tab-count').textContent = fwCnt;
+    $('fw-count-badge').textContent = fwCnt;
     const q = $('fw-search').value.trim().toLowerCase();
-    const filtered = state.apps.filter((a) => {
+    const filtered = scoped.filter((a) => {
       const rule = state.firewallMap.get(a.uid);
       const isBlocked = !!(rule && (rule.block_wifi || rule.block_mobile));
       if (state.fwFilter === 'blocked' && !isBlocked) return false;
@@ -1241,16 +1267,20 @@
       el.innerHTML = '<p class="empty">Loading installed apps…</p>';
       return;
     }
-    $('excl-total-count').textContent = state.apps.length;
-    $('excluded-app-count').textContent = state.excludedUids.size;
-    $('excluded-tab-count').textContent = state.excludedUids.size;
-    $('settings-excluded-pill').textContent = state.excludedUids.size;
-    $('gaming-app-count').textContent = state.gamingUids.size;
-    $('vpn-include-count').textContent = state.vpnIncludeUids.size;
+    const scoped = state.apps.filter(matchesAppScope);
+    const exclCnt = countInstalledUids(state.excludedUids);
+    const gameCnt = countInstalledUids(state.gamingUids);
+    const vpnCnt = countInstalledUids(state.vpnIncludeUids);
+    $('excl-total-count').textContent = scoped.length;
+    $('excluded-app-count').textContent = exclCnt;
+    $('excluded-tab-count').textContent = exclCnt;
+    $('settings-excluded-pill').textContent = exclCnt;
+    $('gaming-app-count').textContent = gameCnt;
+    $('vpn-include-count').textContent = vpnCnt;
     $('chip-vpn-include-filter').classList.toggle('hidden', state.vpnMode !== 'include');
 
     const q = $('excl-search').value.trim().toLowerCase();
-    const filtered = state.apps.filter((a) => {
+    const filtered = scoped.filter((a) => {
       if (state.exclFilter === 'excluded' && !state.excludedUids.has(a.uid)) return false;
       if (state.exclFilter === 'gaming' && !state.gamingUids.has(a.uid)) return false;
       if (state.exclFilter === 'vpn' && !state.vpnIncludeUids.has(a.uid)) return false;
@@ -2077,6 +2107,18 @@
   $('apps-mode-bar').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-apps-mode]');
     if (btn) switchAppsMode(btn.dataset.appsMode);
+  });
+
+  $('app-scope-bar')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-app-scope]');
+    if (!btn) return;
+    state.appScope = btn.dataset.appScope;
+    document.querySelectorAll('#app-scope-bar [data-app-scope]').forEach((c) =>
+      c.classList.toggle('active', c === btn)
+    );
+    renderApps();
+    renderFirewallApps();
+    renderExcludedApps();
   });
 
   $('fw-search').addEventListener('input', debounce(renderFirewallApps, 120));
@@ -3395,7 +3437,7 @@
       const res = await api(`/api/proxies/discover?mode=sni&country=${encodeURIComponent(cc)}`, { timeout: 15000 });
       discoveredSni = Array.isArray(res.proxies) ? res.proxies : [];
       if (!discoveredSni.length) {
-        list.innerHTML = '<p class="empty">No live SNI servers responded right now.</p>';
+        list.innerHTML = '<p class="empty">No live servers responded — tap Find Live SNI to retry.</p>';
         return;
       }
       list.innerHTML = discoveredSni
@@ -3454,7 +3496,7 @@
       );
       discoveredProxies = Array.isArray(res.proxies) ? res.proxies : [];
       if (!discoveredProxies.length) {
-        list.innerHTML = '<p class="empty">No working proxies found for this filter.</p>';
+        list.innerHTML = '<p class="empty">No live servers responded — tap Scan to retry.</p>';
         return;
       }
       list.innerHTML = discoveredProxies

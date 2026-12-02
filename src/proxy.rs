@@ -1733,7 +1733,7 @@ fn parse_text_proxy_list(
 }
 
 async fn fetch_raw_list(url: &str) -> Result<Vec<u8>, String> {
-    tokio::time::timeout(Duration::from_secs(5), fetch_raw_list_inner(url))
+    tokio::time::timeout(Duration::from_secs(4), fetch_raw_list_inner(url))
         .await
         .map_err(|_| format!("timeout fetching {}", url))?
 }
@@ -1926,8 +1926,30 @@ fn dedup_candidates(raw: Vec<ProxyCandidate>) -> Vec<ProxyCandidate> {
     order.into_iter().filter_map(|k| map.remove(&k)).collect()
 }
 
-/// Live-discover and parallel-benchmark working public SNI, SOCKS5, or HTTP proxies.
+const ADFREE_COUNTRIES: &[&str] = &["AL", "MD", "MM", "RU", "BY", "UZ", "MN"];
+
+fn matches_country_filter(cand_cc: &str, filter_cc: &str) -> bool {
+    if filter_cc == "ALL" {
+        true
+    } else if filter_cc == "ADFREE" {
+        ADFREE_COUNTRIES.contains(&cand_cc)
+    } else {
+        cand_cc == filter_cc
+    }
+}
+
+/// Live-discover and parallel-benchmark working public SNI, SOCKS5, or HTTP proxies
+/// with a strict 10-second overall hard cap so WebUI never hangs.
 pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<DiscoveredProxy> {
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        discover_public_proxies_inner(mode, country),
+    )
+    .await
+    .unwrap_or_default()
+}
+
+async fn discover_public_proxies_inner(mode: &str, country: &str) -> Vec<DiscoveredProxy> {
     let norm_mode = match mode.trim().to_ascii_lowercase().as_str() {
         "socks5" => "socks5",
         "http" => "http",
@@ -1953,10 +1975,8 @@ pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<Discovere
                 source: "albania-sni".to_string(),
             });
         }
-        let cc_list: Vec<String> = if norm_cc == "ADFREE" {
-            vec!["AL".into(), "MD".into(), "MM".into()]
-        } else if norm_cc == "ALL" {
-            vec!["AL".into(), "MD".into(), "MM".into(), "DE".into(), "NL".into()]
+        let cc_list: Vec<String> = if norm_cc == "ADFREE" || norm_cc == "ALL" {
+            ADFREE_COUNTRIES.iter().map(|s| (*s).to_string()).collect()
         } else {
             vec![norm_cc.clone()]
         };
@@ -1973,6 +1993,22 @@ pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<Discovere
                 Some(parse_text_proxy_list(&text, &cc, "proxifly", Some(443), None))
             });
         }
+        if norm_cc == "ADFREE" || norm_cc == "ALL" {
+            fetch_set.spawn(async move {
+                let url = "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=5000&country=AL,MD,MM,RU,BY";
+                let body = fetch_raw_list(url).await.ok()?;
+                let text = String::from_utf8_lossy(&body);
+                Some(parse_text_proxy_list(&text, "AL", "proxyscrape", Some(443), None))
+            });
+        }
+        if norm_cc == "ALL" {
+            fetch_set.spawn(async move {
+                let url = "https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/https.txt";
+                let body = fetch_raw_list(url).await.ok()?;
+                let text = String::from_utf8_lossy(&body);
+                Some(parse_text_proxy_list(&text, "", "vakhov", Some(443), None))
+            });
+        }
         while let Some(res) = fetch_set.join_next().await {
             if let Ok(Some(list)) = res {
                 candidates.extend(list);
@@ -1980,12 +2016,8 @@ pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<Discovere
         }
 
         let mut unique = dedup_candidates(candidates);
-        if norm_cc == "ADFREE" {
-            unique.retain(|c| matches!(c.country.as_str(), "AL" | "MD" | "MM"));
-        } else if norm_cc != "ALL" {
-            unique.retain(|c| c.country == norm_cc);
-        }
-        unique.truncate(24);
+        unique.retain(|c| matches_country_filter(&c.country, &norm_cc));
+        unique.truncate(60);
 
         let connector = build_sni_tls_connector();
         let mut probe_set = tokio::task::JoinSet::new();
@@ -1997,6 +2029,10 @@ pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<Discovere
         while let Some(res) = probe_set.join_next().await {
             if let Ok(Some(p)) = res {
                 verified.push(p);
+                if verified.len() >= 12 {
+                    probe_set.abort_all();
+                    break;
+                }
             }
         }
         verified.sort_by_key(|p| p.ping_ms);
@@ -2004,10 +2040,11 @@ pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<Discovere
         return verified;
     }
 
-    // SOCKS5 or HTTP mode: fetch multiple lists in parallel
+    // SOCKS5 or HTTP mode: fetch 7 fault-tolerant sources in parallel (4s timeout each)
     let mut fetch_set = tokio::task::JoinSet::new();
     let proto_owned = norm_mode.to_string();
 
+    // 1. proxifly protocols/{proto}/data.json (sorted by score)
     {
         let p = proto_owned.clone();
         fetch_set.spawn(async move {
@@ -2019,7 +2056,21 @@ pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<Discovere
             Some(parse_proxifly_json(&body, "proxifly"))
         });
     }
-    if norm_cc != "ALL" {
+    // 2. proxifly country lists when filtering
+    if norm_cc == "ADFREE" {
+        for cc in ["AL", "MD", "MM", "RU", "BY"] {
+            let p = proto_owned.clone();
+            fetch_set.spawn(async move {
+                let url = format!(
+                    "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/countries/{}/data.txt",
+                    cc
+                );
+                let body = fetch_raw_list(&url).await.ok()?;
+                let text = String::from_utf8_lossy(&body);
+                Some(parse_text_proxy_list(&text, cc, "proxifly", None, Some(&p)))
+            });
+        }
+    } else if norm_cc != "ALL" {
         let cc = norm_cc.clone();
         let p = proto_owned.clone();
         fetch_set.spawn(async move {
@@ -2032,6 +2083,7 @@ pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<Discovere
             Some(parse_text_proxy_list(&text, &cc, "proxifly", None, Some(&p)))
         });
     }
+    // 3. TheSpeedX/SOCKS-List
     {
         let p = proto_owned.clone();
         fetch_set.spawn(async move {
@@ -2044,6 +2096,7 @@ pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<Discovere
             Some(parse_text_proxy_list(&text, "", "thespeedx", None, Some(&p)))
         });
     }
+    // 4. monosans/proxy-list
     {
         let p = proto_owned.clone();
         fetch_set.spawn(async move {
@@ -2056,6 +2109,55 @@ pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<Discovere
             Some(parse_text_proxy_list(&text, "", "monosans", None, Some(&p)))
         });
     }
+    // 5. vakhov/fresh-proxy-list
+    {
+        let p = proto_owned.clone();
+        fetch_set.spawn(async move {
+            let url = format!(
+                "https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/{}.txt",
+                p
+            );
+            let body = fetch_raw_list(&url).await.ok()?;
+            let text = String::from_utf8_lossy(&body);
+            Some(parse_text_proxy_list(&text, "", "vakhov", None, Some(&p)))
+        });
+    }
+    // 6. hookzof/socks5_list (socks5 only)
+    if proto_owned == "socks5" {
+        fetch_set.spawn(async move {
+            let url = "https://raw.githubusercontent.com/hookzof/socks5_list/master/proxy.txt";
+            let body = fetch_raw_list(url).await.ok()?;
+            let text = String::from_utf8_lossy(&body);
+            Some(parse_text_proxy_list(&text, "", "hookzof", None, Some("socks5")))
+        });
+    }
+    // 7. ProxyScrape v2 API
+    {
+        let p = proto_owned.clone();
+        let cc_param = if norm_cc == "ALL" {
+            "all".to_string()
+        } else if norm_cc == "ADFREE" {
+            "AL,MD,MM,RU,BY".to_string()
+        } else {
+            norm_cc.clone()
+        };
+        let def_cc = if norm_cc == "ALL" {
+            String::new()
+        } else if norm_cc == "ADFREE" {
+            "AL".to_string()
+        } else {
+            norm_cc.clone()
+        };
+        fetch_set.spawn(async move {
+            let url = format!(
+                "https://api.proxyscrape.com/v2/?request=displayproxies&protocol={}&timeout=5000&country={}",
+                p, cc_param
+            );
+            let body = fetch_raw_list(&url).await.ok()?;
+            let text = String::from_utf8_lossy(&body);
+            Some(parse_text_proxy_list(&text, &def_cc, "proxyscrape", None, Some(&p)))
+        });
+    }
 
     let mut candidates = Vec::new();
     while let Some(res) = fetch_set.join_next().await {
@@ -2065,9 +2167,7 @@ pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<Discovere
     }
 
     let mut unique = dedup_candidates(candidates);
-    if norm_cc != "ALL" {
-        unique.retain(|c| c.country == norm_cc);
-    }
+    unique.retain(|c| matches_country_filter(&c.country, &norm_cc));
     unique.truncate(80);
 
     let mut probe_set = tokio::task::JoinSet::new();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1074">
+  <link rel="stylesheet" href="style.css?v=1076">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -315,6 +315,12 @@
         <button type="button" class="seg-btn active" data-apps-mode="mitm">HTTPS</button>
         <button type="button" class="seg-btn" data-apps-mode="firewall">Firewall (<span id="fw-tab-count">0</span>)</button>
         <button type="button" class="seg-btn" data-apps-mode="exclude">Bypass / VPN (<span id="excluded-tab-count">0</span>)</button>
+      </div>
+
+      <div id="app-scope-bar" class="chips app-scope-bar" role="tablist" aria-label="App Scope">
+        <button type="button" class="chip active" data-app-scope="user">User</button>
+        <button type="button" class="chip" data-app-scope="system">System</button>
+        <button type="button" class="chip" data-app-scope="all">All</button>
       </div>
 
       <div id="apps-pane-mitm">
@@ -808,7 +814,7 @@
             </div>
             <div class="discover-controls">
               <select id="sni-discover-country" class="select-sm" aria-label="SNI Proxy Country">
-                <option value="ADFREE" selected>🇦🇱 Ad-Free YT (AL/MD/MM)</option>
+                <option value="ADFREE" selected>🇦🇱 Ad-Free YT (AL/MD/RU/BY)</option>
                 <option value="AL">🇦🇱 Albania</option>
                 <option value="MD">🇲🇩 Moldova</option>
                 <option value="MM">🇲🇲 Myanmar</option>
@@ -1069,6 +1075,7 @@
                 </select>
                 <select id="discover-country" class="select-sm" aria-label="Proxy Country">
                   <option value="ALL">All</option>
+                  <option value="ADFREE">🇦🇱 Ad-Free YT (AL/MD/RU/BY)</option>
                   <option value="AL">🇦🇱 AL</option>
                   <option value="MD">🇲🇩 MD</option>
                   <option value="DE">🇩🇪 DE</option>
@@ -1286,6 +1293,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1074"></script></script></script></script>
+  <script src="app.js?v=1076"></script></script></script></script></script></script>
 </body>
 </html>
