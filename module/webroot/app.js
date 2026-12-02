@@ -19,12 +19,58 @@
     else window.__WEBUI_TOKEN = sessionStorage.getItem('ihateads_token') || window.__WEBUI_TOKEN;
   } catch (e) { /* storage unavailable */ }
 
+  // Inside KernelSU / APatch / MMRL WebUI the manager exposes a root shell bridge.
+  // Read the token straight from disk as root: this works whatever the manager's
+  // package name is, so the daemon's UID allow-list is no longer a single point of failure.
+  const TOKEN_CMD = 'cat /data/adb/ihateads/webui_token 2>/dev/null';
+  const TOKEN_RE = /^[0-9a-f]{32}$/i;
+  function rootBridge() {
+    try {
+      if (window.ksu && typeof window.ksu.exec === 'function') return window.ksu;
+      if (window.$ihateads && typeof window.$ihateads.exec === 'function') return window.$ihateads;
+    } catch {}
+    return null;
+  }
+  function readTokenViaRoot() {
+    const bridge = rootBridge();
+    if (!bridge) return Promise.resolve('');
+    // 1) KernelSU's synchronous exec(cmd) -> stdout
+    try {
+      const out = bridge.exec(TOKEN_CMD);
+      if (typeof out === 'string' && TOKEN_RE.test(out.trim())) return Promise.resolve(out.trim());
+    } catch {}
+    // 2) Async exec(cmd, options, callbackName) used by KernelSU's JS API / APatch
+    return new Promise((resolve) => {
+      const cb = `__ihaTok${Date.now()}${Math.floor(Math.random() * 1e6)}`;
+      const timer = setTimeout(() => { delete window[cb]; resolve(''); }, 3000);
+      window[cb] = (errno, stdout) => {
+        clearTimeout(timer);
+        delete window[cb];
+        const t = String(stdout || '').trim();
+        resolve(TOKEN_RE.test(t) ? t : '');
+      };
+      try {
+        bridge.exec(TOKEN_CMD, '{}', cb);
+      } catch {
+        clearTimeout(timer);
+        delete window[cb];
+        resolve('');
+      }
+    });
+  }
+
   let tokenPromise = null;
   async function ensureToken() {
     if (window.__WEBUI_TOKEN) return;
     if (tokenPromise) return tokenPromise;
     tokenPromise = (async () => {
       try {
+        const rootTok = await readTokenViaRoot();
+        if (rootTok) {
+          window.__WEBUI_TOKEN = rootTok;
+          try { sessionStorage.setItem('ihateads_token', rootTok); } catch {}
+          return;
+        }
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 5000);
         const res = await fetch(API_BASE + '/', { signal: ctrl.signal });
@@ -578,6 +624,16 @@
       const res = await fetch(API_BASE + path, init);
       const data = await res.json().catch(() => ({}));
       if (res.status === 403 && data.error === 'unauthorized') {
+        // Stale token (e.g. regenerated after reinstall): drop it and try once more.
+        if (!opts._retried) {
+          window.__WEBUI_TOKEN = '';
+          try { sessionStorage.removeItem('ihateads_token'); } catch {}
+          await ensureToken();
+          if (window.__WEBUI_TOKEN) {
+            clearTimeout(timer);
+            return api(path, { ...opts, _retried: true });
+          }
+        }
         setOnline(false, 'WebUI is locked. Open IHateAds from your root manager (KernelSU / APatch WebUI, or the Magisk Action button).');
         throw new Error('unauthorized');
       }
