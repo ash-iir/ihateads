@@ -217,6 +217,8 @@ pub struct ListUpdateResult {
 pub struct UpdateSummary {
     pub lists: Vec<ListUpdateResult>,
     pub stats: FilterStats,
+    #[serde(default)]
+    pub userscripts: Vec<crate::userscripts::ScriptUpdateResult>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -776,9 +778,11 @@ impl FilterEngine {
         let stats = tokio::task::spawn_blocking(move || flt.load_from_disk(&cfg_clone))
             .await
             .map_err(|e| format!("filter reload task failed: {}", e))?;
+        let userscripts = crate::userscripts::update_remote(config).await;
         Ok(UpdateSummary {
             lists: results,
             stats,
+            userscripts,
         })
     }
 }
@@ -1277,7 +1281,7 @@ async fn connect_prefer_ipv4(host: &str, port: u16) -> Result<TcpStream, String>
 }
 
 /// Minimal pure-Rust async HTTP/HTTPS GET client for filter list updates.
-async fn fetch_url(url: &str, max_redirects: usize) -> Result<String, String> {
+pub(crate) async fn fetch_url(url: &str, max_redirects: usize) -> Result<String, String> {
     let mut current = url.to_string();
     for _ in 0..=max_redirects {
         let (is_https, host, port, path) = parse_http_url(&current)?;

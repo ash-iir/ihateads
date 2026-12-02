@@ -6,6 +6,7 @@ mod filter;
 mod https;
 mod proxy;
 mod stats;
+mod userscripts;
 
 use crate::ca::CaAuthority;
 use crate::config::Config;
@@ -313,6 +314,29 @@ async fn async_main() {
         }
     }));
 
+    // Remote UserScripts: load cached copies, fetch any enabled-but-missing ones.
+    {
+        let us_cfg = shared_config.clone();
+        let missing = {
+            let c = us_cfg.read().await;
+            userscripts::load_from_disk(&c.userscripts);
+            userscripts::any_missing(&c.userscripts)
+        };
+        if missing {
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                for r in userscripts::update_remote(&us_cfg).await {
+                    eprintln!(
+                        "[userscripts] {} {} {}",
+                        if r.ok { "updated" } else { "failed" },
+                        r.id,
+                        r.error.unwrap_or(r.version)
+                    );
+                }
+            });
+        }
+    }
+
     // Automatic online filter download on fresh install / missing lists + 24h periodic refresh
     {
         let bg_cfg = shared_config.clone();
@@ -571,6 +595,16 @@ fn cli_update_lists() -> i32 {
             } else {
                 fail_n += 1;
                 println!("  \u{2717} {}: {}", name, l["error"].as_str().unwrap_or("failed"));
+            }
+        }
+    }
+    if let Some(scripts) = summary["userscripts"].as_array() {
+        for u in scripts {
+            let name = u["name"].as_str().unwrap_or("?");
+            if u["ok"].as_bool() == Some(true) {
+                println!("  \u{2713} UserScript {} v{}", name, u["version"].as_str().unwrap_or("?"));
+            } else {
+                println!("  \u{2717} UserScript {}: {}", name, u["error"].as_str().unwrap_or("failed"));
             }
         }
     }

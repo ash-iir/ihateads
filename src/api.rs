@@ -311,6 +311,14 @@ async fn handle_connection(
                         cfg.clone()
                     };
                     stats.set_logging_enabled(updated.query_logging_enabled);
+                    if val.get("userscripts").is_some()
+                        && crate::userscripts::any_missing(&updated.userscripts)
+                    {
+                        let us_cfg = config.clone();
+                        tokio::spawn(async move {
+                            let _ = crate::userscripts::update_remote(&us_cfg).await;
+                        });
+                    }
                     let needs_filter_reload = val.get("filter_lists").is_some()
                         || val.get("custom_block").is_some()
                         || val.get("custom_allow").is_some();

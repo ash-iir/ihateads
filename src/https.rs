@@ -1015,6 +1015,27 @@ where
             && !is_adblock_test_domain(&domain)
             && !is_adblock_test_domain(referer_host);
 
+        // Same-origin virtual endpoint serving cached remote UserScripts.
+        if (is_get || is_head) && target.starts_with(crate::userscripts::VIRTUAL_PREFIX) {
+            let rest = &target[crate::userscripts::VIRTUAL_PREFIX.len()..];
+            let name = rest.split(['?', '#']).next().unwrap_or("");
+            let id = name.strip_suffix(".js").unwrap_or(name);
+            let body = crate::userscripts::safe_id(id).and_then(|i| crate::userscripts::cached_body(&i));
+            let resp_head = match &body {
+                Some(b) => format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: public, max-age=86400\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+                    b.len()
+                ),
+                None => "HTTP/1.1 404 Not Found\r\nContent-Type: application/javascript\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".to_string(),
+            };
+            client.inner.write_all(resp_head.as_bytes()).await?;
+            if let (Some(b), false) = (&body, is_head) {
+                client.inner.write_all(b.as_bytes()).await?;
+            }
+            client.inner.flush().await?;
+            return Ok(());
+        }
+
         // Same-origin virtual endpoint for In-Page Element Picker (zero CORS/CSP issues).
         if enabled
             && element_picker_enabled
@@ -2063,7 +2084,11 @@ pub fn matching_userscripts<'a>(scripts: &'a [UserScript], domain: &str) -> Vec<
         .iter()
         .filter(|s| {
             s.enabled
-                && !s.code.trim().is_empty()
+                && (if crate::userscripts::is_remote(s) {
+                    crate::userscripts::cached_version(&s.id).is_some()
+                } else {
+                    !s.code.trim().is_empty()
+                })
                 && s.domains.iter().any(|pat| userscript_domain_matches(&norm, pat))
         })
         .collect()
@@ -2613,6 +2638,36 @@ pub fn inject_html_payload(
             let mut bundle = String::new();
             for us in userscripts {
                 let safe_id = us.id.replace('"', "");
+                if crate::userscripts::is_remote(us) {
+                    // Remote scripts load from a same-origin virtual path (cached by the browser).
+                    let (Some(id), Some(ver)) = (
+                        crate::userscripts::safe_id(&us.id),
+                        crate::userscripts::cached_version(&us.id),
+                    ) else {
+                        continue;
+                    };
+                    let ver: String = ver
+                        .chars()
+                        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-')
+                        .collect();
+                    bundle.push_str("<script ");
+                    if let Some(n) = csp_nonce {
+                        if !n.is_empty() {
+                            bundle.push_str("nonce=\"");
+                            bundle.push_str(n);
+                            bundle.push_str("\" ");
+                        }
+                    }
+                    bundle.push_str("data-ihateads=\"userscript\" data-id=\"");
+                    bundle.push_str(&safe_id);
+                    bundle.push_str("\" src=\"");
+                    bundle.push_str(crate::userscripts::VIRTUAL_PREFIX);
+                    bundle.push_str(&id);
+                    bundle.push_str(".js?v=");
+                    bundle.push_str(&ver);
+                    bundle.push_str("\"></script>");
+                    continue;
+                }
                 let safe_code = escape_userscript_code(&us.code);
                 bundle.push_str("<script ");
                 if let Some(n) = csp_nonce {
@@ -3015,6 +3070,7 @@ mod tests {
                 enabled: true,
                 domains: vec!["youtube.com".to_string()],
                 code: "console.log('</script>');".to_string(),
+                ..Default::default()
             },
             UserScript {
                 id: "disabled".to_string(),
@@ -3022,6 +3078,7 @@ mod tests {
                 enabled: false,
                 domains: vec!["*".to_string()],
                 code: "alert(1)".to_string(),
+                ..Default::default()
             },
             UserScript {
                 id: "global".to_string(),
@@ -3029,6 +3086,7 @@ mod tests {
                 enabled: true,
                 domains: vec!["*".to_string()],
                 code: "window.__ok=1;".to_string(),
+                ..Default::default()
             },
         ];
 
@@ -3068,6 +3126,7 @@ mod tests {
             enabled: true,
             domains: vec!["facebook.com".to_string(), "messenger.com".to_string()],
             code: "1".to_string(),
+            ..Default::default()
         }];
         let disabled_scripts = vec![UserScript {
             id: "facebook-web-clean".to_string(),
@@ -3075,6 +3134,7 @@ mod tests {
             enabled: false,
             domains: vec!["facebook.com".to_string(), "messenger.com".to_string()],
             code: "1".to_string(),
+            ..Default::default()
         }];
 
         // Enabled: /messages, /t/, and messenger.com match; normal feed `/` does NOT.
@@ -3128,6 +3188,7 @@ mod tests {
             enabled: true,
             domains: vec!["facebook.com".to_string()],
             code: "window.__fbClean=1;".to_string(),
+            ..Default::default()
         };
         let html = b"<!doctype html><html><head><title>FB</title></head><body><main>hi</main></body></html>";
         let out = String::from_utf8(inject_html_payload(
@@ -3264,6 +3325,7 @@ mod tests {
             enabled: true,
             domains: vec!["*".to_string()],
             code: "window.__u=1;".to_string(),
+            ..Default::default()
         };
         let out = String::from_utf8(inject_html_payload(
             html,
