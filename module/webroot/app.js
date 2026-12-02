@@ -3117,45 +3117,15 @@
 
   function renderVpnScopeUI() {
     const sumEl = $('vpn-scope-summary');
-    const ytBtn = $('btn-yt-split-tunnel');
-    const ytStatus = $('yt-split-status');
-    const ytApp = (state.apps || []).find((a) => a.package === 'com.google.android.youtube');
-    const ytOnlyActive =
-      state.vpnMode === 'include' &&
-      ytApp &&
-      state.vpnIncludeUids.has(ytApp.uid) &&
-      state.vpnIncludeUids.size === 1;
-    const vpnOn = !!$('proxy-toggle')?.checked;
-
-    if (sumEl) {
-      if (state.vpnMode === 'include') {
-        if (ytOnlyActive) {
-          const ico = `${API_BASE}/api/app-icon?pkg=com.google.android.youtube&t=${encodeURIComponent(window.__WEBUI_TOKEN || '')}`;
-          sumEl.innerHTML = `<span class="vpn-scope-pill"><img src="${ico}" alt="" onerror="this.remove()"><span>YouTube (Only this app uses VPN)</span></span>`;
-        } else if (state.vpnIncludeUids.size > 0) {
-          sumEl.innerHTML = `<span class="vpn-scope-pill">${state.vpnIncludeUids.size} ${state.vpnIncludeUids.size === 1 ? 'app' : 'apps'} routed via VPN</span>`;
-        } else {
-          sumEl.innerHTML = '<span class="muted">No apps selected for Include Mode yet.</span>';
-        }
-      } else {
-        const exclCnt = state.excludedUids ? state.excludedUids.size : 0;
-        sumEl.innerHTML = `<span class="vpn-scope-pill">${exclCnt ? `All apps except ${exclCnt} excluded use VPN` : 'All apps use VPN'}</span>`;
-      }
-    }
-
-    if (ytBtn) {
-      ytBtn.textContent = ytOnlyActive ? '✓ YouTube-Only Active' : 'Apply YouTube-Only Split-Tunnel';
-      ytBtn.classList.toggle('btn-yt-active', !!ytOnlyActive);
-    }
-    if (ytStatus) {
-      if (ytOnlyActive) {
-        ytStatus.textContent = vpnOn
-          ? 'Active: Only YouTube routes through VPN — all other apps use direct 5G.'
-          : 'Step 2: Turn VPN toggle ON above & connect your Albania profile below.';
-        ytStatus.classList.remove('hidden');
-      } else {
-        ytStatus.classList.add('hidden');
-      }
+    if (!sumEl) return;
+    if (state.vpnMode === 'include') {
+      const cnt = countInstalledUids(state.vpnIncludeUids);
+      sumEl.innerHTML = cnt > 0
+        ? `<span class="vpn-scope-pill">${cnt} ${cnt === 1 ? 'app' : 'apps'} routed via VPN</span>`
+        : '<span class="muted">No apps selected for Include Mode yet.</span>';
+    } else {
+      const exclCnt = countInstalledUids(state.excludedUids);
+      sumEl.innerHTML = `<span class="vpn-scope-pill">${exclCnt ? `All apps except ${exclCnt} excluded use VPN` : 'All apps use VPN'}</span>`;
     }
   }
 
@@ -3565,41 +3535,6 @@
       );
     } catch (err) {
       toast(`Connect failed: ${err.message}`);
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
-  $('btn-yt-split-tunnel')?.addEventListener('click', async () => {
-    const btn = $('btn-yt-split-tunnel');
-    btn.disabled = true;
-    try {
-      if (!state.apps) await loadApps();
-      const yt = (state.apps || []).find((a) => a.package === 'com.google.android.youtube');
-      if (!yt) {
-        toast('YouTube (com.google.android.youtube) not found in installed apps');
-        return;
-      }
-      const alreadyActive =
-        state.vpnMode === 'include' &&
-        state.vpnIncludeUids.has(yt.uid) &&
-        state.vpnIncludeUids.size === 1;
-      if (alreadyActive) {
-        await savePartialConfig(
-          { proxy: { vpn_mode: 'exclude', vpn_include_uids: [] } },
-          'Restored normal VPN routing (Exclude Mode)'
-        );
-      } else {
-        const vpnOn = !!$('proxy-toggle')?.checked;
-        await savePartialConfig(
-          { proxy: { vpn_mode: 'include', vpn_include_uids: [yt.uid] } },
-          vpnOn
-            ? 'YouTube-only Split-Tunnel active!'
-            : 'YouTube selected! Now turn VPN ON above & connect your Albania profile.'
-        );
-      }
-    } catch (err) {
-      toast(`Failed: ${err.message}`);
     } finally {
       btn.disabled = false;
     }
