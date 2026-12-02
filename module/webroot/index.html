@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1097">
+  <link rel="stylesheet" href="style.css?v=1098">
 </head>
 <body class="state-on">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -102,94 +102,62 @@
             <span id="orbit-rules-count">0</span>
           </button>
         </div>
-
-        <div class="hero-counts-subtle">
-          <span id="hero-blocked-num">0</span> blocked · <span id="hero-total-num">0 queries</span>
-        </div>
       </div>
 
-      <!-- Row 1: Total Queries + Blocked with mini bar sparklines -->
-      <div class="bento-grid bento-2">
-        <div class="card bento-card" data-jump-tab="logs">
-          <div class="bento-head">
-            <span class="bento-title-row">
-              <span class="bento-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 3 5-6"/></svg></span>
-              <span class="stat-label">Total Queries</span>
-            </span>
-            <svg class="bento-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
-          </div>
-          <div class="bento-body">
-            <div>
-              <strong id="stat-total" class="stat-value">0</strong>
-              <span id="stat-breakdown" class="stat-sub">0 DNS · 0 HTTPS</span>
-            </div>
-            <div class="spark-bars spark-blue" aria-hidden="true">
-              <i style="height:36%"></i><i style="height:58%"></i><i style="height:44%"></i><i style="height:78%"></i><i style="height:64%"></i><i style="height:95%"></i>
-            </div>
-          </div>
-        </div>
-
-        <div class="card bento-card" data-jump-tab="logs">
-          <div class="bento-head">
-            <span class="bento-title-row">
-              <span class="bento-ico ico-red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg></span>
-              <span class="stat-label">Blocked</span>
-            </span>
-            <svg class="bento-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
-          </div>
-          <div class="bento-body">
-            <div>
-              <strong id="stat-blocked" class="stat-value">0</strong>
-              <span id="stat-blocked-pct" class="stat-sub">0.0% of queries</span>
-            </div>
-            <div class="spark-bars spark-red" aria-hidden="true">
-              <i style="height:45%"></i><i style="height:70%"></i><i style="height:52%"></i><i style="height:88%"></i><i style="height:60%"></i><i style="height:82%"></i>
-            </div>
-          </div>
-        </div>
+      <!-- Quick actions -->
+      <div class="quick-actions">
+        <button type="button" id="qa-update-lists" class="qa-btn">
+          <span class="qa-ico ico-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></span>
+          <span id="qa-update-label">Update lists</span>
+        </button>
+        <button type="button" class="qa-btn" data-jump-tab="logs">
+          <span class="qa-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
+          <span>Live logs</span>
+        </button>
+        <button type="button" class="qa-btn" data-jump-sheet="dns" data-jump-tab="settings">
+          <span class="qa-ico ico-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/></svg></span>
+          <span>DNS test</span>
+        </button>
       </div>
 
-      <!-- Row 2: Full-width Block Rate + Filter Rules -->
-      <div class="card bento-rate-card" data-jump-tab="filters">
-        <div class="bento-rate-left">
-          <span class="bento-shield-glow">
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2L4 5.5v5.5c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5.5L12 2zm-1.1 13.4l-3.2-3.2 1.4-1.4 1.8 1.8 4.2-4.2 1.4 1.4-5.6 5.6z"/></svg>
-          </span>
-          <div>
-            <span class="stat-label">Block Rate</span>
-            <strong id="stat-rate" class="stat-value rate-val">0.0%</strong>
+      <!-- 24h activity chart (real data from /api/stats hourly) -->
+      <div class="card activity-card" data-jump-tab="logs">
+        <div class="activity-head">
+          <div class="activity-nums">
+            <span class="stat-label">Last 24 hours</span>
+            <strong id="act-total" class="stat-value">0</strong>
+            <span id="act-sub" class="stat-sub">0 blocked</span>
+          </div>
+          <div class="act-legend">
+            <span><i class="lg lg-allowed"></i>Allowed</span>
+            <span><i class="lg lg-blocked"></i>Blocked</span>
           </div>
         </div>
-        <div class="bento-rate-right">
-          <span class="stat-label">Filter Rules</span>
-          <strong id="stat-rules" class="rules-val">0</strong>
-        </div>
+        <div id="act-chart" class="act-chart" role="img" aria-label="Queries per hour over the last 24 hours"></div>
+        <div class="act-axis"><span>24h ago</span><span>12h</span><span>Now</span></div>
       </div>
 
-      <!-- Row 3: Cache Hit & RAM/Uptime with subtle wave accents -->
-      <div class="bento-grid bento-2">
-        <div class="card bento-card bento-wave">
-          <div class="bento-head">
-            <span class="bento-title-row">
-              <span class="bento-ico ico-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
-              <span class="stat-label">Cache Hit</span>
-            </span>
-          </div>
+      <!-- Lifetime stats -->
+      <div class="stat-grid">
+        <div class="card stat-tile" data-jump-tab="logs">
+          <span class="tile-head"><span class="bento-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-5"/></svg></span><span class="stat-label">Queries</span></span>
+          <strong id="stat-total" class="stat-value">0</strong>
+          <span id="stat-breakdown" class="stat-sub">0 DNS · 0 HTTPS</span>
+        </div>
+        <div class="card stat-tile" data-jump-tab="logs">
+          <span class="tile-head"><span class="bento-ico ico-red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M5.7 5.7l12.6 12.6"/></svg></span><span class="stat-label">Blocked</span></span>
+          <strong id="stat-blocked" class="stat-value tile-red">0</strong>
+          <span id="stat-blocked-pct" class="stat-sub">0.0% of queries</span>
+        </div>
+        <div class="card stat-tile">
+          <span class="tile-head"><span class="bento-ico ico-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span><span class="stat-label">Cache hit</span></span>
           <strong id="stat-cache" class="stat-value">0%</strong>
           <span id="stat-cache-sub" class="stat-sub">0 cached</span>
-          <svg class="wave-svg wave-cyan" viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 16 Q 25 4, 55 14 T 120 8 L 120 24 L 0 24 Z"/></svg>
         </div>
-
-        <div class="card bento-card bento-wave">
-          <div class="bento-head">
-            <span class="bento-title-row">
-              <span class="bento-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><polyline points="12 9 12 13 15 15"/><line x1="9" y1="2" x2="15" y2="2"/></svg></span>
-              <span class="stat-label">RAM &amp; Uptime</span>
-            </span>
-          </div>
+        <div class="card stat-tile">
+          <span class="tile-head"><span class="bento-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg></span><span class="stat-label">Memory</span></span>
           <strong id="stat-ram" class="stat-value">0 MB</strong>
           <span id="stat-uptime" class="stat-sub">Up 0m</span>
-          <svg class="wave-svg wave-blue" viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 18 Q 30 8, 65 15 T 120 6 L 120 24 L 0 24 Z"/></svg>
         </div>
       </div>
 
@@ -1299,6 +1267,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1097"></script>
+  <script src="app.js?v=1098"></script>
 </body>
 </html>

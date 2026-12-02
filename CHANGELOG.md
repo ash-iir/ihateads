@@ -1,3 +1,9 @@
+## [v1.0.93-canary.5] (canary)
+- **New dashboard**: a real **24-hour activity chart** (allowed vs blocked per hour, with totals and block rate) replaces the decorative sparkline bars, which never showed real data.
+- **Quick actions** on the dashboard: Update lists (with live spinner), Live logs and DNS test in one tap.
+- **Cleaner stat tiles**: Queries, Blocked, Cache hit and Memory in one 2×2 grid; the duplicate Block Rate / Filter Rules card and hero counters were removed (rules stay in the header).
+- **Daemon keeps hourly stats**: `/api/stats` now returns `hourly` (last 24 hours, zero-filled), persisted in `stats.json` so the chart survives restarts and updates.
+
 ## [v1.0.93-canary.4] (canary)
 - **Action button now updates filter lists**: pressing Action in KernelSU / APatch / Magisk re-downloads every enabled filter list and prints a per-list result (✓ name and rule count, or ✗ with the error) plus the new active rule total. It no longer opens a browser. Starts the daemon first if it is not running.
 - **New `ihateadsd --update-lists` CLI**: a small built-in client that asks the running daemon to refresh lists, so the Action script needs no curl or wget on the device.
