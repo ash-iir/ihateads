@@ -1,3 +1,8 @@
+## [v1.0.93-canary.4] (canary)
+- **Action button now updates filter lists**: pressing Action in KernelSU / APatch / Magisk re-downloads every enabled filter list and prints a per-list result (✓ name and rule count, or ✗ with the error) plus the new active rule total. It no longer opens a browser. Starts the daemon first if it is not running.
+- **New `ihateadsd --update-lists` CLI**: a small built-in client that asks the running daemon to refresh lists, so the Action script needs no curl or wget on the device.
+- **Fixed EasyList Cookie list (404)**: the upstream URL moved; the default now points to `secure.fanboy.co.nz/fanboy-cookiemonster.txt` and existing configs are migrated automatically.
+
 ## [v1.0.93-canary.3] (canary)
 - **Action shows timed progress (`module/action.sh`)**: each step prints `[+Ns]` so a slow Action can be pinned to the exact step. Root managers that are not installed are skipped without calling `am`, and a missing token file no longer prints a shell error.
 

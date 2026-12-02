@@ -258,7 +258,7 @@ Protection is live —<br>**no reboot needed**
 </table>
 
 > [!TIP]
-> Open the WebUI straight from **KernelSU / APatch**, or tap **Action** there to jump into the built‑in WebUI. On **Magisk**, **Action** opens the WebUI in your browser with a private access token, so other apps on your phone can't control it.
+> Open the WebUI from the WebUI button in **KernelSU / APatch** (on **Magisk**, use a WebUI host app such as **MMRL** or **KsuWebUI**). The module's **Action** button refreshes all enabled filter lists right away and shows the result for each list.
 
 <br>
 

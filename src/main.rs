@@ -23,11 +23,14 @@ fn main() {
                 println!(
                     "ihateadsd {} - Ultra-lightweight Rust DNS + HTTPS AdBlocker\n\n\
                      USAGE:\n  ihateadsd [OPTIONS]\n\n\
-                     OPTIONS:\n  -h, --help       Print help information\n  -V, --version    Print version information\n\n\
+                     OPTIONS:\n  -h, --help       Print help information\n  --update-lists   Ask the running daemon to re-download all enabled filter lists\n  -V, --version    Print version information\n\n\
                      ENVIRONMENT:\n  IHATEADS_CONFIG   Path to config.json (default: /data/adb/ihateads/config.json)\n  IHATEADS_DATA_DIR Data directory for lists & CA (default: parent of config)\n  IHATEADS_WEBROOT  WebUI static directory",
                     env!("CARGO_PKG_VERSION")
                 );
                 return;
+            }
+            "--update-lists" => {
+                std::process::exit(cli_update_lists());
             }
             "-V" | "--version" => {
                 println!("ihateadsd {}", env!("CARGO_PKG_VERSION"));
@@ -495,4 +498,83 @@ fn read_proc_net_fingerprint() -> Option<String> {
         return None;
     }
     Some(format!("{}|{}", routes.join(","), v6s.join(",")))
+}
+
+/// `ihateadsd --update-lists`: tiny blocking HTTP client used by the module's Action
+/// button. Asks the running daemon to refresh every enabled filter list and prints a
+/// per-list result. Needs no curl/wget on the device.
+fn cli_update_lists() -> i32 {
+    use std::io::{Read, Write};
+    use std::time::Duration;
+
+    let port = Config::load_from(&crate::config::config_path())
+        .map(|c| c.api_port)
+        .unwrap_or(15380);
+    // Read the token file directly: never regenerate it from the CLI, or the
+    // running daemon would no longer match.
+    let token = std::fs::read_to_string(crate::config::data_dir().join("webui_token"))
+        .map(|t| t.trim().to_string())
+        .unwrap_or_default();
+    if token.is_empty() {
+        println!("! WebUI token not found. Is the daemon running?");
+        return 1;
+    }
+
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let mut stream = match std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(3)) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("! Cannot reach daemon on 127.0.0.1:{}: {}", port, e);
+            return 1;
+        }
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(180)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let req = format!(
+        "POST /api/lists/update HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-WebUI-Token: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        port, token
+    );
+    if let Err(e) = stream.write_all(req.as_bytes()) {
+        println!("! Request failed: {}", e);
+        return 1;
+    }
+    let mut raw = Vec::new();
+    if let Err(e) = stream.read_to_end(&mut raw) {
+        if raw.is_empty() {
+            println!("! No response from daemon: {}", e);
+            return 1;
+        }
+    }
+    let text = String::from_utf8_lossy(&raw);
+    let body = text.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+    let v: serde_json::Value = match serde_json::from_str(body.trim()) {
+        Ok(v) => v,
+        Err(_) => {
+            println!("! Unexpected response: {}", text.lines().next().unwrap_or(""));
+            return 1;
+        }
+    };
+    if v.get("ok").and_then(|o| o.as_bool()) != Some(true) {
+        let err = v.get("error").and_then(|e| e.as_str()).unwrap_or("unknown error");
+        println!("! Update failed: {}", err);
+        return 1;
+    }
+    let summary = &v["summary"];
+    let mut ok_n = 0;
+    let mut fail_n = 0;
+    if let Some(lists) = summary["lists"].as_array() {
+        for l in lists {
+            let name = l["name"].as_str().unwrap_or("?");
+            if l["ok"].as_bool() == Some(true) {
+                ok_n += 1;
+                println!("  \u{2713} {} ({} rules)", name, l["rule_count"].as_u64().unwrap_or(0));
+            } else {
+                fail_n += 1;
+                println!("  \u{2717} {}: {}", name, l["error"].as_str().unwrap_or("failed"));
+            }
+        }
+    }
+    let total = summary["stats"]["total_rules"].as_u64().unwrap_or(0);
+    println!("- {} updated, {} failed. Active rules: {}", ok_n, fail_n, total);
+    if ok_n == 0 && fail_n > 0 { 1 } else { 0 }
 }
