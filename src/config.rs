@@ -230,92 +230,54 @@ pub struct UserScript {
 pub fn default_userscripts() -> Vec<UserScript> {
     vec![
         UserScript {
-            id: "empty-ad-collapser".to_string(),
-            name: "Empty Ad-Space Cleaner".to_string(),
+            id: "ad-space-cleaner".to_string(),
+            name: "Ad-Space & Scroll Cleaner".to_string(),
             enabled: true,
             domains: vec!["*".to_string()],
-            code: "const s=document.createElement('style');s.textContent='ins.adsbygoogle,[id^=\"google_ads_iframe\"],[data-ad-slot],[data-ad-unit],.adsbygoogle{display:none!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important}';(document.head||document.documentElement).appendChild(s);const adTxtRx=/^(advertisement|advertising|sponsored|ad|ads)$/i;const labelRx=/^(advertisement|advertising)$/i;const bad=el=>!el||el===document.documentElement||el===document.body||el.id==='screen-root'||el.id==='root'||el.id==='__next'||/^(MAIN|ARTICLE|HEADER|NAV|FOOTER|SHREDDIT-APP)$/.test(el.tagName)||el.getAttribute('role')==='feed'||el.hasAttribute('data-ihateads')||!!el.querySelector('main,article,header,nav,footer,[role=\"feed\"],shreddit-app,#screen-root,#root,#__next,[data-ihateads],video,canvas,p,h1,h2,h3,form,input');const hasRealMedia=el=>!!el.querySelector('video,canvas')||Array.from(el.querySelectorAll('img')).some(i=>i.naturalWidth>2&&i.naturalHeight>2);const hideBox=el=>{el.style.setProperty('display','none','important');el.style.setProperty('height','0','important');el.style.setProperty('min-height','0','important');el.style.setProperty('margin','0','important');el.style.setProperty('padding','0','important');};const collapse=el=>{hideBox(el);let cur=el;for(let i=0;i<2;i++){const p=cur.parentElement;if(!p||bad(p)||hasRealMedia(p))break;const pt=(p.innerText||'').trim();if(pt&&!adTxtRx.test(pt))break;hideBox(p);cur=p;}};const c=()=>{document.querySelectorAll('ins.adsbygoogle,[id^=\"google_ads_iframe\"],[data-ad-slot],[data-ad-unit],.adsbygoogle,.ad-unit,[class*=\"ad-unit\"],[class*=\"ad-slot\"],[class*=\"ad-container\"],[class*=\"ad-wrapper\"],[class*=\"ads-footer\"]').forEach(el=>{if(bad(el)||hasRealMedia(el))return;const t=(el.innerText||'').trim();if(!t||adTxtRx.test(t))collapse(el);});document.querySelectorAll('div,aside,section,figure').forEach(el=>{if(bad(el)||hasRealMedia(el))return;const t=(el.innerText||'').trim();if(labelRx.test(t))collapse(el);});};c();document.addEventListener('DOMContentLoaded',c);setTimeout(c,800);let tm=0;new MutationObserver(()=>{if(tm)return;tm=setTimeout(()=>{tm=0;c();},150);}).observe(document.documentElement,{childList:true,subtree:true});".to_string(),
+            code: "const s=document.createElement('style');s.textContent='ins.adsbygoogle,[id^=\"google_ads_iframe\"],[data-ad-slot],[data-ad-unit],.adsbygoogle{display:none!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important}';(document.head||document.documentElement).appendChild(s);const adTxtRx=/^(advertisement|advertising|sponsored|ad|ads)$/i;const labelRx=/^(advertisement|advertising)$/i;const bad=el=>!el||el===document.documentElement||el===document.body||el.id==='screen-root'||el.id==='root'||el.id==='__next'||/^(MAIN|ARTICLE|HEADER|NAV|FOOTER|SHREDDIT-APP)$/.test(el.tagName)||el.getAttribute('role')==='feed'||el.hasAttribute('data-ihateads')||!!el.querySelector('main,article,header,nav,footer,[role=\"feed\"],shreddit-app,#screen-root,#root,#__next,[data-ihateads],video,canvas,p,h1,h2,h3,form,input');const hasRealMedia=el=>!!el.querySelector('video,canvas')||Array.from(el.querySelectorAll('img')).some(i=>i.naturalWidth>2&&i.naturalHeight>2);const hideBox=el=>{el.style.setProperty('display','none','important');el.style.setProperty('height','0','important');el.style.setProperty('min-height','0','important');el.style.setProperty('margin','0','important');el.style.setProperty('padding','0','important');};const collapse=el=>{hideBox(el);let cur=el;for(let i=0;i<2;i++){const p=cur.parentElement;if(!p||bad(p)||hasRealMedia(p))break;const pt=(p.innerText||'').trim();if(pt&&!adTxtRx.test(pt))break;hideBox(p);cur=p;}};const c=()=>{document.querySelectorAll('ins.adsbygoogle,[id^=\"google_ads_iframe\"],[data-ad-slot],[data-ad-unit],.adsbygoogle,.ad-unit,[class*=\"ad-unit\"],[class*=\"ad-slot\"],[class*=\"ad-container\"],[class*=\"ad-wrapper\"],[class*=\"ads-footer\"]').forEach(el=>{if(bad(el)||hasRealMedia(el))return;const t=(el.innerText||'').trim();if(!t||adTxtRx.test(t))collapse(el);});document.querySelectorAll('div,aside,section,figure').forEach(el=>{if(bad(el)||hasRealMedia(el))return;const t=(el.innerText||'').trim();if(labelRx.test(t))collapse(el);});};c();document.addEventListener('DOMContentLoaded',c);setTimeout(c,800);let tm=0;new MutationObserver(()=>{if(tm)return;tm=setTimeout(()=>{tm=0;c();},150);}).observe(document.documentElement,{childList:true,subtree:true});if(!/(^|\\.)(facebook|reddit|instagram|x|twitter)\\.com$/i.test(location.hostname)){if(getComputedStyle(document.documentElement).overflow==='hidden')document.documentElement.style.setProperty('overflow','auto','important');if(document.body&&getComputedStyle(document.body).overflow==='hidden')document.body.style.setProperty('overflow','auto','important');}['copy','cut','selectstart','contextmenu'].forEach(ev=>window.addEventListener(ev,e=>e.stopImmediatePropagation(),true));".to_string(),
         },
         UserScript {
-            id: "instagram-web-unlock".to_string(),
-            name: "Instagram Web App-Nag & Login Remover".to_string(),
-            enabled: false,
-            domains: vec!["instagram.com".to_string(), "www.instagram.com".to_string()],
-            code: "const s=document.createElement('style');s.textContent='[role=\"dialog\"] a[href*=\"/accounts/login\"],div[style*=\"bottom: 0\"] a[href*=\"instagram.com\"],._ab1y,._a9-z{display:none!important}';(document.head||document.documentElement).appendChild(s);const c=()=>{let hid=false;document.querySelectorAll('[role=\"dialog\"]').forEach(d=>{if(d.style.display==='none')return;const txt=(d.innerText||'').trim();if(txt.length<=400&&/log in|open in|get the.*app/i.test(txt)){d.style.setProperty('display','none','important');d.style.setProperty('pointer-events','none','important');hid=true;}});if(hid){document.documentElement.style.removeProperty('overflow');if(document.body){document.body.style.removeProperty('overflow');document.body.style.removeProperty('position');}}};c();let tm=0;new MutationObserver(()=>{if(tm)return;tm=setTimeout(()=>{tm=0;c();},150);}).observe(document.documentElement,{childList:true,subtree:true});".to_string(),
-        },
-        UserScript {
-            id: "x-twitter-clean".to_string(),
-            name: "X / Twitter App-Nag & Promoted Cleaner".to_string(),
-            enabled: false,
+            id: "social-web-clean".to_string(),
+            name: "Social Web Clean (FB / IG / X / TikTok)".to_string(),
+            enabled: true,
             domains: vec![
+                "facebook.com".to_string(),
+                "m.facebook.com".to_string(),
+                "www.facebook.com".to_string(),
+                "messenger.com".to_string(),
+                "m.messenger.com".to_string(),
+                "instagram.com".to_string(),
+                "www.instagram.com".to_string(),
                 "x.com".to_string(),
                 "twitter.com".to_string(),
-                "mobile.x.com".to_string(),
                 "mobile.twitter.com".to_string(),
-            ],
-            code: "const bad=el=>!el||el===document.documentElement||el===document.body||el.id==='root'||el.tagName==='MAIN'||!!el.querySelector('main,[role=\"feed\"],article');const c=()=>{let hid=false;document.querySelectorAll('article').forEach(a=>{if(/\\bPromoted\\b|\\bAd\\b/.test(a.innerText||'')&&a.querySelector('[data-testid=\"placementTracking\"]'))a.style.setProperty('display','none','important');});document.querySelectorAll('[data-testid=\"sheetDialog\"],[data-testid=\"BottomBar\"]').forEach(el=>{if(bad(el)||el.style.display==='none')return;const txt=(el.innerText||'').trim();const r=el.getBoundingClientRect();if(txt.length<=200&&r.height>0&&r.height<=160&&/sign in|open in app|use app/i.test(txt)){el.style.setProperty('display','none','important');el.style.setProperty('pointer-events','none','important');hid=true;}});if(hid)document.documentElement.style.removeProperty('overflow');};c();let tm=0;new MutationObserver(()=>{if(tm)return;tm=setTimeout(()=>{tm=0;c();},150);}).observe(document.documentElement,{childList:true,subtree:true});".to_string(),
-        },
-        UserScript {
-            id: "yt-shorts-hider".to_string(),
-            name: "YouTube Shorts & App-Nag Hider".to_string(),
-            enabled: false,
-            domains: vec!["youtube.com".to_string(), "m.youtube.com".to_string()],
-            code: "const s=document.createElement('style');s.textContent='ytd-rich-shelf-renderer[is-shorts],ytd-reel-shelf-renderer,ytm-reel-shelf-renderer,a[title=\"Shorts\"],ytm-pivot-bar-item-renderer:has(.pivot-shorts),ytm-mealbar-promo-renderer,yt-mealbar-promo-renderer{display:none!important}';(document.head||document.documentElement).appendChild(s);".to_string(),
-        },
-        UserScript {
-            id: "reddit-nag-remover".to_string(),
-            name: "Reddit App-Nag & Gate Remover".to_string(),
-            enabled: false,
-            domains: vec![
-                "reddit.com".to_string(),
-                "www.reddit.com".to_string(),
-                "old.reddit.com".to_string(),
-            ],
-            code: "const s=document.createElement('style');s.textContent='shreddit-experience-tree,xpromo-app-selector,xpromo-nsfw-blocking-modal,xpromo-nsfw-blocking-modal-desktop,shreddit-async-loader[bundlename=\"xpromo\"],.XPromoPopup,.XPromoBanner{display:none!important;pointer-events:none!important}';(document.head||document.documentElement).appendChild(s);const c=()=>{const gates=document.querySelectorAll('shreddit-experience-tree,xpromo-app-selector,xpromo-nsfw-blocking-modal,xpromo-nsfw-blocking-modal-desktop,shreddit-async-loader[bundlename=\"xpromo\"],.XPromoPopup,.XPromoBanner');gates.forEach(g=>{g.style.setProperty('display','none','important');g.style.setProperty('pointer-events','none','important');});if(gates.length>0){[document.documentElement,document.body,document.querySelector('shreddit-app')].forEach(el=>{if(!el)return;el.removeAttribute('inert');const cs=getComputedStyle(el);if(cs.overflow==='hidden'||el.style.overflow==='hidden')el.style.setProperty('overflow','auto','important');if(cs.position==='fixed'||el.style.position==='fixed')el.style.setProperty('position','static','important');if(cs.touchAction==='none'||el.style.touchAction==='none')el.style.setProperty('touch-action','auto','important');if(cs.pointerEvents==='none'||el.style.pointerEvents==='none')el.style.setProperty('pointer-events','auto','important');});}};c();let tm=0;new MutationObserver(()=>{if(tm)return;tm=setTimeout(()=>{tm=0;c();},150);}).observe(document.documentElement,{childList:true,subtree:true});".to_string(),
-        },
-        UserScript {
-            id: "tiktok-web-clean".to_string(),
-            name: "TikTok Web App-Nag Remover".to_string(),
-            enabled: false,
-            domains: vec![
                 "tiktok.com".to_string(),
                 "www.tiktok.com".to_string(),
                 "m.tiktok.com".to_string(),
             ],
-            code: "const s=document.createElement('style');s.textContent='[class*=\"DivOpenApp\"],[class*=\"BannerContainer\"],[id*=\"login-modal\"]{display:none!important;pointer-events:none!important}';(document.head||document.documentElement).appendChild(s);".to_string(),
+            code: "const h=location.hostname.toLowerCase();const s=document.createElement('style');if(/(^|\\.)(facebook|messenger)\\.com$/.test(h)){s.textContent='[data-sigil*=\"m-smart-banner\"],a[href*=\"fb-messenger://\"],a[href*=\"intent://\"],a[href*=\"play.google.com/store/apps/details?id=com.facebook\"]{display:none!important}';(document.head||document.documentElement).appendChild(s);const rx=/install messenger|get the messenger app|open in messenger|open messenger|get the facebook app|install the app|continue in app|switch to the app/i;const btnRx=/^(open app|open facebook|get messenger|switch over to messenger|use app)$/i;const bad=el=>!el||el===document.documentElement||el===document.body||el.id==='screen-root'||el.id==='root'||el.id==='__next'||el.tagName==='MAIN'||el.tagName==='ARTICLE'||!!el.querySelector('main,article,[role=\"feed\"],video,#screen-root,#root,#__next')||(el.getAttribute('role')!=='dialog'&&el.querySelectorAll('a,button,p,img,video,article').length>8)||Array.from(el.querySelectorAll('img')).some(i=>(Number(i.getAttribute('width'))>200||i.getBoundingClientRect().width>200));const hide=el=>{el.style.setProperty('display','none','important');el.style.setProperty('pointer-events','none','important');};const c=()=>{let modal=false;document.querySelectorAll('div,section,aside,[role=\"dialog\"],[role=\"banner\"]').forEach(el=>{if(bad(el)||el.style.display==='none')return;const txt=(el.innerText||'').trim();if(!txt||txt.length>150||!(rx.test(txt)||btnRx.test(txt)))return;const cs=getComputedStyle(el);const r=el.getBoundingClientRect();if((cs.position==='fixed'||cs.position==='sticky')&&r.height>0&&r.height<=150){hide(el);if(el.getAttribute('role')==='dialog')modal=true;}});document.querySelectorAll('a,button,[role=\"button\"]').forEach(el=>{if(el.style.display==='none')return;const txt=(el.innerText||'').trim();if(!btnRx.test(txt))return;let t=el;for(let i=0;i<2;i++){const p=t.parentElement;if(!p||bad(p))break;const pcs=getComputedStyle(p);const pr=p.getBoundingClientRect();if((pcs.position==='fixed'||pcs.position==='sticky')&&pr.height>0&&pr.height<=150){t=p;}else break;}if(!bad(t)){const tr=t.getBoundingClientRect();if(t===el||(tr.height>0&&tr.height<=150))hide(t);}});document.querySelectorAll('a[href*=\"intent://\"],a[href*=\"fb-messenger://\"],a[href^=\"fb://\"],a[href*=\"play.google.com/store/apps/details?id=com.facebook\"]').forEach(a=>{hide(a);const box=a.closest('[role=\"dialog\"],[data-sigil*=\"banner\"]');if(box&&!bad(box)&&box.getBoundingClientRect().height<=150){hide(box);if(box.getAttribute('role')==='dialog')modal=true;}});if((/switch over to messenger/i.test(document.body?document.body.innerText:''))&&!sessionStorage.getItem('iha_fb_msg_redir')){sessionStorage.setItem('iha_fb_msg_redir','1');location.assign('https://www.facebook.com/messages/t/');return;}if(modal){document.documentElement.style.removeProperty('overflow');if(document.body)document.body.style.removeProperty('overflow');}};c();let tm=0;new MutationObserver(()=>{if(tm)return;tm=setTimeout(()=>{tm=0;c();},120);}).observe(document.documentElement,{childList:true,subtree:true});document.addEventListener('click',e=>{const a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a)return;const h=a.getAttribute('href')||'';if(/^(fb-messenger|fb|intent):\\/\\//i.test(h)||h.includes('play.google.com/store/apps/details?id=com.facebook')){e.preventDefault();e.stopImmediatePropagation();}},true);}else if(/(^|\\.)instagram\\.com$/.test(h)){s.textContent='[role=\"dialog\"] a[href*=\"/accounts/login\"],div[style*=\"bottom: 0\"] a[href*=\"instagram.com\"],._ab1y,._a9-z{display:none!important}';(document.head||document.documentElement).appendChild(s);const c=()=>{let hid=false;document.querySelectorAll('[role=\"dialog\"]').forEach(d=>{if(d.style.display==='none')return;const txt=(d.innerText||'').trim();if(txt.length<=400&&/log in|open in|get the.*app/i.test(txt)){d.style.setProperty('display','none','important');d.style.setProperty('pointer-events','none','important');hid=true;}});if(hid){document.documentElement.style.removeProperty('overflow');if(document.body){document.body.style.removeProperty('overflow');document.body.style.removeProperty('position');}}};c();let tm=0;new MutationObserver(()=>{if(tm)return;tm=setTimeout(()=>{tm=0;c();},150);}).observe(document.documentElement,{childList:true,subtree:true});}else if(/(^|\\.)(x|twitter)\\.com$/.test(h)){const bad=el=>!el||el===document.documentElement||el===document.body||el.id==='root'||el.tagName==='MAIN'||!!el.querySelector('main,[role=\"feed\"],article');const c=()=>{let hid=false;document.querySelectorAll('article').forEach(a=>{if(/\\bPromoted\\b|\\bAd\\b/.test(a.innerText||'')&&a.querySelector('[data-testid=\"placementTracking\"]'))a.style.setProperty('display','none','important');});document.querySelectorAll('[data-testid=\"sheetDialog\"],[data-testid=\"BottomBar\"]').forEach(el=>{if(bad(el)||el.style.display==='none')return;const txt=(el.innerText||'').trim();const r=el.getBoundingClientRect();if(txt.length<=200&&r.height>0&&r.height<=160&&/sign in|open in app|use app/i.test(txt)){el.style.setProperty('display','none','important');el.style.setProperty('pointer-events','none','important');hid=true;}});if(hid)document.documentElement.style.removeProperty('overflow');};c();let tm=0;new MutationObserver(()=>{if(tm)return;tm=setTimeout(()=>{tm=0;c();},150);}).observe(document.documentElement,{childList:true,subtree:true});}else if(/(^|\\.)tiktok\\.com$/.test(h)){s.textContent='[class*=\"DivOpenApp\"],[class*=\"BannerContainer\"],[id*=\"login-modal\"]{display:none!important;pointer-events:none!important}';(document.head||document.documentElement).appendChild(s);} ".to_string(),
         },
         UserScript {
-            id: "facebook-web-clean".to_string(),
-            name: "Facebook & Messenger Web App-Nag Remover".to_string(),
-            enabled: false,
-            domains: vec![
-                "facebook.com".to_string(),
-                "www.facebook.com".to_string(),
-                "m.facebook.com".to_string(),
-                "mbasic.facebook.com".to_string(),
-                "messenger.com".to_string(),
-                "www.messenger.com".to_string(),
-                "m.messenger.com".to_string(),
-            ],
-            code: "const s=document.createElement('style');s.textContent='[data-sigil*=\"m-smart-banner\"],a[href*=\"fb-messenger://\"],a[href*=\"intent://\"],a[href*=\"play.google.com/store/apps/details?id=com.facebook\"]{display:none!important}';(document.head||document.documentElement).appendChild(s);const rx=/install messenger|get the messenger app|open in messenger|open messenger|get the facebook app|install the app|continue in app|switch to the app/i;const btnRx=/^(open app|open facebook|get messenger|switch over to messenger|use app)$/i;const bad=el=>!el||el===document.documentElement||el===document.body||el.id==='screen-root'||el.id==='root'||el.id==='__next'||el.tagName==='MAIN'||el.tagName==='ARTICLE'||!!el.querySelector('main,article,[role=\"feed\"],video,#screen-root,#root,#__next')||(el.getAttribute('role')!=='dialog'&&el.querySelectorAll('a,button,p,img,video,article').length>8)||Array.from(el.querySelectorAll('img')).some(i=>(Number(i.getAttribute('width'))>200||i.getBoundingClientRect().width>200));const hide=el=>{el.style.setProperty('display','none','important');el.style.setProperty('pointer-events','none','important');};const c=()=>{let modal=false;document.querySelectorAll('div,section,aside,[role=\"dialog\"],[role=\"banner\"]').forEach(el=>{if(bad(el)||el.style.display==='none')return;const txt=(el.innerText||'').trim();if(!txt||txt.length>150||!(rx.test(txt)||btnRx.test(txt)))return;const cs=getComputedStyle(el);const r=el.getBoundingClientRect();if((cs.position==='fixed'||cs.position==='sticky')&&r.height>0&&r.height<=150){hide(el);if(el.getAttribute('role')==='dialog')modal=true;}});document.querySelectorAll('a,button,[role=\"button\"]').forEach(el=>{if(el.style.display==='none')return;const txt=(el.innerText||'').trim();if(!btnRx.test(txt))return;let t=el;for(let i=0;i<2;i++){const p=t.parentElement;if(!p||bad(p))break;const pcs=getComputedStyle(p);const pr=p.getBoundingClientRect();if((pcs.position==='fixed'||pcs.position==='sticky')&&pr.height>0&&pr.height<=150){t=p;}else break;}if(!bad(t)){const tr=t.getBoundingClientRect();if(t===el||(tr.height>0&&tr.height<=150))hide(t);}});document.querySelectorAll('a[href*=\"intent://\"],a[href*=\"fb-messenger://\"],a[href^=\"fb://\"],a[href*=\"play.google.com/store/apps/details?id=com.facebook\"]').forEach(a=>{hide(a);const box=a.closest('[role=\"dialog\"],[data-sigil*=\"banner\"]');if(box&&!bad(box)&&box.getBoundingClientRect().height<=150){hide(box);if(box.getAttribute('role')==='dialog')modal=true;}});if((/switch over to messenger/i.test(document.body?document.body.innerText:''))&&!sessionStorage.getItem('iha_fb_msg_redir')){sessionStorage.setItem('iha_fb_msg_redir','1');location.assign('https://www.facebook.com/messages/t/');return;}if(modal){document.documentElement.style.removeProperty('overflow');if(document.body)document.body.style.removeProperty('overflow');}};c();let tm=0;new MutationObserver(()=>{if(tm)return;tm=setTimeout(()=>{tm=0;c();},120);}).observe(document.documentElement,{childList:true,subtree:true});document.addEventListener('click',e=>{const a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a)return;const h=a.getAttribute('href')||'';if(/^(fb-messenger|fb|intent):\\/\\//i.test(h)||h.includes('play.google.com/store/apps/details?id=com.facebook')){e.preventDefault();e.stopImmediatePropagation();}},true);".to_string(),
+            id: "youtube-clean".to_string(),
+            name: "YouTube Shorts & Nag Hider".to_string(),
+            enabled: true,
+            domains: vec!["youtube.com".to_string(), "m.youtube.com".to_string()],
+            code: "const s=document.createElement('style');s.textContent='ytd-rich-shelf-renderer[is-shorts],ytd-reel-shelf-renderer,ytm-reel-shelf-renderer,a[title=\"Shorts\"],ytm-pivot-bar-item-renderer:has(.pivot-shorts),ytm-mealbar-promo-renderer,yt-mealbar-promo-renderer{display:none!important}';(document.head||document.documentElement).appendChild(s);".to_string(),
         },
         UserScript {
-            id: "quora-pinterest-unlock".to_string(),
-            name: "Quora / Pinterest / Medium Wall Remover".to_string(),
-            enabled: false,
+            id: "reddit-web-clean".to_string(),
+            name: "Reddit & Q&A Nag Remover".to_string(),
+            enabled: true,
             domains: vec![
+                "reddit.com".to_string(),
+                "www.reddit.com".to_string(),
+                "old.reddit.com".to_string(),
                 "quora.com".to_string(),
+                "www.quora.com".to_string(),
                 "pinterest.com".to_string(),
-                "medium.com".to_string(),
+                "www.pinterest.com".to_string(),
             ],
-            code: "const s=document.createElement('style');s.textContent='.q-box[class*=\"SignupWall\"],[data-test-id=\"giftWrap\"],[data-test-id=\"signup-wall\"]{display:none!important;pointer-events:none!important}';(document.head||document.documentElement).appendChild(s);const c=()=>{if(document.querySelector('.q-box[class*=\"SignupWall\"],[data-test-id=\"giftWrap\"],[data-test-id=\"signup-wall\"]')&&document.body){document.body.style.removeProperty('overflow');document.body.style.removeProperty('position');}};c();let tm=0;new MutationObserver(()=>{if(tm)return;tm=setTimeout(()=>{tm=0;c();},150);}).observe(document.documentElement,{childList:true,subtree:true});".to_string(),
-        },
-        UserScript {
-            id: "scroll-unlock".to_string(),
-            name: "Universal Scroll & Paywall Unlock".to_string(),
-            enabled: false,
-            domains: vec!["*".to_string()],
-            code: "if(!/(^|\\.)(facebook|reddit|instagram|x|twitter)\\.com$/i.test(location.hostname)){if(getComputedStyle(document.documentElement).overflow==='hidden')document.documentElement.style.setProperty('overflow','auto','important');if(document.body&&getComputedStyle(document.body).overflow==='hidden')document.body.style.setProperty('overflow','auto','important');}['copy','cut','selectstart','contextmenu'].forEach(ev=>window.addEventListener(ev,e=>e.stopImmediatePropagation(),true));".to_string(),
+            code: "const h=location.hostname.toLowerCase();const s=document.createElement('style');if(/(^|\\.)reddit\\.com$/.test(h)){s.textContent='shreddit-experience-tree,xpromo-app-selector,xpromo-nsfw-blocking-modal,xpromo-nsfw-blocking-modal-desktop,shreddit-async-loader[bundlename=\"xpromo\"],.XPromoPopup,.XPromoBanner{display:none!important;pointer-events:none!important}';(document.head||document.documentElement).appendChild(s);const c=()=>{const gates=document.querySelectorAll('shreddit-experience-tree,xpromo-app-selector,xpromo-nsfw-blocking-modal,xpromo-nsfw-blocking-modal-desktop,shreddit-async-loader[bundlename=\"xpromo\"],.XPromoPopup,.XPromoBanner');gates.forEach(g=>{g.style.setProperty('display','none','important');g.style.setProperty('pointer-events','none','important');});if(gates.length>0){[document.documentElement,document.body,document.querySelector('shreddit-app')].forEach(el=>{if(!el)return;el.removeAttribute('inert');const cs=getComputedStyle(el);if(cs.overflow==='hidden'||el.style.overflow==='hidden')el.style.setProperty('overflow','auto','important');if(cs.position==='fixed'||el.style.position==='fixed')el.style.setProperty('position','static','important');if(cs.touchAction==='none'||el.style.touchAction==='none')el.style.setProperty('touch-action','auto','important');if(cs.pointerEvents==='none'||el.style.pointerEvents==='none')el.style.setProperty('pointer-events','auto','important');});}};c();let tm=0;new MutationObserver(()=>{if(tm)return;tm=setTimeout(()=>{tm=0;c();},150);}).observe(document.documentElement,{childList:true,subtree:true});}else{s.textContent='.q-box[class*=\"SignupWall\"],[data-test-id=\"giftWrap\"],[data-test-id=\"signup-wall\"]{display:none!important;pointer-events:none!important}';(document.head||document.documentElement).appendChild(s);const c=()=>{if(document.querySelector('.q-box[class*=\"SignupWall\"],[data-test-id=\"giftWrap\"],[data-test-id=\"signup-wall\"]')&&document.body){document.body.style.removeProperty('overflow');document.body.style.removeProperty('position');}};c();let tm=0;new MutationObserver(()=>{if(tm)return;tm=setTimeout(()=>{tm=0;c();},150);}).observe(document.documentElement,{childList:true,subtree:true});}".to_string(),
         },
     ]
 }
@@ -767,10 +729,25 @@ impl Config {
         changed
     }
 
-    /// Merge any new built-in UserScript presets (by `id`) and refresh existing
-    /// built-in scripts' name/domains/code while preserving user `enabled` toggles.
+    /// Merge any new built-in UserScript presets (by `id`), migrate away legacy 9-script IDs,
+    /// and refresh existing built-in scripts' name/domains/code while preserving user `enabled` toggles.
     pub fn merge_default_userscripts(&mut self) -> bool {
-        let mut changed = false;
+        const LEGACY_IDS: &[&str] = &[
+            "yt-shorts-hider",
+            "reddit-nag-remover",
+            "scroll-unlock",
+            "empty-ad-collapser",
+            "instagram-web-unlock",
+            "x-twitter-clean",
+            "tiktok-web-clean",
+            "facebook-web-clean",
+            "quora-pinterest-unlock",
+        ];
+        let before_len = self.userscripts.len();
+        self.userscripts
+            .retain(|u| !LEGACY_IDS.contains(&u.id.as_str()));
+        let mut changed = self.userscripts.len() != before_len;
+
         for preset in default_userscripts() {
             if let Some(existing) = self.userscripts.iter_mut().find(|u| u.id == preset.id) {
                 if existing.name != preset.name
@@ -1422,30 +1399,41 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(cfg.strip_tracking_params);
         assert!(cfg.dns_rebinding_protection);
         assert!(!cfg.safe_search_enabled);
-        assert_eq!(cfg.userscripts.len(), 9);
+        assert_eq!(cfg.userscripts.len(), 4);
     }
 
     #[test]
     fn test_v1_0_37_firewall_userscripts_and_proxy_modes() {
         let mut cfg = Config {
-            userscripts: vec![UserScript {
-                id: "yt-shorts-hider".to_string(),
-                name: "YT".to_string(),
-                enabled: true,
-                domains: vec!["youtube.com".to_string()],
-                code: "/* custom */".to_string(),
-            }],
+            userscripts: vec![
+                UserScript {
+                    id: "yt-shorts-hider".to_string(),
+                    name: "YT".to_string(),
+                    enabled: true,
+                    domains: vec!["youtube.com".to_string()],
+                    code: "/* legacy */".to_string(),
+                },
+                UserScript {
+                    id: "my-custom-script".to_string(),
+                    name: "Custom".to_string(),
+                    enabled: true,
+                    domains: vec!["example.com".to_string()],
+                    code: "console.log(1);".to_string(),
+                },
+            ],
             ..Config::default()
         };
         assert!(cfg.merge_default_userscripts());
         assert!(!cfg.merge_default_userscripts());
-        assert_eq!(cfg.userscripts.len(), 9);
-        let yt = cfg.userscripts.iter().find(|u| u.id == "yt-shorts-hider").unwrap();
+        assert_eq!(cfg.userscripts.len(), 5);
+        assert!(cfg.userscripts.iter().any(|u| u.id == "my-custom-script"));
+        assert!(!cfg.userscripts.iter().any(|u| u.id == "yt-shorts-hider"));
+        let yt = cfg.userscripts.iter().find(|u| u.id == "youtube-clean").unwrap();
         assert!(yt.enabled);
-        assert_eq!(yt.name, "YouTube Shorts & App-Nag Hider");
-        assert!(cfg.userscripts.iter().find(|u| u.id == "empty-ad-collapser").unwrap().enabled);
-        let fb = cfg.userscripts.iter().find(|u| u.id == "facebook-web-clean").unwrap();
-        assert!(fb.domains.iter().any(|d| d == "messenger.com"));
+        assert_eq!(yt.name, "YouTube Shorts & Nag Hider");
+        assert!(cfg.userscripts.iter().find(|u| u.id == "ad-space-cleaner").unwrap().enabled);
+        let social = cfg.userscripts.iter().find(|u| u.id == "social-web-clean").unwrap();
+        assert!(social.domains.iter().any(|d| d == "messenger.com"));
 
         let patch = serde_json::json!({
             "firewall_rules": [{ "uid": 10189, "block_wifi": true, "block_mobile": false }],

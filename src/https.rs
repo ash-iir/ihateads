@@ -400,9 +400,18 @@ async fn connect_upstream_tcp(
         .await
         .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "proxy connect timeout"))??
     } else if let Some(dst) = orig_dst {
-        tokio::time::timeout(HANDSHAKE_TIMEOUT, TcpStream::connect(dst))
-            .await
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout"))??
+        if let Some(host) = fallback_host
+            .map(str::trim)
+            .filter(|h| !h.is_empty() && h.parse::<IpAddr>().is_err())
+        {
+            connect_with_happy_eyeballs(dst, host).await?
+        } else {
+            tokio::time::timeout(HANDSHAKE_TIMEOUT, TcpStream::connect(dst))
+                .await
+                .map_err(|_| {
+                    std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout")
+                })??
+        }
     } else if let Some(host) = fallback_host {
         let addr = format!("{}:{}", host, default_port);
         tokio::time::timeout(HANDSHAKE_TIMEOUT, TcpStream::connect(&addr))
@@ -416,6 +425,79 @@ async fn connect_upstream_tcp(
     };
     let _ = stream.set_nodelay(true);
     Ok(stream)
+}
+
+async fn connect_with_happy_eyeballs(dst: SocketAddr, host: &str) -> std::io::Result<TcpStream> {
+    let mut orig_fut = Box::pin(TcpStream::connect(dst));
+    let mut last_err: Option<std::io::Error> = None;
+    let orig_pending = match tokio::time::timeout(Duration::from_millis(1500), &mut orig_fut).await
+    {
+        Ok(Ok(stream)) => return Ok(stream),
+        Ok(Err(e)) => {
+            last_err = Some(e);
+            false
+        }
+        Err(_) => true,
+    };
+
+    let mut alts: Vec<SocketAddr> =
+        match tokio::time::timeout(Duration::from_secs(2), tokio::net::lookup_host((host, dst.port())))
+            .await
+        {
+            Ok(Ok(addrs)) => addrs.filter(|a| *a != dst).collect(),
+            _ => Vec::new(),
+        };
+    // Prefer IPv4 first and cap to 4 alternate addresses.
+    alts.sort_by_key(|a| a.is_ipv6());
+    alts.truncate(4);
+
+    if alts.is_empty() {
+        if orig_pending {
+            let rem = HANDSHAKE_TIMEOUT.saturating_sub(Duration::from_millis(1500));
+            return tokio::time::timeout(rem, orig_fut)
+                .await
+                .map_err(|_| {
+                    std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout")
+                })?;
+        }
+        return Err(last_err.unwrap_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout")
+        }));
+    }
+
+    let mut set = tokio::task::JoinSet::new();
+    if orig_pending {
+        let rem = HANDSHAKE_TIMEOUT.saturating_sub(Duration::from_millis(1500));
+        set.spawn(async move {
+            tokio::time::timeout(rem, orig_fut).await.map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout")
+            })?
+        });
+    }
+    for addr in alts {
+        set.spawn(async move {
+            tokio::time::timeout(Duration::from_millis(2500), TcpStream::connect(addr))
+                .await
+                .map_err(|_| {
+                    std::io::Error::new(std::io::ErrorKind::TimedOut, "alt connect timeout")
+                })?
+        });
+    }
+
+    while let Some(res) = set.join_next().await {
+        match res {
+            Ok(Ok(stream)) => {
+                set.abort_all();
+                return Ok(stream);
+            }
+            Ok(Err(e)) => last_err = Some(e),
+            Err(_) => {}
+        }
+    }
+
+    Err(last_err.unwrap_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout")
+    }))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1721,9 +1803,9 @@ const DESKTOP_CHROME_UA: &str =
 /// Returns true when `facebook-web-clean` is enabled AND the request targets
 /// Facebook Messages (`/messages`, `/t/`) or `messenger.com`.
 pub fn should_rewrite_fb_desktop_ua(domain: &str, target: &str, scripts: &[UserScript]) -> bool {
-    let fb_clean_enabled = scripts
-        .iter()
-        .any(|s| s.id == "facebook-web-clean" && s.enabled);
+    let fb_clean_enabled = scripts.iter().any(|s| {
+        (s.id == "social-web-clean" || s.id == "facebook-web-clean") && s.enabled
+    });
     if !fb_clean_enabled {
         return false;
     }
