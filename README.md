@@ -297,6 +297,24 @@ No. HTTPS (MITM) filtering only applies to the apps you pick in the HTTPS tab. E
 </details>
 
 <details>
+<summary><b>Will banking or payment apps break?</b></summary>
+<br>
+No. Banking, payment and government domains are on a built‑in passthrough list and are never intercepted. You can add any other domain under <b>Bypassed Domains</b>.
+</details>
+
+<details>
+<summary><b>Does HTTPS filtering slow down video or downloads?</b></summary>
+<br>
+No. Video and download CDNs (YouTube, Netflix, Twitch, Steam, GitHub and more) pass straight through without MITM, using 64 KB streaming buffers.
+</details>
+
+<details>
+<summary><b>Will it lag my games?</b></summary>
+<br>
+Add the game under <b>Gaming bypass</b> and it skips HTTPS filtering and QUIC rules completely, so there's no added jitter.
+</details>
+
+<details>
 <summary><b>How do I update?</b></summary>
 <br>
 Tap update in the WebUI, or let your root manager pick it up — the module ships an <code>updateJson</code>. Updates apply with no reboot.
