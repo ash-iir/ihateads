@@ -2410,6 +2410,113 @@ pub fn inject_cosmetic_css(html: &[u8], css: &str) -> Vec<u8> {
 /// optional cosmetic `<style>` before `</head>` (falling back to `<body`/`</html>`),
 /// and optional domain-matched `UserScript`s + Element Picker before `</body>` (falling back to `</head>`/`</html>`).
 /// When `csp_nonce` is `Some(nonce)`, attaches `nonce="..."` to every injected `<script>` tag.
+const ANTI_ADBLOCK_SCRIPT_SIGNATURES: &[&[u8]] = &[
+    b"html-load.com",
+    b"css-load.com",
+    b"js-load.com",
+    b"ad-shield.io",
+    b"ad-shield.team",
+    b"data-sdk=\"l/",
+    b"data-sdk='l/",
+    b"btloader.com",
+    b"getadmiral.com",
+    b"error-report.com",
+    b"ad-delivery.net",
+];
+
+fn contains_ascii_ci(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return false;
+    }
+    haystack
+        .windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(needle))
+}
+
+fn find_ascii_ci(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    if needle.is_empty() || haystack.len() < from + needle.len() {
+        return None;
+    }
+    haystack[from..]
+        .windows(needle.len())
+        .position(|w| w.eq_ignore_ascii_case(needle))
+        .map(|pos| from + pos)
+}
+
+fn find_tag_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut i = start;
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == b'\\' && i + 1 < bytes.len() {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                quote = None;
+            }
+        } else if b == b'"' || b == b'\'' {
+            quote = Some(b);
+        } else if b == b'>' {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Strips entire `<script ...>...</script>` elements whose opening tag matches known
+/// anti-adblock / Ad-Shield loader signatures (so inline `onload`/`onerror` payloads never run).
+pub fn strip_anti_adblock_loader_scripts(html: &[u8]) -> Vec<u8> {
+    let mut out: Option<Vec<u8>> = None;
+    let mut last_copied = 0usize;
+    let mut i = 0usize;
+
+    while let Some(pos) = find_ascii_ci(html, b"<script", i) {
+        let after = pos + 7;
+        if after >= html.len() {
+            break;
+        }
+        let next_b = html[after];
+        if !next_b.is_ascii_whitespace() && next_b != b'>' {
+            i = after;
+            continue;
+        }
+        let Some(tag_end) = find_tag_end(html, after) else {
+            break;
+        };
+        let Some(close_start) = find_ascii_ci(html, b"</script", tag_end + 1) else {
+            i = tag_end + 1;
+            continue;
+        };
+        let Some(close_rel_end) = html[close_start + 8..].iter().position(|&b| b == b'>') else {
+            break;
+        };
+        let close_end = close_start + 8 + close_rel_end;
+
+        let open_tag = &html[pos..=tag_end];
+        let matched = ANTI_ADBLOCK_SCRIPT_SIGNATURES
+            .iter()
+            .any(|sig| contains_ascii_ci(open_tag, sig));
+
+        if matched {
+            let buf = out.get_or_insert_with(|| Vec::with_capacity(html.len()));
+            buf.extend_from_slice(&html[last_copied..pos]);
+            last_copied = close_end + 1;
+        }
+        i = close_end + 1;
+    }
+
+    match out {
+        Some(mut buf) => {
+            buf.extend_from_slice(&html[last_copied..]);
+            buf
+        }
+        None => html.to_vec(),
+    }
+}
+
 pub fn inject_html_payload(
     html: &[u8],
     css: Option<&str>,
@@ -2426,7 +2533,11 @@ pub fn inject_html_payload(
         return html.to_vec();
     }
 
-    let mut current = html.to_vec();
+    let mut current = if anti_adblock {
+        strip_anti_adblock_loader_scripts(html)
+    } else {
+        html.to_vec()
+    };
 
     // 1. Inject privacy-shield and/or anti-adblock scriptlets right after `<head>` so they run before page scripts.
     if privacy_shield || anti_adblock {
@@ -3441,5 +3552,44 @@ mod tests {
         assert!(stub.starts_with("HTTP/1.1 200 OK"));
         assert!(stub.contains("application/javascript"));
         assert!(stub.contains("/* ihateads */"));
+    }
+
+    #[test]
+    fn test_strip_ad_shield_script_tag_with_onload_onerror() {
+        let html = concat!(
+            "<html><head>",
+            "<script src=\"/app.js\"></script>",
+            "<script async=\"\" id=\"DUrYulQrRTJOTA\" data-sdk=\"l/1.2.22\" ",
+            "data-cfasync=\"false\" nowprocket=\"\" ",
+            "src=\"https://html-load.com/themeBundle/3vkz-J.js\" charset=\"UTF-8\" ",
+            "onload=\"(()=>{if(1>0)alert('adblock')})()\" ",
+            "onerror=\"document.body.innerHTML='blocked'\"></script>",
+            "<script>console.log('keep me');</script>",
+            "</head><body><p>Article</p></body></html>"
+        );
+
+        let stripped = String::from_utf8(strip_anti_adblock_loader_scripts(html.as_bytes())).unwrap();
+        assert!(!stripped.contains("html-load.com"));
+        assert!(!stripped.contains("data-sdk=\"l/1.2.22\""));
+        assert!(!stripped.contains("onload="));
+        assert!(!stripped.contains("onerror="));
+        assert!(stripped.contains("<script src=\"/app.js\"></script>"));
+        assert!(stripped.contains("<script>console.log('keep me');</script>"));
+        assert!(stripped.contains("<p>Article</p>"));
+
+        // Also verified end-to-end inside inject_html_payload when anti_adblock == true
+        let injected = String::from_utf8(inject_html_payload(
+            html.as_bytes(),
+            None,
+            true,
+            false,
+            &[],
+            None,
+            false,
+        ))
+        .unwrap();
+        assert!(!injected.contains("html-load.com"));
+        assert!(!injected.contains("DUrYulQrRTJOTA"));
+        assert!(injected.contains("<script src=\"/app.js\"></script>"));
     }
 }
