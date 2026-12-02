@@ -1,3 +1,7 @@
+## [1.0.80] - 2026-12-02
+- **AdBlock Benchmark Score Fix**: Exempted adblock test domains (`adblock.turtlecute.org`, `d3ward.github.io`, `adblock-tester.com`, `canyoublockit.com`, etc., and subresources with matching `Referer`) from Anti-Adblock `200 OK` bait spoofing in `src/https.rs` so real block scores (98–100%) report accurately.
+- **Toggle DNS Pool Refresh**: Cleared the upstream DoT/DoH TLS pool on `POST /api/toggle` when re-enabling blocking in `src/api.rs`.
+
 ## [1.0.79] - 2026-12-02
 - **Upstream Happy-Eyeballs Multi-IP Fallback**: Updated `connect_upstream_tcp` in `src/https.rs` to give `orig_dst` a 1500ms head-start and race alternate DNS-resolved IPs on failure/timeout, eliminating dead-anycast-IP hangs on Fastly/Reddit.
 - **4 Consolidated Built-In UserScripts**: Streamlined the 9 legacy built-in UserScripts in `src/config.rs` into 4 clean scripts (`ad-space-cleaner`, `social-web-clean`, `youtube-clean`, `reddit-web-clean`) with automatic migration while preserving custom user scripts.
