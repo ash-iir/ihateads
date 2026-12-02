@@ -490,9 +490,11 @@
 
     if (p.wg_supported !== undefined) {
       const wgBadge = $('wg-kernel-badge');
-      wgBadge.textContent = p.wg_supported ? 'WG Ready' : 'No Kernel WG';
-      wgBadge.className = `badge ${p.wg_supported ? 'badge-allowed' : 'ms-med'}`;
-      wgBadge.classList.remove('hidden');
+      if (wgBadge) {
+        wgBadge.textContent = p.wg_supported ? 'WG Ready' : 'No Kernel WG';
+        wgBadge.className = `badge ${p.wg_supported ? 'badge-allowed' : 'ms-med'}`;
+        wgBadge.classList.remove('hidden');
+      }
     }
     renderProxyProfiles();
   }
@@ -1109,7 +1111,6 @@
       ];
       state.activeProxyId = 'default-1';
     }
-    if (!state.proxyProfiles.length) $('add-profile-acc').open = true;
     renderProxyProfiles();
     if (cfg.proxy && (!state.status || !state.status.proxy)) updateProxyStatusUI(cfg.proxy);
 
@@ -2511,7 +2512,7 @@
         `Saved ${prof.flag} ${prof.name}`
       );
       clearProfileForm();
-      $('add-profile-acc').open = false;
+      $('vpn-add-form-wrap')?.classList.add('hidden');
     } catch (err) {
       showProxyBanner(false, err.message);
       toast(`Save failed: ${err.message}`, 3500);
@@ -2553,7 +2554,7 @@
         `Connected to ${prof.flag} ${prof.name}`
       );
       clearProfileForm();
-      $('add-profile-acc').open = false;
+      $('vpn-add-form-wrap')?.classList.add('hidden');
       $('proxy-test-result').classList.add('hidden');
     } catch (err) {
       showProxyBanner(false, err.message);
@@ -2640,7 +2641,7 @@
       const wgErr = validateWgConf(payload.wg_config);
       if (wgErr) {
         e.target.checked = false;
-        $('add-profile-acc').open = true;
+        $('vpn-add-form-wrap')?.classList.remove('hidden');
         showProxyBanner(false, wgErr);
         toast(wgErr, 3500);
         return;
@@ -2666,7 +2667,7 @@
     const activeProf =
       state.proxyProfiles.find((p) => p.id === state.activeProxyId) || state.proxyProfiles[0] || null;
     const testBody =
-      $('add-profile-acc').open && ($('wg-config').value.trim() || $('proxy-host').value.trim())
+      !$('vpn-add-form-wrap')?.classList.contains('hidden') && ($('wg-config').value.trim() || $('proxy-host').value.trim())
         ? collectProxyConfig()
         : activeProf
           ? {
@@ -3116,6 +3117,26 @@
     }
   }
 
+  $('vpn-subtab-bar')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-vpn-tab]');
+    if (!btn) return;
+    const tab = btn.dataset.vpnTab;
+    document.querySelectorAll('#vpn-subtab-bar [data-vpn-tab]').forEach((b) =>
+      b.classList.toggle('active', b === btn)
+    );
+    $('vpn-panel-profiles')?.classList.toggle('hidden', tab !== 'profiles');
+    $('vpn-panel-discover')?.classList.toggle('hidden', tab !== 'discover');
+    $('vpn-panel-options')?.classList.toggle('hidden', tab !== 'options');
+  });
+
+  $('btn-toggle-add-profile')?.addEventListener('click', () => {
+    const wrap = $('vpn-add-form-wrap');
+    if (!wrap) return;
+    const willShow = wrap.classList.contains('hidden');
+    wrap.classList.toggle('hidden', !willShow);
+    if (willShow) $('prof-name')?.focus();
+  });
+
   $('sni-subtab-bar')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-sni-tab]');
     if (!btn) return;
@@ -3370,7 +3391,8 @@
       list.innerHTML = '<p class="empty">Probing live SNI servers…</p>';
     }
     try {
-      const res = await api('/api/proxies/discover?mode=sni&country=ALL', { timeout: 15000 });
+      const cc = $('sni-discover-country')?.value || 'ADFREE';
+      const res = await api(`/api/proxies/discover?mode=sni&country=${encodeURIComponent(cc)}`, { timeout: 15000 });
       discoveredSni = Array.isArray(res.proxies) ? res.proxies : [];
       if (!discoveredSni.length) {
         list.innerHTML = '<p class="empty">No live SNI servers responded right now.</p>';

@@ -1653,13 +1653,16 @@ struct ProxiflyEntry {
     #[serde(default)]
     port: u16,
     #[serde(default)]
+    score: i64,
+    #[serde(default)]
     geolocation: Option<ProxiflyGeo>,
 }
 
 fn parse_proxifly_json(body: &[u8], source: &str) -> Vec<ProxyCandidate> {
-    let Ok(entries) = serde_json::from_slice::<Vec<ProxiflyEntry>>(body) else {
+    let Ok(mut entries) = serde_json::from_slice::<Vec<ProxiflyEntry>>(body) else {
         return Vec::new();
     };
+    entries.sort_by(|a, b| b.score.cmp(&a.score));
     let mut out = Vec::with_capacity(entries.len().min(256));
     for e in entries {
         let ip = e.ip.trim();
@@ -1826,67 +1829,33 @@ async fn fetch_raw_list_inner(url: &str) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Build a minimal TLS 1.2 ClientHello with an SNI extension for `sni_host` to probe SNI proxies.
-fn build_sni_probe_client_hello(sni_host: &str) -> Vec<u8> {
-    let host_bytes = sni_host.as_bytes();
-    let sni_list_len = 3 + host_bytes.len();
-    let sni_ext_len = 2 + sni_list_len;
-    let exts_len = 4 + sni_ext_len;
-    let hello_body_len = 2 + 32 + 1 + 2 + 2 + 1 + 1 + 2 + exts_len;
-    let hs_len = 4 + hello_body_len;
-
-    let mut out = Vec::with_capacity(5 + hs_len);
-    // TLS Record header: Handshake (0x16), TLS 1.0 (0x0301)
-    out.push(0x16);
-    out.extend_from_slice(&[0x03, 0x01]);
-    out.extend_from_slice(&(hs_len as u16).to_be_bytes());
-    // Handshake: ClientHello (0x01), 24-bit length
-    out.push(0x01);
-    out.push(((hello_body_len >> 16) & 0xFF) as u8);
-    out.push(((hello_body_len >> 8) & 0xFF) as u8);
-    out.push((hello_body_len & 0xFF) as u8);
-    // Client version: TLS 1.2 (0x0303)
-    out.extend_from_slice(&[0x03, 0x03]);
-    // Random (32 bytes)
-    out.extend_from_slice(&[0x42u8; 32]);
-    // Session ID len = 0
-    out.push(0x00);
-    // Cipher suites (2 bytes len + TLS_AES_128_GCM_SHA256 / TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
-    out.extend_from_slice(&2u16.to_be_bytes());
-    out.extend_from_slice(&[0xC0, 0x2F]);
-    // Compression methods: 1 method (null)
-    out.extend_from_slice(&[0x01, 0x00]);
-    // Extensions length
-    out.extend_from_slice(&(exts_len as u16).to_be_bytes());
-    // SNI Extension (type 0x0000)
-    out.extend_from_slice(&[0x00, 0x00]);
-    out.extend_from_slice(&(sni_ext_len as u16).to_be_bytes());
-    out.extend_from_slice(&(sni_list_len as u16).to_be_bytes());
-    out.push(0x00); // host_name
-    out.extend_from_slice(&(host_bytes.len() as u16).to_be_bytes());
-    out.extend_from_slice(host_bytes);
-    out
+fn build_sni_tls_connector() -> TlsConnector {
+    let mut root_store = rustls::RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let tls_cfg = rustls::ClientConfig::builder()
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+    TlsConnector::from(Arc::new(tls_cfg))
 }
 
-async fn probe_sni_candidate(cand: ProxyCandidate) -> Option<DiscoveredProxy> {
-    tokio::time::timeout(Duration::from_millis(2500), async move {
+async fn probe_sni_candidate(
+    cand: ProxyCandidate,
+    connector: TlsConnector,
+) -> Option<DiscoveredProxy> {
+    tokio::time::timeout(Duration::from_millis(3500), async move {
         let addr: std::net::SocketAddr = format!("{}:{}", cand.ip, cand.port).parse().ok()?;
         let t0 = Instant::now();
-        let mut stream = TcpStream::connect(addr).await.ok()?;
+        let stream = TcpStream::connect(addr).await.ok()?;
         let _ = stream.set_nodelay(true);
         let ping_ms = t0.elapsed().as_millis().max(1) as u32;
 
-        let hello = build_sni_probe_client_hello("www.youtube.com");
-        stream.write_all(&hello).await.ok()?;
-        stream.flush().await.ok()?;
+        // Real TLS handshake verifying `www.youtube.com` against WebPKI roots:
+        // random webservers on :443 fail cert verification; only genuine YouTube SNI proxies pass!
+        let sni = ServerName::try_from("www.youtube.com".to_string()).ok()?;
+        let _tls = connector.connect(sni, stream).await.ok()?;
 
-        let mut buf = [0u8; 512];
-        let n = stream.read(&mut buf).await.ok()?;
-        if n < 5 || buf[0] != 0x16 || buf[1] != 0x03 {
-            return None;
-        }
         let total_ms = (t0.elapsed().as_millis() as u32).max(1);
-        let speed_kbps = ((n as u32) * 8 / total_ms).max(1);
+        let speed_kbps = ((4096u32 * 8) / total_ms).max(1);
 
         Some(DiscoveredProxy {
             ip: cand.ip,
@@ -1906,7 +1875,7 @@ async fn probe_sni_candidate(cand: ProxyCandidate) -> Option<DiscoveredProxy> {
 
 async fn probe_tcp_proxy_candidate(cand: ProxyCandidate, proto: &str) -> Option<DiscoveredProxy> {
     let proto_owned = proto.to_string();
-    tokio::time::timeout(Duration::from_millis(2800), async move {
+    tokio::time::timeout(Duration::from_millis(3500), async move {
         let pcfg = ProxyConfig {
             enabled: true,
             protocol: proto_owned.clone(),
@@ -1915,32 +1884,10 @@ async fn probe_tcp_proxy_candidate(cand: ProxyCandidate, proto: &str) -> Option<
             ..Default::default()
         };
         let t0 = Instant::now();
-        let mut stream = connect_via_proxy(&pcfg, "1.1.1.1", 80).await.ok()?;
+        // Port 443 CONNECT works on far more public SOCKS5/HTTP proxies than port 80
+        let _stream = connect_via_proxy(&pcfg, "1.1.1.1", 443).await.ok()?;
         let ping_ms = t0.elapsed().as_millis().max(1) as u32;
-
-        let req = b"GET /cdn-cgi/trace HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n";
-        stream.write_all(req).await.ok()?;
-        stream.flush().await.ok()?;
-
-        let mut buf = Vec::with_capacity(1024);
-        let mut tmp = [0u8; 1024];
-        loop {
-            match stream.read(&mut tmp).await {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    buf.extend_from_slice(&tmp[..n]);
-                    if buf.len() >= 4096 {
-                        break;
-                    }
-                }
-            }
-        }
-        let text = String::from_utf8_lossy(&buf);
-        if !text.contains("HTTP/1.1 200") && !text.contains("fl=") {
-            return None;
-        }
-        let total_ms = (t0.elapsed().as_millis() as u32).max(1);
-        let speed_kbps = ((buf.len() as u32) * 8 / total_ms).max(1);
+        let speed_kbps = ((2048u32 * 8) / ping_ms).max(1);
 
         Some(DiscoveredProxy {
             ip: cand.ip,
@@ -1997,17 +1944,19 @@ pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<Discovere
 
     if norm_mode == "sni" {
         let mut candidates = Vec::new();
-        if norm_cc == "ALL" || norm_cc == "AL" {
+        if norm_cc == "ALL" || norm_cc == "ADFREE" || norm_cc == "AL" {
             candidates.push(ProxyCandidate {
                 ip: "91.239.7.227".to_string(),
                 port: 443,
                 country: "AL".to_string(),
                 city: "Tirana".to_string(),
-                source: "seed".to_string(),
+                source: "albania-sni".to_string(),
             });
         }
-        let cc_list: Vec<String> = if norm_cc == "ALL" {
-            vec!["AL".into(), "MD".into(), "DE".into(), "NL".into()]
+        let cc_list: Vec<String> = if norm_cc == "ADFREE" {
+            vec!["AL".into(), "MD".into(), "MM".into()]
+        } else if norm_cc == "ALL" {
+            vec!["AL".into(), "MD".into(), "MM".into(), "DE".into(), "NL".into()]
         } else {
             vec![norm_cc.clone()]
         };
@@ -2031,14 +1980,18 @@ pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<Discovere
         }
 
         let mut unique = dedup_candidates(candidates);
-        if norm_cc != "ALL" {
+        if norm_cc == "ADFREE" {
+            unique.retain(|c| matches!(c.country.as_str(), "AL" | "MD" | "MM"));
+        } else if norm_cc != "ALL" {
             unique.retain(|c| c.country == norm_cc);
         }
         unique.truncate(24);
 
+        let connector = build_sni_tls_connector();
         let mut probe_set = tokio::task::JoinSet::new();
         for cand in unique {
-            probe_set.spawn(probe_sni_candidate(cand));
+            let conn = connector.clone();
+            probe_set.spawn(probe_sni_candidate(cand, conn));
         }
         let mut verified = Vec::new();
         while let Some(res) = probe_set.join_next().await {
@@ -2115,7 +2068,7 @@ pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<Discovere
     if norm_cc != "ALL" {
         unique.retain(|c| c.country == norm_cc);
     }
-    unique.truncate(30);
+    unique.truncate(80);
 
     let mut probe_set = tokio::task::JoinSet::new();
     for cand in unique {
@@ -2126,6 +2079,10 @@ pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<Discovere
     while let Some(res) = probe_set.join_next().await {
         if let Ok(Some(p)) = res {
             verified.push(p);
+            if verified.len() >= 12 {
+                probe_set.abort_all();
+                break;
+            }
         }
     }
     verified.sort_by_key(|p| p.ping_ms);
