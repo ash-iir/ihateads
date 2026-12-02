@@ -1,3 +1,7 @@
+## [v1.0.93-canary.7] (canary)
+- **Fix: Block / Allow in Logs looked like it did nothing**: after tapping Block, the row kept saying "Allowed" and the button just lost its red tint, because old log entries never reflected the new rule and the screen waited for the filter reload to finish. Rows now switch at once to **Blocked by you** / **Allowed by you**, with an **Undo** button that removes that rule. A failed save puts the row back.
+- **No sticky red button on touch screens**: the Block button's hover colour now only applies to mouse pointers, so it no longer stays red after a tap (`?v=1101`).
+
 ## [v1.0.93-canary.6] (canary)
 - **Verified remote UserScripts (`src/userscripts.rs`)**: added AdGuard's official userscripts as presets: **AdGuard Extra** (stops sites from re-inserting ads), **AdGuard Popup Blocker** and **AdGuard Disable AMP**. They are off by default. When enabled, the daemon downloads them from `userscripts.adtidy.org`, wraps them with a small Greasemonkey API shim and their own `@match` / `@exclude` rules, caches them in `/data/adb/ihateads/userscripts/`, and refreshes them with every filter update (Action button included). Pages load them from a same-origin path (`/__ihateads_us__/<id>.js`) that the browser caches, so big scripts are not pasted into every page.
 - **Add a UserScript by URL**: the Add Custom Script form now takes an `https://…user.js` link as well as pasted code. The WebUI shows the source (✓ AdGuard) and the downloaded version for each remote script.

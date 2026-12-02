@@ -1601,7 +1601,16 @@ body.on-dashboard #status-pill { display: none; }
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 .lg-act svg { width: 17px; height: 17px; fill: currentColor; }
-.lg-act-block:hover, .lg-act-block:active { color: #f87171; border-color: rgba(248, 113, 113, 0.4); background: var(--rose-bg); }
+/* No :hover on touch screens: it stayed red after a tap. Only show it while pressed. */
+.lg-act-block:active { color: #f87171; border-color: rgba(248, 113, 113, 0.4); background: var(--rose-bg); }
+@media (hover: hover) and (pointer: fine) {
+  .lg-act-block:hover { color: #f87171; border-color: rgba(248, 113, 113, 0.4); background: var(--rose-bg); }
+}
+.lg-act:focus { outline: none; }
+.lg-act:focus-visible { outline: 2px solid var(--border-hi); outline-offset: 2px; }
+.lg-act:disabled { opacity: 0.5; }
+.lg-act-unblock, .lg-act-unallow { color: var(--muted); }
+.lgr-ruled .lg-st { font-weight: 700; }
 .lg-act-allow { color: #34d399; border-color: rgba(52, 211, 153, 0.35); background: var(--emerald-bg); }
 
 /* Apps: scope bar as a compact segmented row */
