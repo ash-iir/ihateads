@@ -535,6 +535,12 @@ impl FilterEngine {
                 reason: Some("custom_block"),
             };
         }
+        if is_essential_captcha_domain(&norm) {
+            return BlockDecision {
+                blocked: false,
+                reason: Some("captcha_allow"),
+            };
+        }
         if matches_domain_set_or_parent(&norm, &guard.allowed_domains) {
             return BlockDecision {
                 blocked: false,
@@ -582,6 +588,12 @@ impl FilterEngine {
                 return BlockDecision {
                     blocked: true,
                     reason: Some("custom_block"),
+                };
+            }
+            if is_essential_captcha_domain(&norm) {
+                return BlockDecision {
+                    blocked: false,
+                    reason: Some("captcha_allow"),
                 };
             }
             if matches_domain_set_or_parent(&norm, &guard.allowed_domains) {
@@ -801,6 +813,22 @@ fn sanitize_filename(name: &str) -> String {
     }
     out.push_str(".txt");
     out
+}
+
+fn is_essential_captcha_domain(norm: &str) -> bool {
+    const EXACT_OR_SUB: &[&str] = &[
+        "challenges.cloudflare.com",
+        "turnstile.cloudflare.com",
+        "cdnjs.cloudflare.com",
+        "hcaptcha.com",
+        "recaptcha.net",
+    ];
+    for &dom in EXACT_OR_SUB {
+        if norm == dom || (norm.len() > dom.len() && norm.ends_with(dom) && norm.as_bytes()[norm.len() - dom.len() - 1] == b'.') {
+            return true;
+        }
+    }
+    false
 }
 
 fn normalize_domain(domain: &str) -> String {
@@ -1692,6 +1720,53 @@ example.com##.promo-banner
         assert!(!engine.is_domain_blocked("good.ads.com"));
         assert!(!engine.is_domain_blocked("other.good.ads.com"));
         assert!(!engine.is_domain_blocked("bad.good.ads.com"));
+    }
+
+    #[test]
+    fn test_essential_captcha_allowlist_and_custom_block_override() {
+        let engine = FilterEngine::new();
+        let mut state = FilterState::default();
+        // Simulate third-party blocklists blocking cloudflare, challenges, hcaptcha, recaptcha, and telemetry
+        for dom in [
+            "cloudflare.com",
+            "challenges.cloudflare.com",
+            "hcaptcha.com",
+            "recaptcha.net",
+            "static.cloudflareinsights.com",
+        ] {
+            state.blocked_domains.insert(dom);
+        }
+        state.blocked_domains.finalize();
+        // User explicitly custom-blocks cdnjs.cloudflare.com
+        state
+            .custom_blocked_domains
+            .insert("cdnjs.cloudflare.com".to_string());
+        *engine.state.write().unwrap() = state;
+
+        // Essential CAPTCHA / challenge domains are allowed despite third-party blocklists
+        for allowed in [
+            "challenges.cloudflare.com",
+            "turnstile.cloudflare.com",
+            "hcaptcha.com",
+            "js.hcaptcha.com",
+            "assets.hcaptcha.com",
+            "newassets.hcaptcha.com",
+            "imgs.hcaptcha.com",
+            "recaptcha.net",
+            "www.recaptcha.net",
+        ] {
+            let dec = engine.check_domain(allowed);
+            assert!(!dec.blocked, "{} should be allowed", allowed);
+            assert_eq!(dec.reason, Some("captcha_allow"));
+            assert!(!engine.is_url_blocked(allowed, &format!("https://{}/api.js", allowed)));
+        }
+
+        // Telemetry remains blocked
+        assert!(engine.is_domain_blocked("static.cloudflareinsights.com"));
+        // User custom_block still overrides essential CAPTCHA allowlist
+        let custom_dec = engine.check_domain("cdnjs.cloudflare.com");
+        assert!(custom_dec.blocked);
+        assert_eq!(custom_dec.reason, Some("custom_block"));
     }
 }
 

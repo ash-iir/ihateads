@@ -1,3 +1,8 @@
+## [1.0.94] - 2026-12-03
+- **Google Search Field Protection**: Protected `input`/`textarea`/`select`/`[contenteditable="true"]`/`[role="search"]`/`[role="combobox"]` elements and Google Search pages from heuristic popup/cookie hiding in `ANTI_ADBLOCK_SCRIPTLET` and `ad-space-cleaner`.
+- **Terms & Conditions / Login / CAPTCHA Preservation**: Tightened `ANTI_ADBLOCK_SCRIPTLET`, `BUILTIN_CMP_SELECTORS`, and `ad-space-cleaner` so legitimate Terms & Conditions, Terms of Service, User Agreement, login/signup, and CAPTCHA dialogs are never dismissed.
+- **Cloudflare / hCaptcha / reCAPTCHA Unblock & Challenge Passthrough**: Added essential CAPTCHA/challenge hosts to the DNS `captcha_allow` allowlist (`src/dns.rs`) and `DIRECT_PASSTHROUGH_DOMAINS` (`src/https.rs`), and skipped HTML script/CSS injection on `/cdn-cgi/challenge-platform` / `__cf_chl_opt` / `cf-turnstile` pages.
+
 ## [1.0.93] - 2026-12-03
 Stable release of everything tested in v1.0.93-canary.1 to canary.7, plus one updater fix.
 - **Fix: switching Canary → Release now offers the Release build (`src/api.rs`, WebUI)**: a device on a canary build (e.g. `v1.0.93-canary.7`) never saw the stable release after switching to the Release channel, because the canary's version number sorts higher. On the Release channel a canary install is now always offered the latest stable build, shown as **Switch to Release: vX**, and it installs like a normal update.
