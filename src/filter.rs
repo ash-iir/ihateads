@@ -12,7 +12,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
-const MAX_GLOBAL_COSMETIC: usize = 2000;
+const MAX_GLOBAL_COSMETIC: usize = 20_000;
 
 /// Always-on cosmetic selectors for the biggest consent-management platforms (CMPs).
 /// Applied first in cosmetic_css() so cookie / privacy dialogs are never crowded out
@@ -127,8 +127,8 @@ const BUILTIN_CMP_SELECTORS: &[&str] = &[
     "#didomi-popup",
     ".fc-monetization-dialog-container",
 ];
-const MAX_PAGE_GENERIC_COSMETIC: usize = 120;
-const MAX_PAGE_CSS_BYTES: usize = 16 * 1024;
+const MAX_PAGE_GENERIC_COSMETIC: usize = 240;
+const MAX_PAGE_CSS_BYTES: usize = 24 * 1024;
 
 /// Essential push notification & messaging domains that must never be broken by
 /// upstream DNS filter lists (still overrideable via explicit `custom_block`).
@@ -192,6 +192,18 @@ fn is_cosmetic_only_list(name: &str, url: &str) -> bool {
         || n.contains("social media")
         || n.contains("experimental")
         || ADGUARD_BROWSER_IDS.iter().any(|p| u.contains(p))
+}
+
+fn is_annoyances_list(name: &str, url: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    let u = url.to_ascii_lowercase();
+    n.contains("cookie")
+        || n.contains("annoyance")
+        || n.contains("popup")
+        || n.contains("app banner")
+        || u.contains("cookiemonster")
+        || u.contains("annoyances")
+        || u.contains("brave-cookie")
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -379,9 +391,17 @@ struct FilterState {
     custom_blocked_domains: HashSet<String>,
     custom_allowed_domains: HashSet<String>,
     url_patterns: Vec<String>,
+    third_party_blocked_domains: DomainSet,
+    third_party_allowed_domains: DomainSet,
+    third_party_site_allows: HashMap<String, Vec<String>>,
+    third_party_site_blocks: HashMap<String, Vec<String>>,
+    third_party_url_patterns: Vec<String>,
+    annoyances_global_cosmetic: Vec<String>,
     global_cosmetic: Vec<String>,
     domain_cosmetic: HashMap<String, Vec<String>>,
+    domain_cosmetic_style: HashMap<String, Vec<String>>,
     domain_cosmetic_except: HashMap<String, HashSet<String>>,
+    in_annoyances_list: bool,
     stats: FilterStats,
 }
 
@@ -411,9 +431,11 @@ impl FilterEngine {
             let path = dir.join(sanitize_filename(&list.name));
             if let Ok(content) = std::fs::read_to_string(&path) {
                 let cosmetic_only = is_cosmetic_only_list(&list.name, &list.url);
+                next.in_annoyances_list = is_annoyances_list(&list.name, &list.url);
                 parse_filter_content(&content, &mut next, false, cosmetic_only);
             }
         }
+        next.in_annoyances_list = false;
 
         // Built-in Essential Push & Messaging Safety Allowlist (overrideable by custom_block)
         for dom in ESSENTIAL_PUSH_ALLOWLIST {
@@ -431,6 +453,13 @@ impl FilterEngine {
 
         next.url_patterns.sort();
         next.url_patterns.dedup();
+        next.third_party_url_patterns.sort();
+        next.third_party_url_patterns.dedup();
+        next.annoyances_global_cosmetic.sort();
+        next.annoyances_global_cosmetic.dedup();
+        if next.annoyances_global_cosmetic.len() > MAX_GLOBAL_COSMETIC {
+            next.annoyances_global_cosmetic.truncate(MAX_GLOBAL_COSMETIC);
+        }
         next.global_cosmetic.sort();
         next.global_cosmetic.dedup();
         if next.global_cosmetic.len() > MAX_GLOBAL_COSMETIC {
@@ -440,23 +469,39 @@ impl FilterEngine {
         // Compact sorted arenas & prune redundant subdomains before releasing slack capacity
         next.blocked_domains.finalize();
         next.allowed_domains.finalize();
+        next.third_party_blocked_domains.finalize();
+        next.third_party_allowed_domains.finalize();
         next.blocked_domains
             .prune_covered_subdomains(&next.allowed_domains, &next.custom_allowed_domains);
         next.custom_blocked_domains.shrink_to_fit();
         next.custom_allowed_domains.shrink_to_fit();
         next.url_patterns.shrink_to_fit();
+        next.third_party_url_patterns.shrink_to_fit();
+        next.third_party_site_allows.shrink_to_fit();
+        next.third_party_site_blocks.shrink_to_fit();
+        next.annoyances_global_cosmetic.shrink_to_fit();
         next.global_cosmetic.shrink_to_fit();
         for v in next.domain_cosmetic.values_mut() {
             v.shrink_to_fit();
         }
         next.domain_cosmetic.shrink_to_fit();
+        for v in next.domain_cosmetic_style.values_mut() {
+            v.shrink_to_fit();
+        }
+        next.domain_cosmetic_style.shrink_to_fit();
         next.domain_cosmetic_except.shrink_to_fit();
 
-        let cosmetic_count = next.global_cosmetic.len()
-            + next.domain_cosmetic.values().map(|v| v.len()).sum::<usize>();
-        let domain_rules = next.blocked_domains.len() + next.custom_blocked_domains.len();
-        let allow_rules = next.allowed_domains.len() + next.custom_allowed_domains.len();
-        let url_rules = next.url_patterns.len();
+        let cosmetic_count = next.annoyances_global_cosmetic.len()
+            + next.global_cosmetic.len()
+            + next.domain_cosmetic.values().map(|v| v.len()).sum::<usize>()
+            + next.domain_cosmetic_style.values().map(|v| v.len()).sum::<usize>();
+        let domain_rules = next.blocked_domains.len()
+            + next.custom_blocked_domains.len()
+            + next.third_party_blocked_domains.len();
+        let allow_rules = next.allowed_domains.len()
+            + next.custom_allowed_domains.len()
+            + next.third_party_allowed_domains.len();
+        let url_rules = next.url_patterns.len() + next.third_party_url_patterns.len();
 
         next.stats = FilterStats {
             domain_rules,
@@ -628,6 +673,81 @@ impl FilterEngine {
         }
     }
 
+    /// HTTPS-aware request check enforcing both standard domain/URL rules and
+    /// `$third-party` / `$script,third-party` / `@@||...$domain=...` rules when `is_third_party` is true.
+    pub fn check_https_url(
+        &self,
+        domain: &str,
+        url: &str,
+        initiator_domain: Option<&str>,
+        is_third_party: bool,
+    ) -> BlockDecision {
+        let base = self.check_url(domain, url);
+        if base.blocked
+            || matches!(
+                base.reason,
+                Some("custom_allow") | Some("essential_allow") | Some("allow_rule")
+            )
+            || !is_third_party
+        {
+            return base;
+        }
+
+        let norm = normalize_domain(domain);
+        if norm.is_empty() {
+            return base;
+        }
+        let init_norm = initiator_domain.map(normalize_domain).unwrap_or_default();
+        let Ok(guard) = self.state.read() else {
+            return base;
+        };
+
+        if matches_domain_set_or_parent(&norm, &guard.third_party_allowed_domains) {
+            return BlockDecision {
+                blocked: false,
+                reason: Some("third_party_allow"),
+            };
+        }
+        if !init_norm.is_empty()
+            && matches_third_party_site_map(&norm, &init_norm, &guard.third_party_site_allows)
+        {
+            return BlockDecision {
+                blocked: false,
+                reason: Some("third_party_allow"),
+            };
+        }
+        if matches_domain_set_or_parent(&norm, &guard.third_party_blocked_domains) {
+            return BlockDecision {
+                blocked: true,
+                reason: Some("third_party_rule"),
+            };
+        }
+        if !init_norm.is_empty()
+            && matches_third_party_site_map(&norm, &init_norm, &guard.third_party_site_blocks)
+        {
+            return BlockDecision {
+                blocked: true,
+                reason: Some("third_party_rule"),
+            };
+        }
+        if !guard.third_party_url_patterns.is_empty() {
+            let lower_url = url.to_ascii_lowercase();
+            for pat in &guard.third_party_url_patterns {
+                if lower_url.contains(pat.as_str()) {
+                    return BlockDecision {
+                        blocked: true,
+                        reason: Some("third_party_url"),
+                    };
+                }
+            }
+        }
+
+        BlockDecision {
+            blocked: false,
+            reason: None,
+        }
+    }
+
     /// Returns a compact, safe CSS snippet hiding cosmetic ad selectors for `domain`, or `None`.
     pub fn cosmetic_css(&self, domain: &str) -> Option<String> {
         let norm = normalize_domain(domain);
@@ -677,9 +797,13 @@ impl FilterEngine {
             }
         }
 
-        // 2. Append bounded generic cosmetic selectors
+        // 2. Prioritize annoyances/cookie global cosmetic selectors, then general global selectors
         let mut generic_added = 0usize;
-        for s in &guard.global_cosmetic {
+        for s in guard
+            .annoyances_global_cosmetic
+            .iter()
+            .chain(guard.global_cosmetic.iter())
+        {
             if generic_added >= MAX_PAGE_GENERIC_COSMETIC {
                 break;
             }
@@ -695,10 +819,33 @@ impl FilterEngine {
             generic_added += 1;
         }
 
-        if selectors.is_empty() {
-            return None;
+        let mut out = String::new();
+        if !selectors.is_empty() {
+            out.push_str(&selectors.join(", "));
+            out.push_str(" { display: none !important; }");
         }
-        Some(format!("{} {{ display: none !important; }}", selectors.join(", ")))
+
+        // 3. Append domain-scoped CSS action rules (`#$#` / `:style(...)`, e.g. overflow: auto)
+        for cand in domain_ancestors(&norm) {
+            if let Some(rules) = guard.domain_cosmetic_style.get(cand) {
+                for r in rules {
+                    if approx_bytes + r.len() + 1 > MAX_PAGE_CSS_BYTES {
+                        break;
+                    }
+                    if !out.is_empty() {
+                        out.push('\n');
+                    }
+                    out.push_str(r);
+                    approx_bytes += r.len() + 1;
+                }
+            }
+        }
+
+        if out.is_empty() {
+            None
+        } else {
+            Some(out)
+        }
     }
 
     /// Downloads enabled filter lists concurrently, saves them to disk, updates config metadata, and reloads rules.
@@ -1019,7 +1166,6 @@ fn parse_rule_line(
 
     // Skip extended/procedural/scriptlet/HTML filtering rules not supported in pure CSS
     if line.contains("#?#")
-        || line.contains("#$#")
         || line.contains("#%#")
         || line.contains("#@?#")
         || line.contains("#@$#")
@@ -1027,6 +1173,41 @@ fn parse_rule_line(
         || line.contains("$$")
         || line.contains("$@$")
     {
+        return;
+    }
+
+    // CSS injection rule: domains#$#selector { declarations }
+    if let Some((domains_part, css_rule)) = line.split_once("#$#") {
+        if let Some((sel_raw, rest)) = css_rule.split_once('{') {
+            if let Some((decls_raw, tail)) = rest.split_once('}') {
+                let sel = sel_raw.trim();
+                let decls = decls_raw.trim();
+                if tail.trim().is_empty()
+                    && is_safe_css_selector(sel)
+                    && is_safe_css_declarations(decls)
+                {
+                    let formatted = if decls.ends_with(';') {
+                        format!("{} {{ {} }}", sel, decls)
+                    } else {
+                        format!("{} {{ {}; }}", sel, decls)
+                    };
+                    for d in domains_part.split(',') {
+                        let d = d.trim();
+                        if d.is_empty() || d.starts_with('~') {
+                            continue;
+                        }
+                        let norm = normalize_domain(d);
+                        if !norm.is_empty() {
+                            state
+                                .domain_cosmetic_style
+                                .entry(norm)
+                                .or_default()
+                                .push(formatted.clone());
+                        }
+                    }
+                }
+            }
+        }
         return;
     }
 
@@ -1048,19 +1229,54 @@ fn parse_rule_line(
         return;
     }
 
-    // Cosmetic rule: [domains]##selector
+    // Cosmetic rule: [domains]##selector (including domain##selector:style(decls))
     if let Some((domains_part, selector)) = line.split_once("##") {
         let sel = selector.trim();
+        let domains_part = domains_part.trim();
+        if !domains_part.is_empty() {
+            if let Some((base_sel_raw, decls_raw)) = sel.rsplit_once(":style(") {
+                if let Some(decls) = decls_raw.strip_suffix(')') {
+                    let base_sel = base_sel_raw.trim();
+                    let decls = decls.trim();
+                    if is_safe_css_selector(base_sel) && is_safe_css_declarations(decls) {
+                        let formatted = if decls.ends_with(';') {
+                            format!("{} {{ {} }}", base_sel, decls)
+                        } else {
+                            format!("{} {{ {}; }}", base_sel, decls)
+                        };
+                        for d in domains_part.split(',') {
+                            let d = d.trim();
+                            if d.is_empty() || d.starts_with('~') {
+                                continue;
+                            }
+                            let norm = normalize_domain(d);
+                            if !norm.is_empty() {
+                                state
+                                    .domain_cosmetic_style
+                                    .entry(norm)
+                                    .or_default()
+                                    .push(formatted.clone());
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+        }
         if !is_safe_css_selector(sel) {
             return;
         }
-        let domains_part = domains_part.trim();
         if domains_part.is_empty() {
             // Keep generic cosmetic rules compact (safe class/id/attribute selectors)
-            if state.global_cosmetic.len() < MAX_GLOBAL_COSMETIC * 2
+            let target = if state.in_annoyances_list {
+                &mut state.annoyances_global_cosmetic
+            } else {
+                &mut state.global_cosmetic
+            };
+            if target.len() < MAX_GLOBAL_COSMETIC * 2
                 && (sel.starts_with('.') || sel.starts_with('#') || sel.starts_with('['))
             {
-                state.global_cosmetic.push(sel.to_string());
+                target.push(sel.to_string());
             }
         } else {
             for d in domains_part.split(',') {
@@ -1091,16 +1307,31 @@ fn parse_rule_line(
 
     // AdGuard / ABP allow rule: @@||domain^
     if let Some(rest) = line.strip_prefix("@@") {
-        if cosmetic_only {
-            return;
-        }
         let (rule, opts) = split_adguard_rule(rest);
-        if is_custom || is_dns_safe_options(opts) {
+        if !cosmetic_only && (is_custom || is_dns_safe_options(opts)) {
             if let Some(dom) = extract_adguard_domain(rule) {
                 if is_custom || force_allow {
                     state.custom_allowed_domains.insert(dom);
                 } else {
                     state.allowed_domains.insert(&dom);
+                }
+            }
+        } else if let Some(tp) = parse_third_party_options(opts, true) {
+            if let Some(dom) = extract_adguard_domain(rule) {
+                match tp {
+                    ThirdPartyOpts::Unscoped => state.third_party_allowed_domains.insert(&dom),
+                    ThirdPartyOpts::Scoped {
+                        sites,
+                        negated_only: false,
+                    } => {
+                        let entry = state.third_party_site_allows.entry(dom).or_default();
+                        for s in sites {
+                            entry.push(s.to_ascii_lowercase());
+                        }
+                    }
+                    ThirdPartyOpts::Scoped {
+                        negated_only: true, ..
+                    } => {}
                 }
             }
         }
@@ -1121,6 +1352,40 @@ fn parse_rule_line(
             let pat = rule.trim_end_matches('^').to_ascii_lowercase();
             if pat.len() >= 4 && pat.contains('/') {
                 state.url_patterns.push(pat);
+            }
+        } else if let Some(tp) = parse_third_party_options(opts, false) {
+            if let Some(dom) = extract_adguard_domain(rule) {
+                match tp {
+                    ThirdPartyOpts::Unscoped => {
+                        state.third_party_blocked_domains.insert(&dom);
+                    }
+                    ThirdPartyOpts::Scoped {
+                        sites,
+                        negated_only: true,
+                    } => {
+                        state.third_party_blocked_domains.insert(&dom);
+                        let entry = state.third_party_site_allows.entry(dom).or_default();
+                        for s in sites {
+                            entry.push(s.to_ascii_lowercase());
+                        }
+                    }
+                    ThirdPartyOpts::Scoped {
+                        sites,
+                        negated_only: false,
+                    } => {
+                        let entry = state.third_party_site_blocks.entry(dom).or_default();
+                        for s in sites {
+                            entry.push(s.to_ascii_lowercase());
+                        }
+                    }
+                }
+                return;
+            }
+            if matches!(tp, ThirdPartyOpts::Unscoped) {
+                let pat = rule.trim_end_matches('^').to_ascii_lowercase();
+                if pat.len() >= 4 && pat.contains('/') {
+                    state.third_party_url_patterns.push(pat);
+                }
             }
         }
         return;
@@ -1235,6 +1500,151 @@ fn is_dns_safe_options(opts: Option<&str>) -> bool {
         let o = opt.trim().to_ascii_lowercase();
         o == "important" || o == "all"
     })
+}
+
+enum ThirdPartyOpts<'a> {
+    Unscoped,
+    Scoped {
+        sites: Vec<&'a str>,
+        negated_only: bool,
+    },
+}
+
+/// Parse `$third-party` / `$script,third-party` / `$domain=...` options for HTTPS MITM enforcement.
+fn parse_third_party_options<'a>(opts: Option<&'a str>, is_allow: bool) -> Option<ThirdPartyOpts<'a>> {
+    let opts = opts?.trim();
+    if opts.is_empty() {
+        return None;
+    }
+    let mut has_third_party = false;
+    let mut domain_list: Option<&'a str> = None;
+    for raw_opt in opts.split(',') {
+        let opt = raw_opt.trim();
+        if opt.is_empty() {
+            continue;
+        }
+        let lower = opt.to_ascii_lowercase();
+        if lower == "third-party" || lower == "3p" {
+            has_third_party = true;
+            continue;
+        }
+        if let Some(doms) = opt.strip_prefix("domain=").or_else(|| opt.strip_prefix("DOMAIN=")) {
+            domain_list = Some(doms.trim());
+            continue;
+        }
+        let allowed_tok = matches!(
+            lower.as_str(),
+            "script"
+                | "subdocument"
+                | "xmlhttprequest"
+                | "xhr"
+                | "stylesheet"
+                | "image"
+                | "font"
+                | "media"
+                | "other"
+                | "important"
+                | "all"
+        ) || (is_allow && lower == "document");
+        if !allowed_tok {
+            return None;
+        }
+    }
+    if !is_allow && !has_third_party {
+        return None;
+    }
+    if let Some(doms) = domain_list {
+        let mut pos = Vec::new();
+        let mut neg = Vec::new();
+        for d in doms.split('|') {
+            let d = d.trim();
+            if d.is_empty() {
+                continue;
+            }
+            if let Some(stripped) = d.strip_prefix('~') {
+                if !stripped.is_empty() {
+                    neg.push(stripped);
+                }
+            } else {
+                pos.push(d);
+            }
+        }
+        if !pos.is_empty() && neg.is_empty() {
+            return Some(ThirdPartyOpts::Scoped {
+                sites: pos,
+                negated_only: false,
+            });
+        }
+        if !neg.is_empty() && pos.is_empty() {
+            return Some(ThirdPartyOpts::Scoped {
+                sites: neg,
+                negated_only: true,
+            });
+        }
+        return None;
+    }
+    if has_third_party {
+        Some(ThirdPartyOpts::Unscoped)
+    } else {
+        None
+    }
+}
+
+fn is_safe_css_declarations(decls: &str) -> bool {
+    if decls.is_empty() || decls.len() > 180 {
+        return false;
+    }
+    if decls.contains('{')
+        || decls.contains('}')
+        || decls.contains('<')
+        || decls.contains('\n')
+        || decls.contains('\r')
+    {
+        return false;
+    }
+    let lower = decls.to_ascii_lowercase();
+    !lower.contains("url(")
+        && !lower.contains("expression(")
+        && !lower.contains("javascript:")
+        && !lower.contains("@import")
+}
+
+fn site_pattern_matches(initiator: &str, pattern: &str) -> bool {
+    let pat = pattern.trim().trim_end_matches('.');
+    if pat.is_empty() {
+        return false;
+    }
+    if let Some(prefix) = pat.strip_suffix(".*") {
+        // e.g. "zalando.*" matches "zalando.de", "www.zalando.co.uk"
+        let dot_prefix = format!("{}.", prefix);
+        if initiator.starts_with(&dot_prefix) {
+            return true;
+        }
+        let mid = format!(".{}.", prefix);
+        return initiator.contains(&mid);
+    }
+    initiator == pat
+        || (initiator.len() > pat.len()
+            && initiator.ends_with(pat)
+            && initiator.as_bytes()[initiator.len() - pat.len() - 1] == b'.')
+}
+
+fn matches_third_party_site_map(
+    target_norm: &str,
+    initiator_norm: &str,
+    map: &HashMap<String, Vec<String>>,
+) -> bool {
+    if map.is_empty() {
+        return false;
+    }
+    for cand in domain_ancestors(target_norm) {
+        if let Some(sites) = map.get(cand) {
+            if sites.iter().any(|p| site_pattern_matches(initiator_norm, p)) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn extract_adguard_domain(s: &str) -> Option<String> {
@@ -1937,6 +2347,91 @@ example.com#$#body { overflow: auto !important; }
         // Path-scoped and browser-modifier rules must NOT become whole-domain DNS blocks
         assert!(!engine.is_domain_blocked("example.com"));
         assert!(!engine.is_domain_blocked("cdn.example.net"));
+    }
+
+    #[test]
+    fn test_third_party_https_cmp_blocking_and_style_rules() {
+        let engine = FilterEngine::new();
+        let mut state = FilterState::default();
+        let sample = "\
+||usercentrics.eu^$third-party
+||consent.cookiebot.com^$script,third-party
+||cdn.cookielaw.org/scripttemplates/^$third-party
+@@||usercentrics.eu^$script,subdocument,xmlhttprequest,domain=zalando.de|zalando.*
+nyteknik.se#$#body { overflow: auto !important; }
+nyteknik.se##html:style(overflow: visible !important)
+";
+        state.in_annoyances_list = true;
+        parse_filter_content(sample, &mut state, false, true);
+        state.in_annoyances_list = false;
+        state.third_party_blocked_domains.finalize();
+        state.third_party_allowed_domains.finalize();
+        *engine.state.write().unwrap() = state;
+
+        // DNS must NOT block third-party-only rules
+        assert!(!engine.is_domain_blocked("web.cmp.usercentrics.eu"));
+        assert!(!engine.is_domain_blocked("consent.cookiebot.com"));
+
+        // First-party HTTPS request to usercentrics.eu is allowed
+        let fp = engine.check_https_url(
+            "web.cmp.usercentrics.eu",
+            "https://web.cmp.usercentrics.eu/ui/loader.js",
+            Some("usercentrics.eu"),
+            false,
+        );
+        assert!(!fp.blocked);
+
+        // Third-party HTTPS request from nyteknik.se to usercentrics.eu is BLOCKED
+        let tp = engine.check_https_url(
+            "web.cmp.usercentrics.eu",
+            "https://web.cmp.usercentrics.eu/ui/loader.js",
+            Some("www.nyteknik.se"),
+            true,
+        );
+        assert!(tp.blocked);
+        assert_eq!(tp.reason, Some("third_party_rule"));
+
+        // Third-party $script,third-party and URL pattern also blocked
+        let cb = engine.check_https_url(
+            "consent.cookiebot.com",
+            "https://consent.cookiebot.com/uc.js",
+            Some("www.nyteknik.se"),
+            true,
+        );
+        assert!(cb.blocked);
+        assert_eq!(cb.reason, Some("third_party_rule"));
+
+        let ot = engine.check_https_url(
+            "cdn.cookielaw.org",
+            "https://cdn.cookielaw.org/scripttemplates/otSDKStub.js",
+            Some("www.nyteknik.se"),
+            true,
+        );
+        assert!(ot.blocked);
+        assert_eq!(ot.reason, Some("third_party_url"));
+
+        // Scoped @@||usercentrics.eu^$...,domain=zalando.de|zalando.* allows zalando.de & zalando.fr
+        let zal = engine.check_https_url(
+            "web.cmp.usercentrics.eu",
+            "https://web.cmp.usercentrics.eu/ui/loader.js",
+            Some("www.zalando.de"),
+            true,
+        );
+        assert!(!zal.blocked);
+        assert_eq!(zal.reason, Some("third_party_allow"));
+
+        let zal_fr = engine.check_https_url(
+            "web.cmp.usercentrics.eu",
+            "https://web.cmp.usercentrics.eu/ui/loader.js",
+            Some("www.zalando.fr"),
+            true,
+        );
+        assert!(!zal_fr.blocked);
+
+        // #$# and :style(...) rules emit valid CSS for nyteknik.se
+        let css = engine.cosmetic_css("www.nyteknik.se").unwrap();
+        assert!(css.contains("body { overflow: auto !important; }"));
+        assert!(css.contains("html { overflow: visible !important; }"));
     }
 }
 

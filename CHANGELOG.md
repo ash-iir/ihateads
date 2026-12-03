@@ -1,3 +1,8 @@
+## [1.0.96] - 2026-12-03
+- **Brave Shields Engine Parity (`$third-party` / `$script` / `$subdocument` / `$domain` & `@@||`)**: Added HTTPS-level `check_https_url()` enforcement in `src/filter.rs` and `src/https.rs` for third-party/script/subdocument network rules and `@@||` site exceptions without breaking DNS or first-party requests.
+- **Prioritized Annoyances Cosmetic CSS & `#$#` / `:style(...)` Rules**: Expanded global annoyances cosmetic CSS (`141k+` rules) and added support for `#$#` and `:style(...)` CSS action rules (e.g., scroll-unlocking after hiding CMPs).
+- **Warm-Cached Third-Party Script Stripping (`src/https.rs`)**: Added `strip_blocked_external_scripts()` to strip blocked third-party `<script src="...">` tags from HTML before delivery so warm browser caches cannot execute blocked CMP/ad/tracker scripts.
+
 ## [1.0.95] - 2026-12-03
 - **Essential Anti-Breakage Allowlist (`src/filter.rs`)**: Added curated `is_essential_service_domain()` allowlist fixing `notifications.googleapis.com` and essential Android/Google/redirect/CAPTCHA/CDN false positives while keeping ads and trackers blocked.
 - **Brave Browser Official Cookie/Popup/Unbreak Lists & AdGuard UserScripts**: Replaced custom cookie/popup killers with Brave's official Cookie/Popup/Unbreak filter lists and removed the 4 legacy custom built-in UserScripts (`ad-space-cleaner`, `social-web-clean`, `youtube-clean`, `reddit-web-clean`), leaving only official AdGuard UserScripts (`adguard-extra`, `adguard-popup-blocker`, `adguard-disable-amp`) + anti-adblock bypass.

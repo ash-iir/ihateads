@@ -1204,7 +1204,17 @@ where
                 client.inner.flush().await?;
                 return Ok(());
             }
-            let decision = filter.check_url(&domain, &full_url);
+            let origin_host = req.get("origin").and_then(extract_origin_host);
+            let referer_host_opt = if referer_host.is_empty() {
+                None
+            } else {
+                Some(referer_host)
+            };
+            let initiator_host = origin_host.or(referer_host_opt);
+            let is_third_party =
+                compute_is_third_party(&domain, initiator_host, req.get("sec-fetch-site"));
+            let decision =
+                filter.check_https_url(&domain, &full_url, initiator_host, is_third_party);
             if decision.blocked {
                 let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
                 stats.record_https(&domain, Some(&full_url), true, decision.reason, latency_ms);
@@ -1440,8 +1450,13 @@ where
                             has_styles,
                             csp_nonce.as_deref(),
                         );
+                        let pre_stripped = if enabled && !domain.is_empty() {
+                            strip_blocked_external_scripts(&plain_body, &domain, &filter)
+                        } else {
+                            plain_body
+                        };
                         let injected = inject_html_payload(
-                            &plain_body,
+                            &pre_stripped,
                             cosmetic_css.as_deref(),
                             enabled && eff_anti_adblock,
                             enabled && privacy_shield_enabled,
@@ -1694,6 +1709,64 @@ fn extract_referer_host(raw: &str) -> &str {
     let host_port = after_scheme.split('/').next().unwrap_or("");
     let host = host_port.split(':').next().unwrap_or("");
     host.trim().trim_end_matches('.')
+}
+
+fn extract_origin_host(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("null") {
+        return None;
+    }
+    let host = extract_referer_host(trimmed);
+    if host.is_empty() {
+        None
+    } else {
+        Some(host)
+    }
+}
+
+fn registrable_site_key(host: &str) -> String {
+    let norm = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let parts: Vec<&str> = norm.split('.').filter(|p| !p.is_empty()).collect();
+    if parts.len() <= 2 {
+        return parts.join(".");
+    }
+    let last = parts[parts.len() - 1];
+    let second_last = parts[parts.len() - 2];
+    let is_two_part_tld = last.len() == 2
+        && matches!(
+            second_last,
+            "co" | "com" | "org" | "net" | "gov" | "edu" | "ac" | "or" | "ne"
+        );
+    let take = if is_two_part_tld && parts.len() >= 3 {
+        3
+    } else {
+        2
+    };
+    parts[parts.len() - take..].join(".")
+}
+
+/// Determines whether an HTTPS subresource request is third-party relative to its
+/// initiator (`Origin` / `Referer`) and `Sec-Fetch-Site` header.
+pub fn compute_is_third_party(
+    target_host: &str,
+    initiator_host: Option<&str>,
+    sec_fetch_site: Option<&str>,
+) -> bool {
+    if let Some(sfs) = sec_fetch_site.map(str::trim) {
+        if sfs.eq_ignore_ascii_case("same-origin")
+            || sfs.eq_ignore_ascii_case("same-site")
+            || sfs.eq_ignore_ascii_case("none")
+        {
+            return false;
+        }
+        if sfs.eq_ignore_ascii_case("cross-site") {
+            return true;
+        }
+    }
+    if let Some(init) = initiator_host.map(str::trim).filter(|h| !h.is_empty()) {
+        return registrable_site_key(init) != registrable_site_key(target_host);
+    }
+    false
 }
 
 /// Returns true if `host` is a known adblock benchmark/test site where anti-adblock
@@ -2599,9 +2672,10 @@ fn find_tag_end(bytes: &[u8], start: usize) -> Option<usize> {
     None
 }
 
-/// Strips entire `<script ...>...</script>` elements whose opening tag matches known
-/// anti-adblock / Ad-Shield loader signatures (so inline `onload`/`onerror` payloads never run).
-pub fn strip_anti_adblock_loader_scripts(html: &[u8]) -> Vec<u8> {
+fn strip_matching_script_tags<F>(html: &[u8], mut should_strip: F) -> Vec<u8>
+where
+    F: FnMut(&[u8]) -> bool,
+{
     let mut out: Option<Vec<u8>> = None;
     let mut last_copied = 0usize;
     let mut i = 0usize;
@@ -2629,13 +2703,7 @@ pub fn strip_anti_adblock_loader_scripts(html: &[u8]) -> Vec<u8> {
         let close_end = close_start + 8 + close_rel_end;
 
         let open_tag = &html[pos..=tag_end];
-        let matched = ANTI_ADBLOCK_SCRIPT_SIGNATURES
-            .iter()
-            .any(|sig| contains_ascii_ci(open_tag, sig))
-            || (contains_ascii_ci(open_tag, b"data-cfasync=")
-                && contains_ascii_ci(open_tag, b"nowprocket"));
-
-        if matched {
+        if should_strip(open_tag) {
             let buf = out.get_or_insert_with(|| Vec::with_capacity(html.len()));
             buf.extend_from_slice(&html[last_copied..pos]);
             last_copied = close_end + 1;
@@ -2650,6 +2718,95 @@ pub fn strip_anti_adblock_loader_scripts(html: &[u8]) -> Vec<u8> {
         }
         None => html.to_vec(),
     }
+}
+
+/// Extracts the `src` attribute URL from an opening `<script ...>` tag (ignoring `data-src`, etc.).
+fn extract_script_src(open_tag: &[u8]) -> Option<String> {
+    let mut pos = 0usize;
+    while let Some(rel) = find_ascii_ci(open_tag, b"src=", pos) {
+        if rel > 0 && !open_tag[rel - 1].is_ascii_whitespace() {
+            pos = rel + 4;
+            continue;
+        }
+        let val_start = rel + 4;
+        if val_start >= open_tag.len() {
+            return None;
+        }
+        let quote = open_tag[val_start];
+        let raw_bytes = if quote == b'"' || quote == b'\'' {
+            let inner_start = val_start + 1;
+            let rel_end = open_tag[inner_start..].iter().position(|&b| b == quote)?;
+            &open_tag[inner_start..inner_start + rel_end]
+        } else {
+            let rel_end = open_tag[val_start..]
+                .iter()
+                .position(|&b| b.is_ascii_whitespace() || b == b'>')
+                .unwrap_or(open_tag.len() - val_start);
+            &open_tag[val_start..val_start + rel_end]
+        };
+        let raw = std::str::from_utf8(raw_bytes).ok()?.trim();
+        if raw.is_empty() {
+            return None;
+        }
+        return Some(raw.replace("&amp;", "&"));
+    }
+    None
+}
+
+/// Strips `<script ... src="...">...</script>` tags whose target URL is blocked by
+/// `FilterEngine::check_https_url` (so browser-cached CMP/ad/tracker scripts cannot execute).
+pub fn strip_blocked_external_scripts(
+    html: &[u8],
+    page_domain: &str,
+    filter: &FilterEngine,
+) -> Vec<u8> {
+    if html.is_empty() || page_domain.is_empty() || is_cloudflare_challenge_html(html) {
+        return html.to_vec();
+    }
+    strip_matching_script_tags(html, |open_tag| {
+        if contains_ascii_ci(open_tag, b"data-ihateads") {
+            return false;
+        }
+        let Some(src) = extract_script_src(open_tag) else {
+            return false;
+        };
+        let (src_host, full_url) = if let Some(rest) = src.strip_prefix("https://") {
+            let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+            let host = host.split(':').next().unwrap_or("").trim_end_matches('.');
+            (host.to_string(), src)
+        } else if let Some(rest) = src.strip_prefix("http://") {
+            let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+            let host = host.split(':').next().unwrap_or("").trim_end_matches('.');
+            (host.to_string(), src)
+        } else if let Some(rest) = src.strip_prefix("//") {
+            let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+            let host = host.split(':').next().unwrap_or("").trim_end_matches('.');
+            (host.to_string(), format!("https:{}", src))
+        } else if src.starts_with('/') {
+            (page_domain.to_string(), format!("https://{}{}", page_domain, src))
+        } else {
+            return false;
+        };
+        if src_host.is_empty() {
+            return false;
+        }
+        let is_third_party = compute_is_third_party(&src_host, Some(page_domain), None);
+        filter
+            .check_https_url(&src_host, &full_url, Some(page_domain), is_third_party)
+            .blocked
+    })
+}
+
+/// Strips entire `<script ...>...</script>` elements whose opening tag matches known
+/// anti-adblock / Ad-Shield loader signatures (so inline `onload`/`onerror` payloads never run).
+pub fn strip_anti_adblock_loader_scripts(html: &[u8]) -> Vec<u8> {
+    strip_matching_script_tags(html, |open_tag| {
+        ANTI_ADBLOCK_SCRIPT_SIGNATURES
+            .iter()
+            .any(|sig| contains_ascii_ci(open_tag, sig))
+            || (contains_ascii_ci(open_tag, b"data-cfasync=")
+                && contains_ascii_ci(open_tag, b"nowprocket"))
+    })
 }
 
 pub fn is_cloudflare_challenge_target(target: &str) -> bool {
@@ -3944,5 +4101,77 @@ mod tests {
             mark_auto_passthrough_host(&format!("test-cap-{}.example", i));
         }
         assert!(auto_passthrough_cache().lock().unwrap().len() <= AUTO_PASSTHROUGH_CAP);
+    }
+
+    #[test]
+    fn test_third_party_https_detection_and_filter_integration() {
+        assert!(compute_is_third_party(
+            "web.cmp.usercentrics.eu",
+            Some("www.nyteknik.se"),
+            Some("cross-site"),
+        ));
+        assert!(!compute_is_third_party(
+            "web.cmp.usercentrics.eu",
+            Some("app.usercentrics.eu"),
+            Some("same-site"),
+        ));
+        assert!(!compute_is_third_party(
+            "www.nyteknik.se",
+            None,
+            Some("none"),
+        ));
+        // Fallback when Sec-Fetch-Site is absent
+        assert!(compute_is_third_party(
+            "web.cmp.usercentrics.eu",
+            Some("www.nyteknik.se"),
+            None,
+        ));
+        assert!(!compute_is_third_party(
+            "static.nyteknik.se",
+            Some("www.nyteknik.se"),
+            None,
+        ));
+        assert!(!compute_is_third_party(
+            "cdn.example.co.uk",
+            Some("www.example.co.uk"),
+            None,
+        ));
+        assert!(!compute_is_third_party("web.cmp.usercentrics.eu", None, None));
+
+        assert_eq!(extract_origin_host("null"), None);
+        assert_eq!(
+            extract_origin_host("https://www.nyteknik.se:443"),
+            Some("www.nyteknik.se")
+        );
+    }
+
+    #[test]
+    fn test_strip_blocked_external_scripts_blocks_cached_third_party_cmp() {
+        let mut cfg = crate::config::Config::default();
+        cfg.filter_lists.clear();
+        cfg.custom_block = vec!["usercentrics.eu".to_string()];
+        let filter = FilterEngine::new();
+        filter.load_from_disk(&cfg);
+
+        let html = concat!(
+            "<html><head>",
+            "<script data-ihateads=\"privacy-shield\">window.__ps=1;</script>",
+            "<script src=\"https://web.cmp.usercentrics.eu/tcf/stub.js\"></script>",
+            "<script src=\"https://web.cmp.usercentrics.eu/ui/loader.js\"></script>",
+            "<script src=\"https://privacy-proxy.usercentrics.eu/latest/uc-block.bundle.js\"></script>",
+            "<script data-src=\"https://web.cmp.usercentrics.eu/ignored.js\" src=\"/view-resources/app.js\"></script>",
+            "</head><body>ok</body></html>"
+        );
+        let stripped = String::from_utf8(strip_blocked_external_scripts(
+            html.as_bytes(),
+            "www.nyteknik.se",
+            &filter,
+        ))
+        .unwrap();
+        assert!(!stripped.contains("tcf/stub.js"));
+        assert!(!stripped.contains("ui/loader.js"));
+        assert!(!stripped.contains("uc-block.bundle.js"));
+        assert!(stripped.contains("/view-resources/app.js"));
+        assert!(stripped.contains("data-ihateads=\"privacy-shield\""));
     }
 }
