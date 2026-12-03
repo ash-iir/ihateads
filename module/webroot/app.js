@@ -1680,7 +1680,9 @@
     const cur = res.current_version || 'current';
     $('update-modal-versions').textContent = `${cur} → ${res.latest_version}`;
     const rawNotes = (res.notes || '').trim();
-    $('update-modal-notes').textContent = rawNotes || `IHateAds ${res.latest_version} is ready to install.`;
+    $('update-modal-notes').textContent = res.channel_switch
+      ? `You are on a canary test build. Installing ${res.latest_version} moves you back to the stable Release build.${rawNotes ? '\n\n' + rawNotes : ''}`
+      : (rawNotes || `IHateAds ${res.latest_version} is ready to install.`);
     $('modal-download-link').href = res.download_url || res.release_url || '#';
     $('modal-notes-link').href = res.release_url || '#';
     $('update-modal').classList.remove('hidden');
@@ -1722,8 +1724,13 @@
       updateInfo = res;
       const banner = $('update-banner');
       if (res.update_available && res.latest_version) {
-        $('update-title').textContent = `Update Available: ${res.latest_version}`;
-        $('update-sub').textContent = `Installed ${res.current_version || 'current'} → ${res.latest_version} ready on GitHub.`;
+        if (res.channel_switch) {
+          $('update-title').textContent = `Switch to Release: ${res.latest_version}`;
+          $('update-sub').textContent = `You are on test build ${res.current_version || 'canary'}. Install ${res.latest_version} to go back to the stable release.`;
+        } else {
+          $('update-title').textContent = `Update Available: ${res.latest_version}`;
+          $('update-sub').textContent = `Installed ${res.current_version || 'current'} → ${res.latest_version} ready on GitHub.`;
+        }
         $('update-download-link').href = res.download_url || res.release_url || '#';
         $('update-notes-link').href = res.release_url || '#';
         banner.classList.remove('hidden');
@@ -1737,7 +1744,7 @@
         if (force || dismissed !== res.latest_version) {
           openUpdateModal(res);
         }
-        if (force) toast(`Update available: ${res.latest_version}`, 3200);
+        if (force) toast(res.channel_switch ? `Release build ${res.latest_version} available` : `Update available: ${res.latest_version}`, 3200);
       } else {
         banner.classList.add('hidden');
         closeUpdateModal(false);

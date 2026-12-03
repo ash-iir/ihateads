@@ -47,6 +47,10 @@ struct UpdateInfo {
     current_version: String,
     latest_version: String,
     update_available: bool,
+    /// True when the offer is a move between channels (a canary build on the
+    /// Release channel being offered the stable build), even if that build's
+    /// version number is lower.
+    channel_switch: bool,
     release_url: String,
     download_url: String,
     published_at: String,
@@ -2282,6 +2286,27 @@ fn is_newer_version(current: &str, latest: &str) -> bool {
     parse_semver_tuple(latest) > parse_semver_tuple(current)
 }
 
+fn is_prerelease(v: &str) -> bool {
+    parse_semver_tuple(v).3 == 0
+}
+
+/// Decide whether `latest` should be offered to a device running `current`.
+/// Returns (update_available, channel_switch).
+/// On the Release channel a device still on a canary build is always offered
+/// the latest stable release (it is a different build line), even when its
+/// version number is lower, so switching Canary → Release actually moves the
+/// device back onto stable.
+fn update_offer(current: &str, latest: &str, canary: bool) -> (bool, bool) {
+    if is_newer_version(current, latest) {
+        return (true, false);
+    }
+    if !canary && is_prerelease(current) && !is_prerelease(latest) {
+        let same = parse_semver_tuple(current) == parse_semver_tuple(latest);
+        return (!same, !same);
+    }
+    (false, false)
+}
+
 async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
     let canary = channel == "canary";
     let current_version = read_installed_module_version();
@@ -2292,7 +2317,9 @@ async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
                 if cached_channel == channel && ts.elapsed().as_secs() < UPDATE_CACHE_TTL_SECS {
                     let mut out = cached.clone();
                     out.current_version = current_version.clone();
-                    out.update_available = is_newer_version(&current_version, &out.latest_version);
+                    let (avail, switch) = update_offer(&current_version, &out.latest_version, canary);
+                    out.update_available = avail;
+                    out.channel_switch = switch;
                     return out;
                 }
             }
@@ -2344,9 +2371,12 @@ async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
                 download_url = release_url.clone();
             }
 
+            let (update_available, channel_switch) =
+                update_offer(&current_version, &latest_version, canary);
             let info = UpdateInfo {
                 ok: true,
-                update_available: is_newer_version(&current_version, &latest_version),
+                update_available,
+                channel_switch,
                 current_version,
                 latest_version,
                 release_url,
@@ -2364,6 +2394,7 @@ async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
             latest_version: current_version.clone(),
             current_version,
             update_available: false,
+            channel_switch: false,
             release_url: "https://github.com/ash-iir/ihateads/releases".to_string(),
             download_url: String::new(),
             published_at: String::new(),
@@ -2799,6 +2830,12 @@ mod tests {
         assert!(is_newer_version("v1.0.92-canary.9", "v1.0.92"));
         assert!(!is_newer_version("v1.0.92", "v1.0.92-canary.3"));
         assert!(!is_newer_version("v1.0.92-canary.2", "v1.0.92-canary.2"));
+        // Release channel: a canary device is offered stable even if lower.
+        assert_eq!(update_offer("v1.0.93-canary.7", "v1.0.92", false), (true, true));
+        assert_eq!(update_offer("v1.0.93-canary.7", "v1.0.93", false), (true, false));
+        assert_eq!(update_offer("v1.0.92", "v1.0.92", false), (false, false));
+        // Canary channel keeps normal ordering.
+        assert_eq!(update_offer("v1.0.93-canary.7", "v1.0.92", true), (false, false));
         assert!(is_newer_version("v1.0.92-canary.10", "v1.0.93-canary.1"));
     }
 
