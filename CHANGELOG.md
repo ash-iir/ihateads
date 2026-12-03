@@ -1,3 +1,13 @@
+## [1.0.93] - 2026-12-03
+Stable release of everything tested in v1.0.93-canary.1 to canary.7, plus one updater fix.
+- **Fix: switching Canary → Release now offers the Release build (`src/api.rs`, WebUI)**: a device on a canary build (e.g. `v1.0.93-canary.7`) never saw the stable release after switching to the Release channel, because the canary's version number sorts higher. On the Release channel a canary install is now always offered the latest stable build, shown as **Switch to Release: vX**, and it installs like a normal update.
+- **Logs Block / Allow work visibly**: rows switch at once to **Blocked by you** / **Allowed by you** with an **Undo** button; no sticky red button after a tap on touch screens.
+- **Remote AdGuard UserScripts** (AdGuard Extra, Popup Blocker, Disable AMP; off by default), plus **add a UserScript by URL**.
+- **18 new filter list presets** (HaGeZi, EasyList, Fanboy, uBlock, AdGuard); HaGeZi Pop-Up Ads and uBlock Badware Risks on by default.
+- **Redesigned Home, Logs and Apps tabs**: real 24-hour activity chart, quick actions, tappable log counters with Top blocked, flat app rows with switches.
+- **Action button updates filter lists** (new `ihateadsd --update-lists`) instead of opening a browser, with per-list results; fixed the moved EasyList Cookie list URL.
+- **KernelSU / APatch built-in WebUI no longer shows "WebUI is locked"**: the token is read as root through the manager's `ksu.exec` bridge, whatever the manager's package name.
+
 ## [v1.0.93-canary.7] (canary)
 - **Fix: Block / Allow in Logs looked like it did nothing**: after tapping Block, the row kept saying "Allowed" and the button just lost its red tint, because old log entries never reflected the new rule and the screen waited for the filter reload to finish. Rows now switch at once to **Blocked by you** / **Allowed by you**, with an **Undo** button that removes that rule. A failed save puts the row back.
 - **No sticky red button on touch screens**: the Block button's hover colour now only applies to mouse pointers, so it no longer stays red after a tap (`?v=1101`).
