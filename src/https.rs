@@ -20,6 +20,73 @@ const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_COSMETIC_HTML_BYTES: usize = 4 * 1024 * 1024; // 4 MiB cap for HTML script/CSS injection
 const IO_TIMEOUT: Duration = Duration::from_secs(30);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+const AUTO_PASSTHROUGH_TTL: Duration = Duration::from_secs(30 * 60);
+const AUTO_PASSTHROUGH_CAP: usize = 256;
+
+fn auto_passthrough_cache(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, Instant>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Instant>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Returns `true` if `host` was recently marked for automatic TCP passthrough
+/// due to a JA4/bot-challenge response, lazily evicting expired entries.
+pub fn is_auto_passthrough_host(host: &str) -> bool {
+    let norm = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if norm.is_empty() {
+        return false;
+    }
+    let Ok(mut map) = auto_passthrough_cache().lock() else {
+        return false;
+    };
+    let now = Instant::now();
+    match map.get(&norm).copied() {
+        Some(exp) if exp > now => true,
+        Some(_) => {
+            map.remove(&norm);
+            false
+        }
+        None => false,
+    }
+}
+
+/// Marks `host` for automatic TCP passthrough for 30 minutes (bounded at 256 entries).
+pub fn mark_auto_passthrough_host(host: &str) {
+    let norm = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if norm.is_empty() {
+        return;
+    }
+    let Ok(mut map) = auto_passthrough_cache().lock() else {
+        return;
+    };
+    let now = Instant::now();
+    if map.len() >= AUTO_PASSTHROUGH_CAP && !map.contains_key(&norm) {
+        map.retain(|_, exp| *exp > now);
+        if map.len() >= AUTO_PASSTHROUGH_CAP {
+            if let Some(oldest_key) = map
+                .iter()
+                .min_by_key(|(_, exp)| **exp)
+                .map(|(k, _)| k.clone())
+            {
+                map.remove(&oldest_key);
+            }
+        }
+    }
+    map.insert(norm, now + AUTO_PASSTHROUGH_TTL);
+}
+
+/// Returns `true` when an upstream response is a JA4/bot-mitigation challenge
+/// (`403`/`429` with `x-vercel-mitigated: challenge` or `cf-mitigated: challenge`).
+pub fn is_bot_mitigation_challenge_response(status: u16, headers: &[(String, String)]) -> bool {
+    if status != 403 && status != 429 {
+        return false;
+    }
+    headers.iter().any(|(k, v)| {
+        (k.eq_ignore_ascii_case("x-vercel-mitigated") || k.eq_ignore_ascii_case("cf-mitigated"))
+            && v.trim().eq_ignore_ascii_case("challenge")
+    })
+}
 
 /// Runs the transparent HTTP/HTTPS MITM proxy on `127.0.0.1:<http_port>` (and `[::1]:<http_port>` best-effort).
 pub async fn run_https_proxy(
@@ -287,6 +354,7 @@ async fn handle_client(
                     false
                 } else {
                     is_direct_passthrough_sni(host, &cfg.https_skip_domains)
+                        || is_auto_passthrough_host(host)
                 }
             } else {
                 false
@@ -1188,10 +1256,12 @@ where
             && !is_range
             && !is_media
             && !is_cf_target
+            && wants_html
             && (cosmetic_css.is_some()
                 || has_userscripts
-                || ((eff_anti_adblock || privacy_shield_enabled || element_picker_enabled)
-                    && wants_html));
+                || eff_anti_adblock
+                || privacy_shield_enabled
+                || element_picker_enabled);
 
         // Request br/gzip-compressed HTML (20-35% smaller via Brotli, 5x-10x smaller than identity)
         // so we can decompress in Rust, inject CSS/scripts, and serve cleanly.
@@ -1252,6 +1322,10 @@ where
         };
 
         let (status, mut resp_hdrs) = resp;
+        let is_bot_challenge = is_bot_mitigation_challenge_response(status, &resp_hdrs.headers);
+        if is_bot_challenge && !domain.is_empty() {
+            mark_auto_passthrough_host(&domain);
+        }
         let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
         if !domain.is_empty() {
             stats.record_https(&domain, Some(&full_url), false, None, latency_ms);
@@ -1308,6 +1382,7 @@ where
             && !is_range
             && !is_media
             && !is_cf_target
+            && !is_bot_challenge
             && status == 200
             && (cosmetic_css.is_some()
                 || has_userscripts
@@ -1787,7 +1862,7 @@ const TRANSPARENT_GIF_1X1: &[u8] = &[
 const JS_BAIT_STUB: &[u8] = b"/* ihateads */ window.canRunAds=true;window.isAdBlockActive=false;";
 const CSS_BAIT_STUB: &[u8] = b"/* ihateads */";
 
-const ANTI_ADBLOCK_SCRIPTLET: &str = r#"<script data-ihateads="anti-adblock">(function(){try{window.canRunAds=true;window.isAdBlockActive=false;window.adBlockDetected=false;window.adblock=false;window.adsbygoogle=window.adsbygoogle||[];window.googlefc=window.googlefc||{callbackQueue:[]};window.admiral=window.admiral||function(){};if(typeof window.__tcfapi!=='function'){window.__tcfapi=function(c,v,cb){try{if(typeof cb==='function')cb({gdprApplies:false,cmpLoaded:true,cmpStatus:'loaded',eventStatus:'tcloaded',tcString:''},true);}catch(e){}};}var b={on:function(){return this},onDetected:function(){return this},onNotDetected:function(f){try{if(f)f()}catch(e){}return this},check:function(){return false}};window.blockAdBlock=b;window.fuckAdBlock=b;window.sniffAdBlock=b;var mediaRe=/\.(m3u8|ts|mp4|m4s|webm|vtt|srt|woff2?)(\?|$)/i;var baitRe=/(whos\.amung\.us|monetag|adsterra|propellerads|hilltopads|exoclick|clickadu|popcash|adcash|googlesyndication|doubleclick|adservice|histats|popads|adsbygoogle|pagead|prebid|\/ads?\.js(\?|$)|blockadblock|fuckadblock|adblock[-_]?detect|detect[-_]?adblock|btloader\.com|error-report\.com|fundingchoicesmessages\.google\.com|ad-delivery\.net|getadmiral\.com|html-load\.com|css-load\.com|js-load\.com|ad-shield\.(?:io|team)|content-loader\.com)/i;var legitPopRe=/(accounts\.google\.com|appleid\.apple\.com|login\.microsoftonline\.com|github\.com|discord\.com|paypal\.com|stripe\.com|\/oauth|\/auth|\/login|\/signin|\/checkout)/i;var popRe=/(monetag|adsterra|propeller|hilltop|exoclick|clickadu|popcash|adcash|popads|popunder|doubleclick|googlesyndication)/i;var re=/ad\s*block(?:er|ing)?\s*(?:detected|enabled|is\s+attempting)|using\s+an?\s+ad\s*block(?:er)?|(?:disable|turn\s+off|pause)\s+(?:your\s+|my\s+)?ad\s*block(?:er)?|(?:please\s+)?allow\s+ads\s+(?:on\s+this\s+site|to\s+continue)|supported\s+by\s+ads|(?:add\s+us\s+to|whitelist)\s+(?:your\s+)?(?:ad\s*block(?:er)?(?:'s)?\s*)?(?:allowlist|whitelist|this\s+site)|dns[- ]based\s*ad\s*blocker|error-report\.com/i;if(typeof window.alert==='function'){var _al=window.alert.bind(window);window.alert=function(m){try{if(re.test(String(m||'')))return;}catch(e){}return _al(m);};}if(typeof window.confirm==='function'){var _cf=window.confirm.bind(window);window.confirm=function(m){try{if(re.test(String(m||'')))return false;}catch(e){}return _cf(m);};}var lastGesture=0;if(typeof document==='object'&&document&&typeof document.addEventListener==='function'){var markG=function(){lastGesture=Date.now();};document.addEventListener('pointerdown',markG,true);document.addEventListener('touchstart',markG,true);document.addEventListener('keydown',markG,true);}function hasGesture(){return Date.now()-lastGesture<1500;}function isBait(u){var s=String(u||'');return s.length>0&&!mediaRe.test(s)&&baitRe.test(s);}function isCrossOrigin(u){try{var loc=typeof location!=='undefined'?location:null;var base=loc&&loc.href?loc.href:'https://localhost/';var parsed=new URL(u,base);return!!(loc&&loc.hostname&&parsed.hostname&&parsed.hostname!==loc.hostname);}catch(e){return false;}}if(typeof window.open==='function'){var _wo=window.open.bind(window);window.open=function(u,t,f){try{var s=String(u||'').trim();if(!s||s==='about:blank'){return{closed:false,close:function(){this.closed=true;},focus:function(){},blur:function(){},postMessage:function(){},location:{href:s},document:{open:function(){},write:function(){},writeln:function(){},close:function(){}}};}if(isCrossOrigin(s)&&!legitPopRe.test(s)&&(isBait(s)||popRe.test(s)||!hasGesture())){return{closed:false,close:function(){this.closed=true;},focus:function(){},blur:function(){},postMessage:function(){},location:{href:s},document:{open:function(){},write:function(){},writeln:function(){},close:function(){}}};}}catch(e){}return _wo(u,t,f);};}if(typeof HTMLAnchorElement==='function'&&HTMLAnchorElement.prototype&&typeof HTMLAnchorElement.prototype.click==='function'){var _ac=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){try{var tgt=String(this.target||'').toLowerCase();var href=String(this.href||'');if((tgt==='_blank'||this.isConnected===false)&&href&&isCrossOrigin(href)&&!legitPopRe.test(href)&&(isBait(href)||popRe.test(href)||!hasGesture())){return;}}catch(e){}return _ac.apply(this,arguments);};}if(typeof window.fetch==='function'){var _f=window.fetch.bind(window);window.fetch=function(inp,init){var u='';try{u=typeof inp==='string'?inp:(inp&&inp.url?inp.url:String(inp||''));if(isBait(u)){return Promise.resolve(new Response('/* ihateads */',{status:200,statusText:'OK',headers:{'Content-Type':'application/javascript'}}));}}catch(e){}var noCors=!!((init&&init.mode==='no-cors')||(inp&&typeof inp==='object'&&inp.mode==='no-cors'));var p=_f(inp,init);if(noCors&&isCrossOrigin(u)){return p.catch(function(){return new Response('',{status:200,statusText:'OK'});});}return p;};}if(typeof navigator==='object'&&navigator&&typeof navigator.sendBeacon==='function'){var _sb=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=function(u,d){try{if(isBait(u))return true;}catch(e){}return _sb(u,d);};}if(typeof XMLHttpRequest==='function'){var _xo=XMLHttpRequest.prototype.open,_xs=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.open=function(m,u){try{this._ihaBait=isBait(u);}catch(e){}return _xo.apply(this,arguments);};XMLHttpRequest.prototype.send=function(){if(this._ihaBait){var x=this;try{['readyState','status','statusText','responseText','response'].forEach(function(k,i){Object.defineProperty(x,k,{configurable:true,get:function(){return[4,200,'OK','/* ihateads */','/* ihateads */'][i];}});});}catch(e){}setTimeout(function(){try{if(typeof x.onreadystatechange==='function')x.onreadystatechange();if(typeof x.onload==='function')x.onload(new Event('load'));if(typeof x.onloadend==='function')x.onloadend(new Event('loadend'));x.dispatchEvent(new Event('load'));}catch(e){}},0);return;}return _xs.apply(this,arguments);};}if(typeof HTMLImageElement==='function'){var idesc=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');if(idesc&&idesc.set){Object.defineProperty(HTMLImageElement.prototype,'src',{configurable:true,get:function(){return idesc.get?idesc.get.call(this):'';},set:function(v){if(isBait(v)){var img=this;try{Object.defineProperty(img,'naturalWidth',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'naturalHeight',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'width',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'height',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'complete',{configurable:true,get:function(){return true;}});}catch(e){}setTimeout(function(){try{if(typeof img.onload==='function')img.onload(new Event('load'));img.dispatchEvent(new Event('load'));}catch(e){}},0);return;}return idesc.set.call(this,v);}});}}function hookInsert(orig){return function(n){try{if(n&&n.tagName==='SCRIPT'&&n.src&&isBait(n.src)){n.removeAttribute('src');var r=orig.apply(this,arguments);setTimeout(function(){try{if(typeof n.onload==='function')n.onload(new Event('load'));n.dispatchEvent(new Event('load'));}catch(e){}},0);return r;}}catch(e){}return orig.apply(this,arguments);};}if(typeof Node==='function'){Node.prototype.appendChild=hookInsert(Node.prototype.appendChild);Node.prototype.insertBefore=hookInsert(Node.prototype.insertBefore);}var _srMap=new WeakMap();if(typeof Element==='function'&&Element.prototype&&typeof Element.prototype.attachShadow==='function'){var _as=Element.prototype.attachShadow;Element.prototype.attachShadow=function(init){var sr=_as.call(this,init);try{if(!(this.getAttribute&&this.getAttribute('data-ihateads'))){_srMap.set(this,sr);}}catch(e){}return sr;};}var tm=0;var safeTxtRe=/\b(terms\s+and\s+conditions|terms\s+of\s+service|terms\s+of\s+use|user\s+agreement|create\s+account|sign\s+in|log\s+in|sign\s+up|verify\s+you\s+are\s+human|captcha|cloudflare)\b/i;var protectSel='article,main,video,input,textarea,select,[contenteditable="true"],form[role="search"],[role="search"],[role="combobox"],iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha"],iframe[src*="recaptcha"],.cf-turnstile,.g-recaptcha,.h-captcha';function isGoogleSearch(){try{var lh=(location&&location.hostname)?location.hostname.toLowerCase():'';var lp=(location&&location.pathname)?location.pathname:'';return/(^|\.)google\.[a-z.]+$/i.test(lh)&&(lp==='/'||lp.indexOf('/search')===0);}catch(e){return false;}}function isShell(el){if(el.getAttribute&&el.getAttribute('data-ihateads'))return true;var tn=(el.tagName||'').toUpperCase(),id=(el.id||'').toLowerCase();return tn==='HTML'||tn==='BODY'||tn==='MAIN'||tn==='FORM'||tn==='INPUT'||tn==='TEXTAREA'||tn==='SELECT'||tn==='SHREDDIT-APP'||id==='screen-root'||id==='root'||id==='__next'||(el.matches&&el.matches(protectSel))||!!(el.querySelector&&el.querySelector(protectSel));}function txtOf(el){var sr=el.shadowRoot||_srMap.get(el);return((sr?sr.textContent:el.innerText)||'').slice(0,1200);}function hideWall(el,sr){try{if(el._ihaHid&&el.style&&el.style.display==='none')return;el._ihaHid=true;if(el.style){el.style.setProperty('display','none','important');el.style.setProperty('visibility','hidden','important');el.style.setProperty('opacity','0','important');el.style.setProperty('pointer-events','none','important');el.style.setProperty('width','0','important');el.style.setProperty('height','0','important');}if(sr&&!sr._ihaCss){sr._ihaCss=true;var st=document.createElement('style');st.textContent=':host,*{display:none!important;visibility:hidden!important;pointer-events:none!important;opacity:0!important;}';sr.appendChild(st);}}catch(e){}}function unblurAndUnlock(){try{if(document.documentElement){if(document.documentElement.style.overflow)document.documentElement.style.removeProperty('overflow');if(document.documentElement.style.position)document.documentElement.style.removeProperty('position');}if(document.body){if(document.body.style.overflow)document.body.style.removeProperty('overflow');if(document.body.style.position)document.body.style.removeProperty('position');var bc=document.body.children;for(var j=0;j<bc.length;j++){if(bc[j].style&&bc[j].style.filter!=='none'&&getComputedStyle(bc[j]).filter!=='none')bc[j].style.setProperty('filter','none','important');}}}catch(e){}}function sweep(){tm=0;try{if(isGoogleSearch())return;var els=Array.prototype.slice.call(document.querySelectorAll('div,section,aside,dialog,[role="dialog"],[role="alertdialog"],a'));if(document.documentElement){var dc=document.documentElement.children;for(var d=0;d<dc.length;d++){if(els.indexOf(dc[d])===-1)els.push(dc[d]);}}if(document.body){var bc=document.body.children;for(var k=0;k<bc.length;k++){if(els.indexOf(bc[k])===-1)els.push(bc[k]);}}var vw=window.innerWidth||0,vh=window.innerHeight||0;for(var i=0;i<els.length;i++){var el=els[i];if(isShell(el))continue;var sr=el.shadowRoot||_srMap.get(el);if(sr){var stxt=txtOf(el);if(!safeTxtRe.test(stxt)&&re.test(stxt)){hideWall(el,sr);unblurAndUnlock();continue;}}var st=getComputedStyle(el),pos=st.position;if((pos==='fixed'||pos==='sticky'||pos==='absolute')&&el.offsetWidth>=vw*0.5&&el.offsetHeight>=vh*0.3){var t=txtOf(el);if(!safeTxtRe.test(t)&&re.test(t)){hideWall(el,sr);unblurAndUnlock();continue;}}if((pos==='fixed'||pos==='absolute')&&el.offsetWidth>=vw*0.6&&el.offsetHeight>=vh*0.6){if(el.tagName==='A'&&el.children.length<=1&&String(el.target||'').toLowerCase()==='_blank'&&isCrossOrigin(el.href||'')&&!legitPopRe.test(el.href||'')){el.style.pointerEvents='none';el.remove();continue;}if(el.children.length===0){var zi=parseInt(st.zIndex,10)||0;if(zi>=9999){var op=parseFloat(st.opacity);var bg=st.backgroundColor||'';var empty=!(el.innerText||'').trim();if((!isNaN(op)&&op<0.05)||(empty&&(bg==='transparent'||bg==='rgba(0, 0, 0, 0)'))){el.style.pointerEvents='none';el.remove();}}}}}}catch(e){}}function sched(){if(!tm)tm=setTimeout(sweep,200)}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',sched,{once:true})}else{sched()}new MutationObserver(sched).observe(document.documentElement||document,{childList:true,subtree:true});}catch(e){}})();</script>"#;
+const ANTI_ADBLOCK_SCRIPTLET: &str = r#"<script data-ihateads="anti-adblock">(function(){try{window.canRunAds=true;window.isAdBlockActive=false;window.adBlockDetected=false;window.adblock=false;window.adsbygoogle=window.adsbygoogle||[];window.googlefc=window.googlefc||{callbackQueue:[]};window.admiral=window.admiral||function(){};if(typeof window.__tcfapi!=='function'){window.__tcfapi=function(c,v,cb){try{if(typeof cb==='function')cb({gdprApplies:false,cmpLoaded:true,cmpStatus:'loaded',eventStatus:'tcloaded',tcString:''},true);}catch(e){}};}var b={on:function(){return this},onDetected:function(){return this},onNotDetected:function(f){try{if(f)f()}catch(e){}return this},check:function(){return false}};window.blockAdBlock=b;window.fuckAdBlock=b;window.sniffAdBlock=b;var mediaRe=/\.(m3u8|ts|mp4|m4s|webm|vtt|srt|woff2?)(\?|$)/i;var baitRe=/(whos\.amung\.us|monetag|adsterra|propellerads|hilltopads|exoclick|clickadu|popcash|adcash|googlesyndication|doubleclick|adservice|histats|popads|adsbygoogle|pagead|prebid|\/ads?\.js(\?|$)|blockadblock|fuckadblock|adblock[-_]?detect|detect[-_]?adblock|btloader\.com|error-report\.com|fundingchoicesmessages\.google\.com|ad-delivery\.net|getadmiral\.com|html-load\.com|css-load\.com|js-load\.com|ad-shield\.(?:io|team)|content-loader\.com)/i;var legitPopRe=/(accounts\.google\.com|appleid\.apple\.com|login\.microsoftonline\.com|github\.com|discord\.com|paypal\.com|stripe\.com|\/oauth|\/auth|\/login|\/signin|\/checkout)/i;var popRe=/(monetag|adsterra|propeller|hilltop|exoclick|clickadu|popcash|adcash|popads|popunder|doubleclick|googlesyndication)/i;var re=/ad\s*block(?:er|ing)?\s*(?:detected|enabled|is\s+attempting)|using\s+an?\s+ad\s*block(?:er)?|(?:disable|turn\s+off|pause)\s+(?:your\s+|my\s+)?ad\s*block(?:er)?|(?:please\s+)?allow\s+ads\s+(?:on\s+this\s+site|to\s+continue)|supported\s+by\s+ads|(?:add\s+us\s+to|whitelist)\s+(?:your\s+)?(?:ad\s*block(?:er)?(?:'s)?\s*)?(?:allowlist|whitelist|this\s+site)|dns[- ]based\s*ad\s*blocker|error-report\.com/i;if(typeof window.alert==='function'){var _al=window.alert.bind(window);window.alert=function(m){try{if(re.test(String(m||'')))return;}catch(e){}return _al(m);};}if(typeof window.confirm==='function'){var _cf=window.confirm.bind(window);window.confirm=function(m){try{if(re.test(String(m||'')))return false;}catch(e){}return _cf(m);};}var lastGesture=0;if(typeof document==='object'&&document&&typeof document.addEventListener==='function'){var markG=function(){lastGesture=Date.now();};document.addEventListener('pointerdown',markG,true);document.addEventListener('touchstart',markG,true);document.addEventListener('keydown',markG,true);}function hasGesture(){return Date.now()-lastGesture<1500;}function isBait(u){var s=String(u||'');return s.length>0&&!mediaRe.test(s)&&baitRe.test(s);}function isCrossOrigin(u){try{var loc=typeof location!=='undefined'?location:null;var base=loc&&loc.href?loc.href:'https://localhost/';var parsed=new URL(u,base);return!!(loc&&loc.hostname&&parsed.hostname&&parsed.hostname!==loc.hostname);}catch(e){return false;}}if(typeof window.open==='function'){var _wo=window.open.bind(window);window.open=function(u,t,f){try{var s=String(u||'').trim();if(!s||s==='about:blank'){return{closed:false,close:function(){this.closed=true;},focus:function(){},blur:function(){},postMessage:function(){},location:{href:s},document:{open:function(){},write:function(){},writeln:function(){},close:function(){}}};}if(isCrossOrigin(s)&&!legitPopRe.test(s)&&(isBait(s)||popRe.test(s)||!hasGesture())){return{closed:false,close:function(){this.closed=true;},focus:function(){},blur:function(){},postMessage:function(){},location:{href:s},document:{open:function(){},write:function(){},writeln:function(){},close:function(){}}};}}catch(e){}return _wo(u,t,f);};}if(typeof HTMLAnchorElement==='function'&&HTMLAnchorElement.prototype&&typeof HTMLAnchorElement.prototype.click==='function'){var _ac=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){try{var tgt=String(this.target||'').toLowerCase();var href=String(this.href||'');if((tgt==='_blank'||this.isConnected===false)&&href&&isCrossOrigin(href)&&!legitPopRe.test(href)&&(isBait(href)||popRe.test(href)||!hasGesture())){return;}}catch(e){}return _ac.apply(this,arguments);};}if(typeof window.fetch==='function'){var _f=window.fetch.bind(window);window.fetch=function(inp,init){var u='';try{u=typeof inp==='string'?inp:(inp&&inp.url?inp.url:String(inp||''));if(isBait(u)){return Promise.resolve(new Response('/* ihateads */',{status:200,statusText:'OK',headers:{'Content-Type':'application/javascript'}}));}}catch(e){}var noCors=!!((init&&init.mode==='no-cors')||(inp&&typeof inp==='object'&&inp.mode==='no-cors'));var p=_f(inp,init);if(noCors&&isCrossOrigin(u)){return p.catch(function(){return new Response('',{status:200,statusText:'OK'});});}return p;};}if(typeof navigator==='object'&&navigator&&typeof navigator.sendBeacon==='function'){var _sb=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=function(u,d){try{if(isBait(u))return true;}catch(e){}return _sb(u,d);};}if(typeof XMLHttpRequest==='function'){var _xo=XMLHttpRequest.prototype.open,_xs=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.open=function(m,u){try{this._ihaBait=isBait(u);}catch(e){}return _xo.apply(this,arguments);};XMLHttpRequest.prototype.send=function(){if(this._ihaBait){var x=this;try{['readyState','status','statusText','responseText','response'].forEach(function(k,i){Object.defineProperty(x,k,{configurable:true,get:function(){return[4,200,'OK','/* ihateads */','/* ihateads */'][i];}});});}catch(e){}setTimeout(function(){try{if(typeof x.onreadystatechange==='function')x.onreadystatechange();if(typeof x.onload==='function')x.onload(new Event('load'));if(typeof x.onloadend==='function')x.onloadend(new Event('loadend'));x.dispatchEvent(new Event('load'));}catch(e){}},0);return;}return _xs.apply(this,arguments);};}if(typeof HTMLImageElement==='function'){var idesc=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');if(idesc&&idesc.set){Object.defineProperty(HTMLImageElement.prototype,'src',{configurable:true,get:function(){return idesc.get?idesc.get.call(this):'';},set:function(v){if(isBait(v)){var img=this;try{Object.defineProperty(img,'naturalWidth',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'naturalHeight',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'width',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'height',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'complete',{configurable:true,get:function(){return true;}});}catch(e){}setTimeout(function(){try{if(typeof img.onload==='function')img.onload(new Event('load'));img.dispatchEvent(new Event('load'));}catch(e){}},0);return;}return idesc.set.call(this,v);}});}}function hookInsert(orig){return function(n){try{if(n&&n.tagName==='SCRIPT'&&n.src&&isBait(n.src)){n.removeAttribute('src');var r=orig.apply(this,arguments);setTimeout(function(){try{if(typeof n.onload==='function')n.onload(new Event('load'));n.dispatchEvent(new Event('load'));}catch(e){}},0);return r;}}catch(e){}return orig.apply(this,arguments);};}if(typeof Node==='function'){Node.prototype.appendChild=hookInsert(Node.prototype.appendChild);Node.prototype.insertBefore=hookInsert(Node.prototype.insertBefore);}var _srMap=new WeakMap();if(typeof Element==='function'&&Element.prototype&&typeof Element.prototype.attachShadow==='function'){var _as=Element.prototype.attachShadow;Element.prototype.attachShadow=function(init){var sr=_as.call(this,init);try{if(!(this.getAttribute&&this.getAttribute('data-ihateads'))){_srMap.set(this,sr);}}catch(e){}return sr;};}var tm=0;var safeTxtRe=/\b(terms\s+and\s+conditions|terms\s+of\s+service|terms\s+of\s+use|user\s+agreement|create\s+account|sign\s+in|log\s+in|sign\s+up|verify\s+you\s+are\s+human|captcha|cloudflare)\b/i;var protectSel='article,main,video,input,textarea,select,[contenteditable="true"],form[role="search"],[role="search"],[role="combobox"],iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha"],iframe[src*="recaptcha"],.cf-turnstile,.g-recaptcha,.h-captcha';function isGoogleSearch(){try{var lh=(location&&location.hostname)?location.hostname.toLowerCase():'';var lp=(location&&location.pathname)?location.pathname:'';return/(^|\.)google\.[a-z.]+$/i.test(lh)&&(lp==='/'||lp.indexOf('/search')===0);}catch(e){return false;}}function isShell(el){if(el.getAttribute&&el.getAttribute('data-ihateads'))return true;var tn=(el.tagName||'').toUpperCase(),id=(el.id||'').toLowerCase();return tn==='HTML'||tn==='BODY'||tn==='MAIN'||tn==='FORM'||tn==='INPUT'||tn==='TEXTAREA'||tn==='SELECT'||tn==='SHREDDIT-APP'||id==='screen-root'||id==='root'||id==='__next'||(el.matches&&el.matches(protectSel))||!!(el.querySelector&&el.querySelector(protectSel));}function txtOf(el){var sr=el.shadowRoot||_srMap.get(el);return((sr?sr.textContent:el.innerText)||'').slice(0,1200);}function hideWall(el,sr){try{if(el._ihaHid&&el.style&&el.style.display==='none')return;el._ihaHid=true;if(el.style){el.style.setProperty('display','none','important');el.style.setProperty('visibility','hidden','important');el.style.setProperty('opacity','0','important');el.style.setProperty('pointer-events','none','important');el.style.setProperty('width','0','important');el.style.setProperty('height','0','important');}if(sr&&!sr._ihaCss){sr._ihaCss=true;var st=document.createElement('style');st.textContent=':host,*{display:none!important;visibility:hidden!important;pointer-events:none!important;opacity:0!important;}';sr.appendChild(st);}}catch(e){}}function unblurAndUnlock(){try{if(document.documentElement){if(document.documentElement.style.overflow)document.documentElement.style.removeProperty('overflow');if(document.documentElement.style.position)document.documentElement.style.removeProperty('position');}if(document.body){if(document.body.style.overflow)document.body.style.removeProperty('overflow');if(document.body.style.position)document.body.style.removeProperty('position');var bc=document.body.children;for(var j=0;j<bc.length;j++){if(bc[j].style&&bc[j].style.filter!=='none'&&getComputedStyle(bc[j]).filter!=='none')bc[j].style.setProperty('filter','none','important');}}}catch(e){}}function sweep(){tm=0;try{if(isGoogleSearch())return;var els=Array.prototype.slice.call(document.querySelectorAll('div,section,aside,dialog,[role="dialog"],[role="alertdialog"]'));if(document.documentElement){var dc=document.documentElement.children;for(var d=0;d<dc.length;d++){if(els.indexOf(dc[d])===-1)els.push(dc[d]);}}if(document.body){var bc=document.body.children;for(var k=0;k<bc.length;k++){if(els.indexOf(bc[k])===-1)els.push(bc[k]);}}var vw=window.innerWidth||0,vh=window.innerHeight||0;for(var i=0;i<els.length;i++){var el=els[i];if(isShell(el))continue;var sr=el.shadowRoot||_srMap.get(el);if(sr){var stxt=txtOf(el);if(!safeTxtRe.test(stxt)&&re.test(stxt)){hideWall(el,sr);unblurAndUnlock();continue;}}var st=getComputedStyle(el),pos=st.position;if((pos==='fixed'||pos==='sticky'||pos==='absolute')&&el.offsetWidth>=vw*0.5&&el.offsetHeight>=vh*0.3){var t=txtOf(el);if(!safeTxtRe.test(t)&&re.test(t)){hideWall(el,sr);unblurAndUnlock();continue;}}}}catch(e){}}function sched(){if(!tm)tm=setTimeout(sweep,200)}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',sched,{once:true})}else{sched()}new MutationObserver(sched).observe(document.documentElement||document,{childList:true,subtree:true});}catch(e){}})();</script>"#;
 
 const BAIT_CSS_TOKENS: &[&str] = &[
     "adsbox",
@@ -3790,13 +3865,84 @@ mod tests {
         assert!(ANTI_ADBLOCK_SCRIPTLET.contains("terms\\s+and\\s+conditions"));
         assert!(ANTI_ADBLOCK_SCRIPTLET.contains("cf-turnstile"));
         assert!(ANTI_ADBLOCK_SCRIPTLET.contains("textarea"));
+        assert!(!ANTI_ADBLOCK_SCRIPTLET.contains("zi>=9999"));
 
         let scripts = crate::config::default_userscripts();
-        let ad_cleaner = scripts.iter().find(|s| s.id == "ad-space-cleaner").unwrap();
-        assert!(ad_cleaner.code.contains("isGoogleSearch"));
-        assert!(ad_cleaner.code.contains("safeTxtRx"));
-        assert!(ad_cleaner.code.contains("textarea"));
-        assert!(ad_cleaner.code.contains("role=\"search\""));
-        assert!(ad_cleaner.code.contains("cf-turnstile"));
+        assert_eq!(scripts.len(), 3);
+        assert!(scripts.iter().any(|s| s.id == "adguard-extra" && s.enabled));
+        assert!(scripts.iter().any(|s| s.id == "adguard-popup-blocker" && s.enabled));
+        assert!(scripts.iter().any(|s| s.id == "adguard-disable-amp" && !s.enabled));
+        for removed in ["ad-space-cleaner", "social-web-clean", "youtube-clean", "reddit-web-clean"] {
+            assert!(!scripts.iter().any(|s| s.id == removed));
+        }
+    }
+
+    #[test]
+    fn test_anti_adblock_disabled_skips_custom_logic_and_keeps_cosmetic_and_userscripts() {
+        let html = b"<html><head><script src=\"https://cdn.html-load.com/loader.js\"></script></head><body>hi</body></html>";
+        let adguard_script = crate::config::UserScript {
+            id: "adguard-extra".to_string(),
+            name: "AdGuard Extra".to_string(),
+            enabled: true,
+            domains: vec!["*".to_string()],
+            code: "window.__adguard_extra=true;".to_string(),
+            ..Default::default()
+        };
+        let out = String::from_utf8(inject_html_payload(
+            html,
+            Some(".adsbox, .cookie-banner { display: none !important; }"),
+            false,
+            false,
+            &[&adguard_script],
+            None,
+            false,
+        ))
+        .unwrap();
+
+        // Custom anti-adblock scriptlet & loader stripper must NOT run when anti_adblock == false
+        assert!(!out.contains("data-ihateads=\"anti-adblock\""));
+        assert!(out.contains("https://cdn.html-load.com/loader.js"));
+        // Cosmetic CSS (including .adsbox) must NOT be stripped when anti_adblock == false
+        assert!(out.contains("<style data-ihateads=\"1\">.adsbox, .cookie-banner { display: none !important; }</style>"));
+        // Official AdGuard UserScript must still be injected cleanly
+        assert!(out.contains("window.__adguard_extra=true;"));
+
+        // Blocked response returns 204 No Content instead of 200 OK bait stub
+        let blocked = String::from_utf8(build_blocked_response(
+            "/ads.js",
+            Some("application/javascript"),
+            false,
+        ))
+        .unwrap();
+        assert!(blocked.starts_with("HTTP/1.1 204 No Content"));
+    }
+
+    #[test]
+    fn test_auto_passthrough_on_bot_mitigation_challenge() {
+        assert!(is_bot_mitigation_challenge_response(
+            429,
+            &[("X-Vercel-Mitigated".to_string(), "challenge".to_string())]
+        ));
+        assert!(is_bot_mitigation_challenge_response(
+            403,
+            &[("cf-mitigated".to_string(), "challenge".to_string())]
+        ));
+        assert!(!is_bot_mitigation_challenge_response(
+            200,
+            &[("X-Vercel-Mitigated".to_string(), "challenge".to_string())]
+        ));
+        assert!(!is_bot_mitigation_challenge_response(
+            429,
+            &[("Server".to_string(), "Vercel".to_string())]
+        ));
+
+        mark_auto_passthrough_host("VentureBeat.COM.");
+        assert!(is_auto_passthrough_host("venturebeat.com"));
+        assert!(!is_auto_passthrough_host("unrelated.example"));
+
+        for i in 0..260 {
+            mark_auto_passthrough_host(&format!("test-cap-{}.example", i));
+        }
+        assert!(auto_passthrough_cache().lock().unwrap().len() <= AUTO_PASSTHROUGH_CAP);
     }
 }

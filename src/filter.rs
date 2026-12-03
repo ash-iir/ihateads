@@ -535,10 +535,10 @@ impl FilterEngine {
                 reason: Some("custom_block"),
             };
         }
-        if is_essential_captcha_domain(&norm) {
+        if is_essential_service_domain(&norm) {
             return BlockDecision {
                 blocked: false,
-                reason: Some("captcha_allow"),
+                reason: Some("essential_allow"),
             };
         }
         if matches_domain_set_or_parent(&norm, &guard.allowed_domains) {
@@ -590,10 +590,10 @@ impl FilterEngine {
                     reason: Some("custom_block"),
                 };
             }
-            if is_essential_captcha_domain(&norm) {
+            if is_essential_service_domain(&norm) {
                 return BlockDecision {
                     blocked: false,
-                    reason: Some("captcha_allow"),
+                    reason: Some("essential_allow"),
                 };
             }
             if matches_domain_set_or_parent(&norm, &guard.allowed_domains) {
@@ -815,16 +815,97 @@ fn sanitize_filename(name: &str) -> String {
     out
 }
 
-fn is_essential_captcha_domain(norm: &str) -> bool {
+/// Curated anti-breakage allowlist for essential platform, push/auth, link-redirect,
+/// CAPTCHA, CDN, and messaging domains that third-party blocklists occasionally over-block.
+/// Checked after user `custom_allowed_domains` and `custom_blocked_domains` (so explicit
+/// user `custom_block` still wins) and before third-party `blocked_domains` / `url_patterns`.
+fn is_essential_service_domain(norm: &str) -> bool {
+    // Keep Google beacon/telemetry subdomains under gvt2/gvt3 blocked while allowing Play/CDN gvt1/gvt2.
+    if norm.starts_with("beacons") && (norm.ends_with(".gvt2.com") || norm.ends_with(".gvt3.com")) {
+        return false;
+    }
+
     const EXACT_OR_SUB: &[&str] = &[
+        // Google / Android / Notification / Auth / Push / Play / CDN
+        "notifications.googleapis.com",
+        "mtalk.google.com",
+        "alt1-mtalk.google.com",
+        "alt2-mtalk.google.com",
+        "alt3-mtalk.google.com",
+        "alt4-mtalk.google.com",
+        "alt5-mtalk.google.com",
+        "alt6-mtalk.google.com",
+        "alt7-mtalk.google.com",
+        "alt8-mtalk.google.com",
+        "fcm.googleapis.com",
+        "firebaseinstallations.googleapis.com",
+        "firebaseremoteconfig.googleapis.com",
+        "android.clients.google.com",
+        "play.googleapis.com",
+        "accounts.google.com",
+        "oauth2.googleapis.com",
+        "connectivitycheck.gstatic.com",
+        "clients3.google.com",
+        "clients4.google.com",
+        "fonts.googleapis.com",
+        "fonts.gstatic.com",
+        "ssl.gstatic.com",
+        "www.gstatic.com",
+        "ajax.googleapis.com",
+        "maps.googleapis.com",
+        "translate.googleapis.com",
+        "youtubei.googleapis.com",
+        "s.youtube.com",
+        "gvt1.com",
+        "gvt2.com",
+        "dl.google.com",
+        "update.googleapis.com",
+        "lh3.googleusercontent.com",
+        "play-lh.googleusercontent.com",
+        "i.ytimg.com",
+        "yt3.ggpht.com",
+        "encrypted-tbn0.gstatic.com",
+        // Link / email / social redirects
+        "t.co",
+        "bit.ly",
+        "tinyurl.com",
+        "ow.ly",
+        "buff.ly",
+        "aka.ms",
+        "go.microsoft.com",
+        "l.facebook.com",
+        "lm.facebook.com",
+        "l.instagram.com",
+        "lnkd.in",
+        "redd.it",
+        "out.reddit.com",
+        "app.link",
+        "click.discord.com",
+        "urldefense.com",
+        "safelinks.protection.outlook.com",
+        // CAPTCHA / CDN / Auth / Messaging
         "challenges.cloudflare.com",
         "turnstile.cloudflare.com",
         "cdnjs.cloudflare.com",
         "hcaptcha.com",
         "recaptcha.net",
+        "cdn.jsdelivr.net",
+        "unpkg.com",
+        "raw.githubusercontent.com",
+        "objects.githubusercontent.com",
+        "api.github.com",
+        "g.whatsapp.net",
+        "static.whatsapp.net",
+        "media.whatsapp.net",
+        "cdn.discordapp.com",
+        "media.discordapp.net",
     ];
     for &dom in EXACT_OR_SUB {
-        if norm == dom || (norm.len() > dom.len() && norm.ends_with(dom) && norm.as_bytes()[norm.len() - dom.len() - 1] == b'.') {
+        if norm == dom
+            || (norm.len() > dom.len()
+                && norm.ends_with(dom)
+                && norm.as_bytes()[norm.len() - dom.len() - 1] == b'.')
+        {
             return true;
         }
     }
@@ -1106,6 +1187,12 @@ fn is_safe_css_selector(sel: &str) -> bool {
         || lower.contains(":has-text(")
         || lower.contains(":xpath(")
         || lower.contains(":matches-css(")
+        || lower.contains(":matches-path(")
+        || lower.contains(":matches-attr(")
+        || lower.contains(":matches-media(")
+        || lower.contains(":min-text-length(")
+        || lower.contains(":watch-attr(")
+        || lower.contains(":others(")
         || lower.contains(":upward(")
         || lower.contains(":remove(")
         || lower.contains(":-abp-")
@@ -1723,15 +1810,34 @@ example.com##.promo-banner
     }
 
     #[test]
-    fn test_essential_captcha_allowlist_and_custom_block_override() {
+    fn test_essential_service_allowlist_and_custom_block_override() {
         let engine = FilterEngine::new();
         let mut state = FilterState::default();
-        // Simulate third-party blocklists blocking cloudflare, challenges, hcaptcha, recaptcha, and telemetry
+        // Simulate third-party blocklists blocking essential services as well as real ad/telemetry domains
         for dom in [
+            "notifications.googleapis.com",
+            "mtalk.google.com",
+            "alt1-mtalk.google.com",
+            "s.youtube.com",
+            "t.co",
+            "bit.ly",
             "cloudflare.com",
             "challenges.cloudflare.com",
             "hcaptcha.com",
             "recaptcha.net",
+            "cdn.jsdelivr.net",
+            "g.whatsapp.net",
+            "gvt2.com",
+            "beacons.gvt2.com",
+            "doubleclick.net",
+            "googlesyndication.com",
+            "googleadservices.com",
+            "google-analytics.com",
+            "app-measurement.com",
+            "firebase-settings.crashlytics.com",
+            "an.facebook.com",
+            "pixel.facebook.com",
+            "logging.instagram.com",
             "static.cloudflareinsights.com",
         ] {
             state.blocked_domains.insert(dom);
@@ -1743,8 +1849,14 @@ example.com##.promo-banner
             .insert("cdnjs.cloudflare.com".to_string());
         *engine.state.write().unwrap() = state;
 
-        // Essential CAPTCHA / challenge domains are allowed despite third-party blocklists
+        // Essential service domains are allowed despite third-party blocklists
         for allowed in [
+            "notifications.googleapis.com",
+            "mtalk.google.com",
+            "alt1-mtalk.google.com",
+            "s.youtube.com",
+            "t.co",
+            "bit.ly",
             "challenges.cloudflare.com",
             "turnstile.cloudflare.com",
             "hcaptcha.com",
@@ -1754,19 +1866,77 @@ example.com##.promo-banner
             "imgs.hcaptcha.com",
             "recaptcha.net",
             "www.recaptcha.net",
+            "cdn.jsdelivr.net",
+            "g.whatsapp.net",
+            "r1---sn-4g5e6nsz.gvt2.com",
         ] {
             let dec = engine.check_domain(allowed);
             assert!(!dec.blocked, "{} should be allowed", allowed);
-            assert_eq!(dec.reason, Some("captcha_allow"));
+            assert_eq!(dec.reason, Some("essential_allow"));
             assert!(!engine.is_url_blocked(allowed, &format!("https://{}/api.js", allowed)));
         }
 
-        // Telemetry remains blocked
-        assert!(engine.is_domain_blocked("static.cloudflareinsights.com"));
-        // User custom_block still overrides essential CAPTCHA allowlist
+        // Ad, tracker, and telemetry domains remain 100% blocked
+        for blocked in [
+            "beacons.gvt2.com",
+            "doubleclick.net",
+            "googlesyndication.com",
+            "googleadservices.com",
+            "google-analytics.com",
+            "app-measurement.com",
+            "firebase-settings.crashlytics.com",
+            "an.facebook.com",
+            "pixel.facebook.com",
+            "logging.instagram.com",
+            "static.cloudflareinsights.com",
+        ] {
+            assert!(
+                engine.is_domain_blocked(blocked),
+                "{} should remain blocked",
+                blocked
+            );
+        }
+
+        // User custom_block still overrides essential service allowlist
         let custom_dec = engine.check_domain("cdnjs.cloudflare.com");
         assert!(custom_dec.blocked);
         assert_eq!(custom_dec.reason, Some("custom_block"));
+    }
+
+    #[test]
+    fn test_brave_and_ubo_cosmetic_exception_parsing() {
+        let engine = FilterEngine::new();
+        let mut state = FilterState::default();
+        let sample = "\
+! Title: Brave / uBO / Fanboy Cookie & Annoyances sample
+##.cookie-banner-global
+example.com##.site-cookie-modal
+example.com#@#.cookie-banner-global
+example.com##div:has-text(Accept Cookies)
+example.com##div:upward(2)
+example.com##div:watch-attr(class)
+example.com##+js(set-cookie, consent, 1)
+example.com#$#body { overflow: auto !important; }
+||example.com/cookie-consent.js$script,third-party
+||cdn.example.net^$third-party
+";
+        parse_filter_content(sample, &mut state, false, false);
+        *engine.state.write().unwrap() = state;
+
+        // Global cosmetic rule applies to arbitrary domains, except where #@#-exempted
+        let other_css = engine.cosmetic_css("other.org").unwrap();
+        assert!(other_css.contains(".cookie-banner-global"));
+        assert!(!other_css.contains("has-text"));
+        assert!(!other_css.contains("watch-attr"));
+        assert!(!other_css.contains("+js("));
+
+        let ex_css = engine.cosmetic_css("example.com").unwrap();
+        assert!(ex_css.contains(".site-cookie-modal"));
+        assert!(!ex_css.contains(".cookie-banner-global"));
+
+        // Path-scoped and browser-modifier rules must NOT become whole-domain DNS blocks
+        assert!(!engine.is_domain_blocked("example.com"));
+        assert!(!engine.is_domain_blocked("cdn.example.net"));
     }
 }
 

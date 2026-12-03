@@ -1,3 +1,8 @@
+## [1.0.95] - 2026-12-03
+- **Essential Anti-Breakage Allowlist (`src/filter.rs`)**: Added curated `is_essential_service_domain()` allowlist fixing `notifications.googleapis.com` and essential Android/Google/redirect/CAPTCHA/CDN false positives while keeping ads and trackers blocked.
+- **Brave Browser Official Cookie/Popup/Unbreak Lists & AdGuard UserScripts**: Replaced custom cookie/popup killers with Brave's official Cookie/Popup/Unbreak filter lists and removed the 4 legacy custom built-in UserScripts (`ad-space-cleaner`, `social-web-clean`, `youtube-clean`, `reddit-web-clean`), leaving only official AdGuard UserScripts (`adguard-extra`, `adguard-popup-blocker`, `adguard-disable-amp`) + anti-adblock bypass.
+- **Vercel / Cloudflare Bot-Mitigation Auto-Passthrough (`src/https.rs`)**: Added automatic temporary TCP passthrough on `X-Vercel-Mitigated` / `cf-mitigated` bot-mitigation challenges and fixed `should_inject_html` subresource injection.
+
 ## [1.0.94] - 2026-12-03
 - **Google Search Field Protection**: Protected `input`/`textarea`/`select`/`[contenteditable="true"]`/`[role="search"]`/`[role="combobox"]` elements and Google Search pages from heuristic popup/cookie hiding in `ANTI_ADBLOCK_SCRIPTLET` and `ad-space-cleaner`.
 - **Terms & Conditions / Login / CAPTCHA Preservation**: Tightened `ANTI_ADBLOCK_SCRIPTLET`, `BUILTIN_CMP_SELECTORS`, and `ad-space-cleaner` so legitimate Terms & Conditions, Terms of Service, User Agreement, login/signup, and CAPTCHA dialogs are never dismissed.
