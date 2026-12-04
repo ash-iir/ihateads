@@ -1,4 +1,7 @@
-## [v1.0.98-canary.4] (canary) — network audit fixes
+## [v1.0.98-canary.5] (canary)
+- Tests: `netqa_slow_handshake_burst_is_capped` uses an 8 s DNS deadline so slow CI runners do not flake (canary.4 CI failed only on this test; no code change).
+
+## [v1.0.98-canary.4] (canary, CI failed — superseded by canary.5) — network audit fixes
 - **Fix: 3-10 s DNS outage on every daemon restart (`module/service.sh`)**: the redirect rules stayed in place while the new daemon was still loading filter lists, so DNS went to closed ports (IPv4: instant errors, IPv6 TPROXY: silent drops = full resolver timeouts). service.sh now fails open (removes the rules) right after stopping the old daemon, waits until the DNS listener is bound (`/proc/net/udp`, max 30 s) and only then re-applies the rules.
 - **Fix: phone without DNS until reboot if the daemon died hard (`module/service.sh --supervise`, `module/uninstall.sh`)**: the only watchdog lived inside the daemon. A small supervisor loop now notices a dead daemon within 5 s, removes the redirect rules (fail open) and respawns it (max 3 times per 10 min). It ignores deliberate restarts (restart marker) and stops when the module is disabled/removed; uninstall stops it first.
 - **Fix: blocked TCP connections hung instead of failing fast (`module/scripts/iptables.sh`, `module/scripts/wireguard.sh`)**: per-app firewall, WireGuard kill switch and the IPv6 block for IPv4-only tunnels used plain `-j REJECT` (ICMP), which TCP treats as a soft error, so apps waited for their connect timeout. TCP now gets `--reject-with tcp-reset` first.
