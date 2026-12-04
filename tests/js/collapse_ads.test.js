@@ -29,7 +29,18 @@ function check(name, cond) {
   window.eval(SCRIPT);
   const injectMs = Number(process.hrtime.bigint() - t0) / 1e6;
   window.dispatchEvent(new window.Event('load'));
-  await sleep(300);
+  // The scriptlet works in 6 ms time-budgeted batches; jsdom is ~10x slower than Chrome,
+  // so wait until the hidden count is stable for 500 ms (max 5 s) instead of a fixed sleep.
+  {
+    let last = -1, stableSince = Date.now();
+    const start = Date.now();
+    while (Date.now() - start < 5000) {
+      await sleep(100);
+      const c = window.__ihaCollapseCount ? window.__ihaCollapseCount() : 0;
+      if (c !== last) { last = c; stableSince = Date.now(); }
+      else if (Date.now() - stableSince >= 500) break;
+    }
+  }
 
   const col = (id) => doc.getElementById(id).hasAttribute('data-iha-collapsed');
   const shown = (id) => !col(id) && doc.getElementById(id).style.display !== 'none';
