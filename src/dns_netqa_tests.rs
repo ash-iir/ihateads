@@ -291,7 +291,11 @@ async fn netqa_burst_opens_one_tls_conn_per_query() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn netqa_slow_handshake_burst_is_capped() {
     let dot = fake_dot(Duration::from_millis(150), vec![]).await;
-    let ctx = ctx_with(Config::default(), Some(dot.connector.clone()));
+    // Generous deadline: this test checks the handshake cap, not latency, and slow
+    // debug-mode CI runners must not turn queued lookups into timeouts.
+    let mut cfg = Config::default();
+    cfg.tuning.dns_timeout_ms = 8000;
+    let ctx = ctx_with(cfg, Some(dot.connector.clone()));
     seed_bootstrap(&ctx);
     let up = format!("tls://dot.test:{}", dot.port);
     let t = Instant::now();
