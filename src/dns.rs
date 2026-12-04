@@ -28,14 +28,31 @@ const STALE_RESPONSE_TTL: u32 = 5;
 const MIN_CACHE_TTL: u32 = 10;
 const MAX_CACHE_TTL: u32 = 3600;
 const DEFAULT_NEGATIVE_TTL: u32 = 60;
+/// Default whole-lookup budget; overridden at runtime by `tuning.dns_timeout_ms`.
 const UPSTREAM_TIMEOUT: Duration = Duration::from_millis(2500);
+/// Budget for one exchange on an already-open pooled connection (1 RTT). Scaled up with a larger
+/// `dns_timeout_ms` (28% of it) so satellite/2G users don't discard healthy-but-slow sockets.
+const POOLED_ATTEMPT_TIMEOUT: Duration = Duration::from_millis(700);
+/// Plain UDP retransmit schedule: first resend after 400 ms, then 800 ms, then every 1200 ms.
+const PLAIN_RETRANSMIT_INITIAL: Duration = Duration::from_millis(400);
+const PLAIN_RETRANSMIT_MAX: Duration = Duration::from_millis(1200);
+/// UDP receive buffer for upstream replies (max datagram size, never truncate EDNS answers).
+const UPSTREAM_UDP_RECV_BUF: usize = 65535;
+/// Max concurrent new TCP+TLS connections (handshake + first exchange) per upstream.
+const POOL_MAX_NEW_CONNS_PER_HOST: usize = 4;
+/// How often a query waiting for a handshake slot re-checks the pool for a free connection.
+const POOL_WAIT_POLL: Duration = Duration::from_millis(20);
+/// Max encrypted (DoH/DoT) attempts allowed to keep running in the background after the
+/// plain-UDP hedge already answered. Beyond this the primary runs inline (old behaviour).
+const MAX_DETACHED_PRIMARIES: usize = 64;
 const FALLBACK_TIMEOUT: Duration = Duration::from_millis(1500);
 const HEDGED_RACE_DELAY: Duration = Duration::from_millis(250);
 const HOT_PREFETCH_MIN_HITS: u32 = 3;
 const TCP_CLIENT_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
 const BOOTSTRAP_TTL: Duration = Duration::from_secs(600);
-const POOL_MAX_IDLE_PER_HOST: usize = 6;
-const POOL_IDLE_TTL: Duration = Duration::from_secs(45);
+const POOL_MAX_IDLE_PER_HOST: usize = 16;
+// Many DoT/DoH servers and carrier CGNATs drop idle TCP flows well before 45 s.
+const POOL_IDLE_TTL: Duration = Duration::from_secs(20);
 
 // Common DNS QTYPEs (RFC 1035, 3596, 9460, etc.)
 #[allow(dead_code)]
@@ -517,13 +534,40 @@ pub fn is_local_or_private_domain(domain: &str) -> bool {
     if d.is_empty() || !d.contains('.') {
         return true;
     }
+    // OS connectivity-check / captive-portal probe names: a portal answering these with its
+    // private IP must reach the client, or Android shows "no internet" instead of "Sign in".
+    const CONNECTIVITY_CHECK_NAMES: &[&str] = &[
+        "connectivitycheck.gstatic.com",
+        "connectivitycheck.android.com",
+        "clients3.google.com",
+        "captive.apple.com",
+        "www.msftconnecttest.com",
+        "detectportal.firefox.com",
+        "nmcheck.gnome.org",
+    ];
+    // Suffixes that legitimately resolve to LAN addresses (router UIs, Plex, wildcard-IP DNS).
+    const LAN_SUFFIXES: &[&str] = &[
+        ".localhost",
+        ".local",
+        ".lan",
+        ".home",
+        ".internal",
+        ".arpa",
+        ".box",
+        ".plex.direct",
+        ".nip.io",
+        ".sslip.io",
+    ];
+    let lower;
+    let d = if d.bytes().any(|b| b.is_ascii_uppercase()) {
+        lower = d.to_ascii_lowercase();
+        lower.as_str()
+    } else {
+        d
+    };
     d == "localhost"
-        || d.ends_with(".localhost")
-        || d.ends_with(".local")
-        || d.ends_with(".lan")
-        || d.ends_with(".home")
-        || d.ends_with(".internal")
-        || d.ends_with(".arpa")
+        || CONNECTIVITY_CHECK_NAMES.contains(&d)
+        || LAN_SUFFIXES.iter().any(|s| d.ends_with(s))
 }
 
 fn is_private_or_non_global_v4(ip: Ipv4Addr) -> bool {
@@ -1070,26 +1114,91 @@ struct PooledTls {
 
 struct TlsPool {
     idle: Mutex<HashMap<String, Vec<PooledTls>>>,
+    /// Per-upstream cap on concurrent new connections (see `POOL_MAX_NEW_CONNS_PER_HOST`).
+    new_conn_slots: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
+}
+
+/// Non-blocking check whether an idle pooled socket was already closed by the peer
+/// (FIN/RST pending). Pending TLS bytes (e.g. a late session ticket) are left untouched:
+/// MSG_PEEK never consumes, so rustls still sees them.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn idle_tls_socket_is_dead(stream: &TlsStream<TcpStream>) -> bool {
+    let fd = stream.get_ref().0.as_raw_fd();
+    let mut b = [0u8; 1];
+    // SAFETY: fd is a valid, open socket owned by `stream`; buffer is 1 byte and writable.
+    let n = unsafe {
+        libc::recv(
+            fd,
+            b.as_mut_ptr() as *mut libc::c_void,
+            1,
+            libc::MSG_PEEK | libc::MSG_DONTWAIT,
+        )
+    };
+    if n == 0 {
+        return true; // orderly EOF
+    }
+    if n < 0 {
+        let e = std::io::Error::last_os_error();
+        return !matches!(
+            e.kind(),
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+        );
+    }
+    false
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn idle_tls_socket_is_dead(_stream: &TlsStream<TcpStream>) -> bool {
+    false
 }
 
 impl TlsPool {
     fn new() -> Self {
         Self {
             idle: Mutex::new(HashMap::new()),
+            new_conn_slots: Mutex::new(HashMap::new()),
         }
     }
 
-    /// Pop a fresh (non-expired) idle TLS stream from the pool. Never blocks on I/O.
+    /// Pop a fresh (non-expired, not peer-closed) idle TLS stream from the pool. Never blocks on I/O.
     fn checkout(&self, key: &str) -> Option<TlsStream<TcpStream>> {
         let mut guard = self.idle.lock().ok()?;
         let list = guard.get_mut(key)?;
         let now = Instant::now();
         while let Some(entry) = list.pop() {
-            if now.saturating_duration_since(entry.last_used) < POOL_IDLE_TTL {
+            if now.saturating_duration_since(entry.last_used) < POOL_IDLE_TTL
+                && !idle_tls_socket_is_dead(&entry.stream)
+            {
                 return Some(entry.stream);
             }
         }
         None
+    }
+
+    /// True if at least one non-expired idle connection is pooled for `key`.
+    fn has_idle(&self, key: &str) -> bool {
+        let Ok(guard) = self.idle.lock() else {
+            return false;
+        };
+        let now = Instant::now();
+        guard.get(key).is_some_and(|list| {
+            list.iter()
+                .any(|e| now.saturating_duration_since(e.last_used) < POOL_IDLE_TTL)
+        })
+    }
+
+    /// Semaphore limiting concurrent new connections to one upstream.
+    fn new_conn_slots(&self, key: &str) -> Arc<tokio::sync::Semaphore> {
+        match self.new_conn_slots.lock() {
+            Ok(mut guard) => guard
+                .entry(key.to_string())
+                .or_insert_with(|| {
+                    Arc::new(tokio::sync::Semaphore::new(POOL_MAX_NEW_CONNS_PER_HOST))
+                })
+                .clone(),
+            // Poisoned lock: fall back to a private, uncapped-in-practice semaphore (old behaviour).
+            Err(_) => Arc::new(tokio::sync::Semaphore::new(POOL_MAX_NEW_CONNS_PER_HOST)),
+        }
     }
 
     /// Return a healthy keep-alive TLS stream to the pool.
@@ -1225,6 +1334,34 @@ pub struct DnsContext {
     tls_pool: Arc<TlsPool>,
     bootstrap_cache: Arc<Mutex<HashMap<String, BootstrapEntry>>>,
     inflight: Mutex<InflightMap>,
+    /// `tuning.dns_timeout_ms`, refreshed from config on every cache-miss lookup.
+    upstream_timeout_ms: std::sync::atomic::AtomicU64,
+    /// Encrypted attempts still running in the background after the hedge answered.
+    detached_primaries: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+/// Slot in `DnsContext::detached_primaries`; released on drop.
+struct DetachedSlot(Arc<std::sync::atomic::AtomicUsize>);
+
+impl DetachedSlot {
+    fn try_acquire(counter: &Arc<std::sync::atomic::AtomicUsize>) -> Option<Self> {
+        use std::sync::atomic::Ordering;
+        if counter.fetch_add(1, Ordering::AcqRel) >= MAX_DETACHED_PRIMARIES {
+            counter.fetch_sub(1, Ordering::AcqRel);
+            return None;
+        }
+        Some(DetachedSlot(Arc::clone(counter)))
+    }
+}
+
+impl Drop for DetachedSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    }
+}
+
+fn clamp_dns_timeout_ms(ms: u32) -> u64 {
+    u64::from(ms.clamp(1000, 8000))
 }
 
 impl DnsContext {
@@ -1240,6 +1377,10 @@ impl DnsContext {
         let tls_cfg = rustls::ClientConfig::builder()
             .with_root_certificates(root_store)
             .with_no_client_auth();
+        let timeout_ms = config
+            .try_read()
+            .map(|c| clamp_dns_timeout_ms(c.tuning.dns_timeout_ms))
+            .unwrap_or(UPSTREAM_TIMEOUT.as_millis() as u64);
 
         Arc::new(Self {
             config,
@@ -1250,7 +1391,29 @@ impl DnsContext {
             tls_pool: global_tls_pool(),
             bootstrap_cache: global_bootstrap_cache(),
             inflight: Mutex::new(HashMap::new()),
+            upstream_timeout_ms: std::sync::atomic::AtomicU64::new(timeout_ms),
+            detached_primaries: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         })
+    }
+
+    /// Whole-lookup upstream budget (`tuning.dns_timeout_ms`, default 2.5 s).
+    fn upstream_timeout(&self) -> Duration {
+        Duration::from_millis(
+            self.upstream_timeout_ms
+                .load(std::sync::atomic::Ordering::Relaxed),
+        )
+    }
+
+    /// Budget for one exchange on an already-open pooled connection.
+    fn pooled_attempt_timeout(&self) -> Duration {
+        POOLED_ATTEMPT_TIMEOUT.max(self.upstream_timeout() * 28 / 100)
+    }
+
+    fn set_upstream_timeout_ms(&self, ms: u32) {
+        self.upstream_timeout_ms.store(
+            clamp_dns_timeout_ms(ms),
+            std::sync::atomic::Ordering::Relaxed,
+        );
     }
 
     /// Pre-warm 2 persistent TLS connections to the configured DoH/DoT upstream on startup.
@@ -1534,6 +1697,7 @@ impl DnsContext {
         // Clone upstream config + ProxyConfig (incl. wg_config) ONLY on actual cache-miss leader.
         let (upstream_mode, upstream_dns, fallback_dns, proxy) = {
             let cfg = self.config.read().await;
+            self.set_upstream_timeout_ms(cfg.tuning.dns_timeout_ms);
             (
                 cfg.upstream_mode.clone(),
                 cfg.upstream_dns.clone(),
@@ -1606,7 +1770,7 @@ impl DnsContext {
 
     #[allow(clippy::too_many_arguments)]
     async fn refresh_stale_entry(
-        &self,
+        self: &Arc<Self>,
         query: &[u8],
         cache_key: CacheKey,
         qname: &str,
@@ -1651,7 +1815,7 @@ impl DnsContext {
     }
 
     async fn forward_upstream(
-        &self,
+        self: &Arc<Self>,
         query: &[u8],
         mode: &str,
         upstream: &str,
@@ -1660,21 +1824,61 @@ impl DnsContext {
     ) -> Result<Vec<u8>, String> {
         let tcp_proxy = active_tcp_proxy(proxy);
         let mode_lower = mode.to_ascii_lowercase();
-        let fb = fallback.trim();
-        let fb_target = if fb.is_empty() { "8.8.8.8:53" } else { fb };
+        let fb_owned = effective_fallback(&mode_lower, upstream, fallback);
+        let fb_target = fb_owned.as_str();
+        let upstream_timeout = self.upstream_timeout();
 
-        // 5G tail-latency hedged race: when DoH/DoT is direct (no TCP proxy) and stalls > 250ms,
+        // 5G tail-latency hedged race: when DoH/DoT is direct (no TCP proxy) and stalls,
         // race fallback_dns UDP/53 in parallel and return whichever succeeds first.
         if tcp_proxy.is_none()
             && (mode_lower == "doh" || mode_lower == "dot")
             && fb_target != upstream.trim()
         {
-            let primary_fut = async {
-                if mode_lower == "doh" {
-                    self.forward_doh(query, upstream, fallback, None).await
-                } else {
-                    self.forward_dot(query, upstream, fallback, None).await
+            let is_doh = mode_lower == "doh";
+            // With a warm pooled connection the encrypted path answers in ~1 RTT, so only hedge
+            // once the pooled attempt would have given up (dead socket). Cold: hedge at 250 ms.
+            let warm = upstream_pool_key(is_doh, upstream, None)
+                .is_some_and(|k| self.tls_pool.has_idle(&k));
+            let hedge_delay = if warm {
+                self.pooled_attempt_timeout()
+            } else {
+                HEDGED_RACE_DELAY
+            };
+
+            // Run the encrypted attempt as its own task so that, if the hedge wins, the TCP/TLS
+            // connection still completes and lands in the pool (otherwise it never warms on
+            // links where a handshake takes longer than the hedge delay). The task is bounded
+            // by the upstream deadline and by MAX_DETACHED_PRIMARIES; past the cap it runs inline.
+            let primary_fut: std::pin::Pin<
+                Box<dyn std::future::Future<Output = Result<Vec<u8>, String>> + Send + '_>,
+            > = match DetachedSlot::try_acquire(&self.detached_primaries) {
+                Some(slot) => {
+                    let (tx, rx) = tokio::sync::oneshot::channel();
+                    let me = Arc::clone(self);
+                    let q = query.to_vec();
+                    let up = upstream.to_string();
+                    let fb = fb_owned.clone();
+                    tokio::spawn(async move {
+                        let _slot = slot;
+                        let r = if is_doh {
+                            me.forward_doh(&q, &up, &fb, None).await
+                        } else {
+                            me.forward_dot(&q, &up, &fb, None).await
+                        };
+                        let _ = tx.send(r); // receiver gone = hedge won; conn is pooled anyway
+                    });
+                    Box::pin(async move {
+                        rx.await
+                            .unwrap_or_else(|_| Err("primary task dropped".to_string()))
+                    })
                 }
+                None => Box::pin(async move {
+                    if is_doh {
+                        self.forward_doh(query, upstream, fb_target, None).await
+                    } else {
+                        self.forward_dot(query, upstream, fb_target, None).await
+                    }
+                }),
             };
             tokio::pin!(primary_fut);
 
@@ -1693,7 +1897,7 @@ impl DnsContext {
                             }),
                     };
                 }
-                _ = tokio::time::sleep(HEDGED_RACE_DELAY) => {
+                _ = tokio::time::sleep(hedge_delay) => {
                     let hedge_fut = self.forward_plain(query, fb_target, FALLBACK_TIMEOUT);
                     tokio::pin!(hedge_fut);
                     tokio::select! {
@@ -1725,9 +1929,9 @@ impl DnsContext {
         }
 
         let primary_res = match mode_lower.as_str() {
-            "doh" => self.forward_doh(query, upstream, fallback, tcp_proxy).await,
-            "dot" => self.forward_dot(query, upstream, fallback, tcp_proxy).await,
-            _ => self.forward_plain(query, upstream, UPSTREAM_TIMEOUT).await,
+            "doh" => self.forward_doh(query, upstream, fb_target, tcp_proxy).await,
+            "dot" => self.forward_dot(query, upstream, fb_target, tcp_proxy).await,
+            _ => self.forward_plain(query, upstream, upstream_timeout).await,
         };
 
         match primary_res {
@@ -1753,8 +1957,9 @@ impl DnsContext {
         }
     }
 
-    /// Plain DNS over UDP with 1 retry on transient network-change errors (ENETUNREACH/ECONNABORTED)
-    /// and automatic TCP fallback on TC (truncated) bit.
+    /// Plain DNS over UDP with retransmits on the same socket (after 400 ms, 800 ms, then every
+    /// 1200 ms, all within `timeout`), reply-ID verification, 1 retry on transient network-change
+    /// errors (ENETUNREACH/ECONNABORTED) and automatic TCP fallback on TC (truncated) bit.
     async fn forward_plain(
         &self,
         query: &[u8],
@@ -1766,17 +1971,29 @@ impl DnsContext {
             SocketAddr::V4(_) => SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0),
             SocketAddr::V6(_) => SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0),
         };
+        let query_id = query.get(..2).ok_or("query too short")?;
+        let deadline = tokio::time::Instant::now() + timeout;
 
         let mut last_err = String::new();
         let mut udp_res: Option<Vec<u8>> = None;
         for attempt in 0..2 {
-            let attempt_res = tokio::time::timeout(timeout, async {
+            let attempt_res = tokio::time::timeout_at(deadline, async {
                 let sock = UdpSocket::bind(bind_addr).await?;
                 sock.connect(addr).await?;
-                sock.send(query).await?;
-                let mut buf = [0u8; 1500];
-                let n = sock.recv(&mut buf).await?;
-                Ok::<Vec<u8>, std::io::Error>(buf[..n].to_vec())
+                let mut buf = vec![0u8; UPSTREAM_UDP_RECV_BUF];
+                let mut rto = PLAIN_RETRANSMIT_INITIAL;
+                loop {
+                    sock.send(query).await?;
+                    let resend_at = tokio::time::Instant::now() + rto;
+                    // Wait for a reply to *this* query; ignore stray/mismatched datagrams.
+                    while let Ok(r) = tokio::time::timeout_at(resend_at, sock.recv(&mut buf)).await {
+                        let n = r?;
+                        if n >= DNS_HEADER_LEN && buf.get(..2) == Some(query_id) {
+                            return Ok::<Vec<u8>, std::io::Error>(buf[..n].to_vec());
+                        }
+                    }
+                    rto = (rto * 2).min(PLAIN_RETRANSMIT_MAX);
+                }
             })
             .await;
 
@@ -1832,7 +2049,7 @@ impl DnsContext {
         .map_err(|_| format!("plain TCP timeout ({})", addr))?
     }
 
-    /// Persistent DoT (DNS-over-TLS, RFC 7858) over port 853 with connection reuse + 1 retry on stale socket.
+    /// Persistent DoT (DNS-over-TLS, RFC 7858) over port 853 with connection reuse.
     async fn forward_dot(
         &self,
         query: &[u8],
@@ -1842,41 +2059,9 @@ impl DnsContext {
     ) -> Result<Vec<u8>, String> {
         let (host, port) = parse_dot_target(upstream)?;
         let pool_key = tls_pool_key("dot", &host, port, proxy);
-
-        // Try pooled keep-alive connection first
-        if let Some(mut tls) = self.tls_pool.checkout(&pool_key) {
-            let res = tokio::time::timeout(UPSTREAM_TIMEOUT, async {
-                write_tcp_dns_frame(&mut tls, query)
-                    .await
-                    .map_err(|e| format!("dot pooled write: {}", e))?;
-                read_tcp_dns_frame(&mut tls)
-                    .await
-                    .map_err(|e| format!("dot pooled read: {}", e))
-            })
-            .await;
-
-            if let Ok(Ok(resp)) = res {
-                self.tls_pool.checkin(pool_key, tls);
-                return Ok(resp);
-            }
-            // Stale pooled connection (BrokenPipe/Reset/Timeout/ENETUNREACH):
-            // drop this socket and clear remaining stale idle sockets for this host.
-            self.tls_pool.clear_key(&pool_key);
-        }
-
-        tokio::time::timeout(UPSTREAM_TIMEOUT, async {
-            let mut tls = self.connect_tls(&host, port, fallback, proxy).await?;
-            write_tcp_dns_frame(&mut tls, query)
-                .await
-                .map_err(|e| format!("dot write: {}", e))?;
-            let resp = read_tcp_dns_frame(&mut tls)
-                .await
-                .map_err(|e| format!("dot read: {}", e))?;
-            self.tls_pool.checkin(pool_key, tls);
-            Ok::<Vec<u8>, String>(resp)
-        })
-        .await
-        .map_err(|_| format!("DoT timeout ({}:{})", host, port))?
+        self.pooled_tls_exchange(TlsProto::Dot, query, &pool_key, &host, port, fallback, proxy)
+            .await
+            .map_err(|e| e.unwrap_or_else(|| format!("DoT timeout ({}:{})", host, port)))
     }
 
     /// Persistent DoH (DNS-over-HTTPS, RFC 8484 POST `application/dns-message`)
@@ -1912,36 +2097,99 @@ impl DnsContext {
         );
         req.extend_from_slice(query);
 
-        // 1. Fast path: reuse an existing keep-alive TLS connection (~1 RTT, < 40ms!)
-        if let Some(mut tls) = self.tls_pool.checkout(&pool_key) {
-            let res = tokio::time::timeout(
-                UPSTREAM_TIMEOUT,
-                send_and_read_doh_exchange(&mut tls, &req),
-            )
-            .await;
+        self.pooled_tls_exchange(TlsProto::Doh, &req, &pool_key, &host, port, fallback, proxy)
+            .await
+            .map_err(|e| e.unwrap_or_else(|| format!("DoH timeout ({})", upstream)))
+    }
 
-            if let Ok(Ok((dns_bytes, keep_alive))) = res {
-                if keep_alive {
-                    self.tls_pool.checkin(pool_key, tls);
-                }
-                return Ok(dns_bytes);
+    /// One request/response on a TLS stream. Returns (dns bytes, connection reusable).
+    async fn tls_exchange(
+        proto: TlsProto,
+        tls: &mut TlsStream<TcpStream>,
+        payload: &[u8],
+    ) -> Result<(Vec<u8>, bool), String> {
+        match proto {
+            TlsProto::Dot => {
+                write_tcp_dns_frame(tls, payload)
+                    .await
+                    .map_err(|e| format!("dot write: {}", e))?;
+                let resp = read_tcp_dns_frame(tls)
+                    .await
+                    .map_err(|e| format!("dot read: {}", e))?;
+                Ok((resp, true))
             }
-            // Stale pooled connection (BrokenPipe/Reset/Timeout/ENETUNREACH):
-            // drop this socket and clear remaining stale idle sockets for this host.
-            self.tls_pool.clear_key(&pool_key);
+            TlsProto::Doh => send_and_read_doh_exchange(tls, payload).await,
         }
+    }
 
-        // 2. Fresh connection path (then store in pool for subsequent queries)
-        tokio::time::timeout(UPSTREAM_TIMEOUT, async {
-            let mut tls = self.connect_tls(&host, port, fallback, proxy).await?;
-            let (dns_bytes, keep_alive) = send_and_read_doh_exchange(&mut tls, &req).await?;
-            if keep_alive {
-                self.tls_pool.checkin(pool_key, tls);
+    /// Shared DoT/DoH connection logic, all under ONE deadline (`tuning.dns_timeout_ms`):
+    /// 1. reuse a pooled connection with a short per-attempt budget (dead sockets cost ~700 ms,
+    ///    not the whole timeout; peer-closed ones are dropped at checkout without sending);
+    /// 2. otherwise open a new connection, at most `POOL_MAX_NEW_CONNS_PER_HOST` at a time per
+    ///    upstream; queries over the cap wait for a pooled connection or a free slot.
+    ///
+    /// `Err(None)` means the deadline expired (caller formats its own timeout message).
+    #[allow(clippy::too_many_arguments)]
+    async fn pooled_tls_exchange(
+        &self,
+        proto: TlsProto,
+        payload: &[u8],
+        pool_key: &str,
+        host: &str,
+        port: u16,
+        fallback: &str,
+        proxy: Option<&ProxyConfig>,
+    ) -> Result<Vec<u8>, Option<String>> {
+        let pooled_budget = self.pooled_attempt_timeout();
+        let slots = self.tls_pool.new_conn_slots(pool_key);
+        let work = async {
+            loop {
+                // 1. Pooled keep-alive connection (~1 RTT).
+                if let Some(mut tls) = self.tls_pool.checkout(pool_key) {
+                    match tokio::time::timeout(
+                        pooled_budget,
+                        Self::tls_exchange(proto, &mut tls, payload),
+                    )
+                    .await
+                    {
+                        Ok(Ok((resp, keep_alive))) => {
+                            if keep_alive {
+                                self.tls_pool.checkin(pool_key.to_string(), tls);
+                            }
+                            return Ok(resp);
+                        }
+                        _ => {
+                            // Stale pooled connection (BrokenPipe/Reset/Timeout/ENETUNREACH):
+                            // drop it and the remaining idle sockets for this host, then retry.
+                            self.tls_pool.clear_key(pool_key);
+                            continue;
+                        }
+                    }
+                }
+
+                // 2. New connection, capped per upstream.
+                tokio::select! {
+                    permit = Arc::clone(&slots).acquire_owned() => {
+                        let _permit = permit.map_err(|_| "connection slot closed".to_string())?;
+                        if self.tls_pool.has_idle(pool_key) {
+                            continue; // a connection was checked in while we waited
+                        }
+                        let mut tls = self.connect_tls(host, port, fallback, proxy).await?;
+                        let (resp, keep_alive) =
+                            Self::tls_exchange(proto, &mut tls, payload).await?;
+                        if keep_alive {
+                            self.tls_pool.checkin(pool_key.to_string(), tls);
+                        }
+                        return Ok::<Vec<u8>, String>(resp);
+                    }
+                    _ = tokio::time::sleep(POOL_WAIT_POLL) => {}
+                }
             }
-            Ok::<Vec<u8>, String>(dns_bytes)
-        })
-        .await
-        .map_err(|_| format!("DoH timeout ({})", upstream))?
+        };
+        match tokio::time::timeout(self.upstream_timeout(), work).await {
+            Ok(r) => r.map_err(Some),
+            Err(_) => Err(None),
+        }
     }
 
     /// Resolve a DoH/DoT hostname instantly via hardcoded well-known IPs, cached bootstrap,
@@ -2032,6 +2280,80 @@ fn is_transient_net_io_err(err: &std::io::Error) -> bool {
 }
 
 /// Returns `Some(proxy)` when DNS TCP traffic (DoH/DoT) should be chained through SOCKS5/HTTP.
+#[derive(Clone, Copy)]
+enum TlsProto {
+    Dot,
+    Doh,
+}
+
+/// Pool key of a direct DoH/DoT upstream (used to ask whether the pool is warm).
+fn upstream_pool_key(is_doh: bool, upstream: &str, proxy: Option<&ProxyConfig>) -> Option<String> {
+    if is_doh {
+        let (h, p, _) = parse_doh_url(upstream).ok()?;
+        Some(tls_pool_key("doh", &h, p, proxy))
+    } else {
+        let (h, p) = parse_dot_target(upstream).ok()?;
+        Some(tls_pool_key("dot", &h, p, proxy))
+    }
+}
+
+/// Operator of a well-known public resolver IP (to keep fallback on a different provider).
+fn public_resolver_provider(ip: IpAddr) -> Option<&'static str> {
+    match ip {
+        IpAddr::V4(v4) => match v4.octets() {
+            [8, 8, 8, 8] | [8, 8, 4, 4] => Some("google"),
+            [1, 1, 1, 1] | [1, 0, 0, 1] => Some("cloudflare"),
+            [9, 9, 9, 9] | [149, 112, 112, 112] => Some("quad9"),
+            _ => None,
+        },
+        IpAddr::V6(_) => None,
+    }
+}
+
+/// Plain-UDP fallback actually used. A fallback that is the same server (or the same public
+/// operator) as the primary adds no resilience: if that operator is unreachable both fail and
+/// every lookup costs the full timeout. Replace it with 1.1.1.1:53 (8.8.8.8:53 when the primary
+/// is Cloudflare). An empty fallback gets the same default.
+fn effective_fallback(mode_lower: &str, upstream: &str, fallback: &str) -> String {
+    let fb = fallback.trim();
+    let primary: Option<(IpAddr, Option<u16>)> = match mode_lower {
+        "doh" => parse_doh_url(upstream).ok().and_then(|(h, _, _)| {
+            let h = h.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+            h.parse::<IpAddr>().ok().or_else(|| hardcoded_bootstrap_ip(&h))
+        }).map(|ip| (ip, None)),
+        "dot" => parse_dot_target(upstream).ok().and_then(|(h, _)| {
+            let h = h.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+            h.parse::<IpAddr>().ok().or_else(|| hardcoded_bootstrap_ip(&h))
+        }).map(|ip| (ip, None)),
+        // Plain mode: same IP on another port (e.g. a local resolver) is a different server.
+        _ => parse_socket_addr(upstream, 53)
+            .ok()
+            .map(|a| (a.ip(), Some(a.port()))),
+    };
+    let alternative = match primary.and_then(|(ip, _)| public_resolver_provider(ip)) {
+        Some("cloudflare") => "8.8.8.8:53",
+        _ => "1.1.1.1:53",
+    };
+    if fb.is_empty() {
+        return alternative.to_string();
+    }
+    let (Some((p_ip, p_port)), Ok(fb_addr)) = (primary, parse_socket_addr(fb, 53)) else {
+        return fb.to_string();
+    };
+    let same_server = p_ip == fb_addr.ip()
+        && match p_port {
+            None => true,
+            Some(p) => p == fb_addr.port(),
+        };
+    let same_operator = public_resolver_provider(p_ip).is_some()
+        && public_resolver_provider(p_ip) == public_resolver_provider(fb_addr.ip());
+    if same_server || same_operator {
+        alternative.to_string()
+    } else {
+        fb.to_string()
+    }
+}
+
 fn active_tcp_proxy(proxy: &ProxyConfig) -> Option<&ProxyConfig> {
     if !proxy.enabled || !proxy.route_dns {
         return None;
@@ -2939,6 +3261,53 @@ fn send_tproxy_v6_reply(
     Ok(())
 }
 
+/// Send a UDP reply with an explicit IPv6 source address (IPV6_PKTINFO). Used on the
+/// `ip6table_nat` REDIRECT path, where the query's destination was rewritten to `::1`: the reply
+/// must come from `::1:<port>` or conntrack can't reverse the NAT and netd drops it. A socket
+/// bound to `[::]` would otherwise pick the global address by route.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn send_udp_v6_from(fd: RawFd, data: &[u8], to: SocketAddrV6, src: Ipv6Addr) -> std::io::Result<usize> {
+    let dst = socket_addr_v6_to_libc(to);
+    let mut iov = libc::iovec {
+        iov_base: data.as_ptr() as *mut libc::c_void,
+        iov_len: data.len(),
+    };
+    let mut cbuf = AlignedCmsgBuf([0u8; 128]);
+    // SAFETY: msghdr is plain data; every pointer set below outlives the sendmsg call, and the
+    // control buffer (128 bytes, aligned) is larger than CMSG_SPACE(in6_pktinfo) (= 40 bytes).
+    let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+    msg.msg_name = &dst as *const libc::sockaddr_in6 as *mut libc::c_void;
+    msg.msg_namelen = std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t;
+    msg.msg_iov = &mut iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = cbuf.0.as_mut_ptr() as *mut libc::c_void;
+    msg.msg_controllen =
+        unsafe { libc::CMSG_SPACE(std::mem::size_of::<libc::in6_pktinfo>() as u32) } as _;
+    unsafe {
+        let c = libc::CMSG_FIRSTHDR(&msg);
+        if c.is_null() {
+            return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+        }
+        (*c).cmsg_level = libc::IPPROTO_IPV6;
+        (*c).cmsg_type = libc::IPV6_PKTINFO;
+        (*c).cmsg_len = libc::CMSG_LEN(std::mem::size_of::<libc::in6_pktinfo>() as u32) as _;
+        let pi = libc::in6_pktinfo {
+            ipi6_addr: libc::in6_addr {
+                s6_addr: src.octets(),
+            },
+            ipi6_ifindex: 0,
+        };
+        std::ptr::write_unaligned(libc::CMSG_DATA(c) as *mut libc::in6_pktinfo, pi);
+    }
+    // SAFETY: fd is the listener's open UDP socket; msg is fully initialised above.
+    let n = unsafe { libc::sendmsg(fd, &msg, 0) };
+    if n < 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(n as usize)
+    }
+}
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
 async fn run_udp_tproxy_v6_loop(
     listener: Arc<AsyncFd<OwnedFd>>,
@@ -2974,7 +3343,21 @@ async fn run_udp_tproxy_v6_loop(
                                 return;
                             }
                         }
-                        let _ = send_udp_v6_raw(listener_c.as_raw_fd(), &resp, src_addr);
+                        // REDIRECT path (dst rewritten to ::1): reply from that address so
+                        // conntrack can un-NAT it. On any error fall back to the old send.
+                        let sent_from = match orig_dst {
+                            Some(dst) => send_udp_v6_from(
+                                listener_c.as_raw_fd(),
+                                &resp,
+                                src_addr,
+                                *dst.ip(),
+                            )
+                            .is_ok(),
+                            None => false,
+                        };
+                        if !sent_from {
+                            let _ = send_udp_v6_raw(listener_c.as_raw_fd(), &resp, src_addr);
+                        }
                     }
                 });
             }
@@ -3787,3 +4170,7 @@ mod tests {
         assert_eq!(u16::from_be_bytes([r_blk[2], r_blk[3]]) & 0x000F, RCODE_NXDOMAIN);
     }
 }
+
+#[cfg(test)]
+#[path = "dns_netqa_tests.rs"]
+mod netqa_tests;

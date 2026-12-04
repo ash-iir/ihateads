@@ -89,7 +89,7 @@ Everything below ships in the same ~38 MB daemon — no extra apps, no extra ser
 | :--- | :--- |
 | **Stale‑while‑revalidate cache** | Expired entries are served in **< 0.5 ms** while a fresh answer is fetched in the background |
 | **Hot‑domain prefetch** | Domains you hit often are refreshed before their TTL runs out, so they stay warm at ~0.2 ms |
-| **Hedged upstream (250 ms)** | If the primary DoH / DoT server is slow, the fallback server is raced automatically |
+| **Hedged upstream (250 ms)** | If the primary DoH / DoT server is slow on a cold connection, the fallback server is raced automatically; the encrypted connection still completes and is reused |
 | **Singleflight coalescing** | Many identical in‑flight queries become **one** upstream request |
 | **4 block modes** | `Null IP` · `NXDOMAIN` · `NODATA` · `REFUSED`, with EDNS0 preserved |
 | **DNS rebinding protection** | Blocks public domains that resolve to private / LAN IPs (`.local`, `.lan`, `.home` etc. stay exempt) |
