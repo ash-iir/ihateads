@@ -240,6 +240,7 @@ async fn handle_connection(
                 "strip_tracking_params": cfg.strip_tracking_params,
                 "element_picker_enabled": cfg.element_picker_enabled,
                 "collapse_empty_ads": cfg.collapse_empty_ads,
+                "brave_scriptlets_enabled": cfg.brave_scriptlets_enabled,
                 "query_logging_enabled": cfg.query_logging_enabled,
                 "dns_rebinding_protection": cfg.dns_rebinding_protection,
                 "safe_search_enabled": cfg.safe_search_enabled,
@@ -326,7 +327,8 @@ async fn handle_connection(
                     }
                     let needs_filter_reload = val.get("filter_lists").is_some()
                         || val.get("custom_block").is_some()
-                        || val.get("custom_allow").is_some();
+                        || val.get("custom_allow").is_some()
+                        || val.get("brave_scriptlets_enabled").is_some();
                     let fstats = if needs_filter_reload {
                         let flt = filter.clone();
                         let cfg_c = updated.clone();

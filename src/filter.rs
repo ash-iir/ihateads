@@ -213,6 +213,12 @@ pub struct FilterStats {
     pub url_rules: usize,
     pub cosmetic_rules: usize,
     pub total_rules: usize,
+    /// `+js(...)` scriptlet lines loaded into Brave's engine.
+    #[serde(default)]
+    pub scriptlet_rules: usize,
+    /// Scriptlet resources available to Brave's engine (uBO + Brave).
+    #[serde(default)]
+    pub scriptlet_resources: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -401,6 +407,8 @@ struct FilterState {
     domain_cosmetic: HashMap<String, Vec<String>>,
     domain_cosmetic_style: HashMap<String, Vec<String>>,
     domain_cosmetic_except: HashMap<String, HashSet<String>>,
+    /// Brave's adblock engine holding the enabled lists' `+js(...)` scriptlet rules.
+    brave: Option<crate::brave::BraveScriptlets>,
     in_annoyances_list: bool,
     stats: FilterStats,
 }
@@ -409,6 +417,8 @@ pub struct FilterEngine {
     state: RwLock<FilterState>,
     /// Per-host cosmetic CSS cache (net-mitm audit F9). Cleared on every reload.
     cosmetic_cache: Mutex<HashMap<String, CosmeticCacheEntry>>,
+    /// Per-host scriptlet script cache (Brave engine output). Cleared on every reload.
+    scriptlet_cache: Mutex<HashMap<String, CosmeticCacheEntry>>,
 }
 
 /// When a host's stylesheet was built, and the stylesheet (`None`: nothing to inject).
@@ -424,6 +434,7 @@ impl FilterEngine {
         Arc::new(Self {
             state: RwLock::new(FilterState::default()),
             cosmetic_cache: Mutex::new(HashMap::new()),
+            scriptlet_cache: Mutex::new(HashMap::new()),
         })
     }
 
@@ -434,6 +445,9 @@ impl FilterEngine {
     pub fn load_from_disk(&self, config: &Config) -> FilterStats {
         let mut next = FilterState::default();
         let dir = Self::lists_dir();
+        let mut scriptlet_lists = config
+            .brave_scriptlets_enabled
+            .then(crate::brave::ScriptletLists::default);
 
         for list in &config.filter_lists {
             if !list.enabled {
@@ -444,9 +458,23 @@ impl FilterEngine {
                 let cosmetic_only = is_cosmetic_only_list(&list.name, &list.url);
                 next.in_annoyances_list = is_annoyances_list(&list.name, &list.url);
                 parse_filter_content(&content, &mut next, false, cosmetic_only);
+                if let Some(sl) = scriptlet_lists.as_mut() {
+                    sl.add_list(&content, crate::config::brave_list_permission(&list.url));
+                }
             }
         }
         next.in_annoyances_list = false;
+        if let Some(mut sl) = scriptlet_lists.take() {
+            let own: Vec<&str> = config
+                .custom_block
+                .iter()
+                .map(|r| r.trim())
+                .filter(|r| crate::brave::is_scriptlet_line(r))
+                .collect();
+            sl.add_lines(&own, crate::brave::CUSTOM_RULES_PERMISSION);
+            let res = std::fs::read_to_string(dir.join(crate::brave::BRAVE_RESOURCES_FILE)).ok();
+            next.brave = sl.build(res.as_deref());
+        }
 
         // Built-in Essential Push & Messaging Safety Allowlist (overrideable by custom_block)
         for dom in ESSENTIAL_PUSH_ALLOWLIST {
@@ -520,6 +548,8 @@ impl FilterEngine {
             url_rules,
             cosmetic_rules: cosmetic_count,
             total_rules: domain_rules + allow_rules + url_rules + cosmetic_count,
+            scriptlet_rules: next.brave.as_ref().map(|b| b.rules).unwrap_or(0),
+            scriptlet_resources: next.brave.as_ref().map(|b| b.resources).unwrap_or(0),
         };
 
         let stats = next.stats.clone();
@@ -529,7 +559,39 @@ impl FilterEngine {
         if let Ok(mut c) = self.cosmetic_cache.lock() {
             c.clear();
         }
+        if let Ok(mut c) = self.scriptlet_cache.lock() {
+            c.clear();
+        }
         stats
+    }
+
+    /// Brave engine scriptlet script for `host` (body only, no `<script>` tag), cached per
+    /// host like the cosmetic stylesheet. `None` when no `+js` rule applies.
+    pub fn scriptlets_js_cached(&self, host: &str) -> Option<Arc<str>> {
+        let key = normalize_domain(host);
+        if key.is_empty() {
+            return None;
+        }
+        if let Ok(c) = self.scriptlet_cache.lock() {
+            if let Some((at, js)) = c.get(&key) {
+                if at.elapsed() < COSMETIC_CACHE_TTL {
+                    return js.clone();
+                }
+            }
+        }
+        let js: Option<Arc<str>> = self
+            .state
+            .read()
+            .ok()
+            .and_then(|g| g.brave.as_ref().and_then(|b| b.script_for_host(&key)))
+            .map(Arc::from);
+        if let Ok(mut c) = self.scriptlet_cache.lock() {
+            if c.len() >= COSMETIC_CACHE_CAP {
+                c.clear();
+            }
+            c.insert(key, (Instant::now(), js.clone()));
+        }
+        js
     }
 
     /// `cosmetic_css` with a short per-host cache, so the stylesheet is built at most once
@@ -964,6 +1026,25 @@ impl FilterEngine {
             }));
         }
 
+        // Brave's own scriptlet resources, refreshed together with the lists.
+        let brave_res = {
+            let want = config.read().await.brave_scriptlets_enabled;
+            let path = dir.join(crate::brave::BRAVE_RESOURCES_FILE);
+            want.then(|| {
+                tokio::spawn(async move {
+                    if let Ok(body) = fetch_url(crate::brave::BRAVE_RESOURCES_URL, 5).await {
+                        // Only replace the cached copy with something that parses.
+                        if serde_json::from_str::<serde_json::Value>(&body)
+                            .map(|v| v.is_array())
+                            .unwrap_or(false)
+                        {
+                            let _ = tokio::fs::write(&path, body.as_bytes()).await;
+                        }
+                    }
+                })
+            })
+        };
+
         let mut results = Vec::with_capacity(handles.len());
         let mut updates: Vec<(usize, u64, usize)> = Vec::new();
         for h in handles {
@@ -973,6 +1054,10 @@ impl FilterEngine {
                 }
                 results.push(res);
             }
+        }
+
+        if let Some(h) = brave_res {
+            let _ = h.await;
         }
 
         let cfg_clone = {
@@ -2193,6 +2278,31 @@ example.com##.promo-banner
         assert!(engine.is_domain_blocked("pagead2.googlesyndication.com"));
         assert!(engine.is_url_blocked("cdn.site.com", "https://cdn.site.com/ads/banner.js"));
         assert!(engine.cosmetic_css("example.com").unwrap().contains(".promo-banner"));
+    }
+
+    #[test]
+    fn test_brave_scriptlets_from_rules_toggle_and_no_css_leak() {
+        let mut cfg = Config::default();
+        cfg.filter_lists.clear();
+        cfg.custom_block = vec![
+            "example.com##+js(set, ihaFlag, false)".to_string(),
+            "example.com##.promo-modal".to_string(),
+        ];
+        let engine = FilterEngine::new();
+        let stats = engine.load_from_disk(&cfg);
+        assert_eq!(stats.scriptlet_rules, 1);
+        assert!(stats.scriptlet_resources > 100);
+        let js = engine.scriptlets_js_cached("www.example.com").expect("scriptlet script");
+        assert!(js.contains("ihaFlag"));
+        assert!(engine.scriptlets_js_cached("other.com").is_none());
+        // `+js` never ends up in the stylesheet.
+        let css = engine.cosmetic_css("example.com").unwrap_or_default();
+        assert!(!css.contains("+js"));
+        // Global toggle off: no engine at all.
+        cfg.brave_scriptlets_enabled = false;
+        let stats = engine.load_from_disk(&cfg);
+        assert_eq!(stats.scriptlet_rules, 0);
+        assert!(engine.scriptlets_js_cached("www.example.com").is_none());
     }
 
     #[test]

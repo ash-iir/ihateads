@@ -340,6 +340,10 @@ pub struct Config {
     /// Collapse the empty boxes/space blocked ads leave behind (injected `collapse-ads` scriptlet).
     #[serde(default = "default_true")]
     pub collapse_empty_ads: bool,
+    /// Run filter-list `+js(...)` scriptlets through Brave's adblock engine (adblock-rust) on
+    /// HTTPS-filtered pages.
+    #[serde(default = "default_true")]
+    pub brave_scriptlets_enabled: bool,
     #[serde(default = "default_true")]
     pub query_logging_enabled: bool,
     /// In-app update channel: "stable" (GitHub latest release) or "canary"
@@ -447,7 +451,7 @@ fn default_filter_lists() -> Vec<FilterList> {
         last_updated: 0,
         rule_count: 0,
     };
-    vec![
+    let mut lists = vec![
         // DNS & Ad Blocking (7)
         mk(
             "AdGuard DNS Filter",
@@ -588,25 +592,25 @@ fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "EasyList",
             "https://easylist.to/easylist/easylist.txt",
-            false,
+            true,
             "cosmetic",
         ),
         mk(
             "uBlock Origin Filters",
             "https://ublockorigin.github.io/uAssets/filters/filters.txt",
-            false,
+            true,
             "cosmetic",
         ),
         mk(
             "uBlock Origin Quick Fixes",
             "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt",
-            false,
+            true,
             "cosmetic",
         ),
         mk(
             "uBlock Origin Unbreak",
             "https://ublockorigin.github.io/uAssets/filters/unbreak.txt",
-            false,
+            true,
             "cosmetic",
         ),
         mk(
@@ -630,7 +634,7 @@ fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "EasyPrivacy",
             "https://easylist.to/easylist/easyprivacy.txt",
-            false,
+            true,
             "privacy",
         ),
         mk(
@@ -642,7 +646,7 @@ fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "uBlock Origin Privacy",
             "https://ublockorigin.github.io/uAssets/filters/privacy.txt",
-            false,
+            true,
             "privacy",
         ),
         mk(
@@ -700,7 +704,148 @@ fn default_filter_lists() -> Vec<FilterList> {
             true,
             "cosmetic",
         ),
-    ]
+    ];
+    for (name, url, enabled, _) in BRAVE_CATALOG_LISTS {
+        lists.push(mk(name, url, *enabled, "brave"));
+    }
+    lists
+}
+
+/// Brave's own filter list catalog (brave/adblock-resources `filter_lists/list_catalog.json`),
+/// one entry per source URL so each list can be switched on/off on its own. Columns:
+/// (name, url, Brave's default on/off, Brave `permission_mask`). iOS-only lists and the
+/// brave-lists/brave-unbreak.txt stub are left out;
+/// sources that are already presets above (uBO filters, EasyList, ...) are not repeated.
+/// Brave's default state applies to fresh installs and to entries newly added to an existing
+/// config; an entry the user already has keeps its own toggle.
+pub const BRAVE_CATALOG_LISTS: &[(&str, &str, bool, u8)] = &[
+    ("Brave · Default Adblock Filters (filters-2020.txt)", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2020.txt", true, 1),
+    ("Brave · Default Adblock Filters (filters-2021.txt)", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2021.txt", true, 1),
+    ("Brave · Default Adblock Filters (filters-2022.txt)", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2022.txt", true, 1),
+    ("Brave · Default Adblock Filters (filters-2023.txt)", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2023.txt", true, 1),
+    ("Brave · Default Adblock Filters (filters-2024.txt)", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2024.txt", true, 1),
+    ("Brave · Default Adblock Filters (filters-2025.txt)", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2025.txt", true, 1),
+    ("Brave · Default Adblock Filters (filters-2026.txt)", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2026.txt", true, 1),
+    ("Brave · Default Adblock Filters (filters-general.txt)", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-general.txt", true, 1),
+    ("Brave · Default Adblock Filters (resource-abuse.txt)", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt", true, 1),
+    ("Brave · Default Adblock Filters (ubo-link-shorteners.txt)", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/ubo-link-shorteners.txt", true, 1),
+    ("Brave · Default Adblock Filters (urlhaus-filter-agh-online.txt)", "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt", true, 1),
+    ("Brave · Default Adblock Filters (brave-specific.txt)", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-specific.txt", true, 1),
+    ("Brave · Default Adblock Filters (brave-social.txt)", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-social.txt", true, 1),
+    // Brave's catalog also lists `brave-lists/brave-unbreak.txt`, a 24-byte stub upstream that
+    // the "Brave Unbreak" preset above already migrates to the real root `brave-unbreak.txt`.
+    ("Brave · Default Adblock Filters (brave-android-specific.txt)", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-android-specific.txt", true, 1),
+    ("Brave · Default Adblock Filters (brave-sugarcoat.txt)", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-sugarcoat.txt", true, 1),
+    ("Brave · First Party Adblock Filters (brave-firstparty.txt)", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty.txt", true, 1),
+    ("Brave · First Party Adblock Filters (brave-firstparty-regional.txt)", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-regional.txt", true, 1),
+    ("Brave · Allow Facebook Embeds", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/embed-exceptions-facebook.txt", false, 0),
+    ("Brave · Allow X/Twitter Embeds", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/embed-exceptions-twitter.txt", false, 0),
+    ("Brave · Allow LinkedIn Embeds", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/embed-exceptions-linkedin.txt", false, 0),
+    ("Brave · Cookie notice blocker (fanboy-cookiemonster_ubo.txt)", "https://secure.fanboy.co.nz/fanboy-cookiemonster_ubo.txt", true, 1),
+    ("Brave · cookie notice blocker exceptions", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-cookie-notice-blocker-exceptions.txt", true, 1),
+    ("Brave · Annoying distractions blocker (fanboy-annoyance_ubo.txt)", "https://secure.fanboy.co.nz/fanboy-annoyance_ubo.txt", false, 1),
+    ("Brave · AI suggestions blocker", "https://raw.githubusercontent.com/easylist/easylist/refs/heads/master/fanboy-addon/fanboy_ai_suggestions.txt", false, 1),
+    ("Brave · Newsletter popup blocker", "https://secure.fanboy.co.nz/fanboy-newsletter.txt", false, 1),
+    ("Brave · Mobile app promo blocker", "https://secure.fanboy.co.nz/fanboy-mobile-notifications.txt", true, 1),
+    ("Brave · Social media blocker", "https://easylist-downloads.adblockplus.org/fanboy-social.txt", false, 1),
+    ("Brave · YouTube Shorts blocker", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/yt-shorts.txt", false, 1),
+    ("Brave · YouTube Playables blocker", "https://raw.githubusercontent.com/easylist/easylist/refs/heads/master/custom-lists/youtube-playables.txt", false, 1),
+    ("Brave · YouTube recommendations blocker (mobile-only)", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/yt-recommended.txt", false, 1),
+    ("Brave · YouTube autodubbed videos blocker", "https://raw.githubusercontent.com/easylist/easylist/refs/heads/master/custom-lists/youtube-autodubbed.txt", false, 1),
+    ("Brave · YouTube end video elements blocker", "https://raw.githubusercontent.com/easylist/easylist/refs/heads/master/custom-lists/youtube-endscreen-elements.txt", false, 1),
+    ("Brave · YouTube members-only video blocker", "https://raw.githubusercontent.com/easylist/easylist/refs/heads/master/custom-lists/youtube-membersonly.txt", false, 1),
+    ("Brave · YouTube distractions elements blocker (mobile-only)", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/yt-distracting.txt", false, 1),
+    ("Brave · YouTube thumbnail image blocker", "https://raw.githubusercontent.com/easylist/easylist/refs/heads/master/custom-lists/youtube-nothumbnails.txt", false, 1),
+    ("Brave · Chat app blocker", "https://raw.githubusercontent.com/easylist/easylist/master/fanboy-addon/fanboy_chatapps_third-party.txt", false, 1),
+    ("Brave · Porn blocker", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/nsfw.txt", false, 0),
+    ("Brave · Arabic website ad blocker", "https://easylist-downloads.adblockplus.org/Liste_AR.txt", false, 0),
+    ("Brave · Bulgarian website ad blocker", "https://stanev.org/abp/adblock_bg.txt", false, 0),
+    ("Brave · Chinese website ad blocker", "https://filters.adtidy.org/extension/ublock/filters/224.txt", false, 0),
+    ("Brave · Chinese website annoyances blocker", "https://raw.githubusercontent.com/cjx82630/cjxlist/master/cjx-annoyance.txt", false, 0),
+    ("Brave · Czech and Slovak website ad blocker", "https://raw.githubusercontent.com/tomasko126/easylistczechandslovak/master/filters.txt", false, 0),
+    ("Brave · Dutch website ad blocker", "https://filters.adtidy.org/extension/ublock/filters/8.txt", false, 0),
+    ("Brave · Estonian website ad blocker", "https://ubo-et.lepik.io/list.txt", false, 0),
+    ("Brave · Finnish website ad blocker", "https://raw.githubusercontent.com/finnish-easylist-addition/finnish-easylist-addition/gh-pages/Finland_adb.txt", false, 0),
+    ("Brave · French website ad blocker", "https://filters.adtidy.org/extension/ublock/filters/16.txt", false, 0),
+    ("Brave · German website ad blocker", "https://easylist-downloads.adblockplus.org/easylistgermany.txt", false, 0),
+    ("Brave · Greek website ad blocker", "https://raw.githubusercontent.com/kargig/greek-adblockplus-filter/master/void-gr-filters.txt", false, 0),
+    ("Brave · Hebrew website ad blocker (EasyListHebrew.txt)", "https://raw.githubusercontent.com/easylist/EasyListHebrew/master/EasyListHebrew.txt", false, 0),
+    ("Brave · Hebrew website ad blocker (EasyListHebrew-uBO.txt)", "https://raw.githubusercontent.com/easylist/EasyListHebrew/refs/heads/master/EasyListHebrew-uBO.txt", false, 0),
+    ("Brave · Hindi website ad blocker", "https://easylist-downloads.adblockplus.org/indianlist.txt", false, 0),
+    ("Brave · Hungarian website ad blocker", "https://cdn.jsdelivr.net/gh/hufilter/hufilter@gh-pages/hufilter-ublock.txt", false, 0),
+    ("Brave · Icelandic website ad blocker", "https://raw.githubusercontent.com/brave/adblock-lists/master/custom/is.txt", false, 0),
+    ("Brave · Indonesian website ad blocker", "https://raw.githubusercontent.com/heradhis/indonesianadblockrules/master/subscriptions/abpindo.txt", false, 0),
+    ("Brave · Italian website ad blocker", "https://easylist-downloads.adblockplus.org/easylistitaly.txt", false, 0),
+    ("Brave · Japanese website ad blocker", "https://filters.adtidy.org/extension/ublock/filters/7.txt", false, 0),
+    ("Brave · Korean website ad blocker", "https://cdn.jsdelivr.net/npm/@filteringdev/filterslists-ko@latest/dist/filterslist-uBlockOrigin-classic.txt", false, 0),
+    ("Brave · Latvian website ad blocker", "https://raw.githubusercontent.com/Latvian-List/adblock-latvian/master/lists/latvian-list.txt", false, 0),
+    ("Brave · Lithuanian website ad blocker", "https://raw.githubusercontent.com/EasyList-Lithuania/easylist_lithuania/master/easylistlithuania.txt", false, 0),
+    ("Brave · Macedonian website ad blocker", "https://raw.githubusercontent.com/DeepSpaceHarbor/Macedonian-adBlock-Filters/master/Filters", false, 0),
+    ("Brave · Nordic website ad blocker", "https://raw.githubusercontent.com/DandelionSprout/adfilt/master/NorwegianList.txt", false, 0),
+    ("Brave · Persian website ad blocker (PersianBlocker-Deprecated.txt)", "https://raw.githubusercontent.com/MasterKia/PersianBlocker/main/PersianBlocker-Deprecated.txt", false, 0),
+    ("Brave · Persian website ad blocker (PersianBlockerAds.txt)", "https://raw.githubusercontent.com/MasterKia/PersianBlocker/main/PersianBlockerAds.txt", false, 0),
+    ("Brave · Persian website ad blocker (PersianBlockerTrackers.txt)", "https://raw.githubusercontent.com/MasterKia/PersianBlocker/main/PersianBlockerTrackers.txt", false, 0),
+    ("Brave · Persian website ad blocker (PersianBlockerCensor.txt)", "https://raw.githubusercontent.com/MasterKia/PersianBlocker/main/PersianBlockerCensor.txt", false, 0),
+    ("Brave · Persian website ad blocker (PersianBlockerHalfPrice.txt)", "https://raw.githubusercontent.com/MasterKia/PersianBlocker/main/PersianBlockerHalfPrice.txt", false, 0),
+    ("Brave · Persian website ad blocker (PersianBlockerMalware.txt)", "https://raw.githubusercontent.com/MasterKia/PersianBlocker/main/PersianBlockerMalware.txt", false, 0),
+    ("Brave · Persian website ad blocker (PersianBlockerPhishing.txt)", "https://raw.githubusercontent.com/MasterKia/PersianBlocker/main/PersianBlockerPhishing.txt", false, 0),
+    ("Brave · Persian website ad blocker (PersianBlockerMobile.txt)", "https://raw.githubusercontent.com/MasterKia/PersianBlocker/main/PersianBlockerMobile.txt", false, 0),
+    ("Brave · Polish website ad blocker", "https://raw.githubusercontent.com/MajkiIT/polish-ads-filter/master/polish-adblock-filters/adblock.txt", false, 0),
+    ("Brave · Romanian website ad blocker (road-block-filters-light.txt)", "https://raw.githubusercontent.com/tcptomato/ROad-Block/master/road-block-filters-light.txt", false, 0),
+    ("Brave · Romanian website ad blocker (road-ubo.txt)", "https://raw.githubusercontent.com/tcptomato/ROad-Block/master/road-ubo.txt", false, 0),
+    ("Brave · Russian website ad blocker - AdGuard Russian", "https://filters.adtidy.org/extension/ublock/filters/1.txt", false, 0),
+    ("Brave · Russian website ad blocker - RU AdList (advblock.txt)", "https://easylist-downloads.adblockplus.org/advblock.txt", false, 0),
+    ("Brave · Russian website ad blocker - RU AdList (js-fixes-experimental.txt)", "https://raw.githubusercontent.com/easylist/ruadlist/master/js-fixes-experimental.txt", false, 0),
+    ("Brave · Slovenian website ad blocker", "https://raw.githubusercontent.com/betterwebleon/slovenian-list/master/filters.txt", false, 0),
+    ("Brave · Spanish website ad blocker", "https://easylist-downloads.adblockplus.org/easylistspanish.txt", false, 0),
+    ("Brave · Spanish and Portuguese website ad blocker", "https://filters.adtidy.org/extension/ublock/filters/9.txt", false, 0),
+    ("Brave · Swedish website ad blocker", "https://raw.githubusercontent.com/lassekongo83/Frellwits-filter-lists/master/Frellwits-Swedish-Filter.txt", false, 0),
+    ("Brave · Thai website ad blocker", "https://raw.githubusercontent.com/easylist-thailand/easylist-thailand/master/subscription/easylist-thailand.txt", false, 0),
+    ("Brave · Turkish website ad blocker", "https://filters.adtidy.org/extension/ublock/filters/13.txt", false, 0),
+    ("Brave · Vietnamese website ad blocker", "https://raw.githubusercontent.com/abpvn/abpvn/master/filter/abpvn_ublock.txt", false, 0),
+    ("Brave · Adblock Only Mode supplemental list", "https://raw.githubusercontent.com/easylist/easylist/refs/heads/master/easyprivacy/easyprivacy_trackingservers_admiral.txt", false, 1),
+    ("Brave · Experimental ad blocker", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/experimental.txt", false, 1),
+];
+
+/// Brave catalog sources that duplicate one of our older presets (same file, maybe another
+/// mirror), with Brave's `permission_mask`, so those lists get Brave's scriptlet permission.
+const BRAVE_CATALOG_PRESET_PERMISSIONS: &[(&str, u8)] = &[
+    ("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt", 1),
+    ("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt", 1),
+    ("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt", 1),
+    ("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt", 1),
+    ("https://easylist.to/easylist/easylist.txt", 1),
+    ("https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt", 1),
+    ("https://easylist.to/easylist/easyprivacy.txt", 1),
+    ("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt", 1),
+    ("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-cookies.txt", 1),
+    ("https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-cookie-specific.txt", 1),
+    ("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-others.txt", 1),
+];
+
+/// Canonical form of a list URL used to spot the same list under another mirror.
+pub fn canonical_list_url(url: &str) -> String {
+    let u = url.trim().to_ascii_lowercase();
+    if let Some(rest) = u.strip_prefix("https://ublockorigin.github.io/uassets/filters/") {
+        return format!("https://raw.githubusercontent.com/ublockorigin/uassets/master/filters/{}", rest);
+    }
+    if u == "https://filters.adtidy.org/android/filters/17_optimized.txt" {
+        return "https://raw.githubusercontent.com/adguardteam/filtersregistry/master/filters/filter_17_trackparam/filter.txt".to_string();
+    }
+    u
+}
+
+/// adblock-rust `PermissionMask` bits Brave grants a list (bit 0: may run uBO's trusted
+/// scriptlets). Lists outside Brave's catalog get none.
+pub fn brave_list_permission(url: &str) -> u8 {
+    let c = canonical_list_url(url);
+    BRAVE_CATALOG_LISTS
+        .iter()
+        .map(|(_, u, _, p)| (*u, *p))
+        .chain(BRAVE_CATALOG_PRESET_PERMISSIONS.iter().copied())
+        .find(|(u, _)| canonical_list_url(u) == c)
+        .map(|(_, p)| p)
+        .unwrap_or(0)
 }
 
 pub fn infer_filter_category(name: &str, url: &str) -> String {
@@ -752,6 +897,7 @@ impl Default for Config {
             strip_tracking_params: default_true(),
             element_picker_enabled: false,
             collapse_empty_ads: default_true(),
+            brave_scriptlets_enabled: default_true(),
             query_logging_enabled: default_true(),
             update_channel: default_update_channel(),
             dns_rebinding_protection: default_true(),
@@ -920,7 +1066,7 @@ impl Config {
             let exists = self
                 .filter_lists
                 .iter()
-                .any(|existing| existing.url.trim().eq_ignore_ascii_case(preset.url.trim()));
+                .any(|existing| canonical_list_url(&existing.url) == canonical_list_url(&preset.url));
             if !exists {
                 self.filter_lists.push(preset);
                 changed = true;
@@ -1430,6 +1576,51 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_brave_catalog_presets_added_without_touching_user_toggles() {
+        // An existing install that has uBO Filters (other mirror) turned off and nothing from
+        // Brave's catalog yet.
+        let mut cfg = Config {
+            filter_lists: vec![FilterList {
+                name: "uBlock Origin Filters".to_string(),
+                url: "https://ublockorigin.github.io/uAssets/filters/filters.txt".to_string(),
+                enabled: false,
+                category: "cosmetic".to_string(),
+                last_updated: 1,
+                rule_count: 5,
+            }],
+            ..Config::default()
+        };
+        assert!(cfg.merge_default_lists());
+        // The user's own toggle stays, and the same list is not added again under Brave's mirror.
+        let ubo: Vec<&FilterList> = cfg
+            .filter_lists
+            .iter()
+            .filter(|l| canonical_list_url(&l.url).ends_with("/uassets/master/filters/filters.txt"))
+            .collect();
+        assert_eq!(ubo.len(), 1);
+        assert!(!ubo[0].enabled);
+        // Every Brave catalog entry is its own list, with Brave's default state.
+        for (name, url, enabled, _) in BRAVE_CATALOG_LISTS {
+            let l = cfg.filter_lists.iter().find(|l| l.url == *url).expect(name);
+            assert_eq!(l.enabled, *enabled, "{}", name);
+            assert_eq!(l.name, *name);
+            assert_eq!(l.category, "brave");
+        }
+        // Names stay unique (each list has its own file on disk).
+        let mut names: Vec<String> = cfg.filter_lists.iter().map(|l| l.name.to_ascii_lowercase()).collect();
+        names.sort();
+        let n = names.len();
+        names.dedup();
+        assert_eq!(n, names.len());
+        // Brave's permission mask: uBO lists may use trusted scriptlets, regional lists not.
+        assert_eq!(brave_list_permission("https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt"), 1);
+        assert_eq!(brave_list_permission("https://easylist-downloads.adblockplus.org/easylistgermany.txt"), 0);
+        assert_eq!(brave_list_permission("https://example.com/custom.txt"), 0);
+        // Fresh installs: the scriptlet engine is on by default.
+        assert!(Config::default().brave_scriptlets_enabled);
+    }
 
     #[test]
     fn test_merge_default_lists_preserves_user_entries_without_duplicates() {

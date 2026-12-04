@@ -170,6 +170,7 @@ fn bench_html_pipeline_as_shipped() {
                 element_picker: false,
                 userscripts: Vec::new(),
                 csp_nonce: Some("abc".into()),
+                scriptlets: None,
             });
             if let HtmlPipelineOutput::Injected(v) = out {
                 out_len = v.len();

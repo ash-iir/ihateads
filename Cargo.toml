@@ -16,6 +16,8 @@ libc = "0.2"
 time = "0.3"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 brotli-decompressor = "4"
+# Brave's adblock engine (MPL-2.0), used for filter-list `+js(...)` scriptlets.
+adblock = { version = "0.13", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
 
 [profile.release]
 opt-level = "z"

@@ -1,4 +1,5 @@
 mod api;
+mod brave;
 mod ca;
 mod config;
 mod dns;
@@ -188,13 +189,14 @@ async fn async_main() {
     let filter = FilterEngine::new();
     let fstats = filter.load_from_disk(&cfg);
     eprintln!(
-        "[ihateadsd] v{} loaded {} rules (domains={}, allow={}, url={}, cosmetic={})",
+        "[ihateadsd] v{} loaded {} rules (domains={}, allow={}, url={}, cosmetic={}, brave_scriptlets={})",
         env!("CARGO_PKG_VERSION"),
         fstats.total_rules,
         fstats.domain_rules,
         fstats.allow_rules,
         fstats.url_rules,
-        fstats.cosmetic_rules
+        fstats.cosmetic_rules,
+        fstats.scriptlet_rules
     );
 
     // Initialize persistent Root CA & auto-tick installed browsers for HTTPS MITM
