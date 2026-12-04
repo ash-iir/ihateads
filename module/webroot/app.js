@@ -327,6 +327,7 @@
     { id: 'dns', label: 'DNS & Ad Blocking', pill: 'DNS', defaultOpen: false, icon: '<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.58L17 10l-6 6z"/>' },
     { id: 'cosmetic', label: 'Cosmetic & Mobile', pill: 'Cosmetic', defaultOpen: false, icon: '<path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8z"/>' },
     { id: 'annoyances', label: 'Annoyances & Popups', pill: 'Annoyances', defaultOpen: false, icon: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>' },
+    { id: 'brave', label: 'Brave Lists', pill: 'Brave', defaultOpen: false, icon: '<path d="M12 2l7 3-1.2 10.2L12 22l-5.8-6.8L5 5l7-3z"/>' },
     { id: 'privacy', label: 'Privacy & Security', pill: 'Privacy', defaultOpen: false, icon: '<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/>' },
     { id: 'custom', label: 'Custom Lists', pill: 'Custom', defaultOpen: false, icon: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z"/>' },
   ];
@@ -733,6 +734,9 @@
     if (s.collapse_empty_ads !== undefined) {
       $('settings-collapse-ads-toggle').checked = !!s.collapse_empty_ads;
     }
+    if (s.brave_scriptlets_enabled !== undefined && $('settings-brave-scriptlets-toggle')) {
+      $('settings-brave-scriptlets-toggle').checked = !!s.brave_scriptlets_enabled;
+    }
     if (s.tuning_status) {
       const cc = String(s.tuning_status.congestion_control || '').toLowerCase();
       const badge = $('tuning-cc-badge');
@@ -953,9 +957,10 @@
     const on =
       ($('settings-anti-adblock-toggle')?.checked ? 1 : 0) +
       ($('settings-collapse-ads-toggle')?.checked ? 1 : 0) +
+      ($('settings-brave-scriptlets-toggle')?.checked ? 1 : 0) +
       ($('settings-tracking-toggle')?.checked ? 1 : 0) +
       (pickerOn ? 1 : 0);
-    pill.textContent = `${on}/4 active`;
+    pill.textContent = `${on}/5 active`;
     pill.className = on ? 'badge badge-glow' : 'badge';
   }
 
@@ -1010,7 +1015,7 @@
       const pills = [
         `<button type="button" class="chip${state.filterCat === 'all' ? ' active' : ''}" data-fcat="all">All (${totalEnabled}/${lists.length})</button>`,
       ];
-      ['dns', 'cosmetic', 'annoyances', 'privacy'].forEach((id) => {
+      ['dns', 'cosmetic', 'annoyances', 'brave', 'privacy'].forEach((id) => {
         const c = FILTER_CATS.find((x) => x.id === id);
         const items = grouped.get(id) || [];
         if (!c || !items.length) return;
@@ -1022,10 +1027,11 @@
       const shieldsOn =
         ($('settings-anti-adblock-toggle')?.checked ? 1 : 0) +
         ($('settings-collapse-ads-toggle')?.checked ? 1 : 0) +
+        ($('settings-brave-scriptlets-toggle')?.checked ? 1 : 0) +
         ($('settings-tracking-toggle')?.checked ? 1 : 0) +
         ($('settings-element-picker-toggle')?.checked ? 1 : 0);
       pills.push(
-        `<button type="button" class="chip${state.filterCat === 'shields' ? ' active' : ''}" data-fcat="shields">Shields (${shieldsOn}/4)</button>`
+        `<button type="button" class="chip${state.filterCat === 'shields' ? ' active' : ''}" data-fcat="shields">Shields (${shieldsOn}/5)</button>`
       );
       const usList = state.userscripts || [];
       const usOn = usList.filter((u) => u.enabled).length;
@@ -1134,6 +1140,9 @@
     $('settings-https-toggle').checked = !!cfg.https_mitm_enabled;
     $('settings-anti-adblock-toggle').checked = cfg.anti_adblock_enabled !== false;
     $('settings-collapse-ads-toggle').checked = cfg.collapse_empty_ads !== false;
+    if ($('settings-brave-scriptlets-toggle')) {
+      $('settings-brave-scriptlets-toggle').checked = cfg.brave_scriptlets_enabled !== false;
+    }
     $('settings-privacy-shield-toggle').checked = cfg.privacy_shield_enabled !== false;
     state.selectedUids = new Set((cfg.https_uids || []).map(Number));
     state.excludedUids = new Set((cfg.excluded_uids || []).map(Number));
@@ -2239,6 +2248,21 @@
       await savePartialConfig(
         { collapse_empty_ads: want },
         want ? 'Collapse Empty Ad Space enabled' : 'Collapse Empty Ad Space disabled'
+      );
+    } catch (err) {
+      e.target.checked = !want;
+      updateShieldsPill();
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('settings-brave-scriptlets-toggle')?.addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    updateShieldsPill();
+    try {
+      await savePartialConfig(
+        { brave_scriptlets_enabled: want },
+        want ? 'Brave scriptlets (+js) enabled' : 'Brave scriptlets (+js) disabled'
       );
     } catch (err) {
       e.target.checked = !want;
