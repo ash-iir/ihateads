@@ -1,3 +1,6 @@
+## [v1.0.99-canary.5] (canary)
+- **Fix: YouTube video stuck on the spinner after picking it from a list** (`src/https.rs`, inside the existing anti-adblock scriptlet, no new script): when YouTube suspects an ad blocker it answers the first media request of an in-app (SPA) navigation with a ~105-byte stub, so the player never gets any video data; a full reload plays instantly. Seen on device in YouTube's own QoE report (`bwm=...:105`, buffer health 0, `vps` stuck on B). On youtube.com `/watch` pages the scriptlet now checks 5 s and 9 s after a video opens; if the video has buffered nothing it reloads the page once (at most once per video per 2 minutes, so it can never loop). Other sites are untouched.
+
 ## [v1.0.99-canary.4] (canary)
 - **Fix: internet could stop on slow mobile networks with DoT** (`src/dns.rs`, `src/config.rs`): a v1.0.98 change made 2.5 s the whole DNS budget and dropped the retry, so one slow DoT handshake failed every lookup. Now: default budget 5 s, a stalled new connection is retried once within the budget, and pooled DoT/DoH connections stay open 45 s again (was 20 s) so fewer slow handshakes are needed.
 - Existing installs still on the old 2.5 s default move to 5 s once; a DNS timeout the user set to any other value is left as is.
