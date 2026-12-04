@@ -560,16 +560,23 @@ apply_fw_chain() {
         case "$uid" in ''|*[!0-9]*) continue ;; esac
         [ "$uid" = "0" ] && continue
         if [ "$bw" = "true" ]; then
-            $cmd -t filter -A "$FW_CHAIN" -o wlan+ -m owner --uid-owner "$uid" -j REJECT
+            for ifc in wlan+ v4-wlan+ p2p+; do
+                $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
+                $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -j REJECT
+            done
         fi
         if [ "$bm" = "true" ]; then
-            $cmd -t filter -A "$FW_CHAIN" -o rmnet+ -m owner --uid-owner "$uid" -j REJECT
-            $cmd -t filter -A "$FW_CHAIN" -o ccmni+ -m owner --uid-owner "$uid" -j REJECT
+            # v4-rmnet+/v4-ccmni+ = 464xlat (clat) on IPv6-only carriers; seth_lte+/sipa_eth+ = Unisoc; r_rmnet+ = rev rmnet
+            for ifc in rmnet+ ccmni+ v4-rmnet+ v4-ccmni+ r_rmnet+ seth_lte+ sipa_eth+; do
+                $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
+                $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -j REJECT
+            done
         fi
         # Prevent bypassing Per-App Firewall over WireGuard (wg_ihateads)
         if { [ "$bw" = "true" ] && [ "$bm" = "true" ]; } || \
            { [ "$bw" = "true" ] && [ "$active_net" = "wifi" ]; } || \
            { [ "$bm" = "true" ] && [ "$active_net" = "mobile" ]; }; then
+            $cmd -t filter -A "$FW_CHAIN" -o "$WG_IF" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
             $cmd -t filter -A "$FW_CHAIN" -o "$WG_IF" -m owner --uid-owner "$uid" -j REJECT
         fi
     done

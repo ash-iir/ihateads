@@ -24,6 +24,13 @@ if [ -d "$DATA_DIR" ] && command -v tar >/dev/null 2>&1; then
     fi
 fi
 
+# 0. Stop the supervisor first so it does not respawn the daemon we are stopping
+SUP="$(cat /dev/.ihateads_supervisor.pid 2>/dev/null)"
+if [ -n "$SUP" ] && tr '\0' ' ' < "/proc/$SUP/cmdline" 2>/dev/null | grep -q -- '--supervise'; then
+    kill "$SUP" 2>/dev/null || true
+fi
+rm -f /dev/.ihateads_supervisor.pid 2>/dev/null
+
 # 1. Stop ihateadsd daemon cleanly
 if [ -f "$PID_FILE" ]; then
     PID="$(cat "$PID_FILE" 2>/dev/null)"
