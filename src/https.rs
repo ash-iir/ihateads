@@ -2860,6 +2860,14 @@ const COLLAPSE_ADS_SCRIPTLET: &str = concat!(
     "</script>"
 );
 
+/// "Scroll unlock" scriptlet (source: `src/scroll_unlock.js`, tests: `tests/js/scroll_unlock.test.js`).
+/// Re-enables page scrolling when a consent / paywall popup that locked it was hidden by our filters.
+const SCROLL_UNLOCK_SCRIPTLET: &str = concat!(
+    "<script data-ihateads=\"scroll-unlock\">",
+    include_str!("scroll_unlock.js"),
+    "</script>"
+);
+
 /// Message the blocked-frame stub posts; must match `MSG` in src/collapse_ads.js (checked in tests).
 #[cfg_attr(not(test), allow(dead_code))]
 pub const BLOCKED_FRAME_MESSAGE: &str = "__ihateads_blocked_frame__";
@@ -2956,6 +2964,21 @@ pub fn inject_html_payload(
         }
     }
 
+    // 2a. Scroll unlock (goes before the cosmetic <style>, which must stay right before </head>): whenever we hide popups (cosmetic CSS) or walls (anti-adblock), a
+    // consent / paywall script may have left `overflow:hidden` on <html>/<body>.
+    if has_css || anti_adblock {
+        let pos = find_outside_raw_text(&current, b"</head>")
+            .or_else(|| find_outside_raw_text(&current, b"<body"))
+            .or_else(|| rfind_ascii_case_insensitive(&current, b"</html>"));
+        if let Some(pos) = pos {
+            let tag = format_script_tag_with_nonce(SCROLL_UNLOCK_SCRIPTLET, csp_nonce);
+            let mut next = Vec::with_capacity(current.len() + tag.len());
+            next.extend_from_slice(&current[..pos]);
+            next.extend_from_slice(tag.as_bytes());
+            next.extend_from_slice(&current[pos..]);
+            current = next;
+        }
+
     // 2. Inject cosmetic `<style>` before `</head>` (or `<body`/`</html>`).
     // When anti-adblock bypass is enabled, strip generic bait selectors (e.g. `.adsbox`)
     // so `offsetHeight === 0` bait checks are never tripped.
@@ -2978,6 +3001,7 @@ pub fn inject_html_payload(
                 current = next;
             }
         }
+    }
     }
 
     // 3. Inject matched UserScripts and optional Element Picker before `</body>` (fallback `</head>` / `</html>`).
@@ -4331,4 +4355,15 @@ mod tests {
         assert!(stripped.contains("/view-resources/app.js"));
         assert!(stripped.contains("data-ihateads=\"privacy-shield\""));
     }
+    #[test]
+    fn test_scroll_unlock_injected_with_css_and_nonce() {
+        let html = b"<html><head><title>x</title></head><body><p>hi</p></body></html>";
+        let out = inject_html_payload(html, Some(".promo{display:none!important}"), false, false, &[], Some("abc123"), false);
+        let s = String::from_utf8(out).unwrap();
+        assert!(s.contains("<script nonce=\"abc123\" data-ihateads=\"scroll-unlock\">"));
+        assert!(s.find("scroll-unlock").unwrap() < s.find("</head>").unwrap());
+        let plain = inject_html_payload(html, None, false, false, &[], None, false);
+        assert!(!String::from_utf8(plain).unwrap().contains("scroll-unlock"));
+    }
+
 }
