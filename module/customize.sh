@@ -129,4 +129,4 @@ else
     ui_print "- Recovery/offline install detected. IHateAds will start automatically on next boot."
 fi
 
-ui_print "- WebUI: http://127.0.0.1:15380 (or KernelSU / APatch WebUI)"
+ui_print "- WebUI: KernelSU / APatch WebUI button, or on Magisk the Action button"

@@ -483,7 +483,45 @@ async fn async_main() {
 
     shutdown.await;
     eprintln!("[ihateadsd] shutting down cleanly");
+    remove_redirect_rules_on_shutdown();
     crate::config::update_module_prop_status(false, false, false, 0, 0);
+}
+
+/// Marker written by service.sh while it restarts the daemon. While it exists the
+/// new instance re-applies the rules itself, so the old one must not tear them down.
+const RESTART_MARKER: &str = "/dev/.ihateads_restarting";
+const IPTABLES_SCRIPT: &str = "/data/adb/modules/ihateads/scripts/iptables.sh";
+
+/// Fail open on shutdown: once our listeners are gone, the nat REDIRECT / mangle TPROXY
+/// rules would send every app's DNS to a closed port (no internet until reboot).
+fn remove_redirect_rules_on_shutdown() {
+    if unsafe { libc::geteuid() } != 0 {
+        return;
+    }
+    // A marker older than 2 minutes is stale (service.sh was killed); ignore it.
+    let restarting = std::fs::metadata(RESTART_MARKER)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .map(|age| age.as_secs() < 120)
+        .unwrap_or(false);
+    if restarting {
+        eprintln!("[ihateadsd] restart in progress; leaving redirect rules for the new instance");
+        return;
+    }
+    if !std::path::Path::new(IPTABLES_SCRIPT).exists() {
+        return;
+    }
+    match std::process::Command::new("sh")
+        .args([IPTABLES_SCRIPT, "stop"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+    {
+        Ok(_) => eprintln!("[ihateadsd] redirect rules removed (fail open)"),
+        Err(e) => eprintln!("[ihateadsd] could not remove redirect rules: {}", e),
+    }
 }
 
 /// Pure-Rust network fingerprint from `/proc/net/route` and `/proc/net/if_inet6`

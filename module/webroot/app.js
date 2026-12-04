@@ -633,7 +633,7 @@
             return api(path, { ...opts, _retried: true });
           }
         }
-        setOnline(false, 'WebUI is locked. Open IHateAds from your root manager (KernelSU / APatch WebUI, or the Magisk Action button).');
+        setOnline(false, 'WebUI is locked. Open IHateAds from your root manager: the KernelSU / APatch WebUI button, or on Magisk the IHateAds Action button (it opens this page with its access token).');
         throw new Error('unauthorized');
       }
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);

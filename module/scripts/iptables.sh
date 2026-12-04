@@ -12,6 +12,9 @@ FW_CHAIN="IHATEADS_FW"
 WG_IF="wg_ihateads"
 DNS6M_CHAIN="IHATEADS_DNS6M"
 DNS6T_CHAIN="IHATEADS_DNS6T"
+# filter INPUT guard: the IPv6 DNS listener binds [::]:DNS6_PORT (needed for TPROXY),
+# so drop anything that does not arrive on loopback (no open resolver on LAN/carrier).
+DNS6IN_CHAIN="IHATEADS_DNS6IN"
 DNS6_BLK_LEGACY="IHATEADS_DNS6_BLK"
 
 TPROXY_MARK="0x1ad"
@@ -304,6 +307,7 @@ stop_rules() {
         cleanup_chain ipt6 filter "$DNS6_BLK_LEGACY" OUTPUT
         cleanup_chain ipt6 mangle "$DNS6M_CHAIN" OUTPUT
         cleanup_chain ipt6 mangle "$DNS6T_CHAIN" PREROUTING
+        cleanup_chain ipt6 filter "$DNS6IN_CHAIN" INPUT
     fi
 
     # IPv6 policy routing teardown
@@ -313,6 +317,18 @@ stop_rules() {
         # Clean up legacy route from table 97 (Android local_network) without flushing table 97
         ip -6 route del local ::/0 dev lo table 97 2>/dev/null || true
     fi
+}
+
+start_input_guard_v6() {
+    has_ip6_filter || return 0
+    ipt6 -t filter -N "$DNS6IN_CHAIN" 2>/dev/null || true
+    ipt6 -t filter -F "$DNS6IN_CHAIN"
+    # TPROXY'd and REDIRECTed DNS is delivered through lo, so it still reaches the daemon.
+    ipt6 -t filter -A "$DNS6IN_CHAIN" -i lo -j RETURN
+    ipt6 -t filter -A "$DNS6IN_CHAIN" -p udp --dport "$DNS6_PORT" -j DROP
+    ipt6 -t filter -A "$DNS6IN_CHAIN" -p tcp --dport "$DNS6_PORT" -j DROP
+    while ipt6 -t filter -D INPUT -j "$DNS6IN_CHAIN" 2>/dev/null; do :; done
+    ipt6 -t filter -I INPUT 1 -j "$DNS6IN_CHAIN"
 }
 
 start_dns_v4() {
@@ -574,6 +590,9 @@ start_rules() {
     load_config
     stop_rules
 
+    # Always guard the IPv6 listener while the daemon runs, even with protection off.
+    start_input_guard_v6
+
     if [ "$ENABLED" != "true" ]; then
         echo "[ihateads-iptables] Protection disabled in config.json; rules cleared."
         return 0
@@ -606,6 +625,8 @@ show_status() {
         ipt6 -t mangle -L "$DNS6M_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
         echo "=== IHateAds IPv6 MANGLE PREROUTING (${DNS6T_CHAIN} TPROXY) ==="
         ipt6 -t mangle -L "$DNS6T_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
+        echo "=== IHateAds IPv6 FILTER INPUT (${DNS6IN_CHAIN} non-lo DNS drop) ==="
+        ipt6 -t filter -L "$DNS6IN_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
         echo "=== IHateAds IPv6 FILTER (${DOT_CHAIN} DoT/DoQ 853 reject) ==="
         ipt6 -t filter -L "$DOT_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
         echo "=== IHateAds IPv6 NAT (${HTTP_CHAIN}) ==="
@@ -614,6 +635,30 @@ show_status() {
         ipt6 -t filter -L "$HTTP_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
     fi
 }
+
+# Serialize concurrent runs (watchdog, config reload, service.sh, daemon shutdown,
+# uninstall). Without this, a stop interleaved with a start can leave a chain with no
+# OUTPUT jump (filtering silently off) or a jump to a half-built chain.
+LOCK_DIR="/dev/.ihateads_ipt.lock"
+acquire_lock() {
+    n=0
+    while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+        # Break a lock left by a killed run (older than 60 s)
+        if [ -n "$(find "$LOCK_DIR" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+            rmdir "$LOCK_DIR" 2>/dev/null
+            continue
+        fi
+        n=$((n + 1))
+        [ "$n" -ge 60 ] && { echo "[ihateads-iptables] WARNING: lock busy for 30s, continuing" >&2; return 0; }
+        sleep 0.5 2>/dev/null || sleep 1
+    done
+    trap 'rmdir "$LOCK_DIR" 2>/dev/null' EXIT
+    trap 'rmdir "$LOCK_DIR" 2>/dev/null; exit 1' INT TERM
+}
+
+case "${1:-status}" in
+    start|stop|reload) acquire_lock ;;
+esac
 
 case "${1:-status}" in
     start)
