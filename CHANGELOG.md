@@ -1,4 +1,8 @@
-## [v1.0.99-canary.5] (canary)
+## [v1.0.99-canary.6] (canary)
+- **Fix (root cause): YouTube video stuck on the spinner after picking it from a list** (`src/https.rs`, inside the existing anti-adblock scriptlet, no new script): on device, the videos that hung were exactly the ones whose player data carried a preroll ad (`adPlacements`); the player tried to start the (blocked) ad first and never started the video. Videos without an ad slot played fine, and a reload usually came back without one, which is why reload "fixed" it. On youtube.com hosts the scriptlet now removes `adPlacements`, `playerAds` and `adSlots` from YouTube's player data (`JSON.parse` and `Response.json`, only for objects that are player responses), so the player never waits for an ad. Other sites and other JSON are untouched.
+- Removed the canary.5 auto-reload (it was only a workaround and could reload the page by itself).
+
+## [v1.0.99-canary.5] (canary, workaround removed in canary.6)
 - **Fix: YouTube video stuck on the spinner after picking it from a list** (`src/https.rs`, inside the existing anti-adblock scriptlet, no new script): when YouTube suspects an ad blocker it answers the first media request of an in-app (SPA) navigation with a ~105-byte stub, so the player never gets any video data; a full reload plays instantly. Seen on device in YouTube's own QoE report (`bwm=...:105`, buffer health 0, `vps` stuck on B). On youtube.com `/watch` pages the scriptlet now checks 5 s and 9 s after a video opens; if the video has buffered nothing it reloads the page once (at most once per video per 2 minutes, so it can never loop). Other sites are untouched.
 
 ## [v1.0.99-canary.4] (canary)
