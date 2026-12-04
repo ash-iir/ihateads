@@ -409,7 +409,7 @@ fn default_upstream_dns() -> String {
     "https://dns.google/dns-query".to_string()
 }
 fn default_fallback_dns() -> String {
-    "8.8.8.8:53".to_string()
+    "1.1.1.1:53".to_string()
 }
 fn default_cache_size() -> usize {
     4096
