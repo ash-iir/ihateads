@@ -1,3 +1,6 @@
+## [Unreleased]
+- Tests: root cause of the CI-only `netqa_slow_handshake_burst_is_capped` failure (4 of 20 lookups): the DNS bootstrap cache is process-global, and `test_clear_tls_pool_and_transient_net_err` (running in parallel) calls `clear_tls_pool()`, which also wipes it. The seeded `dot.test` entry vanished mid-burst, so the first wave of 4 new connections tried to resolve `dot.test` for real and failed. Reproduced locally by clearing the cache at burst start. The test harness now gives every context its own bootstrap cache (as it already did for the TLS pool), and the test is no longer ignored. Test-only issue; no daemon code change.
+
 ## [v1.0.98-canary.6] (canary)
 - Tests: `netqa_slow_handshake_burst_is_capped` marked `#[ignore]`: on the GitHub runner 4 of 20 burst lookups fail (passes locally). Open investigation item before stable v1.0.98; everything else identical to canary.4/5.
 
