@@ -29,7 +29,7 @@ const MIN_CACHE_TTL: u32 = 10;
 const MAX_CACHE_TTL: u32 = 3600;
 const DEFAULT_NEGATIVE_TTL: u32 = 60;
 /// Default whole-lookup budget; overridden at runtime by `tuning.dns_timeout_ms`.
-const UPSTREAM_TIMEOUT: Duration = Duration::from_millis(2500);
+const UPSTREAM_TIMEOUT: Duration = Duration::from_millis(5000);
 /// Budget for one exchange on an already-open pooled connection (1 RTT). Scaled up with a larger
 /// `dns_timeout_ms` (28% of it) so satellite/2G users don't discard healthy-but-slow sockets.
 const POOLED_ATTEMPT_TIMEOUT: Duration = Duration::from_millis(700);
@@ -52,7 +52,7 @@ const TCP_CLIENT_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
 const BOOTSTRAP_TTL: Duration = Duration::from_secs(600);
 const POOL_MAX_IDLE_PER_HOST: usize = 16;
 // Many DoT/DoH servers and carrier CGNATs drop idle TCP flows well before 45 s.
-const POOL_IDLE_TTL: Duration = Duration::from_secs(20);
+const POOL_IDLE_TTL: Duration = Duration::from_secs(45);
 
 // Common DNS QTYPEs (RFC 1035, 3596, 9460, etc.)
 #[allow(dead_code)]
@@ -1396,7 +1396,7 @@ impl DnsContext {
         })
     }
 
-    /// Whole-lookup upstream budget (`tuning.dns_timeout_ms`, default 2.5 s).
+    /// Whole-lookup upstream budget (`tuning.dns_timeout_ms`, default 5 s).
     fn upstream_timeout(&self) -> Duration {
         Duration::from_millis(
             self.upstream_timeout_ms
@@ -2141,8 +2141,13 @@ impl DnsContext {
         proxy: Option<&ProxyConfig>,
     ) -> Result<Vec<u8>, Option<String>> {
         let pooled_budget = self.pooled_attempt_timeout();
+        // A fresh connection gets ~55% of the budget so one stalled handshake (packet loss on a
+        // slow carrier link) leaves room for a second, clean attempt. v1.0.97 retried once; the
+        // v1.0.98 rewrite dropped that and let a single stall burn the whole lookup.
+        let fresh_budget = self.upstream_timeout() * 55 / 100;
         let slots = self.tls_pool.new_conn_slots(pool_key);
         let work = async {
+            let mut fresh_attempts = 0u8;
             loop {
                 // 1. Pooled keep-alive connection (~1 RTT).
                 if let Some(mut tls) = self.tls_pool.checkout(pool_key) {
@@ -2174,13 +2179,27 @@ impl DnsContext {
                         if self.tls_pool.has_idle(pool_key) {
                             continue; // a connection was checked in while we waited
                         }
-                        let mut tls = self.connect_tls(host, port, fallback, proxy).await?;
-                        let (resp, keep_alive) =
-                            Self::tls_exchange(proto, &mut tls, payload).await?;
-                        if keep_alive {
-                            self.tls_pool.checkin(pool_key.to_string(), tls);
+                        fresh_attempts += 1;
+                        let attempt = tokio::time::timeout(fresh_budget, async {
+                            let mut tls = self.connect_tls(host, port, fallback, proxy).await?;
+                            let (resp, keep_alive) =
+                                Self::tls_exchange(proto, &mut tls, payload).await?;
+                            Ok::<_, String>((resp, keep_alive, tls))
+                        })
+                        .await;
+                        match attempt {
+                            Ok(Ok((resp, keep_alive, tls))) => {
+                                if keep_alive {
+                                    self.tls_pool.checkin(pool_key.to_string(), tls);
+                                }
+                                return Ok::<Vec<u8>, String>(resp);
+                            }
+                            Ok(Err(e)) if fresh_attempts >= 2 => return Err(e),
+                            Err(_) if fresh_attempts >= 2 => {
+                                return Err(format!("{} handshake/exchange timed out twice", host));
+                            }
+                            _ => continue, // one retry on a new connection
                         }
-                        return Ok::<Vec<u8>, String>(resp);
                     }
                     _ = tokio::time::sleep(POOL_WAIT_POLL) => {}
                 }

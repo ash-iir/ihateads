@@ -1,3 +1,7 @@
+## [v1.0.99-canary.4] (canary)
+- **Fix: internet could stop on slow mobile networks with DoT** (`src/dns.rs`, `src/config.rs`): a v1.0.98 change made 2.5 s the whole DNS budget and dropped the retry, so one slow DoT handshake failed every lookup. Now: default budget 5 s, a stalled new connection is retried once within the budget, and pooled DoT/DoH connections stay open 45 s again (was 20 s) so fewer slow handshakes are needed.
+- Existing installs still on the old 2.5 s default move to 5 s once; a DNS timeout the user set to any other value is left as is.
+
 ## [v1.0.99-canary.3] (canary)
 - **Fix: Brave Unbreak never downloaded any rules** (`src/config.rs`): the `brave-lists/brave-unbreak.txt` URL is a 24-byte stub upstream; the real list (about 120 KB) is `brave-unbreak.txt` at the repo root. New installs use the right URL and existing installs are migrated automatically (URL only, the on/off state is kept).
 - **Fix: Filters screen went blank on the Shields, Scripts and (empty) Custom chips** (`module/webroot/app.js`): those chips pointed at cards that moved to their own sheets. They now open the Browser Shields, Site Scripts and Custom Rules sheets.
