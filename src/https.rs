@@ -2860,7 +2860,8 @@ const COLLAPSE_ADS_SCRIPTLET: &str = concat!(
     "</script>"
 );
 
-/// Message a blocked ad iframe stub posts to its parent page (see `collapse_ads.js`).
+/// Message the blocked-frame stub posts; must match `MSG` in src/collapse_ads.js (checked in tests).
+#[cfg_attr(not(test), allow(dead_code))]
 pub const BLOCKED_FRAME_MESSAGE: &str = "__ihateads_blocked_frame__";
 
 const BLOCKED_FRAME_HTML: &str = "<!doctype html><meta charset=\"utf-8\"><script>try{if(parent!==window)parent.postMessage('__ihateads_blocked_frame__','*')}catch(e){}</script>";
