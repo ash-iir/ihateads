@@ -9,6 +9,45 @@ PID_FILE="${DATA_DIR}/ihateadsd.pid"
 BOOT_FILE="${DATA_DIR}/ihateadsd.boot"
 DAEMON="${MODDIR}/bin/ihateadsd"
 BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo 'unknown')"
+RESTART_MARKER="/dev/.ihateads_restarting"
+SUPERVISOR_PID_FILE="/dev/.ihateads_supervisor.pid"
+
+# ---------------------------------------------------------------------------
+# Supervisor mode (`service.sh --supervise`): the daemon's own watchdog cannot run
+# when the daemon is dead (abort, OEM task killer, kill -9). Then the redirect
+# rules would point DNS at closed ports until reboot. This tiny loop fails open
+# (removes the rules) and respawns the daemon, at most 3 times per 10 minutes.
+# ---------------------------------------------------------------------------
+if [ "$1" = "--supervise" ]; then
+    old="$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null)"
+    if [ -n "$old" ] && [ "$old" != "$$" ] && tr '\0' ' ' < "/proc/$old/cmdline" 2>/dev/null | grep -q -- '--supervise'; then
+        exit 0
+    fi
+    echo $$ > "$SUPERVISOR_PID_FILE"
+    respawns=0; window_start=$(date +%s)
+    while true; do
+        sleep 5
+        # The module was disabled/removed: stop supervising.
+        [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] || [ ! -f "$MODDIR/service.sh" ] && break
+        # A deliberate restart is in progress (service.sh re-run, self-update): leave it alone.
+        [ -e "$RESTART_MARKER" ] && continue
+        pid="$(cat "$PID_FILE" 2>/dev/null)"
+        # No pid file = stopped on purpose (uninstall / user stop): nothing to supervise.
+        [ -z "$pid" ] && continue
+        kill -0 "$pid" 2>/dev/null && continue
+        # Daemon died unexpectedly: fail open first so the phone keeps internet.
+        sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
+        rm -f "$PID_FILE" "$BOOT_FILE"
+        now=$(date +%s)
+        if [ $((now - window_start)) -gt 600 ]; then respawns=0; window_start=$now; fi
+        if [ "$respawns" -lt 3 ]; then
+            respawns=$((respawns + 1))
+            IHATEADS_IMMEDIATE=1 IHATEADS_FROM_SUPERVISOR=1 sh "$MODDIR/service.sh" </dev/null >/dev/null 2>&1
+        fi
+    done
+    rm -f "$SUPERVISOR_PID_FILE"
+    exit 0
+fi
 
 # Wait for Android boot completion unless invoked in zero-reboot immediate mode
 if [ "${IHATEADS_IMMEDIATE:-0}" != "1" ]; then
@@ -24,9 +63,7 @@ mkdir -p "${DATA_DIR}/cacerts" "${DATA_DIR}/lists"
 # RAM-only logs (zero flash wear): clean up any legacy disk logs or leftover update.zip
 rm -f "${DATA_DIR}/ihateadsd.log" "${DATA_DIR}/ihateadsd.log.old" "${DATA_DIR}/cacert.log" "${DATA_DIR}/update.zip" 2>/dev/null || true
 
-# Tell a running daemon that this is a restart, so its SIGTERM handler leaves the
-# redirect rules in place for the new instance (it removes them on a real shutdown).
-RESTART_MARKER="/dev/.ihateads_restarting"
+# Tell a running daemon / the supervisor that this is a restart.
 touch "$RESTART_MARKER" 2>/dev/null || true
 trap 'rm -f "$RESTART_MARKER" 2>/dev/null' EXIT
 
@@ -41,6 +78,14 @@ if [ -f "$PID_FILE" ]; then
         kill -9 "$OLD_PID" 2>/dev/null || true
     fi
     rm -f "$PID_FILE" "$BOOT_FILE"
+fi
+
+# Fail open during the restart: the new daemon needs a few seconds to load filter
+# lists before its DNS listeners bind. Leaving the redirect rules in place pointed
+# DNS at closed ports for 3-10 s (IPv4: instant errors, IPv6 TPROXY: silent drops =
+# full resolver timeouts). Rules are re-applied once the listeners are up.
+if [ -f "$MODDIR/scripts/iptables.sh" ]; then
+    sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
 fi
 
 if [ ! -x "$DAEMON" ]; then
@@ -79,8 +124,17 @@ for cg in \
     [ -w "$cg" ] && echo "$DAEMON_PID" > "$cg" 2>/dev/null || true
 done
 
-# Give daemon a moment to bind listeners and generate Root CA if first run
-sleep 2
+# Wait (max 30 s) until the DNS listener is bound before redirecting DNS to it.
+# 15353 = 0x3BF9 in /proc/net/udp (port read from config when set).
+DNS_PORT_CFG="$(grep -o '"dns_port"[[:space:]]*:[[:space:]]*[0-9]*' "${DATA_DIR}/config.json" 2>/dev/null | grep -o '[0-9]*$')"
+DNS_PORT_HEX="$(printf '%04X' "${DNS_PORT_CFG:-15353}")"
+i=0
+while [ $i -lt 60 ]; do
+    kill -0 "$DAEMON_PID" 2>/dev/null || break
+    grep -qi ":${DNS_PORT_HEX} " /proc/net/udp 2>/dev/null && break
+    sleep 0.5
+    i=$((i + 1))
+done
 
 if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
     echo "[ihateads-service] ERROR: ihateadsd exited prematurely (PID ${DAEMON_PID}); removing redirect rules (fail open)" >&2
@@ -105,4 +159,13 @@ fi
 # Apply iptables/ip6tables redirection rules
 if [ -f "$MODDIR/scripts/iptables.sh" ]; then
     sh "$MODDIR/scripts/iptables.sh" start </dev/null >/dev/null 2>&1
+fi
+
+# Start the supervisor once (fails open + respawns if the daemon ever dies).
+if [ "${IHATEADS_FROM_SUPERVISOR:-0}" != "1" ]; then
+    if command -v setsid >/dev/null 2>&1; then
+        setsid sh "$MODDIR/service.sh" --supervise </dev/null >/dev/null 2>&1 &
+    else
+        nohup sh "$MODDIR/service.sh" --supervise </dev/null >/dev/null 2>&1 &
+    fi
 fi

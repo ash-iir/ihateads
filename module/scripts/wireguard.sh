@@ -418,6 +418,7 @@ apply_firewall_rules() {
             ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m owner --uid-owner "$uid" -j RETURN
         done
         apply_daemon_gid_rules ipt6 filter "$WG_V6BLK_CHAIN" "$route_dns" "$route_https"
+        ipt6 -t filter -A "$WG_V6BLK_CHAIN" -p tcp -j REJECT --reject-with tcp-reset
         ipt6 -t filter -A "$WG_V6BLK_CHAIN" -j REJECT
 
         ipt6 -t filter -I OUTPUT 1 -j "$WG_V6BLK_CHAIN"
@@ -450,9 +451,11 @@ apply_firewall_rules() {
         if [ "$vpn_mode" = "include" ]; then
             for uid in $vpn_include_uids; do
                 case "$uid" in ''|*[!0-9]*) continue ;; esac
+                ipt4 -t filter -A "$WG_KS_CHAIN" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
                 ipt4 -t filter -A "$WG_KS_CHAIN" -m owner --uid-owner "$uid" -j REJECT
             done
         else
+            ipt4 -t filter -A "$WG_KS_CHAIN" -p tcp -j REJECT --reject-with tcp-reset
             ipt4 -t filter -A "$WG_KS_CHAIN" -j REJECT
         fi
         ipt4 -t filter -I OUTPUT 1 -j "$WG_KS_CHAIN"
@@ -482,9 +485,11 @@ apply_firewall_rules() {
             if [ "$vpn_mode" = "include" ]; then
                 for uid in $vpn_include_uids; do
                     case "$uid" in ''|*[!0-9]*) continue ;; esac
+                    ipt6 -t filter -A "$WG_KS_CHAIN" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
                     ipt6 -t filter -A "$WG_KS_CHAIN" -m owner --uid-owner "$uid" -j REJECT
                 done
             else
+                ipt6 -t filter -A "$WG_KS_CHAIN" -p tcp -j REJECT --reject-with tcp-reset
                 ipt6 -t filter -A "$WG_KS_CHAIN" -j REJECT
             fi
             ipt6 -t filter -I OUTPUT 1 -j "$WG_KS_CHAIN"

@@ -5,6 +5,13 @@
 - Tests: `tests/js/collapse_ads.test.js` (node + jsdom, 33 checks) now passes; it waits for the time-budgeted batches to settle instead of a fixed 300 ms. `cargo test` 100 passed.
 - Docs: `docs/qa/2026-12-04-module-webui-report.md` (QA tester 3, 22 findings) and `HANDOFF.md`.
 
+## [Unreleased] (next canary) — network audit fixes
+- **Fix: 3-10 s DNS outage on every daemon restart (`module/service.sh`)**: the redirect rules stayed in place while the new daemon was still loading filter lists, so DNS went to closed ports (IPv4: instant errors, IPv6 TPROXY: silent drops = full resolver timeouts). service.sh now fails open (removes the rules) right after stopping the old daemon, waits until the DNS listener is bound (`/proc/net/udp`, max 30 s) and only then re-applies the rules.
+- **Fix: phone without DNS until reboot if the daemon died hard (`module/service.sh --supervise`, `module/uninstall.sh`)**: the only watchdog lived inside the daemon. A small supervisor loop now notices a dead daemon within 5 s, removes the redirect rules (fail open) and respawns it (max 3 times per 10 min). It ignores deliberate restarts (restart marker) and stops when the module is disabled/removed; uninstall stops it first.
+- **Fix: blocked TCP connections hung instead of failing fast (`module/scripts/iptables.sh`, `module/scripts/wireguard.sh`)**: per-app firewall, WireGuard kill switch and the IPv6 block for IPv4-only tunnels used plain `-j REJECT` (ICMP), which TCP treats as a soft error, so apps waited for their connect timeout. TCP now gets `--reject-with tcp-reset` first.
+- **Fix: per-app firewall missed some mobile/wifi interfaces**: now also covers `v4-rmnet+`/`v4-ccmni+`/`v4-wlan+` (464xlat/clat on IPv6-only carriers), `r_rmnet+`, `seth_lte+`, `sipa_eth+`, `p2p+`.
+- QA: network audit report `docs/qa/2026-12-04-net-iptables-report.md` (12 findings; remaining ones tracked there).
+
 ## [v1.0.98-canary.3] (canary)
 - **Fix: slow page loads (2-8 s DNS) with Android Private DNS = Automatic (`module/scripts/iptables.sh`)**: the DoT block rejected TCP port 853 with ICMP port-unreachable. TCP treats that as a soft error, so when Android had already validated the carrier's DoT servers (e.g. after a network change before our rules were re-applied), every lookup waited for the DoT connect timeout (seen on device: 8.4 s average, 57 timeouts) before falling back to port 53. TCP 853 is now rejected with `tcp-reset`, so the fallback is immediate (measured after the change: 5-75 ms). UDP 853 keeps the ICMP reject.
 
