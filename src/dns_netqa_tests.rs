@@ -124,8 +124,11 @@ fn ctx_with(cfg: Config, connector: Option<TlsConnector>) -> Arc<DnsContext> {
     if let Some(c) = connector {
         ctx.tls_connector = c;
     }
-    // Private pool so tests don't share sockets.
+    // Private pool and bootstrap cache so tests don't share sockets or bootstrap entries.
+    // (The bootstrap cache is process-global; `clear_tls_pool()` in another test wiped the
+    // seeded "dot.test" entry mid-burst, so the first wave of new connections failed on CI.)
     ctx.tls_pool = Arc::new(TlsPool::new());
+    ctx.bootstrap_cache = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
     Arc::new(ctx)
 }
 
@@ -288,10 +291,6 @@ async fn netqa_burst_opens_one_tls_conn_per_query() {
 
 /// #4: at most POOL_MAX_NEW_CONNS_PER_HOST handshakes are in flight at once, even when the
 /// handshake is slow (others wait for a slot or a pooled connection).
-// TODO(canary.6): on GitHub's ubuntu runner exactly 4 of 20 lookups fail (ok=16) in two runs,
-// while it passes locally every time (also pinned to 2 cores). Possibly the first wave of 4
-// new connections fails there; investigate before stable. Ignored so CI can ship the canary.
-#[ignore]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn netqa_slow_handshake_burst_is_capped() {
     let dot = fake_dot(Duration::from_millis(150), vec![]).await;
@@ -495,3 +494,4 @@ fn fallback_differs_from_primary_provider() {
     assert_eq!(effective_fallback("doh", "https://doh.example/dns-query", "8.8.8.8:53"), "8.8.8.8:53");
     assert_eq!(Config::default().fallback_dns, "1.1.1.1:53");
 }
+
