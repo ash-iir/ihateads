@@ -1446,6 +1446,9 @@ where
         let eff_anti_adblock = anti_adblock_enabled
             && !is_adblock_test_domain(&domain)
             && !is_adblock_test_domain(referer_host);
+        // Heavy single-page video apps (YouTube): the generic page scriptlets interfere with
+        // in-app navigation (video picked from a list kept spinning until a reload).
+        let page_scriptlets_ok = !is_page_scriptlet_exempt_site(&domain);
 
         // Same-origin virtual endpoint serving cached remote UserScripts.
         if (is_get || is_head) && target.starts_with(crate::userscripts::VIRTUAL_PREFIX) {
@@ -1509,7 +1512,15 @@ where
                 Vec::new()
             };
 
-            let (status_line, resp_body) = match parse_and_validate_picker_body(&body_bytes) {
+            let sec_fetch_site = req.get("sec-fetch-site").map(|v| v.to_string());
+            let parsed = parse_and_validate_picker_body(&body_bytes).and_then(|rule| {
+                if picker_rule_allowed(&rule, &domain, sec_fetch_site.as_deref()) {
+                    Ok(rule)
+                } else {
+                    Err("rule must be for this page's own site")
+                }
+            });
+            let (status_line, resp_body) = match parsed {
                 Ok(rule) => {
                     let cfg_clone = {
                         let mut cfg = config.write().await;
@@ -1639,9 +1650,11 @@ where
         let eff_collapse = inject_candidate
             && collapse_empty_ads
             && !domain.is_empty()
+            && page_scriptlets_ok
             && !filter.is_collapse_exempt_site(&domain);
+        let eff_anti_adblock_inject = eff_anti_adblock && page_scriptlets_ok;
         let other_payload = has_userscripts
-            || eff_anti_adblock
+            || eff_anti_adblock_inject
             || privacy_shield_enabled
             || element_picker_enabled
             || eff_collapse;
@@ -1832,7 +1845,7 @@ where
                         strip_scripts: enabled,
                         collapse: eff_collapse,
                         css: cosmetic_css.clone(),
-                        anti_adblock: enabled && eff_anti_adblock,
+                        anti_adblock: enabled && eff_anti_adblock_inject,
                         privacy_shield: enabled && privacy_shield_enabled,
                         element_picker: enabled && element_picker_enabled,
                         userscripts: std::mem::take(&mut matched_scripts),
@@ -1842,7 +1855,7 @@ where
                     match out {
                         HtmlPipelineOutput::Injected(injected) => {
                             let has_scripts = (enabled
-                                && (eff_anti_adblock
+                                && (eff_anti_adblock_inject
                                     || privacy_shield_enabled
                                     || element_picker_enabled))
                                 || eff_collapse
@@ -2179,6 +2192,24 @@ pub fn compute_is_third_party(
 
 /// Returns true if `host` is a known adblock benchmark/test site where anti-adblock
 /// bait stubs and fake-200 fetch spoofs would falsely lower test scores.
+/// Sites where the anti-adblock, collapse and scroll-unlock page scriptlets are never injected:
+/// single-page video apps whose own navigation they break (YouTube: a video opened from a list
+/// kept spinning until the page was reloaded). Cosmetic CSS, Privacy Shield and userscripts
+/// still apply.
+const PAGE_SCRIPTLET_EXEMPT_DOMAINS: &[&str] = &[
+    "youtube.com",
+    "youtube-nocookie.com",
+    "youtubekids.com",
+];
+
+pub fn is_page_scriptlet_exempt_site(host: &str) -> bool {
+    let norm = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    !norm.is_empty()
+        && PAGE_SCRIPTLET_EXEMPT_DOMAINS
+            .iter()
+            .any(|d| host_matches_domain(&norm, d))
+}
+
 pub fn is_adblock_test_domain(host: &str) -> bool {
     let norm = host.trim().trim_end_matches('.');
     if norm.is_empty() {
@@ -2985,6 +3016,22 @@ pub fn try_decompress_br_bounded(raw: &[u8], max_bytes: usize) -> Option<Vec<u8>
     Some(out)
 }
 
+/// True when a picker rule may be saved from a request to `request_host`: the rule's domain
+/// must be the page's own host, and a `Sec-Fetch-Site` header (when sent) must be same-origin,
+/// so one site cannot add rules for another (tester1 HIGH).
+pub fn picker_rule_allowed(rule: &str, request_host: &str, sec_fetch_site: Option<&str>) -> bool {
+    if let Some(site) = sec_fetch_site {
+        if !site.trim().eq_ignore_ascii_case("same-origin") {
+            return false;
+        }
+    }
+    let host = request_host.trim().trim_end_matches('.').to_ascii_lowercase();
+    match rule.split_once("##") {
+        Some((dom, _)) => !host.is_empty() && dom.trim().trim_end_matches('.') == host,
+        None => false,
+    }
+}
+
 /// Validates and parses `{ "rule": "example.com##.promo-modal" }` from `/__ihateads_picker__/add`.
 pub fn parse_and_validate_picker_body(body: &[u8]) -> Result<String, &'static str> {
     let v: serde_json::Value =
@@ -3003,7 +3050,14 @@ pub fn parse_and_validate_picker_body(body: &[u8]) -> Result<String, &'static st
     if dom.is_empty() || sel.is_empty() {
         return Err("domain and selector must be non-empty");
     }
-    if sel.contains('<') || sel.contains('>') || sel.contains('\r') || sel.contains('\n') {
+    // `>` is the CSS child combinator the picker itself emits; `<` could close the injected
+    // <style>, `{`/`}` could smuggle in whole CSS rules.
+    if sel.contains('<')
+        || sel.contains('{')
+        || sel.contains('}')
+        || sel.contains('\r')
+        || sel.contains('\n')
+    {
         return Err("selector contains forbidden characters");
     }
     Ok(format!("{}##{}", dom.to_ascii_lowercase(), sel))
@@ -4522,6 +4576,31 @@ mod tests {
             match_sni_spoof("blocked.org", Some(10999), &rules),
             Some("cdn.example.net".to_string())
         );
+    }
+
+    #[test]
+    fn test_picker_rule_allowed_same_site_only() {
+        assert!(picker_rule_allowed("example.com##.x", "example.com", Some("same-origin")));
+        assert!(picker_rule_allowed("example.com##.x", "Example.com.", None));
+        assert!(!picker_rule_allowed("other.com##.x", "example.com", None));
+        assert!(!picker_rule_allowed("example.com##.x", "example.com", Some("cross-site")));
+        assert!(!picker_rule_allowed("||ads.com^", "example.com", None));
+        assert_eq!(
+            parse_and_validate_picker_body(br#"{"rule":"a.com##div > .ad"}"#).unwrap(),
+            "a.com##div > .ad"
+        );
+        assert!(parse_and_validate_picker_body(br#"{"rule":"a.com##x{}body{display:none"}"#).is_err());
+    }
+
+    #[test]
+    fn test_page_scriptlet_exempt_youtube() {
+        assert!(is_page_scriptlet_exempt_site("m.youtube.com"));
+        assert!(is_page_scriptlet_exempt_site("www.youtube.com."));
+        assert!(is_page_scriptlet_exempt_site("YouTube.com"));
+        assert!(is_page_scriptlet_exempt_site("music.youtube.com"));
+        assert!(!is_page_scriptlet_exempt_site("notyoutube.com"));
+        assert!(!is_page_scriptlet_exempt_site("www.svd.se"));
+        assert!(!is_page_scriptlet_exempt_site(""));
     }
 
     #[test]

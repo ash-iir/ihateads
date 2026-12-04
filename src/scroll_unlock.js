@@ -7,6 +7,7 @@
 (function(){'use strict';try{
 var W=window,D=document;
 if(W.__ihaScroll||!D||!D.documentElement||W!==W.top)return;W.__ihaScroll=1;
+try{if(/(^|\.)(youtube|youtube-nocookie|youtubekids)\.com$/i.test(String(location.hostname||'')))return;}catch(e){}
 var MARK='data-iha-unlocked',tm=0,unlocked=false,savedTop=0,checks=0;
 function cs(el){try{return getComputedStyle(el);}catch(e){return null;}}
 function lockedBy(el){var s=el&&cs(el);if(!s)return false;var o=s.overflowY||s.overflow;return o==='hidden'||o==='clip';}
