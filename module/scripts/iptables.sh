@@ -416,7 +416,7 @@ start_dot_block() {
     ipt4 -t filter -A "$DOT_CHAIN" -d 127.0.0.0/8 -j RETURN
     ipt4 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_excluded_returns ipt4 filter "$DOT_CHAIN"
-    ipt4 -t filter -A "$DOT_CHAIN" -p tcp --dport 853 -j REJECT
+    ipt4 -t filter -A "$DOT_CHAIN" -p tcp --dport 853 -j REJECT --reject-with tcp-reset
     ipt4 -t filter -A "$DOT_CHAIN" -p udp --dport 853 -j REJECT
 
     while ipt4 -t filter -D OUTPUT -j "$DOT_CHAIN" 2>/dev/null; do :; done
@@ -430,7 +430,7 @@ start_dot_block() {
         ipt6 -t filter -A "$DOT_CHAIN" -d ::1/128 -j RETURN
         ipt6 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 filter "$DOT_CHAIN"
-        ipt6 -t filter -A "$DOT_CHAIN" -p tcp --dport 853 -j REJECT
+        ipt6 -t filter -A "$DOT_CHAIN" -p tcp --dport 853 -j REJECT --reject-with tcp-reset
         ipt6 -t filter -A "$DOT_CHAIN" -p udp --dport 853 -j REJECT
 
         while ipt6 -t filter -D OUTPUT -j "$DOT_CHAIN" 2>/dev/null; do :; done
