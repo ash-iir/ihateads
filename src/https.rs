@@ -18,7 +18,21 @@ const SO_ORIGINAL_DST: libc::c_int = 80;
 const IP6T_SO_ORIGINAL_DST: libc::c_int = 80;
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_COSMETIC_HTML_BYTES: usize = 4 * 1024 * 1024; // 4 MiB cap for HTML script/CSS injection
-const IO_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a client connection may sit idle waiting for its (next) request (F3).
+const CLIENT_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long to wait for upstream response headers; long-polls legitimately take minutes (F3).
+const UPSTREAM_HEADER_TIMEOUT: Duration = Duration::from_secs(300);
+/// Max silence inside a request/response body. `text/event-stream` bodies have none; dead
+/// peers there are found by TCP keepalive (F3/F7).
+const BODY_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+/// Once one direction of a tunnel has ended, the other gets at most this long (F7).
+const TUNNEL_HALF_CLOSE_GRACE: Duration = Duration::from_secs(30);
+/// Passthrough / SNI-proxy tunnels with no bytes either way for this long are closed (F7).
+const PASSTHROUGH_IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// Upgraded (WebSocket) and non-HTTP-after-TLS tunnels: longer, since apps may idle there (F7).
+const UPGRADED_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// Connect timeout when there is no hostname to fall back on (no SNI / IP literal) (F6).
+const NO_SNI_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const AUTO_PASSTHROUGH_TTL: Duration = Duration::from_secs(30 * 60);
 const AUTO_PASSTHROUGH_CAP: usize = 256;
@@ -96,6 +110,7 @@ pub async fn run_https_proxy(
     ca: Arc<CaAuthority>,
 ) -> std::io::Result<()> {
     let http_port = config.read().await.http_port;
+    raise_nofile_limit();
     let client_tls = Arc::new(build_upstream_tls_config());
 
     let v4_addr = format!("127.0.0.1:{}", http_port);
@@ -128,12 +143,20 @@ async fn accept_loop(
     ca: Arc<CaAuthority>,
     client_tls: Arc<ClientConfig>,
 ) {
+    let mut accept_errors: u32 = 0;
     loop {
         let (stream, _peer) = match listener.accept().await {
-            Ok(pair) => pair,
+            Ok(pair) => {
+                accept_errors = 0;
+                pair
+            }
             Err(e) => {
-                eprintln!("[https] accept error: {}", e);
-                tokio::time::sleep(Duration::from_millis(50)).await;
+                accept_errors = accept_errors.saturating_add(1);
+                // Log the first error of a burst and then every 100th, not every retry.
+                if accept_errors == 1 || accept_errors.is_multiple_of(100) {
+                    eprintln!("[https] accept error (x{}): {}", accept_errors, e);
+                }
+                tokio::time::sleep(accept_error_backoff(&e)).await;
                 continue;
             }
         };
@@ -146,6 +169,35 @@ async fn accept_loop(
         tokio::spawn(async move {
             let _ = handle_client(stream, cfg, flt, st, ca_ref, tls_ref).await;
         });
+    }
+}
+
+/// Out of file descriptors: back off long enough for connections to close instead of
+/// spinning on `accept` (F7). Other accept errors are transient (e.g. ECONNABORTED).
+fn accept_error_backoff(e: &std::io::Error) -> Duration {
+    match e.raw_os_error() {
+        Some(libc::EMFILE) | Some(libc::ENFILE) | Some(libc::ENOBUFS) | Some(libc::ENOMEM) => {
+            Duration::from_millis(100)
+        }
+        _ => Duration::from_millis(5),
+    }
+}
+
+/// Raises the soft open-file limit to the hard limit so busy browsing does not hit EMFILE.
+fn raise_nofile_limit() {
+    let mut lim = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: plain libc calls with a valid, initialised struct.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) == 0 && lim.rlim_cur < lim.rlim_max {
+            let want = libc::rlimit {
+                rlim_cur: lim.rlim_max,
+                rlim_max: lim.rlim_max,
+            };
+            let _ = libc::setrlimit(libc::RLIMIT_NOFILE, &want);
+        }
     }
 }
 
@@ -288,6 +340,32 @@ pub fn get_original_dst(stream: &TcpStream) -> Option<SocketAddr> {
     None
 }
 
+/// Peeks the first bytes of a new connection without consuming them. A ClientHello with
+/// post-quantum key shares, GREASE ECH and PSK can exceed 2 KiB and Chrome randomises
+/// extension order, so for TLS keep peeking until the whole first record is in (up to
+/// 16 KiB, within 5 s) before the SNI is parsed (F12b). `None` on EOF, error or timeout.
+async fn peek_initial_bytes(client: &TcpStream) -> Option<Vec<u8>> {
+    let mut buf = vec![0u8; PEEK_MAX];
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut n = match tokio::time::timeout_at(deadline, client.peek(&mut buf)).await {
+        Ok(Ok(0)) | Ok(Err(_)) | Err(_) => return None,
+        Ok(Ok(n)) => n,
+    };
+    if is_tls_client_hello(&buf[..n]) {
+        let want = tls_first_record_len(&buf[..n]).min(PEEK_MAX);
+        while n < want && tokio::time::Instant::now() < deadline {
+            // `peek` returns at once while any data is queued, so pace the re-checks.
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            match tokio::time::timeout_at(deadline, client.peek(&mut buf)).await {
+                Ok(Ok(m)) => n = n.max(m),
+                _ => break,
+            }
+        }
+    }
+    buf.truncate(n);
+    Some(buf)
+}
+
 async fn handle_client(
     client: TcpStream,
     config: SharedConfig,
@@ -297,6 +375,7 @@ async fn handle_client(
     client_tls: Arc<ClientConfig>,
 ) -> std::io::Result<()> {
     let _ = client.set_nodelay(true);
+    set_tcp_keepalive(&client);
     let orig_dst = get_original_dst(&client);
     let (enabled, mitm_enabled, http_port, api_port) = {
         let cfg = config.read().await;
@@ -311,13 +390,10 @@ async fn handle_client(
     }
 
     // Peek initial bytes to distinguish TLS ClientHello vs plain HTTP vs raw TCP.
-    let mut peek_buf = [0u8; 2048];
-    let n = match tokio::time::timeout(Duration::from_secs(5), client.peek(&mut peek_buf)).await {
-        Ok(Ok(0)) => return Ok(()),
-        Ok(Ok(n)) => n,
-        _ => return Ok(()),
+    let Some(peek_buf) = peek_initial_bytes(&client).await else {
+        return Ok(());
     };
-    let head = &peek_buf[..n];
+    let head = &peek_buf[..];
 
     if is_tls_client_hello(head) {
         let sni = parse_tls_sni(head);
@@ -379,8 +455,8 @@ async fn handle_client(
                         std::io::Error::new(std::io::ErrorKind::TimedOut, "sni proxy connect timeout")
                     })??;
             let _ = upstream.set_nodelay(true);
-            let _ = tokio::io::copy_bidirectional_with_sizes(&mut client, &mut upstream, 65536, 65536)
-                .await;
+            set_tcp_keepalive(&upstream);
+            tunnel_bidirectional(&mut client, &mut upstream, PASSTHROUGH_IDLE_TIMEOUT).await;
             return Ok(());
         }
 
@@ -427,7 +503,7 @@ async fn passthrough_tcp(
     default_port: u16,
 ) -> std::io::Result<()> {
     let mut upstream = connect_upstream_tcp(config, orig_dst, fallback_host, default_port).await?;
-    let _ = tokio::io::copy_bidirectional_with_sizes(&mut client, &mut upstream, 65536, 65536).await;
+    tunnel_bidirectional(&mut client, &mut upstream, PASSTHROUGH_IDLE_TIMEOUT).await;
     Ok(())
 }
 
@@ -474,7 +550,7 @@ async fn connect_upstream_tcp(
         {
             connect_with_happy_eyeballs(dst, host).await?
         } else {
-            tokio::time::timeout(HANDSHAKE_TIMEOUT, TcpStream::connect(dst))
+            tokio::time::timeout(NO_SNI_CONNECT_TIMEOUT, TcpStream::connect(dst))
                 .await
                 .map_err(|_| {
                     std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout")
@@ -492,77 +568,188 @@ async fn connect_upstream_tcp(
         ));
     };
     let _ = stream.set_nodelay(true);
+    set_tcp_keepalive(&stream);
     Ok(stream)
 }
 
-async fn connect_with_happy_eyeballs(dst: SocketAddr, host: &str) -> std::io::Result<TcpStream> {
-    let mut orig_fut = Box::pin(TcpStream::connect(dst));
-    let mut last_err: Option<std::io::Error> = None;
-    let orig_pending = match tokio::time::timeout(Duration::from_millis(1500), &mut orig_fut).await
-    {
-        Ok(Ok(stream)) => return Ok(stream),
-        Ok(Err(e)) => {
-            last_err = Some(e);
-            false
+/// Delay between starting successive connection attempts (RFC 8305 "connection attempt delay").
+const HAPPY_EYEBALLS_STAGGER: Duration = Duration::from_millis(250);
+/// How long to prefer IPv4 after the original IPv6 destination failed or stalled.
+const V6_BROKEN_FOR: Duration = Duration::from_secs(10 * 60);
+/// An IPv6 attempt still pending this long when IPv4 wins counts as "IPv6 broken".
+const V6_STALL_THRESHOLD: Duration = Duration::from_secs(1);
+/// Max number of alternate addresses tried besides the original destination.
+const HAPPY_EYEBALLS_MAX_ALTS: usize = 4;
+
+/// Process-wide "IPv6 looks broken until" marker, in ms since `he_clock_base()`; 0 = not broken.
+static V6_BROKEN_UNTIL_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn he_clock_base() -> std::time::Instant {
+    static BASE: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    *BASE.get_or_init(std::time::Instant::now)
+}
+
+fn he_now_ms() -> u64 {
+    he_clock_base().elapsed().as_millis().min(u64::MAX as u128) as u64
+}
+
+fn v6_marked_broken() -> bool {
+    let until = V6_BROKEN_UNTIL_MS.load(std::sync::atomic::Ordering::Relaxed);
+    until != 0 && he_now_ms() < until
+}
+
+fn mark_v6_broken(broken: bool) {
+    let v = if broken {
+        he_now_ms().saturating_add(V6_BROKEN_FOR.as_millis() as u64).max(1)
+    } else {
+        0
+    };
+    V6_BROKEN_UNTIL_MS.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Orders alternates for racing: the family other than `dst`'s first, then interleaved
+/// (RFC 8305 section 4), capped at `HAPPY_EYEBALLS_MAX_ALTS`.
+fn order_happy_eyeballs_alts(dst: SocketAddr, addrs: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    let mut other: Vec<SocketAddr> = Vec::new();
+    let mut same: Vec<SocketAddr> = Vec::new();
+    for a in addrs {
+        if a == dst || other.contains(&a) || same.contains(&a) {
+            continue;
         }
-        Err(_) => true,
+        if a.is_ipv6() == dst.is_ipv6() {
+            same.push(a);
+        } else {
+            other.push(a);
+        }
+    }
+    let mut out = Vec::with_capacity(HAPPY_EYEBALLS_MAX_ALTS);
+    let (mut oi, mut si) = (other.into_iter(), same.into_iter());
+    loop {
+        let (o, s) = (oi.next(), si.next());
+        if o.is_none() && s.is_none() {
+            break;
+        }
+        out.extend(o);
+        out.extend(s);
+    }
+    out.truncate(HAPPY_EYEBALLS_MAX_ALTS);
+    out
+}
+
+/// Connects to the browser's original destination while racing the host's other addresses
+/// (net-mitm audit F6). The browser's own Happy Eyeballs cannot help here: its connect to
+/// us always succeeds at once. DNS starts immediately, attempts are staggered by 250 ms,
+/// and a broken IPv6 path is remembered for 10 minutes so later connections try IPv4 first.
+async fn connect_with_happy_eyeballs(dst: SocketAddr, host: &str) -> std::io::Result<TcpStream> {
+    let deadline = tokio::time::Instant::now() + HANDSHAKE_TIMEOUT;
+    let host_owned = host.to_string();
+    let port = dst.port();
+    let lookup = async move {
+        match tokio::time::timeout(
+            Duration::from_secs(2),
+            tokio::net::lookup_host((host_owned.as_str(), port)),
+        )
+        .await
+        {
+            Ok(Ok(addrs)) => addrs.collect::<Vec<_>>(),
+            _ => Vec::new(),
+        }
+    };
+    tokio::pin!(lookup);
+
+    let mut set: tokio::task::JoinSet<(SocketAddr, std::io::Result<TcpStream>)> =
+        tokio::task::JoinSet::new();
+    let start_attempt = |set: &mut tokio::task::JoinSet<_>, addr: SocketAddr| {
+        set.spawn(async move {
+            let r = tokio::time::timeout_at(deadline, TcpStream::connect(addr))
+                .await
+                .unwrap_or_else(|_| {
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "upstream connect timeout",
+                    ))
+                });
+            (addr, r)
+        });
     };
 
-    let mut alts: Vec<SocketAddr> =
-        match tokio::time::timeout(Duration::from_secs(2), tokio::net::lookup_host((host, dst.port())))
-            .await
-        {
-            Ok(Ok(addrs)) => addrs.filter(|a| *a != dst).collect(),
-            _ => Vec::new(),
-        };
-    // Prefer IPv4 first and cap to 4 alternate addresses.
-    alts.sort_by_key(|a| a.is_ipv6());
-    alts.truncate(4);
-
-    if alts.is_empty() {
-        if orig_pending {
-            let rem = HANDSHAKE_TIMEOUT.saturating_sub(Duration::from_millis(1500));
-            return tokio::time::timeout(rem, orig_fut)
-                .await
-                .map_err(|_| {
-                    std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout")
-                })?;
-        }
-        return Err(last_err.unwrap_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout")
-        }));
+    // With IPv6 known broken, the original v6 destination waits behind the IPv4 alternates.
+    let defer_dst = dst.is_ipv6() && v6_marked_broken();
+    let mut dst_started_at: Option<tokio::time::Instant> = None;
+    let mut dst_failed = false;
+    if !defer_dst {
+        start_attempt(&mut set, dst);
+        dst_started_at = Some(tokio::time::Instant::now());
     }
+    let mut queue: std::collections::VecDeque<SocketAddr> = std::collections::VecDeque::new();
+    let mut lookup_done = false;
+    let mut next_start = tokio::time::Instant::now() + HAPPY_EYEBALLS_STAGGER;
+    let mut last_err: Option<std::io::Error> = None;
 
-    let mut set = tokio::task::JoinSet::new();
-    if orig_pending {
-        let rem = HANDSHAKE_TIMEOUT.saturating_sub(Duration::from_millis(1500));
-        set.spawn(async move {
-            tokio::time::timeout(rem, orig_fut).await.map_err(|_| {
-                std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout")
-            })?
-        });
-    }
-    for addr in alts {
-        set.spawn(async move {
-            tokio::time::timeout(Duration::from_millis(2500), TcpStream::connect(addr))
-                .await
-                .map_err(|_| {
-                    std::io::Error::new(std::io::ErrorKind::TimedOut, "alt connect timeout")
-                })?
-        });
-    }
-
-    while let Some(res) = set.join_next().await {
-        match res {
-            Ok(Ok(stream)) => {
-                set.abort_all();
-                return Ok(stream);
+    loop {
+        if set.is_empty() && queue.is_empty() && lookup_done {
+            if dst_started_at.is_none() {
+                start_attempt(&mut set, dst);
+                dst_started_at = Some(tokio::time::Instant::now());
+                continue;
             }
-            Ok(Err(e)) => last_err = Some(e),
-            Err(_) => {}
+            break;
+        }
+        tokio::select! {
+            biased;
+            Some(joined) = set.join_next(), if !set.is_empty() => {
+                match joined {
+                    Ok((addr, Ok(stream))) => {
+                        set.abort_all();
+                        if dst.is_ipv6() {
+                            if addr.is_ipv6() {
+                                mark_v6_broken(false);
+                            } else if defer_dst
+                                || dst_failed
+                                || dst_started_at
+                                    .map(|t| t.elapsed() >= V6_STALL_THRESHOLD)
+                                    .unwrap_or(false)
+                            {
+                                mark_v6_broken(true);
+                            }
+                        }
+                        return Ok(stream);
+                    }
+                    Ok((addr, Err(e))) => {
+                        if addr == dst {
+                            dst_failed = true;
+                        }
+                        last_err = Some(e);
+                        // A failed attempt starts the next one right away.
+                        next_start = tokio::time::Instant::now();
+                    }
+                    Err(_) => {}
+                }
+            }
+            addrs = &mut lookup, if !lookup_done => {
+                lookup_done = true;
+                queue.extend(order_happy_eyeballs_alts(dst, addrs));
+                if defer_dst {
+                    queue.push_back(dst);
+                    dst_started_at = None;
+                }
+                if set.is_empty() {
+                    next_start = tokio::time::Instant::now();
+                }
+            }
+            _ = tokio::time::sleep_until(next_start), if !queue.is_empty() => {
+                if let Some(addr) = queue.pop_front() {
+                    if addr == dst {
+                        dst_started_at = Some(tokio::time::Instant::now());
+                    }
+                    start_attempt(&mut set, addr);
+                }
+                next_start = tokio::time::Instant::now() + HAPPY_EYEBALLS_STAGGER;
+            }
+            _ = tokio::time::sleep_until(deadline) => break,
         }
     }
-
+    set.abort_all();
     Err(last_err.unwrap_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout")
     }))
@@ -651,9 +838,7 @@ async fn handle_https_mitm(
     if !is_http_request(&cbuf.buf) {
         ubuf.inner.write_all(&cbuf.buf).await?;
         cbuf.buf.clear();
-        let _ =
-            tokio::io::copy_bidirectional_with_sizes(&mut cbuf.inner, &mut ubuf.inner, 65536, 65536)
-                .await;
+        tunnel_bidirectional(&mut cbuf.inner, &mut ubuf.inner, UPGRADED_IDLE_TIMEOUT).await;
         return Ok(());
     }
 
@@ -699,10 +884,154 @@ async fn handle_plain_http(
     .await
 }
 
+async fn read_with_timeout<R: AsyncRead + Unpin>(
+    r: &mut R,
+    buf: &mut [u8],
+    timeout: Option<Duration>,
+) -> std::io::Result<usize> {
+    match timeout {
+        Some(t) => tokio::time::timeout(t, r.read(buf))
+            .await
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "read timeout"))?,
+        None => r.read(buf).await,
+    }
+}
+
+/// Enables TCP keepalive (idle 60 s, probe every 15 s, 4 probes) so a peer that vanished
+/// without FIN/RST (network switch, NAT drop) is detected in about two minutes (F7).
+fn set_tcp_keepalive(stream: &TcpStream) {
+    let fd = stream.as_raw_fd();
+    let opts: [(libc::c_int, libc::c_int, libc::c_int); 4] = [
+        (libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, 60),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, 15),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPCNT, 4),
+    ];
+    for (level, name, value) in opts {
+        // SAFETY: `fd` is a live socket owned by `stream`; `value` outlives the call and the
+        // length matches its type. Failure is harmless (keepalive stays at kernel defaults).
+        unsafe {
+            libc::setsockopt(
+                fd,
+                level,
+                name,
+                &value as *const libc::c_int as *const libc::c_void,
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            );
+        }
+    }
+}
+
+/// Milliseconds since `start` on tokio's clock (so paused-time tests work).
+fn ms_since(start: tokio::time::Instant) -> u64 {
+    start.elapsed().as_millis().min(u64::MAX as u128) as u64
+}
+
+/// Copies one direction of a tunnel, recording activity in `last_activity_ms`. On EOF it
+/// half-closes the writer so the peer sees the FIN.
+async fn tunnel_half<R, W>(
+    r: &mut R,
+    w: &mut W,
+    last_activity_ms: &std::sync::atomic::AtomicU64,
+    start: tokio::time::Instant,
+) -> std::io::Result<()>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    use std::sync::atomic::Ordering;
+    let mut buf = vec![0u8; 65536];
+    loop {
+        let n = r.read(&mut buf).await?;
+        if n == 0 {
+            let _ = w.shutdown().await;
+            return Ok(());
+        }
+        last_activity_ms.store(ms_since(start), Ordering::Relaxed);
+        w.write_all(&buf[..n]).await?;
+        w.flush().await?;
+        last_activity_ms.store(ms_since(start), Ordering::Relaxed);
+    }
+}
+
+/// Bidirectional tunnel with the lifetime limits `copy_bidirectional` lacks (F7): an error in
+/// either direction ends both; after one direction reaches EOF the other gets at most
+/// `TUNNEL_HALF_CLOSE_GRACE`; and the tunnel closes after `idle` with no bytes either way.
+async fn tunnel_bidirectional<A, B>(a: &mut A, b: &mut B, idle: Duration)
+where
+    A: AsyncRead + AsyncWrite + Unpin,
+    B: AsyncRead + AsyncWrite + Unpin,
+{
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let start = tokio::time::Instant::now();
+    let last = AtomicU64::new(0);
+    let (mut ar, mut aw) = tokio::io::split(a);
+    let (mut br, mut bw) = tokio::io::split(b);
+    let a_to_b = tunnel_half(&mut ar, &mut bw, &last, start);
+    let b_to_a = tunnel_half(&mut br, &mut aw, &last, start);
+    tokio::pin!(a_to_b);
+    tokio::pin!(b_to_a);
+    let idle_ms = idle.as_millis().min(u64::MAX as u128) as u64;
+    let idle_watch = async {
+        loop {
+            let quiet = ms_since(start).saturating_sub(last.load(Ordering::Relaxed));
+            if quiet >= idle_ms {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(idle_ms - quiet)).await;
+        }
+    };
+    tokio::pin!(idle_watch);
+    let remaining_half = tokio::select! {
+        r = &mut a_to_b => r.map(|_| true),
+        r = &mut b_to_a => r.map(|_| false),
+        _ = &mut idle_watch => return,
+    };
+    match remaining_half {
+        Err(_) => {}
+        Ok(a_done) => {
+            let grace = tokio::time::sleep(TUNNEL_HALF_CLOSE_GRACE);
+            tokio::pin!(grace);
+            if a_done {
+                tokio::select! {
+                    _ = &mut b_to_a => {}
+                    _ = &mut grace => {}
+                    _ = &mut idle_watch => {}
+                }
+            } else {
+                tokio::select! {
+                    _ = &mut a_to_b => {}
+                    _ = &mut grace => {}
+                    _ = &mut idle_watch => {}
+                }
+            }
+        }
+    }
+}
+
+/// Copies a close-delimited body until EOF, with an idle timeout between reads.
+async fn copy_until_eof_idle<R, W>(r: &mut R, w: &mut W, idle: Option<Duration>) -> std::io::Result<()>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let mut buf = vec![0u8; 65536];
+    loop {
+        let n = read_with_timeout(r, &mut buf, idle).await?;
+        if n == 0 {
+            return Ok(());
+        }
+        w.write_all(&buf[..n]).await?;
+        w.flush().await?;
+    }
+}
+
 /// Lightweight buffered async stream wrapper so header parsing never loses trailing body bytes.
 struct ConnBuf<S> {
     inner: S,
     buf: Vec<u8>,
+    /// Read timeout used by `fill_more` and the body copy helpers; `None` waits forever.
+    timeout: Option<Duration>,
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
@@ -710,14 +1039,18 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
         Self {
             inner,
             buf: Vec::with_capacity(32768),
+            timeout: Some(CLIENT_IDLE_TIMEOUT),
         }
     }
 
+    fn set_timeout(&mut self, timeout: Option<Duration>) {
+        self.timeout = timeout;
+    }
+
+    /// Reads more bytes into `buf`. Cancel-safe: bytes are appended only after `read` returns.
     async fn fill_more(&mut self) -> std::io::Result<usize> {
         let mut tmp = [0u8; 32768];
-        let n = tokio::time::timeout(IO_TIMEOUT, self.inner.read(&mut tmp))
-            .await
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "read timeout"))??;
+        let n = read_with_timeout(&mut self.inner, &mut tmp, self.timeout).await?;
         if n > 0 {
             self.buf.extend_from_slice(&tmp[..n]);
         }
@@ -810,12 +1143,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
         if len == 0 {
             return Ok(());
         }
-        let mut tmp = [0u8; 65536];
+        let mut tmp = vec![0u8; 65536];
         while len > 0 {
             let to_read = len.min(tmp.len());
-            let n = tokio::time::timeout(IO_TIMEOUT, self.inner.read(&mut tmp[..to_read]))
-                .await
-                .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "read timeout"))??;
+            let n = read_with_timeout(&mut self.inner, &mut tmp[..to_read], self.timeout).await?;
             if n == 0 {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::UnexpectedEof,
@@ -1006,6 +1337,26 @@ where
     U: AsyncRead + AsyncWrite + Unpin,
 {
     loop {
+        client.set_timeout(Some(CLIENT_IDLE_TIMEOUT));
+        // Between requests on a keep-alive connection, also watch the upstream: if the origin
+        // closes its idle connection, close the browser side too so the browser opens a fresh
+        // connection instead of sending its next request into a dead one (F8).
+        if client.buf.is_empty() && upstream.buf.is_empty() {
+            let prev_up_timeout = upstream.timeout;
+            upstream.set_timeout(None);
+            let woke = tokio::select! {
+                r = client.fill_more() => Ok(r?),
+                r = upstream.fill_more() => Err(r),
+            };
+            upstream.set_timeout(prev_up_timeout);
+            match woke {
+                Ok(0) => return Ok(()),
+                Ok(_) => {}
+                // Upstream EOF, error, or unsolicited bytes while idle: nothing more can be
+                // served on this pair.
+                Err(_) => return Ok(()),
+            }
+        }
         let Some(raw_req_hdrs) = client.read_headers().await? else {
             return Ok(());
         };
@@ -1045,7 +1396,18 @@ where
             .get("accept")
             .map(|a| a.to_ascii_lowercase().contains("text/html"))
             .unwrap_or(false);
-        let match_html_scripts = is_get && !is_range && !is_media && wants_html;
+        // Only top-level documents and frames get buffered + rewritten (net-mitm audit F2);
+        // fetch()/XHR HTML fragments, scripts, images etc. always stream untouched.
+        let is_document_request = match req.get("sec-fetch-dest") {
+            Some(dest) => {
+                let dest = dest.trim();
+                dest.eq_ignore_ascii_case("document")
+                    || dest.eq_ignore_ascii_case("iframe")
+                    || dest.eq_ignore_ascii_case("frame")
+            }
+            None => wants_html,
+        };
+        let match_html_scripts = is_get && !is_range && !is_media && wants_html && is_document_request;
 
         let (
             enabled,
@@ -1055,7 +1417,7 @@ where
             element_picker_enabled,
             collapse_empty_ads,
             fb_desktop_ua,
-            matched_scripts,
+            mut matched_scripts,
         ) = {
             let cfg = config.read().await;
             let matched = if match_html_scripts && cfg.enabled && !domain.is_empty() {
@@ -1264,35 +1626,36 @@ where
             apply_desktop_ua_headers(&mut req.headers);
         }
 
-        let cosmetic_css = if enabled && !domain.is_empty() && is_get && !is_range && !is_media {
-            filter.cosmetic_css(&domain)
-        } else {
-            None
-        };
         let has_userscripts = !matched_scripts.is_empty();
         let is_cf_target = is_cloudflare_challenge_target(&target);
-        // Collapse empty ad slots on HTML pages unless the site is user-allowlisted or essential.
-        let eff_collapse = enabled
-            && collapse_empty_ads
-            && wants_html
+        let inject_candidate = enabled
             && is_get
             && !is_range
             && !is_media
             && !is_cf_target
+            && wants_html
+            && is_document_request;
+        // Collapse empty ad slots on HTML pages unless the site is user-allowlisted or essential.
+        let eff_collapse = inject_candidate
+            && collapse_empty_ads
             && !domain.is_empty()
             && !filter.is_collapse_exempt_site(&domain);
-        let should_inject_html = enabled
-            && is_get
-            && !is_range
-            && !is_media
-            && !is_cf_target
-            && wants_html
-            && (cosmetic_css.is_some()
-                || has_userscripts
-                || eff_anti_adblock
-                || privacy_shield_enabled
-                || element_picker_enabled
-                || eff_collapse);
+        let other_payload = has_userscripts
+            || eff_anti_adblock
+            || privacy_shield_enabled
+            || element_picker_enabled
+            || eff_collapse;
+        // Cosmetic CSS is built only for responses that may get injected, and only once the
+        // response is known to be injectable, unless it alone decides whether to inject
+        // (net-mitm audit F9). It is cached per host for a minute.
+        let css_wanted = inject_candidate && !domain.is_empty();
+        let mut cosmetic_css: Option<Arc<str>> = None;
+        let mut css_computed = false;
+        if css_wanted && !other_payload {
+            cosmetic_css = filter.cosmetic_css_cached(&domain);
+            css_computed = true;
+        }
+        let should_inject_html = inject_candidate && (other_payload || cosmetic_css.is_some());
 
         // Request br/gzip-compressed HTML (20-35% smaller via Brotli, 5x-10x smaller than identity)
         // so we can decompress in Rust, inject CSS/scripts, and serve cleanly.
@@ -1321,7 +1684,25 @@ where
         let req_chunked = req.is_chunked();
         let req_content_len = req.content_length().unwrap_or(0);
 
+        // `Expect: 100-continue` (F12a): answer `100 Continue` ourselves and drop the header,
+        // so neither side waits on the other while we copy the body.
+        let expects_continue = req
+            .get("expect")
+            .map(|v| v.trim().eq_ignore_ascii_case("100-continue"))
+            .unwrap_or(false);
+        if expects_continue {
+            req.headers.retain(|(k, _)| !k.eq_ignore_ascii_case("expect"));
+            if (req_chunked || req_content_len > 0)
+                && !http_ver.eq_ignore_ascii_case("HTTP/1.0")
+                && client.buf.is_empty()
+            {
+                client.inner.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").await?;
+                client.inner.flush().await?;
+            }
+        }
+
         // Forward request headers + body to upstream
+        client.set_timeout(Some(BODY_IDLE_TIMEOUT));
         upstream.inner.write_all(&req.serialize()).await?;
         if req_chunked {
             client.copy_chunked_to(&mut upstream.inner).await?;
@@ -1330,7 +1711,9 @@ where
         }
         upstream.inner.flush().await?;
 
-        // Read upstream response headers (loop past interim 1xx except 101)
+        // Read upstream response headers (loop past interim 1xx except 101). Long-polls may
+        // take minutes to answer (F3).
+        upstream.set_timeout(Some(UPSTREAM_HEADER_TIMEOUT));
         let resp = loop {
             let Some(raw_resp_hdrs) = upstream.read_headers().await? else {
                 return Ok(());
@@ -1378,13 +1761,7 @@ where
                 upstream.inner.write_all(&client.buf).await?;
                 client.buf.clear();
             }
-            let _ = tokio::io::copy_bidirectional_with_sizes(
-                &mut client.inner,
-                &mut upstream.inner,
-                65536,
-                65536,
-            )
-            .await;
+            tunnel_bidirectional(&mut client.inner, &mut upstream.inner, UPGRADED_IDLE_TIMEOUT).await;
             return Ok(());
         }
 
@@ -1396,10 +1773,17 @@ where
             || status == 304
             || (100..200).contains(&status);
 
-        let is_html = resp_hdrs
+        let content_type_lc = resp_hdrs
             .get("content-type")
-            .map(|ct| ct.to_ascii_lowercase().contains("text/html"))
-            .unwrap_or(false);
+            .map(|ct| ct.to_ascii_lowercase())
+            .unwrap_or_default();
+        let is_html = content_type_lc.contains("text/html");
+        // Body reads: idle timeout between bytes, none at all for server-sent events (F3).
+        upstream.set_timeout(if content_type_lc.contains("text/event-stream") {
+            None
+        } else {
+            Some(BODY_IDLE_TIMEOUT)
+        });
         let content_enc = resp_hdrs
             .get("content-encoding")
             .map(|ce| ce.trim().to_ascii_lowercase())
@@ -1408,18 +1792,10 @@ where
         let is_gzip = content_enc == "gzip" || content_enc == "x-gzip";
         let is_br = content_enc == "br";
 
-        let can_inject = !no_body
-            && is_get
-            && !is_range
-            && !is_media
-            && !is_cf_target
+        let can_inject = should_inject_html
+            && !no_body
             && !is_bot_challenge
             && status == 200
-            && (cosmetic_css.is_some()
-                || has_userscripts
-                || eff_collapse
-                || (enabled
-                    && (eff_anti_adblock || privacy_shield_enabled || element_picker_enabled)))
             && is_html
             && (is_uncompressed || is_gzip || is_br)
             && (resp_chunked
@@ -1442,90 +1818,91 @@ where
 
             match buffered_result {
                 ChunkedReadResult::Complete(raw_body) => {
-                    let plain_opt = if is_br {
-                        try_decompress_br_bounded(&raw_body, MAX_COSMETIC_HTML_BYTES)
-                    } else if is_gzip {
-                        try_decompress_gzip_bounded(&raw_body, MAX_COSMETIC_HTML_BYTES)
-                    } else {
-                        None
-                    };
-
-                    let is_cf_challenge = plain_opt
-                        .as_deref()
-                        .map(is_cloudflare_challenge_html)
-                        .unwrap_or_else(|| is_uncompressed && is_cloudflare_challenge_html(&raw_body));
-
-                    if !is_cf_challenge && (is_uncompressed || plain_opt.is_some()) {
-                        let plain_body = plain_opt.unwrap_or(raw_body);
-                        let script_refs: Vec<&UserScript> = matched_scripts.iter().collect();
-                        let csp_nonce = extract_csp_nonce(&resp_hdrs.headers);
-                        let has_scripts = (enabled
-                            && (eff_anti_adblock
-                                || privacy_shield_enabled
-                                || element_picker_enabled))
-                            || eff_collapse
-                            || !script_refs.is_empty();
-                        let has_styles =
-                            cosmetic_css.is_some() || (enabled && element_picker_enabled);
-                        relax_csp_for_injected_payload(
-                            &mut resp_hdrs.headers,
-                            has_scripts,
-                            has_styles,
-                            csp_nonce.as_deref(),
-                        );
-                        let pre_stripped = if enabled && !domain.is_empty() {
-                            strip_blocked_external_scripts(&plain_body, &domain, &filter)
-                        } else {
-                            plain_body
-                        };
-                        // Collapse scriptlet goes in first: the anti-adblock scriptlet mentions
-                        // `cf-turnstile`, which would make a later injection see a "challenge page".
-                        let pre_stripped = if eff_collapse {
-                            inject_collapse_scriptlet(&pre_stripped, csp_nonce.as_deref())
-                        } else {
-                            pre_stripped
-                        };
-                        let injected = inject_html_payload(
-                            &pre_stripped,
-                            cosmetic_css.as_deref(),
-                            enabled && eff_anti_adblock,
-                            enabled && privacy_shield_enabled,
-                            &script_refs,
-                            csp_nonce.as_deref(),
-                            enabled && element_picker_enabled,
-                        );
-                        resp_hdrs.headers.retain(|(k, _)| {
-                            !k.eq_ignore_ascii_case("content-length")
-                                && !k.eq_ignore_ascii_case("transfer-encoding")
-                                && !k.eq_ignore_ascii_case("content-encoding")
-                                && !(enabled
-                                    && element_picker_enabled
-                                    && k.eq_ignore_ascii_case("cache-control"))
-                        });
-                        if enabled && element_picker_enabled {
+                    if css_wanted && !css_computed {
+                        cosmetic_css = filter.cosmetic_css_cached(&domain);
+                    }
+                    let csp_nonce = extract_csp_nonce(&resp_hdrs.headers);
+                    let out = run_html_pipeline_offloaded(HtmlPipelineInput {
+                        raw_body,
+                        is_br,
+                        is_gzip,
+                        is_uncompressed,
+                        domain: domain.clone(),
+                        filter: filter.clone(),
+                        strip_scripts: enabled,
+                        collapse: eff_collapse,
+                        css: cosmetic_css.clone(),
+                        anti_adblock: enabled && eff_anti_adblock,
+                        privacy_shield: enabled && privacy_shield_enabled,
+                        element_picker: enabled && element_picker_enabled,
+                        userscripts: std::mem::take(&mut matched_scripts),
+                        csp_nonce: csp_nonce.clone(),
+                    })
+                    .await?;
+                    match out {
+                        HtmlPipelineOutput::Injected(injected) => {
+                            let has_scripts = (enabled
+                                && (eff_anti_adblock
+                                    || privacy_shield_enabled
+                                    || element_picker_enabled))
+                                || eff_collapse
+                                || has_userscripts;
+                            let has_styles =
+                                cosmetic_css.is_some() || (enabled && element_picker_enabled);
+                            relax_csp_for_injected_payload(
+                                &mut resp_hdrs.headers,
+                                has_scripts,
+                                has_styles,
+                                csp_nonce.as_deref(),
+                            );
+                            resp_hdrs.headers.retain(|(k, _)| {
+                                !k.eq_ignore_ascii_case("content-length")
+                                    && !k.eq_ignore_ascii_case("transfer-encoding")
+                                    && !k.eq_ignore_ascii_case("content-encoding")
+                                    && !(enabled
+                                        && element_picker_enabled
+                                        && k.eq_ignore_ascii_case("cache-control"))
+                            });
+                            if enabled && element_picker_enabled {
+                                resp_hdrs
+                                    .headers
+                                    .push(("Cache-Control".to_string(), "no-store".to_string()));
+                            }
                             resp_hdrs
                                 .headers
-                                .push(("Cache-Control".to_string(), "no-store".to_string()));
+                                .push(("Content-Length".to_string(), injected.len().to_string()));
+                            client.inner.write_all(&resp_hdrs.serialize()).await?;
+                            client.inner.write_all(&injected).await?;
+                            client.inner.flush().await?;
                         }
-                        resp_hdrs
-                            .headers
-                            .push(("Content-Length".to_string(), injected.len().to_string()));
-                        client.inner.write_all(&resp_hdrs.serialize()).await?;
-                        client.inner.write_all(&injected).await?;
-                        client.inner.flush().await?;
-                    } else {
-                        // Gzip decompression failed or exceeded MAX_COSMETIC_HTML_BYTES:
-                        // forward the original raw gzip bytes verbatim with Content-Encoding: gzip.
-                        resp_hdrs.headers.retain(|(k, _)| {
-                            !k.eq_ignore_ascii_case("content-length")
-                                && !k.eq_ignore_ascii_case("transfer-encoding")
-                        });
-                        resp_hdrs
-                            .headers
-                            .push(("Content-Length".to_string(), raw_body.len().to_string()));
-                        client.inner.write_all(&resp_hdrs.serialize()).await?;
-                        client.inner.write_all(&raw_body).await?;
-                        client.inner.flush().await?;
+                        HtmlPipelineOutput::Decoded(plain) => {
+                            // Cloudflare challenge: decoded but unmodified.
+                            resp_hdrs.headers.retain(|(k, _)| {
+                                !k.eq_ignore_ascii_case("content-length")
+                                    && !k.eq_ignore_ascii_case("transfer-encoding")
+                                    && !k.eq_ignore_ascii_case("content-encoding")
+                            });
+                            resp_hdrs
+                                .headers
+                                .push(("Content-Length".to_string(), plain.len().to_string()));
+                            client.inner.write_all(&resp_hdrs.serialize()).await?;
+                            client.inner.write_all(&plain).await?;
+                            client.inner.flush().await?;
+                        }
+                        HtmlPipelineOutput::Untouched(raw_body) => {
+                            // Decompression failed or exceeded MAX_COSMETIC_HTML_BYTES:
+                            // forward the original encoded bytes verbatim.
+                            resp_hdrs.headers.retain(|(k, _)| {
+                                !k.eq_ignore_ascii_case("content-length")
+                                    && !k.eq_ignore_ascii_case("transfer-encoding")
+                            });
+                            resp_hdrs
+                                .headers
+                                .push(("Content-Length".to_string(), raw_body.len().to_string()));
+                            client.inner.write_all(&resp_hdrs.serialize()).await?;
+                            client.inner.write_all(&raw_body).await?;
+                            client.inner.flush().await?;
+                        }
                     }
                 }
                 ChunkedReadResult::Overflow {
@@ -1565,7 +1942,8 @@ where
                 client.inner.write_all(&upstream.buf).await?;
                 upstream.buf.clear();
             }
-            let _ = tokio::io::copy(&mut upstream.inner, &mut client.inner).await;
+            let idle = upstream.timeout;
+            let _ = copy_until_eof_idle(&mut upstream.inner, &mut client.inner, idle).await;
             client.inner.flush().await?;
             return Ok(());
         }
@@ -1851,6 +2229,18 @@ pub fn is_direct_passthrough_sni(sni: &str, custom_skip: &[String]) -> bool {
 }
 
 /// Returns true if `buf` begins with a TLS ClientHello record (`0x16 0x03 <minor> <len> 0x01`).
+/// Largest ClientHello prefix we peek at before handling a TLS connection.
+const PEEK_MAX: usize = 16 * 1024 + 5;
+
+/// Total length (5-byte header + payload) of the first TLS record in `buf`; `buf.len()` when
+/// the header is incomplete.
+fn tls_first_record_len(buf: &[u8]) -> usize {
+    if buf.len() < 5 {
+        return buf.len();
+    }
+    5 + ((buf[3] as usize) << 8 | buf[4] as usize)
+}
+
 pub fn is_tls_client_hello(buf: &[u8]) -> bool {
     buf.len() >= 6 && buf[0] == 0x16 && buf[1] == 0x03 && buf[5] == 0x01
 }
@@ -2661,22 +3051,27 @@ const ANTI_ADBLOCK_SCRIPT_SIGNATURES: &[&[u8]] = &[
 ];
 
 fn contains_ascii_ci(haystack: &[u8], needle: &[u8]) -> bool {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return false;
-    }
-    haystack
-        .windows(needle.len())
-        .any(|w| w.eq_ignore_ascii_case(needle))
+    find_ascii_ci(haystack, needle, 0).is_some()
 }
 
+// QA patch (net-mitm audit): skip to candidate first bytes instead of comparing every window.
 fn find_ascii_ci(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     if needle.is_empty() || haystack.len() < from + needle.len() {
         return None;
     }
-    haystack[from..]
-        .windows(needle.len())
-        .position(|w| w.eq_ignore_ascii_case(needle))
-        .map(|pos| from + pos)
+    let lo = needle[0].to_ascii_lowercase();
+    let up = needle[0].to_ascii_uppercase();
+    let rest = &needle[1..];
+    let last = haystack.len() - needle.len();
+    let mut i = from;
+    while i <= last {
+        i += haystack[i..=last].iter().position(|&b| b == lo || b == up)?;
+        if haystack[i + 1..i + needle.len()].eq_ignore_ascii_case(rest) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 fn find_tag_end(bytes: &[u8], start: usize) -> Option<usize> {
@@ -2724,8 +3119,8 @@ where
             break;
         };
         let Some(close_start) = find_ascii_ci(html, b"</script", tag_end + 1) else {
-            i = tag_end + 1;
-            continue;
+            // QA patch: no `</script` anywhere after here => no later tag can close either.
+            break;
         };
         let Some(close_rel_end) = html[close_start + 8..].iter().position(|&b| b == b'>') else {
             break;
@@ -2785,12 +3180,27 @@ fn extract_script_src(open_tag: &[u8]) -> Option<String> {
 
 /// Strips `<script ... src="...">...</script>` tags whose target URL is blocked by
 /// `FilterEngine::check_https_url` (so browser-cached CMP/ad/tracker scripts cannot execute).
+/// The proxy itself uses the `_checked` variant inside `run_html_pipeline`.
+#[cfg(test)]
 pub fn strip_blocked_external_scripts(
     html: &[u8],
     page_domain: &str,
     filter: &FilterEngine,
 ) -> Vec<u8> {
-    if html.is_empty() || page_domain.is_empty() || is_cloudflare_challenge_html(html) {
+    if is_cloudflare_challenge_html(html) {
+        return html.to_vec();
+    }
+    strip_blocked_external_scripts_checked(html, page_domain, filter)
+}
+
+/// `strip_blocked_external_scripts` for a document already known not to be a Cloudflare
+/// challenge page (the proxy checks that once per response).
+fn strip_blocked_external_scripts_checked(
+    html: &[u8],
+    page_domain: &str,
+    filter: &FilterEngine,
+) -> Vec<u8> {
+    if html.is_empty() || page_domain.is_empty() {
         return html.to_vec();
     }
     strip_matching_script_tags(html, |open_tag| {
@@ -2851,6 +3261,122 @@ pub fn is_cloudflare_challenge_html(html: &[u8]) -> bool {
         || contains_ascii_ci(html, b"cf-turnstile")
 }
 
+/// Bodies above this size run the HTML rewrite on the blocking pool instead of the async
+/// worker (net-mitm audit F4), so a big page never stalls DNS or other connections.
+const HTML_PIPELINE_INLINE_MAX: usize = 64 * 1024;
+/// At most this many big-page rewrites run at once (each holds a few copies of a <=4 MiB page).
+const HTML_PIPELINE_MAX_CONCURRENT: usize = 4;
+
+fn html_pipeline_slots() -> &'static tokio::sync::Semaphore {
+    static SLOTS: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    SLOTS.get_or_init(|| tokio::sync::Semaphore::new(HTML_PIPELINE_MAX_CONCURRENT))
+}
+
+/// Everything the HTML rewrite needs, owned so it can move to the blocking pool.
+struct HtmlPipelineInput {
+    raw_body: Vec<u8>,
+    is_br: bool,
+    is_gzip: bool,
+    is_uncompressed: bool,
+    domain: String,
+    filter: Arc<FilterEngine>,
+    strip_scripts: bool,
+    collapse: bool,
+    css: Option<Arc<str>>,
+    anti_adblock: bool,
+    privacy_shield: bool,
+    element_picker: bool,
+    userscripts: Vec<UserScript>,
+    csp_nonce: Option<String>,
+}
+
+enum HtmlPipelineOutput {
+    /// Rewritten, uncompressed document.
+    Injected(Vec<u8>),
+    /// Cloudflare challenge page: decoded but deliberately left unmodified.
+    Decoded(Vec<u8>),
+    /// Body that could not be decompressed: forward as received (still encoded).
+    Untouched(Vec<u8>),
+}
+
+/// Decompress, check for a Cloudflare challenge once, strip blocked scripts, inject the
+/// collapse scriptlet and the payload. Each step consumes the previous buffer so at most
+/// two copies of the page are alive at a time.
+fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
+    let HtmlPipelineInput {
+        raw_body,
+        is_br,
+        is_gzip,
+        is_uncompressed,
+        domain,
+        filter,
+        strip_scripts,
+        collapse,
+        css,
+        anti_adblock,
+        privacy_shield,
+        element_picker,
+        userscripts,
+        csp_nonce,
+    } = inp;
+    let plain = if is_br {
+        try_decompress_br_bounded(&raw_body, MAX_COSMETIC_HTML_BYTES)
+    } else if is_gzip {
+        try_decompress_gzip_bounded(&raw_body, MAX_COSMETIC_HTML_BYTES)
+    } else {
+        None
+    };
+    let plain = match plain {
+        Some(p) => {
+            drop(raw_body);
+            p
+        }
+        None if is_uncompressed => raw_body,
+        None => return HtmlPipelineOutput::Untouched(raw_body),
+    };
+    if is_cloudflare_challenge_html(&plain) {
+        return HtmlPipelineOutput::Decoded(plain);
+    }
+    let body = if strip_scripts && !domain.is_empty() {
+        strip_blocked_external_scripts_checked(&plain, &domain, &filter)
+    } else {
+        plain
+    };
+    // Collapse scriptlet goes in first, then the payload. The challenge check above ran on
+    // the original page, so the anti-adblock scriptlet's `cf-turnstile` text is irrelevant.
+    let body = if collapse {
+        inject_collapse_scriptlet_checked(&body, csp_nonce.as_deref())
+    } else {
+        body
+    };
+    let script_refs: Vec<&UserScript> = userscripts.iter().collect();
+    let out = inject_html_payload_checked(
+        &body,
+        css.as_deref(),
+        anti_adblock,
+        privacy_shield,
+        &script_refs,
+        csp_nonce.as_deref(),
+        element_picker,
+    );
+    HtmlPipelineOutput::Injected(out)
+}
+
+/// Runs `run_html_pipeline` inline for small bodies and on the blocking pool (bounded by a
+/// semaphore) for bigger ones.
+async fn run_html_pipeline_offloaded(inp: HtmlPipelineInput) -> std::io::Result<HtmlPipelineOutput> {
+    if inp.raw_body.len() <= HTML_PIPELINE_INLINE_MAX {
+        return Ok(run_html_pipeline(inp));
+    }
+    let _permit = html_pipeline_slots()
+        .acquire()
+        .await
+        .map_err(|_| std::io::Error::other("html pipeline closed"))?;
+    tokio::task::spawn_blocking(move || run_html_pipeline(inp))
+        .await
+        .map_err(|_| std::io::Error::other("html pipeline task failed"))
+}
+
 /// "Collapse Empty Ad Space" scriptlet (source: `src/collapse_ads.js`, tests: `tests/js/`).
 /// Hides ad-labelled boxes that are left empty after their ads were blocked, plus the
 /// now-empty wrappers / "Advertisement" labels around them, and dead ad iframes/images.
@@ -2896,8 +3422,17 @@ pub fn build_blocked_frame_response() -> Vec<u8> {
 /// Injects the collapse-ads scriptlet right after `<head>` (fallback `</head>` / `<body` /
 /// `</html>`), carrying the page's CSP nonce when there is one. Non-HTML fragments and
 /// Cloudflare challenge pages are returned untouched.
+#[cfg(test)]
 pub fn inject_collapse_scriptlet(html: &[u8], csp_nonce: Option<&str>) -> Vec<u8> {
-    if html.is_empty() || is_cloudflare_challenge_html(html) {
+    if is_cloudflare_challenge_html(html) {
+        return html.to_vec();
+    }
+    inject_collapse_scriptlet_checked(html, csp_nonce)
+}
+
+/// `inject_collapse_scriptlet` without the Cloudflare-challenge scan (caller did it once).
+fn inject_collapse_scriptlet_checked(html: &[u8], csp_nonce: Option<&str>) -> Vec<u8> {
+    if html.is_empty() {
         return html.to_vec();
     }
     let pos = find_head_open_end(html)
@@ -2924,10 +3459,33 @@ pub fn inject_html_payload(
     csp_nonce: Option<&str>,
     element_picker: bool,
 ) -> Vec<u8> {
+    if is_cloudflare_challenge_html(html) {
+        return html.to_vec();
+    }
+    inject_html_payload_checked(
+        html,
+        css,
+        anti_adblock,
+        privacy_shield,
+        userscripts,
+        csp_nonce,
+        element_picker,
+    )
+}
+
+/// `inject_html_payload` without the Cloudflare-challenge scan (caller did it once).
+fn inject_html_payload_checked(
+    html: &[u8],
+    css: Option<&str>,
+    anti_adblock: bool,
+    privacy_shield: bool,
+    userscripts: &[&UserScript],
+    csp_nonce: Option<&str>,
+    element_picker: bool,
+) -> Vec<u8> {
     let has_css = css.map(|c| !c.is_empty()).unwrap_or(false);
     if (!has_css && !anti_adblock && !privacy_shield && userscripts.is_empty() && !element_picker)
         || html.is_empty()
-        || is_cloudflare_challenge_html(html)
     {
         return html.to_vec();
     }
@@ -3155,12 +3713,7 @@ fn rfind_ascii_case_insensitive(haystack: &[u8], needle: &[u8]) -> Option<usize>
 }
 
 fn find_ascii_case_insensitive(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || needle.len() > haystack.len() {
-        return None;
-    }
-    haystack
-        .windows(needle.len())
-        .position(|w| w.eq_ignore_ascii_case(needle))
+    find_ascii_ci(haystack, needle, 0)
 }
 
 fn find_crlf2(buf: &[u8]) -> Option<usize> {
@@ -4367,3 +4920,11 @@ mod tests {
     }
 
 }
+
+#[cfg(test)]
+#[path = "net_mitm_bench.rs"]
+mod net_mitm_bench;
+
+#[cfg(test)]
+#[path = "https_audit_tests.rs"]
+mod https_audit_tests;
