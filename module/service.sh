@@ -24,6 +24,12 @@ mkdir -p "${DATA_DIR}/cacerts" "${DATA_DIR}/lists"
 # RAM-only logs (zero flash wear): clean up any legacy disk logs or leftover update.zip
 rm -f "${DATA_DIR}/ihateadsd.log" "${DATA_DIR}/ihateadsd.log.old" "${DATA_DIR}/cacert.log" "${DATA_DIR}/update.zip" 2>/dev/null || true
 
+# Tell a running daemon that this is a restart, so its SIGTERM handler leaves the
+# redirect rules in place for the new instance (it removes them on a real shutdown).
+RESTART_MARKER="/dev/.ihateads_restarting"
+touch "$RESTART_MARKER" 2>/dev/null || true
+trap 'rm -f "$RESTART_MARKER" 2>/dev/null' EXIT
+
 # Stop any running ihateadsd instance from this boot (boot_id guard prevents killing unrelated
 # processes if Android reused an old PID across reboots).
 if [ -f "$PID_FILE" ]; then
@@ -43,6 +49,10 @@ fi
 
 if [ ! -x "$DAEMON" ]; then
     echo "[ihateads-service] ERROR: Daemon binary not found or not executable: ${DAEMON}" >&2
+    # The old daemon was stopped above, so never leave DNS redirected to nothing.
+    if [ -f "$MODDIR/scripts/iptables.sh" ]; then
+        sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
+    fi
     exit 1
 fi
 
@@ -73,8 +83,13 @@ done
 sleep 2
 
 if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
-    echo "[ihateads-service] ERROR: ihateadsd exited prematurely (PID ${DAEMON_PID})" >&2
+    echo "[ihateads-service] ERROR: ihateadsd exited prematurely (PID ${DAEMON_PID}); removing redirect rules (fail open)" >&2
     rm -f "$PID_FILE" "$BOOT_FILE"
+    # Rules from a previous run may still point DNS at the dead listener ports.
+    # Tear them down so the phone keeps working internet without filtering.
+    if [ -f "$MODDIR/scripts/iptables.sh" ]; then
+        sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
+    fi
     exit 1
 fi
 

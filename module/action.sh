@@ -1,6 +1,8 @@
 #!/system/bin/sh
 # IHateAds Action button: refresh all enabled filter lists now.
-# (Open the WebUI from your root manager's WebUI button.)
+# KernelSU / APatch: open the WebUI from the manager's WebUI button.
+# Magisk has no WebUI host, so on Magisk this button also opens the WebUI in the
+# browser with the access token (the only way to unlock it there).
 
 MODDIR="${0%/*}"
 DATA_DIR="/data/adb/ihateads"
@@ -42,6 +44,33 @@ if [ ! -x "$DAEMON" ]; then
     chmod 0755 "$DAEMON" 2>/dev/null
 fi
 
+is_magisk() {
+    [ "$KSU" = "true" ] && return 1
+    [ "$APATCH" = "true" ] && return 1
+    [ -d /data/adb/ksu ] && return 1
+    [ -d /data/adb/ap ] && return 1
+    [ -n "$MAGISK_VER" ] || [ -d /data/adb/magisk ] || command -v magisk >/dev/null 2>&1
+}
+
+open_webui_magisk() {
+    TOKEN_FILE="${DATA_DIR}/webui_token"
+    i=0
+    while [ ! -s "$TOKEN_FILE" ] && [ "$i" -lt 10 ]; do
+        sleep 1
+        i=$((i + 1))
+    done
+    TOKEN="$(tr -dc '0-9a-fA-F' < "$TOKEN_FILE" 2>/dev/null)"
+    PORT="$(sed -n 's/.*"api_port"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "${DATA_DIR}/config.json" 2>/dev/null | head -n 1)"
+    [ -n "$PORT" ] || PORT=15380
+    if [ -z "$TOKEN" ]; then
+        step "Could not read the WebUI token; open http://127.0.0.1:${PORT} after the daemon starts."
+        return 1
+    fi
+    step "Opening the WebUI in your browser..."
+    am start -a android.intent.action.VIEW -d "http://127.0.0.1:${PORT}/?t=${TOKEN}" >/dev/null 2>&1 \
+        || step "Could not open a browser. Open http://127.0.0.1:${PORT} manually."
+}
+
 step "Downloading lists (this can take up to a minute)..."
 "$DAEMON" --update-lists
 RC=$?
@@ -50,5 +79,9 @@ if [ "$RC" -eq 0 ]; then
     step "Done. New rules are active, no reboot needed."
 else
     step "Update failed. Check your internet connection and try again."
+fi
+if is_magisk; then
+    echo ""
+    open_webui_magisk
 fi
 exit "$RC"
