@@ -1053,6 +1053,7 @@ where
             privacy_shield_enabled,
             strip_tracking_params,
             element_picker_enabled,
+            collapse_empty_ads,
             fb_desktop_ua,
             matched_scripts,
         ) = {
@@ -1074,6 +1075,7 @@ where
                 cfg.privacy_shield_enabled,
                 cfg.strip_tracking_params,
                 cfg.element_picker_enabled,
+                cfg.collapse_empty_ads,
                 fb_ua,
                 matched,
             )
@@ -1224,7 +1226,15 @@ where
                     }
                 }
                 let accept = req.get("accept");
-                let resp = build_blocked_response(&target, accept, eff_anti_adblock);
+                // Blocked ad iframe documents get a tiny stub that tells the parent page
+                // (collapse-ads scriptlet) to collapse the now-empty frame box.
+                let resp = if collapse_empty_ads
+                    && is_frame_document_request(req.get("sec-fetch-dest"))
+                {
+                    build_blocked_frame_response()
+                } else {
+                    build_blocked_response(&target, accept, eff_anti_adblock)
+                };
                 client.inner.write_all(&resp).await?;
                 client.inner.flush().await?;
                 return Ok(());
@@ -1261,6 +1271,16 @@ where
         };
         let has_userscripts = !matched_scripts.is_empty();
         let is_cf_target = is_cloudflare_challenge_target(&target);
+        // Collapse empty ad slots on HTML pages unless the site is user-allowlisted or essential.
+        let eff_collapse = enabled
+            && collapse_empty_ads
+            && wants_html
+            && is_get
+            && !is_range
+            && !is_media
+            && !is_cf_target
+            && !domain.is_empty()
+            && !filter.is_collapse_exempt_site(&domain);
         let should_inject_html = enabled
             && is_get
             && !is_range
@@ -1271,7 +1291,8 @@ where
                 || has_userscripts
                 || eff_anti_adblock
                 || privacy_shield_enabled
-                || element_picker_enabled);
+                || element_picker_enabled
+                || eff_collapse);
 
         // Request br/gzip-compressed HTML (20-35% smaller via Brotli, 5x-10x smaller than identity)
         // so we can decompress in Rust, inject CSS/scripts, and serve cleanly.
@@ -1396,6 +1417,7 @@ where
             && status == 200
             && (cosmetic_css.is_some()
                 || has_userscripts
+                || eff_collapse
                 || (enabled
                     && (eff_anti_adblock || privacy_shield_enabled || element_picker_enabled)))
             && is_html
@@ -1441,6 +1463,7 @@ where
                             && (eff_anti_adblock
                                 || privacy_shield_enabled
                                 || element_picker_enabled))
+                            || eff_collapse
                             || !script_refs.is_empty();
                         let has_styles =
                             cosmetic_css.is_some() || (enabled && element_picker_enabled);
@@ -1454,6 +1477,13 @@ where
                             strip_blocked_external_scripts(&plain_body, &domain, &filter)
                         } else {
                             plain_body
+                        };
+                        // Collapse scriptlet goes in first: the anti-adblock scriptlet mentions
+                        // `cf-turnstile`, which would make a later injection see a "challenge page".
+                        let pre_stripped = if eff_collapse {
+                            inject_collapse_scriptlet(&pre_stripped, csp_nonce.as_deref())
+                        } else {
+                            pre_stripped
                         };
                         let injected = inject_html_payload(
                             &pre_stripped,
@@ -2821,6 +2851,61 @@ pub fn is_cloudflare_challenge_html(html: &[u8]) -> bool {
         || contains_ascii_ci(html, b"cf-turnstile")
 }
 
+/// "Collapse Empty Ad Space" scriptlet (source: `src/collapse_ads.js`, tests: `tests/js/`).
+/// Hides ad-labelled boxes that are left empty after their ads were blocked, plus the
+/// now-empty wrappers / "Advertisement" labels around them, and dead ad iframes/images.
+const COLLAPSE_ADS_SCRIPTLET: &str = concat!(
+    "<script data-ihateads=\"collapse-ads\">",
+    include_str!("collapse_ads.js"),
+    "</script>"
+);
+
+/// Message a blocked ad iframe stub posts to its parent page (see `collapse_ads.js`).
+pub const BLOCKED_FRAME_MESSAGE: &str = "__ihateads_blocked_frame__";
+
+const BLOCKED_FRAME_HTML: &str = "<!doctype html><meta charset=\"utf-8\"><script>try{if(parent!==window)parent.postMessage('__ihateads_blocked_frame__','*')}catch(e){}</script>";
+
+/// True for `Sec-Fetch-Dest: iframe` / `frame` navigations (an ad loading into a frame).
+pub fn is_frame_document_request(sec_fetch_dest: Option<&str>) -> bool {
+    matches!(
+        sec_fetch_dest.map(|d| d.trim().to_ascii_lowercase()).as_deref(),
+        Some("iframe") | Some("frame")
+    )
+}
+
+/// Response for a blocked frame document: an empty page that asks the parent to collapse it.
+pub fn build_blocked_frame_response() -> Vec<u8> {
+    let mut out = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\nX-Blocked-By: IHateAds\r\n\r\n",
+        BLOCKED_FRAME_HTML.len()
+    )
+    .into_bytes();
+    out.extend_from_slice(BLOCKED_FRAME_HTML.as_bytes());
+    out
+}
+
+/// Injects the collapse-ads scriptlet right after `<head>` (fallback `</head>` / `<body` /
+/// `</html>`), carrying the page's CSP nonce when there is one. Non-HTML fragments and
+/// Cloudflare challenge pages are returned untouched.
+pub fn inject_collapse_scriptlet(html: &[u8], csp_nonce: Option<&str>) -> Vec<u8> {
+    if html.is_empty() || is_cloudflare_challenge_html(html) {
+        return html.to_vec();
+    }
+    let pos = find_head_open_end(html)
+        .or_else(|| find_outside_raw_text(html, b"</head>"))
+        .or_else(|| find_outside_raw_text(html, b"<body"))
+        .or_else(|| rfind_ascii_case_insensitive(html, b"</html>"));
+    let Some(pos) = pos else {
+        return html.to_vec();
+    };
+    let tag = format_script_tag_with_nonce(COLLAPSE_ADS_SCRIPTLET, csp_nonce);
+    let mut out = Vec::with_capacity(html.len() + tag.len());
+    out.extend_from_slice(&html[..pos]);
+    out.extend_from_slice(tag.as_bytes());
+    out.extend_from_slice(&html[pos..]);
+    out
+}
+
 pub fn inject_html_payload(
     html: &[u8],
     css: Option<&str>,
@@ -3482,6 +3567,77 @@ mod tests {
         assert!(!relaxed.contains("'strict-dynamic'"));
         assert!(!relaxed.contains("'sha256-"));
         assert!(relaxed.contains("style-src 'self' 'unsafe-inline'"));
+    }
+
+    #[test]
+    fn test_collapse_ads_scriptlet_injection() {
+        let js = include_str!("collapse_ads.js");
+        // The scriptlet must never be able to close or confuse its own <script> element.
+        let lower = js.to_ascii_lowercase();
+        assert!(!lower.contains("</script"));
+        assert!(!lower.contains("<!--"));
+        assert!(!lower.contains("<script"));
+        assert!(js.contains(BLOCKED_FRAME_MESSAGE));
+        assert!(js.contains("MutationObserver"));
+        assert!(js.contains("data-iha-collapsed"));
+
+        // Injected right after <head> so its error/message listeners are in place early.
+        let html = b"<!doctype html><html><head><title>t</title></head><body><div class=\"ad-slot\"></div></body></html>";
+        let out = String::from_utf8(inject_collapse_scriptlet(html, None)).unwrap();
+        let head = out.find("<head>").unwrap();
+        let tag = out.find("<script data-ihateads=\"collapse-ads\">").unwrap();
+        assert_eq!(tag, head + "<head>".len());
+        assert!(tag < out.find("<title>").unwrap());
+        assert!(out.ends_with("</body></html>"));
+        assert_eq!(out.matches("data-ihateads=\"collapse-ads\"").count(), 1);
+
+        // CSP nonce is carried onto the tag.
+        let out = String::from_utf8(inject_collapse_scriptlet(html, Some("abc123"))).unwrap();
+        assert!(out.contains("<script nonce=\"abc123\" data-ihateads=\"collapse-ads\">"));
+
+        // Must not look like a Cloudflare challenge page itself (that would disable all injection).
+        assert!(!is_cloudflare_challenge_html(js.as_bytes()));
+
+        // Works alongside the other injected payloads (same order as proxy_http1: collapse first).
+        let with_collapse = inject_collapse_scriptlet(html, Some("n1"));
+        let both = String::from_utf8(inject_html_payload(&with_collapse, Some(".ad-slot"), true, true, &[], Some("n1"), false)).unwrap();
+        assert!(both.find("data-ihateads=\"anti-adblock\"").unwrap() < both.find("data-ihateads=\"collapse-ads\"").unwrap());
+        assert!(both.contains("data-ihateads=\"anti-adblock\""));
+        assert!(both.contains("data-ihateads=\"privacy-shield\""));
+        assert!(both.contains("<style data-ihateads=\"1\">"));
+        assert!(both.contains("<script nonce=\"n1\" data-ihateads=\"collapse-ads\">"));
+
+        // Fallbacks: no <head> -> before <body>; non-HTML and Cloudflare challenges untouched.
+        let no_head = b"<html><body><p>x</p></body></html>";
+        let out = String::from_utf8(inject_collapse_scriptlet(no_head, None)).unwrap();
+        assert!(out.find("collapse-ads").unwrap() < out.find("<body").unwrap());
+        let json = b"{\"a\":1}";
+        assert_eq!(inject_collapse_scriptlet(json, None), json.to_vec());
+        assert_eq!(inject_collapse_scriptlet(b"", None), Vec::<u8>::new());
+        let cf = b"<html><head></head><body><script>window._cf_chl_opt={}</script><div class=\"cf-turnstile\"></div></body></html>";
+        assert_eq!(inject_collapse_scriptlet(cf, None), cf.to_vec());
+    }
+
+    #[test]
+    fn test_blocked_frame_stub_response() {
+        assert!(is_frame_document_request(Some("iframe")));
+        assert!(is_frame_document_request(Some(" IFRAME ")));
+        assert!(is_frame_document_request(Some("frame")));
+        assert!(!is_frame_document_request(Some("document")));
+        assert!(!is_frame_document_request(Some("script")));
+        assert!(!is_frame_document_request(Some("image")));
+        assert!(!is_frame_document_request(None));
+
+        let resp = String::from_utf8(build_blocked_frame_response()).unwrap();
+        assert!(resp.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(resp.contains("Content-Type: text/html"));
+        assert!(resp.contains("Cache-Control: no-store"));
+        assert!(resp.contains("X-Blocked-By: IHateAds"));
+        assert!(resp.contains("Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'"));
+        let (head, body) = resp.split_once("\r\n\r\n").unwrap();
+        assert!(head.contains(&format!("Content-Length: {}", body.len())));
+        assert!(body.contains(BLOCKED_FRAME_MESSAGE));
+        assert!(body.contains("parent.postMessage"));
     }
 
     #[test]

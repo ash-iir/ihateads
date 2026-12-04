@@ -239,6 +239,7 @@ async fn handle_connection(
                 "privacy_shield_enabled": cfg.privacy_shield_enabled,
                 "strip_tracking_params": cfg.strip_tracking_params,
                 "element_picker_enabled": cfg.element_picker_enabled,
+                "collapse_empty_ads": cfg.collapse_empty_ads,
                 "query_logging_enabled": cfg.query_logging_enabled,
                 "dns_rebinding_protection": cfg.dns_rebinding_protection,
                 "safe_search_enabled": cfg.safe_search_enabled,

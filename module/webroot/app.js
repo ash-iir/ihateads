@@ -730,6 +730,9 @@
     if (s.privacy_shield_enabled !== undefined) {
       $('settings-privacy-shield-toggle').checked = !!s.privacy_shield_enabled;
     }
+    if (s.collapse_empty_ads !== undefined) {
+      $('settings-collapse-ads-toggle').checked = !!s.collapse_empty_ads;
+    }
     if (s.tuning_status) {
       const cc = String(s.tuning_status.congestion_control || '').toLowerCase();
       const badge = $('tuning-cc-badge');
@@ -949,9 +952,10 @@
     if (!pill) return;
     const on =
       ($('settings-anti-adblock-toggle')?.checked ? 1 : 0) +
+      ($('settings-collapse-ads-toggle')?.checked ? 1 : 0) +
       ($('settings-tracking-toggle')?.checked ? 1 : 0) +
       (pickerOn ? 1 : 0);
-    pill.textContent = `${on}/3 active`;
+    pill.textContent = `${on}/4 active`;
     pill.className = on ? 'badge badge-glow' : 'badge';
   }
 
@@ -1017,10 +1021,11 @@
       });
       const shieldsOn =
         ($('settings-anti-adblock-toggle')?.checked ? 1 : 0) +
+        ($('settings-collapse-ads-toggle')?.checked ? 1 : 0) +
         ($('settings-tracking-toggle')?.checked ? 1 : 0) +
         ($('settings-element-picker-toggle')?.checked ? 1 : 0);
       pills.push(
-        `<button type="button" class="chip${state.filterCat === 'shields' ? ' active' : ''}" data-fcat="shields">Shields (${shieldsOn}/3)</button>`
+        `<button type="button" class="chip${state.filterCat === 'shields' ? ' active' : ''}" data-fcat="shields">Shields (${shieldsOn}/4)</button>`
       );
       const usList = state.userscripts || [];
       const usOn = usList.filter((u) => u.enabled).length;
@@ -1128,6 +1133,7 @@
     $('https-toggle').checked = !!cfg.https_mitm_enabled;
     $('settings-https-toggle').checked = !!cfg.https_mitm_enabled;
     $('settings-anti-adblock-toggle').checked = cfg.anti_adblock_enabled !== false;
+    $('settings-collapse-ads-toggle').checked = cfg.collapse_empty_ads !== false;
     $('settings-privacy-shield-toggle').checked = cfg.privacy_shield_enabled !== false;
     state.selectedUids = new Set((cfg.https_uids || []).map(Number));
     state.excludedUids = new Set((cfg.excluded_uids || []).map(Number));
@@ -2200,6 +2206,21 @@
       await savePartialConfig(
         { anti_adblock_enabled: want },
         want ? 'Anti-Adblock Bypass enabled' : 'Anti-Adblock Bypass disabled'
+      );
+    } catch (err) {
+      e.target.checked = !want;
+      updateShieldsPill();
+      toast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('settings-collapse-ads-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    updateShieldsPill();
+    try {
+      await savePartialConfig(
+        { collapse_empty_ads: want },
+        want ? 'Collapse Empty Ad Space enabled' : 'Collapse Empty Ad Space disabled'
       );
     } catch (err) {
       e.target.checked = !want;

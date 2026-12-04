@@ -314,6 +314,9 @@ pub struct Config {
     pub strip_tracking_params: bool,
     #[serde(default)]
     pub element_picker_enabled: bool,
+    /// Collapse the empty boxes/space blocked ads leave behind (injected `collapse-ads` scriptlet).
+    #[serde(default = "default_true")]
+    pub collapse_empty_ads: bool,
     #[serde(default = "default_true")]
     pub query_logging_enabled: bool,
     /// In-app update channel: "stable" (GitHub latest release) or "canary"
@@ -725,6 +728,7 @@ impl Default for Config {
             privacy_shield_enabled: default_true(),
             strip_tracking_params: default_true(),
             element_picker_enabled: false,
+            collapse_empty_ads: default_true(),
             query_logging_enabled: default_true(),
             update_channel: default_update_channel(),
             dns_rebinding_protection: default_true(),
@@ -1628,6 +1632,7 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(cfg.userscripts.iter().find(|u| u.id == "adguard-popup-blocker").unwrap().enabled);
         assert!(!cfg.userscripts.iter().find(|u| u.id == "adguard-disable-amp").unwrap().enabled);
         assert!(Config::default().anti_adblock_enabled);
+        assert!(Config::default().collapse_empty_ads);
 
         let patch = serde_json::json!({
             "firewall_rules": [{ "uid": 10189, "block_wifi": true, "block_mobile": false }],

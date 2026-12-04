@@ -239,11 +239,11 @@
             <span class="cat-ico ico-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.97-3.05 9.18-7 10.93C8.05 20.18 5 15.97 5 11V6l7-3z"/><path d="M9.5 12l1.8 1.8 3.7-3.8"/></svg></span>
             <span class="cat-row-text">
               <strong>Browser Shields &amp; Element Picker</strong>
-              <span class="muted">Anti-Adblock, URL tracking stripper &amp; in-page picker</span>
+              <span class="muted">Anti-Adblock, empty ad space collapse, URL tracking stripper &amp; in-page picker</span>
             </span>
           </span>
           <span class="cat-row-right">
-            <span id="shields-count-pill" class="badge badge-glow">2/3 active</span>
+            <span id="shields-count-pill" class="badge badge-glow">3/4 active</span>
             <svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
           </span>
         </button>
@@ -606,6 +606,16 @@
             </div>
             <label class="switch" aria-label="Toggle Anti-Adblock Bypass">
               <input type="checkbox" id="settings-anti-adblock-toggle" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-subrow">
+            <div class="card-title-block">
+              <span class="subrow-title">Collapse Empty Ad Space</span>
+              <p class="muted">Hides the blank boxes &amp; gaps that blocked ads leave behind on web pages.</p>
+            </div>
+            <label class="switch" aria-label="Toggle Collapse Empty Ad Space">
+              <input type="checkbox" id="settings-collapse-ads-toggle" checked>
               <span class="slider"></span>
             </label>
           </div>
