@@ -1,37 +1,14 @@
-# IHateAds — AI Handoff (2026-12-04 03:20 CET)
+# IHateAds — AI Handoff (2026-12-04 03:45 CET)
 
-Paste this whole file to the next AI.
+## Project / rules
+Repo github.com/ash-iir/ihateads (PUBLIC). Owner writes Roman Urdu. EVERY change updates CHANGELOG.md. Release only via v* tag; keep tag / module.prop / update.json / Cargo version in sync; push tag, wait for CI, verify assets, then move main. Test phone CPH2653 (owner's daily phone): no reboot/uninstall/config edits without asking.
 
-## Project
-- Repo: https://github.com/ash-iir/ihateads (PUBLIC by owner's choice — no personal data in it). Rust system-wide ad blocker for rooted Android (KernelSU/APatch/Magisk): DNS + HTTPS MITM filtering, per-app firewall, root WireGuard, WebUI in `module/webroot`.
-- `main` = released v1.0.96 (commit f22ebe3, versionCode 196). Release via `.github/workflows/release.yml`; keep tag / `module.prop` / `update.json` versions in sync.
-- Owner's standing rule: EVERY repo change must update `CHANGELOG.md`.
-- Owner writes Roman Urdu; reply in the same style.
-- Test device: CPH2653 (Android 17, arm64, KernelSU). v1.0.96 installed at `/data/adb/modules/ihateads`, data at `/data/adb/ihateads`, daemon `ihateadsd` running. It is the owner's daily phone: no reboot/uninstall/config edits without asking.
+## State
+- main = v1.0.97 (807d43c, versionCode 197): fixed tester-3 HIGH H1 (fail-open `iptables.sh stop` on daemon death + on SIGTERM shutdown; `/dev/.ihateads_restarting` marker during service.sh restarts), H2 (`IHATEADS_DNS6IN` ip6tables INPUT drop for the DNS6 port unless `-i lo`), H3 (Magisk Action button opens WebUI with `?t=` token), plus M3 (`iptables.sh` mkdir lock).
+- `feat/collapse-empty-ads` = v1.0.98-canary.1 (prerelease published). JS test (33 checks) + cargo test (100) pass. NOT yet tested on device: install canary, check news sites, YouTube, Reddit, Google, banking for over-hiding, then release stable v1.0.98 (bump module.prop/update.json/Cargo to 1.0.98/198, merge to main).
+- QA reports: tester 3 `docs/qa/2026-12-04-module-webui-report.md`; tester 1 `docs/qa/2026-12-04-rust-daemon-tester1-report.md`. Tester 2 (on-device) needs owner to run `docs/qa/device/readonly-check.sh` as root and share output.
 
-## Where work stopped
-Owner asked: (1) 3 testers to find bugs in the module, (2) one implementer to build a script that hides the empty space left after ads are blocked. Owner stopped the work midway.
-
-### Implementer — branch `feat/collapse-empty-ads` (WIP, NOT merged, NOT released, NOT on device)
-- `src/collapse_ads.js` (~220 lines): conservative collapse of ad-labelled boxes that have no visible content left, up to 3 wrapper levels, "Advertisement"/"Sponsored" labels, dead ad iframes/imgs (known ad hosts, IAB sizes). MutationObserver, 6 ms time budget, max 400 hides, skips Google Search, protects comments/player/captcha/login/checkout/search.
-- `src/https.rs`: `COLLAPSE_ADS_SCRIPTLET` injected first (before anti-adblock scriptlet) with CSP nonce; `eff_collapse` gating (enabled, HTML GET, not range/media/CF challenge, not `filter.is_collapse_exempt_site`). Blocked `Sec-Fetch-Dest: iframe` requests get `build_blocked_frame_response()` stub that postMessages `__ihateads_blocked_frame__` to the parent.
-- `src/filter.rs`: `is_collapse_exempt_site()`. `src/config.rs`: `collapse_empty_ads` (default true) + test. `src/api.rs`: exposed in settings. `module/webroot/index.html`, `app.js`: toggle.
-- Tests: `tests/js/collapse_ads.test.js` + `fixture.html` (node/jsdom) — written but NOT run.
-- Status: `cargo check` passes (1 warning: unused const `BLOCKED_FRAME_MESSAGE`).
-- TODO: run JS test + `cargo test` + clippy; verify the JS actually listens for the frame message; build aarch64 via CI; install on device as canary and test on real sites (news sites, YouTube, Reddit, Google, banking) for over-hiding; then merge + release v1.0.97 with CHANGELOG.
-
-### Testers
-- Tester 3 (module scripts + WebUI + release) — DONE: `docs/qa/2026-12-04-module-webui-report.md`. Top bugs:
-  1. HIGH: if new daemon dies right after start, `module/service.sh` 75–79 exits without removing iptables rules, and `main.rs:484` shutdown never removes them → all DNS redirected to dead ports 15353/15355 = no internet until reboot. Fix: run `iptables.sh stop` on that error path and on clean shutdown.
-  2. HIGH (confirmed on phone): IPv6 DNS listener bound on `[::]:15355` UDP+TCP with IPv6 INPUT ACCEPT → open resolver to LAN/carrier. Fix: ip6tables INPUT DROP for that port unless from `lo` (or bind `::1`).
-  3. HIGH: Magisk users can't unlock WebUI since v1.0.93 (Action button no longer opens it with token). KernelSU unaffected.
-  - MEDIUM: canary builds reuse versionCode; in-app update doesn't verify `SHA256SUMS.txt`; no lock around `iptables.sh` (race → chain without hook = filtering silently off, suspected); WebUI Filters tab "Shields"/"Scripts" chips blank (dead section IDs); CT-disable flags don't stick (works only via overlay); bypass GID 19999 collides with last app UID; `cacert.sh` still skips zygote_next (REVIEW.md open item).
-  - LOW: undefined function at `wireguard.sh:460`; `build_module.sh` packs host binary; stale update status; dead WebUI IDs (WireGuard kernel badge); watchdog checks only IPv4 rule; `uninstall.sh` deletes routing rules by number; CI lint weak + dispatch tag shell injection; README out of date; pinch-zoom disabled.
-  - Verified fine: no XSS in WebUI, API on 127.0.0.1 only, repeated service.sh no dup rules, clean uninstall keeps internet.
-- Tester 1 (Rust daemon static review + cargo test/clippy + local fuzz harness) — STOPPED before writing a report. Nothing recorded; redo.
-- Tester 2 (live on-device functional: DNS/HTTPS blocking, leaks, DoH bypass, resources, logcat) — STOPPED before writing a report. Redo, read-only on the phone.
-
-## Next steps (suggested order)
-1. Fix the 3 HIGH bugs above on a branch, CHANGELOG entry, release.
-2. Rerun tester 1 and tester 2.
-3. Finish/test `feat/collapse-empty-ads`, ship as canary, then stable.
+## Next (suggested)
+1. Owner tests v1.0.97 + canary on device; run tester-2 script.
+2. Fix tester-1 HIGH: H1 CSP weakening (use sha256 hashes of injected scripts instead of adding 'unsafe-inline'), H2 element-picker endpoint unauthenticated (secret header, domain==Host, JSON only, cap/rate limit). MEDIUM M1-M3 fuzz crashes (checked_add in 4 chunked decoders + MITM chunk framing; CSP nonce `get(..6)`), M4 API Host allowlist + fail-closed token.
+3. Tester-3 MEDIUMs: M1 versionCode stamping in CI, M2 SHA256SUMS verify in in-app update, M4 Filters chips, M5 CT flags, M6 GID 19999, M7 cacert zygote_next.

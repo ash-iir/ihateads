@@ -5,6 +5,10 @@
 - Tests: `tests/js/collapse_ads.test.js` (node + jsdom, 33 checks) now passes; it waits for the time-budgeted batches to settle instead of a fixed 300 ms. `cargo test` 100 passed.
 - Docs: `docs/qa/2026-12-04-module-webui-report.md` (QA tester 3, 22 findings) and `HANDOFF.md`.
 
+## [Unreleased] (docs only)
+- **QA docs**: `docs/qa/2026-12-04-rust-daemon-tester1-report.md` (tester 1: Rust static review + cargo test/clippy + fuzzing; 2 high, 8 medium, 11 low, 5 fuzz crashes in chunked decoders / CSP nonce parser) and `docs/qa/device/readonly-check.sh` (tester 2 read-only on-device check script, run as root by the owner).
+- `HANDOFF.md` updated for the state after v1.0.97 and v1.0.98-canary.1.
+
 ## [1.0.97] - 2026-12-04
 Fixes the three HIGH findings from the 2026-12-04 QA review (tester 3).
 - **Fix: no internet after the daemon dies (`module/service.sh`, `src/main.rs`)**: when a freshly started daemon exited within 2 s (bad binary, port clash, broken config), `service.sh` quit before touching iptables, so the old rules kept sending every app's DNS to the dead ports 15353 / 15355 until reboot. `service.sh` now runs `iptables.sh stop` on that path (and when the binary is missing), and the daemon removes its redirect rules on a real SIGTERM / Ctrl-C shutdown (fail open). During a restart `service.sh` sets `/dev/.ihateads_restarting` so the old daemon leaves the rules for the new one (markers older than 2 min are ignored).
