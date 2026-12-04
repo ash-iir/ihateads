@@ -183,7 +183,10 @@ async fn netqa_hedge_cancels_primary_pool_never_warms() {
 async fn netqa_dead_pooled_socket_costs_full_timeout() {
     // Connection #1 and #2 (prewarm-style) are blackholed; #3+ are healthy.
     let dot = fake_dot(Duration::from_millis(0), vec![1, 2]).await;
-    let ctx = ctx_with(Config::default(), Some(dot.connector.clone()));
+    // 2.5 s budget -> 700 ms pooled attempt (the default 5 s budget scales it to 1.4 s).
+    let mut cfg = Config::default();
+    cfg.tuning.dns_timeout_ms = 2500;
+    let ctx = ctx_with(cfg, Some(dot.connector.clone()));
     seed_bootstrap(&ctx);
     let up = format!("tls://dot.test:{}", dot.port);
     let key = tls_pool_key("dot", "dot.test", dot.port, None);
@@ -375,8 +378,9 @@ async fn netqa_dns_timeout_ms_is_used() {
     assert_eq!(ctx.pooled_attempt_timeout(), Duration::from_millis(2240));
     ctx.set_upstream_timeout_ms(99_999);
     assert_eq!(ctx.upstream_timeout(), Duration::from_millis(8000));
-    // A blackholed DoT upstream gives up after the configured budget, not 2.5 s.
-    let dot = fake_dot(Duration::from_millis(0), vec![1]).await;
+    // A blackholed DoT upstream (both the first and the retry connection) gives up after the
+    // configured budget, not 2.5 s.
+    let dot = fake_dot(Duration::from_millis(0), vec![1, 2]).await;
     let mut cfg = Config::default();
     cfg.tuning.dns_timeout_ms = 1000;
     let ctx = ctx_with(cfg, Some(dot.connector.clone()));
@@ -387,6 +391,22 @@ async fn netqa_dns_timeout_ms_is_used() {
     println!("[T] dns_timeout_ms=1000 blackholed DoT upstream: {} ms err={:?}", ms, r.as_ref().err());
     assert!(r.is_err());
     assert!((900..1400).contains(&ms), "{} ms", ms);
+}
+
+/// canary.4: one stalled fresh handshake is retried on a new connection within the budget
+/// (v1.0.98 let a single stall burn the whole lookup).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn netqa_stalled_fresh_connection_is_retried() {
+    let dot = fake_dot(Duration::from_millis(0), vec![1]).await;
+    let mut cfg = Config::default();
+    cfg.tuning.dns_timeout_ms = 2000;
+    let ctx = ctx_with(cfg, Some(dot.connector.clone()));
+    seed_bootstrap(&ctx);
+    let t = Instant::now();
+    let r = ctx.forward_dot(&make_query(10, "r.example.com", QTYPE_A), &format!("tls://dot.test:{}", dot.port), "", None).await;
+    let ms = t.elapsed().as_millis();
+    assert!(r.is_ok(), "retry did not recover: {:?}", r.err());
+    assert!((1000..1900).contains(&ms), "{} ms", ms);
 }
 
 /// #5: replies whose ID doesn't match the query are ignored; the real reply still arrives.

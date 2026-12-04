@@ -1249,7 +1249,7 @@
       $('tuning-tcp-fastopen').checked = t.tcp_fastopen !== false;
       $('tuning-tcp-low-latency').checked = t.tcp_low_latency !== false;
       $('tuning-block-ipv6').checked = t.block_ipv6_on_v4_vpn !== false;
-      $('tuning-dns-timeout').value = t.dns_timeout_ms ?? 2500;
+      $('tuning-dns-timeout').value = t.dns_timeout_ms ?? 5000;
     }
   }
 
@@ -3202,7 +3202,7 @@
       tcp_fastopen: $('tuning-tcp-fastopen').checked,
       tcp_low_latency: $('tuning-tcp-low-latency').checked,
       block_ipv6_on_v4_vpn: $('tuning-block-ipv6').checked,
-      dns_timeout_ms: Math.min(8000, Math.max(1000, parseInt($('tuning-dns-timeout').value, 10) || 2500)),
+      dns_timeout_ms: Math.min(8000, Math.max(1000, parseInt($('tuning-dns-timeout').value, 10) || 5000)),
     };
     try {
       await savePartialConfig({ tuning }, 'Performance tuning applied');

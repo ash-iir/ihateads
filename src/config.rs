@@ -126,6 +126,11 @@ pub struct TuningConfig {
     pub block_ipv6_on_v4_vpn: bool,
     #[serde(default = "default_dns_timeout_ms")]
     pub dns_timeout_ms: u32,
+    /// One-time migration marker: v1.0.98 shipped a 2.5 s default that is too tight for slow
+    /// carrier DoT. Configs still at exactly that old default are moved to the new default once;
+    /// any other value (a user choice) is never touched.
+    #[serde(default)]
+    pub dns_timeout_v2: bool,
 }
 
 impl Default for TuningConfig {
@@ -137,11 +142,25 @@ impl Default for TuningConfig {
             tcp_low_latency: true,
             block_ipv6_on_v4_vpn: true,
             dns_timeout_ms: default_dns_timeout_ms(),
+            dns_timeout_v2: true,
         }
     }
 }
 
 impl TuningConfig {
+    /// Move a config still on the old 2.5 s default to the new default, once. Returns true if
+    /// anything changed (the marker itself counts, so it is persisted).
+    pub fn migrate_dns_timeout(&mut self) -> bool {
+        if self.dns_timeout_v2 {
+            return false;
+        }
+        if self.dns_timeout_ms == OLD_DEFAULT_DNS_TIMEOUT_MS {
+            self.dns_timeout_ms = default_dns_timeout_ms();
+        }
+        self.dns_timeout_v2 = true;
+        true
+    }
+
     pub fn clamp_bounds(&mut self) {
         self.wg_mtu = self.wg_mtu.clamp(1280, 1500);
         self.dns_timeout_ms = self.dns_timeout_ms.clamp(1000, 8000);
@@ -160,8 +179,11 @@ fn default_wg_mtu() -> u16 {
 }
 
 fn default_dns_timeout_ms() -> u32 {
-    2500
+    5000
 }
+
+/// Old (v1.0.98) default; see `TuningConfig::dns_timeout_v2`.
+const OLD_DEFAULT_DNS_TIMEOUT_MS: u32 = 2500;
 
 fn default_dns_block_mode() -> String {
     "null_ip".to_string()
@@ -844,7 +866,8 @@ impl Config {
                 cfg.dns_block_mode = norm_mode;
                 let changed_lists = cfg.merge_default_lists();
                 let changed_scripts = cfg.merge_default_userscripts();
-                if changed_lists || changed_scripts || changed_mode {
+                let changed_dns_timeout = cfg.tuning.migrate_dns_timeout();
+                if changed_lists || changed_scripts || changed_mode || changed_dns_timeout {
                     if let Err(e) = cfg.save_to(&path) {
                         eprintln!(
                             "[config] could not persist merged defaults to {}: {}",
@@ -1015,6 +1038,9 @@ impl Config {
         }
         let mut updated: Config = serde_json::from_value(current).map_err(|e| e.to_string())?;
         updated.tuning.clamp_bounds();
+        if patch.get("tuning").and_then(|t| t.get("dns_timeout_ms")).is_some() {
+            updated.tuning.dns_timeout_v2 = true; // an explicit user choice is never migrated
+        }
         updated.dns_block_mode = normalize_dns_block_mode(&updated.dns_block_mode);
         updated.update_channel = normalize_update_channel(&updated.update_channel);
         *self = updated;
@@ -1569,7 +1595,26 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(cfg.tuning.tcp_fastopen);
         assert!(cfg.tuning.tcp_low_latency);
         assert!(cfg.tuning.block_ipv6_on_v4_vpn);
-        assert_eq!(cfg.tuning.dns_timeout_ms, 2500);
+        assert_eq!(cfg.tuning.dns_timeout_ms, 5000);
+        assert!(cfg.tuning.dns_timeout_v2);
+
+        // Old configs still on the v1.0.98 default (2500) move to 5000 once; others are kept.
+        let mut old: TuningConfig =
+            serde_json::from_value(serde_json::json!({ "dns_timeout_ms": 2500 })).unwrap();
+        assert!(old.migrate_dns_timeout());
+        assert_eq!(old.dns_timeout_ms, 5000);
+        assert!(!old.migrate_dns_timeout());
+        let mut custom: TuningConfig =
+            serde_json::from_value(serde_json::json!({ "dns_timeout_ms": 3000 })).unwrap();
+        assert!(custom.migrate_dns_timeout());
+        assert_eq!(custom.dns_timeout_ms, 3000);
+        let mut chosen = Config::default();
+        chosen.tuning.dns_timeout_v2 = false;
+        chosen
+            .merge_json(&serde_json::json!({ "tuning": { "dns_timeout_ms": 2500 } }))
+            .unwrap();
+        assert!(!chosen.tuning.migrate_dns_timeout());
+        assert_eq!(chosen.tuning.dns_timeout_ms, 2500);
 
         // Out-of-range values clamp cleanly on merge
         let patch = serde_json::json!({
