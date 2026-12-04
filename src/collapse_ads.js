@@ -5,7 +5,7 @@
 (function(){'use strict';try{
 var W=window,D=document;
 if(W.__ihaCollapse||!D||!D.documentElement)return;W.__ihaCollapse=1;
-try{var lh=String(location.hostname||'').toLowerCase(),lp=String(location.pathname||'');if(/(^|\.)google\.[a-z.]+$/.test(lh)&&(lp==='/'||lp.indexOf('/search')===0))return;}catch(e){}
+try{var lh=String(location.hostname||'').toLowerCase(),lp=String(location.pathname||'');if(/(^|\.)google\.[a-z.]+$/.test(lh)&&(lp==='/'||lp.indexOf('/search')===0))return;if(/(^|\.)(youtube|youtube-nocookie|youtubekids)\.com$/.test(lh))return;}catch(e){}
 var MARK='data-iha-collapsed',MSG='__ihateads_blocked_frame__';
 var BUDGET=6,DELAY=800,MAX_HIDE=400,MAX_DESC=150,UP=3;
 var AD_HOST=/(?:^|[\/.])(?:doubleclick\.net|googlesyndication\.com|googleadservices\.com|adservice\.google\.[a-z.]+|pagead2\.|amazon-adsystem\.com|adnxs\.com|taboola\.com|outbrain\.com|criteo\.(?:com|net)|pubmatic\.com|rubiconproject\.com|openx\.net|casalemedia\.com|smartadserver\.com|adform\.net|yieldmo\.com|teads\.tv|sharethrough\.com|33across\.com|media\.net|moatads\.com|3lift\.com|indexww\.com|adsrvr\.org|revcontent\.com|mgid\.com|zergnet\.com|propellerads\.com|adsterra\.com|exoclick\.com|popads\.net|monetag\.com|hilltopads\.net|adskeeper\.(?:com|co\.uk)|connatix\.com|primis\.tech|adngin\.com|yieldlove\.com|seedtag\.com|ezoic\.net|adthrive\.com|mediavine\.com)(?:[\/:?#]|$)/i;
