@@ -549,6 +549,22 @@ impl FilterEngine {
         self.check_domain(domain).blocked
     }
 
+    /// True when page-level ad-space collapsing must be skipped for this site: the user
+    /// allowlisted it (`custom_allow`) or it is on the curated essential-service allowlist.
+    pub fn is_collapse_exempt_site(&self, domain: &str) -> bool {
+        let norm = normalize_domain(domain);
+        if norm.is_empty() {
+            return true;
+        }
+        if is_essential_service_domain(&norm) {
+            return true;
+        }
+        match self.state.read() {
+            Ok(guard) => matches_domain_or_parent(&norm, &guard.custom_allowed_domains),
+            Err(_) => true,
+        }
+    }
+
     pub fn check_domain(&self, domain: &str) -> BlockDecision {
         let norm = normalize_domain(domain);
         if norm.is_empty() {
@@ -2217,6 +2233,24 @@ example.com##.promo-banner
         assert!(!engine.is_domain_blocked("good.ads.com"));
         assert!(!engine.is_domain_blocked("other.good.ads.com"));
         assert!(!engine.is_domain_blocked("bad.good.ads.com"));
+    }
+
+    #[test]
+    fn test_collapse_exempt_sites() {
+        let engine = FilterEngine::new();
+        let mut state = FilterState::default();
+        state.custom_allowed_domains.insert("mybank.example".to_string());
+        *engine.state.write().unwrap() = state;
+        // User-allowlisted sites (and their subdomains) are exempt.
+        assert!(engine.is_collapse_exempt_site("mybank.example"));
+        assert!(engine.is_collapse_exempt_site("www.MyBank.example"));
+        // Essential-service allowlist is exempt.
+        assert!(engine.is_collapse_exempt_site("accounts.google.com"));
+        // Empty host is exempt (nothing to match against).
+        assert!(engine.is_collapse_exempt_site(""));
+        // Ordinary news sites are not exempt.
+        assert!(!engine.is_collapse_exempt_site("www.news.example"));
+        assert!(!engine.is_collapse_exempt_site("example.org"));
     }
 
     #[test]
