@@ -1446,9 +1446,6 @@ where
         let eff_anti_adblock = anti_adblock_enabled
             && !is_adblock_test_domain(&domain)
             && !is_adblock_test_domain(referer_host);
-        // Heavy single-page video apps (YouTube): the generic page scriptlets interfere with
-        // in-app navigation (video picked from a list kept spinning until a reload).
-        let page_scriptlets_ok = !is_page_scriptlet_exempt_site(&domain);
 
         // Same-origin virtual endpoint serving cached remote UserScripts.
         if (is_get || is_head) && target.starts_with(crate::userscripts::VIRTUAL_PREFIX) {
@@ -1650,11 +1647,9 @@ where
         let eff_collapse = inject_candidate
             && collapse_empty_ads
             && !domain.is_empty()
-            && page_scriptlets_ok
             && !filter.is_collapse_exempt_site(&domain);
-        let eff_anti_adblock_inject = eff_anti_adblock && page_scriptlets_ok;
         let other_payload = has_userscripts
-            || eff_anti_adblock_inject
+            || eff_anti_adblock
             || privacy_shield_enabled
             || element_picker_enabled
             || eff_collapse;
@@ -1845,7 +1840,7 @@ where
                         strip_scripts: enabled,
                         collapse: eff_collapse,
                         css: cosmetic_css.clone(),
-                        anti_adblock: enabled && eff_anti_adblock_inject,
+                        anti_adblock: enabled && eff_anti_adblock,
                         privacy_shield: enabled && privacy_shield_enabled,
                         element_picker: enabled && element_picker_enabled,
                         userscripts: std::mem::take(&mut matched_scripts),
@@ -1855,7 +1850,7 @@ where
                     match out {
                         HtmlPipelineOutput::Injected(injected) => {
                             let has_scripts = (enabled
-                                && (eff_anti_adblock_inject
+                                && (eff_anti_adblock
                                     || privacy_shield_enabled
                                     || element_picker_enabled))
                                 || eff_collapse
@@ -2192,24 +2187,6 @@ pub fn compute_is_third_party(
 
 /// Returns true if `host` is a known adblock benchmark/test site where anti-adblock
 /// bait stubs and fake-200 fetch spoofs would falsely lower test scores.
-/// Sites where the anti-adblock, collapse and scroll-unlock page scriptlets are never injected:
-/// single-page video apps whose own navigation they break (YouTube: a video opened from a list
-/// kept spinning until the page was reloaded). Cosmetic CSS, Privacy Shield and userscripts
-/// still apply.
-const PAGE_SCRIPTLET_EXEMPT_DOMAINS: &[&str] = &[
-    "youtube.com",
-    "youtube-nocookie.com",
-    "youtubekids.com",
-];
-
-pub fn is_page_scriptlet_exempt_site(host: &str) -> bool {
-    let norm = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    !norm.is_empty()
-        && PAGE_SCRIPTLET_EXEMPT_DOMAINS
-            .iter()
-            .any(|d| host_matches_domain(&norm, d))
-}
-
 pub fn is_adblock_test_domain(host: &str) -> bool {
     let norm = host.trim().trim_end_matches('.');
     if norm.is_empty() {
@@ -4590,17 +4567,6 @@ mod tests {
             "a.com##div > .ad"
         );
         assert!(parse_and_validate_picker_body(br#"{"rule":"a.com##x{}body{display:none"}"#).is_err());
-    }
-
-    #[test]
-    fn test_page_scriptlet_exempt_youtube() {
-        assert!(is_page_scriptlet_exempt_site("m.youtube.com"));
-        assert!(is_page_scriptlet_exempt_site("www.youtube.com."));
-        assert!(is_page_scriptlet_exempt_site("YouTube.com"));
-        assert!(is_page_scriptlet_exempt_site("music.youtube.com"));
-        assert!(!is_page_scriptlet_exempt_site("notyoutube.com"));
-        assert!(!is_page_scriptlet_exempt_site("www.svd.se"));
-        assert!(!is_page_scriptlet_exempt_site(""));
     }
 
     #[test]
