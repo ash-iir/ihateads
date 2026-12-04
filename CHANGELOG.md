@@ -1,3 +1,8 @@
+## [v1.0.99-canary.3] (canary)
+- **Fix: Brave Unbreak never downloaded any rules** (`src/config.rs`): the `brave-lists/brave-unbreak.txt` URL is a 24-byte stub upstream; the real list (about 120 KB) is `brave-unbreak.txt` at the repo root. New installs use the right URL and existing installs are migrated automatically (URL only, the on/off state is kept).
+- **Fix: Filters screen went blank on the Shields, Scripts and (empty) Custom chips** (`module/webroot/app.js`): those chips pointed at cards that moved to their own sheets. They now open the Browser Shields, Site Scripts and Custom Rules sheets.
+- **Defaults: fewer heavy extras on new installs**: AdGuard Extra (about 900 KB of JS on every page) and uBO Annoyances Popups/Overlays (frequent over-hiding) are now off by default. Updates never change what a user already turned on or off; only fresh installs and newly added presets get the new defaults.
+
 ## [v1.0.99-canary.2] (canary)
 - **Revert: YouTube scriptlet skip from canary.1**: anti-adblock, collapse-empty-ads and scroll-unlock run on YouTube again exactly as in v1.0.98. Skipping them let YouTube ads through (the anti-adblock scriptlet is what blocks them in the page) and did not fix the spinner. Open issue: in Chrome, a YouTube video opened from a list or from another video keeps spinning until the page is reloaded (a reload plays at once).
 - The element picker security fix from canary.1 stays.

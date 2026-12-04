@@ -4805,7 +4805,7 @@ mod tests {
 
         let scripts = crate::config::default_userscripts();
         assert_eq!(scripts.len(), 3);
-        assert!(scripts.iter().any(|s| s.id == "adguard-extra" && s.enabled));
+        assert!(scripts.iter().any(|s| s.id == "adguard-extra" && !s.enabled));
         assert!(scripts.iter().any(|s| s.id == "adguard-popup-blocker" && s.enabled));
         assert!(scripts.iter().any(|s| s.id == "adguard-disable-amp" && !s.enabled));
         for removed in ["ad-space-cleaner", "social-web-clean", "youtube-clean", "reddit-web-clean"] {

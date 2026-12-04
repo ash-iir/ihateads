@@ -1921,7 +1921,25 @@
   $('filter-cat-bar').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-fcat]');
     if (!btn) return;
-    state.filterCat = btn.dataset.fcat;
+    const cat = btn.dataset.fcat;
+    // Shields and Site Scripts live in their own sheets; the old in-list cards are gone, so
+    // selecting these chips used to leave the Filter Lists sheet blank.
+    if (cat === 'shields') {
+      openSheet('shields', 'Browser Shields & Picker');
+      return;
+    }
+    if (cat === 'scripts') {
+      openSheet('userscripts', 'Site Scripts (UserScripts)');
+      return;
+    }
+    if (cat === 'custom') {
+      const lists = (state.config && state.config.filter_lists) || [];
+      if (!lists.some((l) => resolveListCategory(l) === 'custom')) {
+        openSheet('custom-rules', 'Custom Rules & URLs');
+        return;
+      }
+    }
+    state.filterCat = cat;
     renderFilterLists();
   });
 

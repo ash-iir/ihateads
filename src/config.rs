@@ -260,13 +260,14 @@ fn remote_userscript(id: &str, name: &str, source: &str, url: &str, enabled: boo
 pub fn default_userscripts() -> Vec<UserScript> {
     vec![
         // Remote, verified upstream scripts (official AdGuard userscripts).
-        // Extra & Popup Blocker are enabled by default; downloaded + cached by the daemon.
+        // Only Popup Blocker is on by default. AdGuard Extra (~900 KB of JS on every page) is off by
+        // default: too heavy and too often the cause of broken pages. Downloaded + cached by the daemon.
         remote_userscript(
             "adguard-extra",
             "AdGuard Extra (anti ad-reinsertion)",
             "AdGuard",
             "https://userscripts.adtidy.org/release/adguard-extra/1.0/adguard-extra.user.js",
-            true,
+            false,
         ),
         remote_userscript(
             "adguard-popup-blocker",
@@ -662,7 +663,7 @@ fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "uBO Annoyances – Popups/Overlays",
             "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-others.txt",
-            true,
+            false,
             "annoyances",
         ),
         mk(
@@ -673,7 +674,7 @@ fn default_filter_lists() -> Vec<FilterList> {
         ),
         mk(
             "Brave Unbreak",
-            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-unbreak.txt",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt",
             true,
             "cosmetic",
         ),
@@ -869,10 +870,17 @@ impl Config {
     pub fn merge_default_lists(&mut self) -> bool {
         let mut changed = false;
         // Migrate list URLs that went dead upstream (matched exactly, user lists untouched).
-        const MOVED: &[(&str, &str)] = &[(
-            "https://easylist.to/easylist/easylist-cookie.txt",
-            "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
-        )];
+        const MOVED: &[(&str, &str)] = &[
+            (
+                "https://easylist.to/easylist/easylist-cookie.txt",
+                "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
+            ),
+            // The brave-lists/ copy is an empty stub (24 bytes); the real list is at the repo root.
+            (
+                "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-unbreak.txt",
+                "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt",
+            ),
+        ];
         for l in &mut self.filter_lists {
             if let Some((_, new)) = MOVED.iter().find(|(old, _)| l.url == *old) {
                 l.url = (*new).to_string();
@@ -1452,7 +1460,7 @@ mod tests {
         assert!(cfg
             .filter_lists
             .iter()
-            .any(|l| l.url.contains("annoyances-others.txt") && l.enabled));
+            .any(|l| l.url.contains("annoyances-others.txt") && !l.enabled));
         assert!(cfg
             .filter_lists
             .iter()
@@ -1628,7 +1636,7 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(!cfg.userscripts.iter().any(|u| u.id == "ad-space-cleaner"));
         assert!(!cfg.userscripts.iter().any(|u| u.id == "social-web-clean"));
         assert!(!cfg.userscripts.iter().any(|u| u.id == "reddit-web-clean"));
-        assert!(cfg.userscripts.iter().find(|u| u.id == "adguard-extra").unwrap().enabled);
+        assert!(!cfg.userscripts.iter().find(|u| u.id == "adguard-extra").unwrap().enabled);
         assert!(cfg.userscripts.iter().find(|u| u.id == "adguard-popup-blocker").unwrap().enabled);
         assert!(!cfg.userscripts.iter().find(|u| u.id == "adguard-disable-amp").unwrap().enabled);
         assert!(Config::default().anti_adblock_enabled);
