@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -407,12 +407,23 @@ struct FilterState {
 
 pub struct FilterEngine {
     state: RwLock<FilterState>,
+    /// Per-host cosmetic CSS cache (net-mitm audit F9). Cleared on every reload.
+    cosmetic_cache: Mutex<HashMap<String, CosmeticCacheEntry>>,
 }
+
+/// When a host's stylesheet was built, and the stylesheet (`None`: nothing to inject).
+type CosmeticCacheEntry = (Instant, Option<Arc<str>>);
+
+/// How long a host's built cosmetic stylesheet is reused before being rebuilt.
+const COSMETIC_CACHE_TTL: Duration = Duration::from_secs(60);
+/// Bound on cached hosts; the cache is simply cleared when it fills up.
+const COSMETIC_CACHE_CAP: usize = 256;
 
 impl FilterEngine {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             state: RwLock::new(FilterState::default()),
+            cosmetic_cache: Mutex::new(HashMap::new()),
         })
     }
 
@@ -515,7 +526,34 @@ impl FilterEngine {
         if let Ok(mut guard) = self.state.write() {
             *guard = next;
         }
+        if let Ok(mut c) = self.cosmetic_cache.lock() {
+            c.clear();
+        }
         stats
+    }
+
+    /// `cosmetic_css` with a short per-host cache, so the stylesheet is built at most once
+    /// a minute per host instead of once per HTML response.
+    pub fn cosmetic_css_cached(&self, domain: &str) -> Option<Arc<str>> {
+        let now = Instant::now();
+        if let Ok(c) = self.cosmetic_cache.lock() {
+            if let Some((at, css)) = c.get(domain) {
+                if now.duration_since(*at) < COSMETIC_CACHE_TTL {
+                    return css.clone();
+                }
+            }
+        }
+        let css: Option<Arc<str>> = self.cosmetic_css(domain).map(Arc::from);
+        if let Ok(mut c) = self.cosmetic_cache.lock() {
+            if c.len() >= COSMETIC_CACHE_CAP && !c.contains_key(domain) {
+                c.retain(|_, (at, _)| now.duration_since(*at) < COSMETIC_CACHE_TTL);
+                if c.len() >= COSMETIC_CACHE_CAP {
+                    c.clear();
+                }
+            }
+            c.insert(domain.to_string(), (now, css.clone()));
+        }
+        css
     }
 
     pub fn stats(&self) -> FilterStats {
