@@ -5,6 +5,10 @@
 - Tests: `tests/js/collapse_ads.test.js` (node + jsdom, 33 checks) now passes; it waits for the time-budgeted batches to settle instead of a fixed 300 ms. `cargo test` 100 passed.
 - Docs: `docs/qa/2026-12-04-module-webui-report.md` (QA tester 3, 22 findings) and `HANDOFF.md`.
 
+## [v1.0.98-canary.2] (canary)
+- **Fix: pages stuck / not scrollable after a popup disappears (`src/scroll_unlock.js`, `src/https.rs`)**: consent and paywall scripts (Didomi on lt.se and other Bonnier sites, Piano / OneTrust on fortune.com, ...) lock scrolling with `overflow:hidden` or `position:fixed` on `<html>` / `<body>`. When our cosmetic filters or the anti-adblock scriptlet hid the popup, the lock stayed and the page could not scroll. A new scroll-unlock scriptlet (injected with the page's CSP nonce whenever cosmetic CSS or anti-adblock is applied) re-enables scrolling only when the page is locked, has content taller than the screen, and no visible full-screen overlay is open; if the user later opens a real menu / modal it hands the lock back. Restores the scroll position of `position:fixed` locks.
+- Tests: `tests/js/scroll_unlock.test.js` (8 checks: Didomi, Piano, fixed-body lock, untouched pages, app-like pages, user-opened modal) and a Rust injection test; `cargo test` 101 passed.
+
 ## [Unreleased] (docs only)
 - **QA docs**: `docs/qa/2026-12-04-rust-daemon-tester1-report.md` (tester 1: Rust static review + cargo test/clippy + fuzzing; 2 high, 8 medium, 11 low, 5 fuzz crashes in chunked decoders / CSP nonce parser) and `docs/qa/device/readonly-check.sh` (tester 2 read-only on-device check script, run as root by the owner).
 - `HANDOFF.md` updated for the state after v1.0.97 and v1.0.98-canary.1.
