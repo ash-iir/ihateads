@@ -1,4 +1,5 @@
-## [Unreleased]
+## [1.0.98] - 2026-12-04
+Stable release of v1.0.98-canary.1 to canary.6: Collapse Empty Ad Space, scroll unlock after consent/paywall overlays, fast DoT block (tcp-reset instead of ICMP, fixes 2-8 s Chrome DNS stalls with opportunistic Private DNS), and the DNS / MITM / iptables network audit fixes (details in the canary entries below). Canary.6 checked on a test device: daemon, supervisor, DoT reset rule, DNS listeners and fd count healthy; DNS lookups fast with no growing resolver timeouts.
 - Tests: root cause of the CI-only `netqa_slow_handshake_burst_is_capped` failure (4 of 20 lookups): the DNS bootstrap cache is process-global, and `test_clear_tls_pool_and_transient_net_err` (running in parallel) calls `clear_tls_pool()`, which also wipes it. The seeded `dot.test` entry vanished mid-burst, so the first wave of 4 new connections tried to resolve `dot.test` for real and failed. Reproduced locally by clearing the cache at burst start. The test harness now gives every context its own bootstrap cache (as it already did for the TLS pool), and the test is no longer ignored. Test-only issue; no daemon code change.
 
 ## [v1.0.98-canary.6] (canary)
