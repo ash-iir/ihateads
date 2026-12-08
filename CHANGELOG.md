@@ -1,3 +1,6 @@
+## [1.0.100] - 2026-12-08
+- **System-Only CA Trust (`module/scripts/cacert.sh`)**: Eliminated Android's persistent `"Certificate authority installed — By an unknown third party"` warning notification by installing `IHateAds Root CA` strictly into the System CA store (`/apex/com.android.conscrypt/cacerts/` on Android 14–17+, `/system/etc/security/cacerts/` on Android 10–13) and automatically removing any legacy User CA copy in `/data/misc/user/0/cacerts-added/`.
+
 ## [1.0.99] - 2026-12-08
 - **New-User Zero-Reboot CA Trust Fix (`module/scripts/cacert.sh`, `module/service.sh`)**: Verified certificate content via `cmp -s` so regenerated CAs always overwrite stale `5047564e.0` certs, added <2s priority namespace injection for `init`/`zygote`/`webview_zygote`/browsers with async background tail, sent `TRUST_STORE_CHANGED` + first-install auto-refresh of running Chromium/WebView browsers, and waited for CA generation/mount synchronously before starting `iptables.sh`.
 - **Firefox / Gecko Auto-MITM Exclusion (`src/config.rs`)**: Excluded Firefox and Gecko-based browsers (which use their own NSS `cert9.db` and ignore Android system CAs by default) from automatic `https_uids` MITM while preserving full DNS adblocking and manual opt-in.
