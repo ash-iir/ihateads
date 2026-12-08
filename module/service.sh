@@ -147,13 +147,25 @@ if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
     exit 1
 fi
 
-# Mount Root CA into system trust store & Android 14-17 Conscrypt APEX (detached so install/boot never blocks)
+# Wait (max 8 s) on first install/boot for ihateadsd to generate cacerts/*.0 before mounting CA & applying iptables.
+c=0
+while [ $c -lt 16 ]; do
+    kill -0 "$DAEMON_PID" 2>/dev/null || break
+    has_ca=0
+    for ca_f in "${DATA_DIR}/cacerts/"*.0; do
+        if [ -f "$ca_f" ]; then
+            has_ca=1
+            break
+        fi
+    done
+    [ "$has_ca" -eq 1 ] && break
+    sleep 0.5
+    c=$((c + 1))
+done
+
+# Mount Root CA into system trust store & Android 14-17 Conscrypt APEX synchronously BEFORE iptables MITM redirect
 if [ -f "$MODDIR/scripts/cacert.sh" ]; then
-    if command -v setsid >/dev/null 2>&1; then
-        setsid sh "$MODDIR/scripts/cacert.sh" </dev/null >/dev/null 2>&1 &
-    else
-        nohup sh "$MODDIR/scripts/cacert.sh" </dev/null >/dev/null 2>&1 &
-    fi
+    sh "$MODDIR/scripts/cacert.sh" </dev/null >/dev/null 2>&1 || true
 fi
 
 # Apply iptables/ip6tables redirection rules

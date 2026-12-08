@@ -1074,15 +1074,6 @@ pub const DEFAULT_BROWSER_PACKAGES: &[&str] = &[
     "com.microsoft.emmx.canary",
     "com.microsoft.emmx.beta",
     "com.microsoft.emmx.dev",
-    "org.mozilla.firefox",
-    "org.mozilla.firefox_beta",
-    "org.mozilla.fenix",
-    "org.mozilla.fenix.nightly",
-    "org.mozilla.fennec",
-    "org.mozilla.fennec_fdroid",
-    "cn.mozilla.firefox",
-    "org.ironfoxoss.ironfox",
-    "io.github.forkmaintainers.iceraven",
     "com.sec.android.app.sbrowser",
     "com.sec.android.app.sbrowser.beta",
     "com.opera.browser",
@@ -1111,8 +1102,6 @@ pub const DEFAULT_BROWSER_PACKAGES: &[&str] = &[
     "com.coloros.browser",
     "com.heytap.browser",
     "com.vivo.browser",
-    "org.torproject.torbrowser",
-    "org.torproject.torbrowser_alpha",
     "jp.co.fenrir.android.sleipnir",
     "jp.hazuki.yuzubrowser",
     "com.fevdev.nakedbrowser",
@@ -1162,6 +1151,21 @@ pub fn discover_default_browser_uids() -> Vec<(String, u32)> {
     match_browser_uids(&pm_out, &query_pkgs)
 }
 
+fn is_gecko_browser_package(pkg: &str) -> bool {
+    pkg.starts_with("org.mozilla.")
+        || matches!(
+            pkg,
+            "cn.mozilla.firefox"
+                | "org.ironfoxoss.ironfox"
+                | "io.github.forkmaintainers.iceraven"
+                | "org.torproject.torbrowser"
+                | "org.torproject.torbrowser_alpha"
+                | "net.waterfox.android.release"
+                | "com.mull.browser"
+                | "us.spotco.fennec_dos"
+        )
+}
+
 fn match_browser_uids(pm_list_output: &str, extra_pkgs: &[String]) -> Vec<(String, u32)> {
     let mut seen_uids = std::collections::HashSet::new();
     let mut found: Vec<(String, u32)> = Vec::new();
@@ -1177,6 +1181,9 @@ fn match_browser_uids(pm_list_output: &str, extra_pkgs: &[String]) -> Vec<(Strin
             }
         }
         if let (Some(p), Some(u)) = (pkg, uid) {
+            if is_gecko_browser_package(p) {
+                continue;
+            }
             let is_known = DEFAULT_BROWSER_PACKAGES.contains(&p)
                 || extra_pkgs.iter().any(|ep| ep == p);
             if is_known && seen_uids.insert(u) {
@@ -1472,7 +1479,10 @@ package:com.example.bank uid:10999
 package:org.mozilla.firefox uid:10485
 package:com.custom.browser uid:10500
 ";
-        let extra = vec!["com.custom.browser".to_string()];
+        let extra = vec![
+            "com.custom.browser".to_string(),
+            "org.mozilla.firefox".to_string(),
+        ];
         let matched = match_browser_uids(pm_out, &extra);
         let pkgs: Vec<&str> = matched.iter().map(|(p, _)| p.as_str()).collect();
         let uids: Vec<u32> = matched.iter().map(|(_, u)| *u).collect();
@@ -1481,11 +1491,10 @@ package:com.custom.browser uid:10500
             vec![
                 "com.android.chrome",
                 "com.brave.browser",
-                "org.mozilla.firefox",
                 "com.custom.browser"
             ]
         );
-        assert_eq!(uids, vec![10189, 10431, 10485, 10500]);
+        assert_eq!(uids, vec![10189, 10431, 10500]);
 
         // Guard: when https_uids_customized is true, auto_populate_browser_uids is a no-op
         let mut cfg = Config {

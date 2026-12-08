@@ -214,7 +214,7 @@ Everything below ships in the same ~38 MB daemon — no extra apps, no extra ser
 
 <div align="center">
 
-| | **IHateAds** `v1.0.97` | Typical Java / Kotlin VPN blocker |
+| | **IHateAds** `v1.0.99` | Typical Java / Kotlin VPN blocker |
 | :--- | :---: | :---: |
 | 🧠 **RAM with 497k+ rules** | **~38 MB** | 180–270 MB |
 | 🔋 **Idle CPU** | **0.0 %** | Periodic GC + wakelocks |
