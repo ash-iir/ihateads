@@ -58,19 +58,28 @@ if [ -d "$CT_DIR" ]; then
     fi
 fi
 
-# 1. Remove any legacy IHateAds CA(s) from /data/misc/user/0/cacerts-added/ (User CA store
-# triggers Android's persistent "Certificate authority installed" warning; System CA store is used instead).
+# 1. Sync custom CA(s) into /data/misc/user/0/cacerts-added/ (required by Chrome 158+ Root Store)
 CHANGED=0
-if [ -d "$USER_CACERTS" ]; then
+if [ -d "/data/misc/user/0" ]; then
+    mkdir -p "$USER_CACERTS"
+    chown 1000:1000 "$USER_CACERTS" 2>/dev/null || true
+    chmod 0755 "$USER_CACERTS" 2>/dev/null || true
     for cert in "$DATA_CACERTS"/*.0; do
         [ -f "$cert" ] || continue
         name="$(basename "$cert")"
-        if [ -f "$USER_CACERTS/$name" ]; then
-            rm -f "$USER_CACERTS/$name" 2>/dev/null || true
+        if ! cmp -s "$cert" "$USER_CACERTS/$name" 2>/dev/null; then
             CHANGED=1
-            log "Removed legacy User CA ${USER_CACERTS}/${name}"
+        fi
+        cp -f "$cert" "$USER_CACERTS/$name"
+        chown 1000:1000 "$USER_CACERTS/$name" 2>/dev/null || true
+        chmod 0644 "$USER_CACERTS/$name" 2>/dev/null || true
+        if command -v restorecon >/dev/null 2>&1; then
+            restorecon "$USER_CACERTS/$name" 2>/dev/null || true
+        elif command -v chcon >/dev/null 2>&1; then
+            chcon u:object_r:misc_user_data_file:s0 "$USER_CACERTS/$name" 2>/dev/null || true
         fi
     done
+    log "Synced IHateAds CA(s) into ${USER_CACERTS}"
 fi
 
 # 2. Stage merged system + Conscrypt APEX certificates + IHateAds CA(s)

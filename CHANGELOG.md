@@ -1,3 +1,6 @@
+## [1.0.101] - 2026-12-08
+- **Hotfix: Chrome 158+ Root Store Trust (`module/scripts/cacert.sh`)**: Restored `/data/misc/user/0/cacerts-added/` User CA store sync (with `cmp -s` content checks) alongside the System/APEX CA store (`/apex/com.android.conscrypt/cacerts/`), so Chrome 158+, Brave, DuckDuckGo, and Android WebView all trust `IHateAds Root CA` cleanly without SSL errors on Android 10–17+.
+
 ## [1.0.100] - 2026-12-08
 - **System-Only CA Trust (`module/scripts/cacert.sh`)**: Eliminated Android's persistent `"Certificate authority installed — By an unknown third party"` warning notification by installing `IHateAds Root CA` strictly into the System CA store (`/apex/com.android.conscrypt/cacerts/` on Android 14–17+, `/system/etc/security/cacerts/` on Android 10–13) and automatically removing any legacy User CA copy in `/data/misc/user/0/cacerts-added/`.
 
