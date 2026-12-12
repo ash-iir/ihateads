@@ -598,7 +598,6 @@
  "Kill Switch works with WireGuard only. A SOCKS5/HTTP proxy carries browser HTTP(S) only (traffic of apps in the HTTPS filter, plus IHateAds' own DNS); other apps connect directly.": "终止开关（Kill Switch）仅适用于 WireGuard。SOCKS5/HTTP 代理只承载浏览器 HTTP(S)（HTTPS 过滤中的应用流量以及 IHateAds 自身的 DNS），其他应用直接连接。",
  "Browser HTTP(S) only: the proxy carries traffic of apps in the HTTPS filter and IHateAds' own DNS. Other apps connect directly. Use WireGuard to tunnel the whole device.": "仅浏览器 HTTP(S)：代理承载 HTTPS 过滤中的应用流量和 IHateAds 自身的 DNS，其他应用直接连接。如需全设备隧道，请使用 WireGuard。",
  "Stops apps from using their own encrypted DNS (public DoH/DoT servers and QUIC / HTTP/3, which falls back to normal HTTPS) so filtering still applies. Your Android Private DNS server is never blocked.": "阻止应用使用自带的加密 DNS（公共 DoH/DoT 服务器以及 QUIC / HTTP/3，后者会回退到普通 HTTPS），让过滤继续生效。你的 Android 私人 DNS 服务器永远不会被拦截。",
- "Tap an app for its DNS log and actions.": "点按应用查看其 DNS 日志和操作。",
  "Statistics": "统计",
  "Reset stats": "重置统计",
  "Keep statistics": "统计保留时间",
@@ -631,7 +630,6 @@
  "Remove all {n} rules for this domain": "移除该域名的全部 {n} 条规则",
  "Remove existing rule": "移除现有规则",
  "Rules removed for {domain}": "已移除 {domain} 的规则",
- "Open its DNS log": "打开其 DNS 日志",
  "Show only this app in Logs": "在日志中只显示此应用",
  "Remove from Bypass": "从绕过列表移除",
  "IHateAds filters this app again": "IHateAds 将重新过滤此应用",
@@ -664,6 +662,8 @@
  "Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.": "重置统计数据（总计、24 小时图表、拦截最多的域名、活跃应用）？查询日志和你的规则会保留。",
  "Statistics reset": "统计已重置",
  "Statistics kept for {n} days": "统计保留 {n} 天",
- "Statistics kept until you reset them": "统计保留到你手动重置"
+ "Statistics kept until you reset them": "统计保留到你手动重置",
+ "Tap an app to open its DNS log.": "点按应用即可打开其 DNS 日志。",
+ "Unknown app": "未知应用"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

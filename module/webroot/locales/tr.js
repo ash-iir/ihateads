@@ -586,7 +586,6 @@
  "Refreshed": "Yenilendi",
  "Refresh failed": "Yenilenemedi",
  "Auto (device language)": "Otomatik (cihaz dili)",
- "Tap an app for its DNS log and actions.": "DNS kaydı ve işlemleri için bir uygulamaya dokunun.",
  "Statistics": "İstatistikler",
  "Reset stats": "İstatistikleri sıfırla",
  "Keep statistics": "İstatistikleri sakla",
@@ -631,7 +630,6 @@
  "Remove all {n} rules for this domain": "Bu alan adının {n} kuralının tümünü kaldır",
  "Remove existing rule": "Mevcut kuralı kaldır",
  "Rules removed for {domain}": "{domain} kuralları kaldırıldı",
- "Open its DNS log": "DNS kaydını aç",
  "Show only this app in Logs": "Kayıtlarda yalnızca bu uygulamayı göster",
  "Remove from Bypass": "Atlat listesinden çıkar",
  "IHateAds filters this app again": "IHateAds bu uygulamayı yeniden filtreler",
@@ -664,6 +662,8 @@
  "Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.": "İstatistikler sıfırlansın mı (toplamlar, 24 saatlik grafik, en çok engellenen alan adları, etkin uygulamalar)? Sorgu kaydı ve kurallarınız korunur.",
  "Statistics reset": "İstatistikler sıfırlandı",
  "Statistics kept for {n} days": "İstatistikler {n} gün saklanır",
- "Statistics kept until you reset them": "İstatistikler siz sıfırlayana kadar saklanır"
+ "Statistics kept until you reset them": "İstatistikler siz sıfırlayana kadar saklanır",
+ "Tap an app to open its DNS log.": "DNS kaydını açmak için bir uygulamaya dokunun.",
+ "Unknown app": "Bilinmeyen uygulama"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

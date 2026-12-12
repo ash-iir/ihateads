@@ -1905,3 +1905,9 @@ body.state-offline .power-btn.orbital-power::after { animation: none; opacity: 0
 .am-warn .am-ico { color: var(--amber); background: var(--amber-bg); }
 .am-danger .am-label { color: #f87171; }
 .am-cancel { margin-top: 8px; }
+
+/* Issue #15: per-app DNS log as its own page (opened from the home active-apps ranking) */
+.applog-bar { display: flex; align-items: center; gap: 6px; margin: -4px -4px 12px; }
+.applog-title { flex: 1; min-width: 0; font-size: 17px; font-weight: 700; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.applog-more { font-size: 20px; line-height: 1; letter-spacing: 1px; }
+.lg-app-none { color: var(--muted, #8a93a6); font-weight: 500; }

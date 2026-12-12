@@ -586,7 +586,6 @@
  "Refreshed": "Đã làm mới",
  "Refresh failed": "Làm mới thất bại",
  "Auto (device language)": "Tự động (ngôn ngữ thiết bị)",
- "Tap an app for its DNS log and actions.": "Chạm vào một ứng dụng để xem nhật ký DNS và các thao tác.",
  "Statistics": "Thống kê",
  "Reset stats": "Đặt lại thống kê",
  "Keep statistics": "Giữ thống kê",
@@ -631,7 +630,6 @@
  "Remove all {n} rules for this domain": "Xóa cả {n} quy tắc của tên miền này",
  "Remove existing rule": "Xóa quy tắc hiện có",
  "Rules removed for {domain}": "Đã xóa quy tắc cho {domain}",
- "Open its DNS log": "Mở nhật ký DNS của ứng dụng",
  "Show only this app in Logs": "Chỉ hiện ứng dụng này trong Nhật ký",
  "Remove from Bypass": "Xóa khỏi Bỏ qua",
  "IHateAds filters this app again": "IHateAds lọc lại ứng dụng này",
@@ -664,6 +662,8 @@
  "Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.": "Đặt lại thống kê (tổng số, biểu đồ 24 giờ, tên miền bị chặn nhiều nhất, ứng dụng hoạt động)? Nhật ký truy vấn và quy tắc của bạn được giữ lại.",
  "Statistics reset": "Đã đặt lại thống kê",
  "Statistics kept for {n} days": "Giữ thống kê trong {n} ngày",
- "Statistics kept until you reset them": "Giữ thống kê đến khi bạn đặt lại"
+ "Statistics kept until you reset them": "Giữ thống kê đến khi bạn đặt lại",
+ "Tap an app to open its DNS log.": "Chạm vào một ứng dụng để mở nhật ký DNS của nó.",
+ "Unknown app": "Ứng dụng không xác định"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

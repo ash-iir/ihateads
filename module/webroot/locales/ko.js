@@ -586,7 +586,6 @@
  "Refreshed": "새로 고침됨",
  "Refresh failed": "새로 고침 실패",
  "Auto (device language)": "자동(기기 언어)",
- "Tap an app for its DNS log and actions.": "앱을 탭하면 DNS 로그와 작업을 볼 수 있습니다.",
  "Statistics": "통계",
  "Reset stats": "통계 초기화",
  "Keep statistics": "통계 보관 기간",
@@ -631,7 +630,6 @@
  "Remove all {n} rules for this domain": "이 도메인의 규칙 {n}개 모두 제거",
  "Remove existing rule": "기존 규칙 제거",
  "Rules removed for {domain}": "{domain}의 규칙 제거됨",
- "Open its DNS log": "DNS 로그 열기",
  "Show only this app in Logs": "로그에서 이 앱만 표시",
  "Remove from Bypass": "우회에서 제거",
  "IHateAds filters this app again": "IHateAds가 이 앱을 다시 필터링합니다",
@@ -664,6 +662,8 @@
  "Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.": "통계(합계, 24시간 차트, 많이 차단된 도메인, 활성 앱)를 초기화할까요? 쿼리 로그와 규칙은 유지됩니다.",
  "Statistics reset": "통계 초기화됨",
  "Statistics kept for {n} days": "통계를 {n}일 동안 보관합니다",
- "Statistics kept until you reset them": "통계를 직접 초기화할 때까지 보관합니다"
+ "Statistics kept until you reset them": "통계를 직접 초기화할 때까지 보관합니다",
+ "Tap an app to open its DNS log.": "앱을 탭하면 DNS 로그가 열립니다.",
+ "Unknown app": "알 수 없는 앱"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

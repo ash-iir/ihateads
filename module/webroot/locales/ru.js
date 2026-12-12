@@ -636,7 +636,6 @@
  "Refreshed": "Обновлено",
  "Refresh failed": "Не удалось обновить",
  "Auto (device language)": "Авто (язык устройства)",
- "Tap an app for its DNS log and actions.": "Нажмите на приложение, чтобы открыть его журнал DNS и действия.",
  "Statistics": "Статистика",
  "Reset stats": "Сбросить статистику",
  "Keep statistics": "Хранить статистику",
@@ -681,7 +680,6 @@
  "Remove all {n} rules for this domain": {"one": "Удалить {n} правило для этого домена", "few": "Удалить все {n} правила для этого домена", "many": "Удалить все {n} правил для этого домена", "other": "Удалить все {n} правила для этого домена"},
  "Remove existing rule": "Удалить существующее правило",
  "Rules removed for {domain}": "Правила для {domain} удалены",
- "Open its DNS log": "Открыть его журнал DNS",
  "Show only this app in Logs": "Показывать в журналах только это приложение",
  "Remove from Bypass": "Убрать из обхода",
  "IHateAds filters this app again": "IHateAds снова фильтрует это приложение",
@@ -714,6 +712,8 @@
  "Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.": "Сбросить статистику (итоги, график за 24 ч, самые блокируемые домены, активные приложения)? Журнал запросов и ваши правила сохранятся.",
  "Statistics reset": "Статистика сброшена",
  "Statistics kept for {n} days": {"one": "Статистика хранится {n} день", "few": "Статистика хранится {n} дня", "many": "Статистика хранится {n} дней", "other": "Статистика хранится {n} дня"},
- "Statistics kept until you reset them": "Статистика хранится до ручного сброса"
+ "Statistics kept until you reset them": "Статистика хранится до ручного сброса",
+ "Tap an app to open its DNS log.": "Нажмите на приложение, чтобы открыть его журнал DNS.",
+ "Unknown app": "Неизвестное приложение"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

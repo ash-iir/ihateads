@@ -616,7 +616,6 @@
  "Refreshed": "Actualizado",
  "Refresh failed": "Error al actualizar",
  "Auto (device language)": "Automático (idioma del dispositivo)",
- "Tap an app for its DNS log and actions.": "Toca una app para ver su registro DNS y sus acciones.",
  "Statistics": "Estadísticas",
  "Reset stats": "Restablecer estadísticas",
  "Keep statistics": "Conservar estadísticas",
@@ -661,7 +660,6 @@
  "Remove all {n} rules for this domain": {"one": "Quitar {n} regla de este dominio", "other": "Quitar las {n} reglas de este dominio"},
  "Remove existing rule": "Quitar la regla existente",
  "Rules removed for {domain}": "Reglas quitadas para {domain}",
- "Open its DNS log": "Abrir su registro DNS",
  "Show only this app in Logs": "Mostrar solo esta app en Registros",
  "Remove from Bypass": "Quitar de Omitir",
  "IHateAds filters this app again": "IHateAds vuelve a filtrar esta app",
@@ -694,6 +692,8 @@
  "Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.": "¿Restablecer las estadísticas (totales, gráfico de 24 h, dominios más bloqueados, apps activas)? El registro de consultas y tus reglas se conservan.",
  "Statistics reset": "Estadísticas restablecidas",
  "Statistics kept for {n} days": {"one": "Estadísticas conservadas {n} día", "other": "Estadísticas conservadas {n} días"},
- "Statistics kept until you reset them": "Estadísticas conservadas hasta que las restablezcas"
+ "Statistics kept until you reset them": "Estadísticas conservadas hasta que las restablezcas",
+ "Tap an app to open its DNS log.": "Toca una app para abrir su registro DNS.",
+ "Unknown app": "App desconocida"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('es');

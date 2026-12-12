@@ -616,7 +616,6 @@
  "Refreshed": "Actualisé",
  "Refresh failed": "Échec de l’actualisation",
  "Auto (device language)": "Auto (langue de l’appareil)",
- "Tap an app for its DNS log and actions.": "Touchez une app pour voir son journal DNS et ses actions.",
  "Statistics": "Statistiques",
  "Reset stats": "Réinitialiser les stats",
  "Keep statistics": "Conserver les statistiques",
@@ -661,7 +660,6 @@
  "Remove all {n} rules for this domain": {"one": "Supprimer {n} règle de ce domaine", "other": "Supprimer les {n} règles de ce domaine"},
  "Remove existing rule": "Supprimer la règle existante",
  "Rules removed for {domain}": "Règles supprimées pour {domain}",
- "Open its DNS log": "Ouvrir son journal DNS",
  "Show only this app in Logs": "Afficher seulement cette app dans les journaux",
  "Remove from Bypass": "Retirer de Contourner",
  "IHateAds filters this app again": "IHateAds filtre de nouveau cette app",
@@ -694,6 +692,8 @@
  "Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.": "Réinitialiser les statistiques (totaux, graphique 24 h, domaines les plus bloqués, apps actives) ? Le journal des requêtes et vos règles sont conservés.",
  "Statistics reset": "Statistiques réinitialisées",
  "Statistics kept for {n} days": {"one": "Statistiques conservées {n} jour", "other": "Statistiques conservées {n} jours"},
- "Statistics kept until you reset them": "Statistiques conservées jusqu’à réinitialisation"
+ "Statistics kept until you reset them": "Statistiques conservées jusqu’à réinitialisation",
+ "Tap an app to open its DNS log.": "Touchez une app pour ouvrir son journal DNS.",
+ "Unknown app": "App inconnue"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('fr');
