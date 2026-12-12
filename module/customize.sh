@@ -69,6 +69,10 @@ mkdir -p "${DATA_DIR}/cacerts" "${DATA_DIR}/lists"
 chmod 0755 "${DATA_DIR}" "${DATA_DIR}/cacerts" "${DATA_DIR}/lists"
 chown -R 0:0 "${DATA_DIR}" 2>/dev/null || true
 
+# 4b. WebUI language (i18n): save the device locale as the WebUI default on first start.
+#     Never overrides a language the user picked in WebUI Settings (see scripts/ui_lang.sh).
+[ -f "$MODPATH/scripts/ui_lang.sh" ] && sh "$MODPATH/scripts/ui_lang.sh" "${DATA_DIR}" 2>/dev/null || true
+
 # Helper to apply permissions to a module directory
 apply_module_perms() {
     target="$1"

@@ -1,0 +1,58 @@
+/* IHateAds WebUI: language selector + right-to-left (ar, ur) overrides.
+ * Kept in its own file so style.css stays untouched. Flexbox rows mirror on their own
+ * once <html dir="rtl"> is set by i18n.js; these rules fix the parts that use
+ * physical left/right offsets, text-align or translateX. LTR is not affected. */
+
+.lang-row { cursor: default; }
+.lang-select { flex: 0 1 auto; max-width: 46vw; min-width: 120px; }
+
+/* Urdu reads best in Nastaliq/Naskh fonts when available; Arabic in Naskh. */
+html[lang="ur"] body { font-family: "Noto Nastaliq Urdu", "Noto Naskh Arabic", system-ui, sans-serif; line-height: 1.55; }
+html[lang="ar"] body { font-family: "Noto Naskh Arabic", "Noto Sans Arabic", system-ui, sans-serif; }
+
+/* ---------- RTL ---------- */
+[dir="rtl"] .provider-card,
+[dir="rtl"] .bmode-row,
+[dir="rtl"] .cat-row,
+[dir="rtl"] .log-top-item,
+[dir="rtl"] .update-channel-row .version-meta { text-align: right; }
+[dir="rtl"] .bento-rate-right,
+[dir="rtl"] .check-detail { text-align: left; }
+
+/* Chevrons that point "forward" */
+[dir="rtl"] .cat-chev { transform: scaleX(-1); }
+
+/* Toggle switches: knob starts on the right and slides left */
+[dir="rtl"] .slider::before { left: auto; right: 3px; }
+[dir="rtl"] .switch input:checked + .slider::before { transform: translateX(-18px); }
+[dir="rtl"] .switch-sm input:checked + .slider::before { transform: translateX(-16px); }
+[dir="rtl"] #tab-https .app-row input[type="checkbox"] { margin-left: 0; margin-right: auto; }
+[dir="rtl"] #tab-https .app-row input[type="checkbox"]::after { left: auto; right: 2px; }
+[dir="rtl"] #tab-https .app-row input[type="checkbox"]:checked::after { transform: translateX(-16px); }
+
+/* Search fields with a leading icon */
+[dir="rtl"] .search-wrap .search-ico { left: auto; right: 12px; }
+[dir="rtl"] .search-wrap input { padding-left: 12px; padding-right: 36px; }
+
+/* Small physical margins */
+[dir="rtl"] .bar-pct { margin-left: 0; margin-right: 4px; }
+[dir="rtl"] .lg-dot { margin-left: 0; margin-right: 4px; }
+[dir="rtl"] .lg-meta > span + span::before { margin-right: 0; margin-left: 8px; }
+[dir="rtl"] .log-top-bar { left: auto; right: 0; }
+
+/* Domains, IPs, URLs, code and numbers stay left-to-right inside RTL text. */
+[dir="rtl"] input[type="url"],
+[dir="rtl"] input[type="number"],
+[dir="rtl"] textarea,
+[dir="rtl"] code,
+[dir="rtl"] .bar-domain,
+[dir="rtl"] .lg-domain,
+[dir="rtl"] .ip-chip,
+[dir="rtl"] .discover-addr { direction: ltr; unicode-bidi: isolate; }
+[dir="rtl"] .bar-domain,
+[dir="rtl"] .lg-domain { text-align: right; }
+
+/* The orbital dashboard and the 24h chart are pictures, not text: keep their geometry. */
+[dir="rtl"] .orbit-stage,
+[dir="rtl"] .act-chart,
+[dir="rtl"] .act-axis { direction: ltr; }
