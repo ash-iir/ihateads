@@ -1,3 +1,6 @@
+## [Unreleased]
+- **WebUI feels alive (`module/webroot/style.css`)**: owner feedback "static, all green". New colour layer on top of the theme (keeps your chosen accent): moving gradient "Protected" title, rotating colour halo and breathing glow on the power button, floating status chips, cool blue/cyan bars for allowed and warm amber/pink for blocked in the 24h chart, bars that grow in, each stat tile in its own colour, shine on the top-domain bars, cards that rise in when a tab opens, a slow aurora background. Motion turns off when the phone asks for reduced motion. CSS only, no logic change. Checked by rendering every tab with the owner's real data (headless); device look pending owner check.
+
 ## [1.0.107] - 2026-12-12 — faster WireGuard settings read
 Installed and checked on the owner's OnePlus 13 (v1.0.107-canary.1): internet stable, ads blocked again ~10 s after the update.
 - **WireGuard: faster config reads (`module/scripts/wireguard.sh`)**: the 8 settings reads used the same slow toybox `sed 's/.*"key"...'` pattern fixed in `iptables.sh` for v1.0.106. Now a linear awk read. Same values on the owner's real config (checked on the phone with toybox); all 8 reads together 738 ms -> 269 ms on an idle phone. WireGuard tunnel itself not re-tested on a device.

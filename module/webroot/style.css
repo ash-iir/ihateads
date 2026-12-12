@@ -1647,3 +1647,183 @@ body.on-dashboard #status-pill { display: none; }
 /* UserScripts: verified source chip + hint */
 .badge-verified { border-color: rgba(52, 211, 153, 0.4); background: var(--emerald-bg); color: #34d399; font-weight: 600; }
 .us-hint { margin: 0; font-size: 11px; }
+
+/* ==========================================================================
+   v1.0.108 "alive" layer (owner feedback 2026-12-12: UI felt static, all green).
+   Pure CSS on top of the existing theme: multi-colour accents, slow aurora
+   background, breathing power button, animated chart/bars, card entrance.
+   Respects the user's accent colour (--accent) and prefers-reduced-motion.
+   ========================================================================== */
+:root {
+  --c-blue: #60a5fa;
+  --c-cyan: #22d3ee;
+  --c-violet: #a78bfa;
+  --c-pink: #f472b6;
+  --c-rose: #fb7185;
+  --c-amber: #fbbf24;
+  --grad-hero: linear-gradient(100deg, var(--accent) 0%, var(--c-cyan) 35%, var(--c-violet) 68%, var(--accent) 100%);
+  --grad-cool: linear-gradient(180deg, var(--c-cyan), var(--c-blue));
+  --grad-hot: linear-gradient(90deg, var(--c-amber), var(--c-rose) 55%, var(--c-pink));
+}
+
+/* Slow aurora behind everything */
+.ambient-glow {
+  display: block;
+  position: fixed;
+  inset: -20vh -30vw;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(38vmax 30vmax at 15% 8%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    radial-gradient(34vmax 28vmax at 88% 22%, rgba(167, 139, 250, 0.16), transparent 70%),
+    radial-gradient(40vmax 30vmax at 50% 95%, rgba(34, 211, 238, 0.10), transparent 70%);
+  filter: blur(10px);
+  animation: aurora 26s ease-in-out infinite alternate;
+}
+body.state-off .ambient-glow { filter: blur(10px) hue-rotate(-90deg) saturate(0.7); }
+body.state-offline .ambient-glow { filter: blur(10px) hue-rotate(-150deg); }
+@keyframes aurora {
+  0%   { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  50%  { transform: translate3d(4vw, 3vh, 0) rotate(8deg) scale(1.08); }
+  100% { transform: translate3d(-4vw, -2vh, 0) rotate(-6deg) scale(1.02); }
+}
+
+/* Hero title: moving gradient instead of flat green */
+body.state-on .status-title {
+  background: var(--grad-hero);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: heroShift 7s linear infinite;
+}
+@keyframes heroShift { to { background-position: -250% 0; } }
+
+/* Rules badge in the top bar */
+#rules-badge.badge-glow {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, transparent), rgba(167, 139, 250, 0.22));
+  color: #e9e5ff;
+  border-color: rgba(167, 139, 250, 0.35);
+}
+
+/* Power button: rotating colour halo + breathing */
+.orbit-stage::before {
+  content: "";
+  position: absolute;
+  width: 168px;
+  height: 168px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, var(--accent), var(--c-cyan), var(--c-violet), var(--c-pink), var(--accent));
+  -webkit-mask: radial-gradient(circle, transparent 74px, #000 75px, #000 77px, transparent 78px);
+  mask: radial-gradient(circle, transparent 74px, #000 75px, #000 77px, transparent 78px);
+  opacity: 0.75;
+  animation: spin 9s linear infinite;
+  pointer-events: none;
+}
+body.state-off .orbit-stage::before,
+body.state-offline .orbit-stage::before { opacity: 0.18; animation-duration: 30s; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.orbit-ring-outer { border-style: dotted; animation: spin 40s linear infinite reverse; }
+body.state-on .ring-fill { stroke: url(#ringGrad); }
+body.state-on .power-btn.orbital-power { animation: breathe 3.6s ease-in-out infinite; }
+@keyframes breathe {
+  0%, 100% { box-shadow: 0 0 22px var(--accent-soft), inset 0 1px 0 rgba(255, 255, 255, 0.16); }
+  50%      { box-shadow: 0 0 46px color-mix(in srgb, var(--accent) 38%, transparent), 0 0 80px rgba(167, 139, 250, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.2); }
+}
+
+/* Orbit chips float gently, each with its own colour edge */
+.orbit-chip { animation: floaty 6s ease-in-out infinite; }
+.orbit-tr { animation-delay: -1.5s; }
+.orbit-bl { animation-delay: -3s; }
+.orbit-br { animation-delay: -4.5s; }
+@keyframes floaty { 0%, 100% { translate: 0 0; } 50% { translate: 0 -4px; } }
+
+/* Quick actions: coloured top edge, springy press */
+.qa-btn { position: relative; overflow: hidden; transition: transform 0.15s var(--ease), border-color 0.2s; }
+.qa-btn::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+  background: var(--qa-c, var(--accent)); opacity: 0.85;
+}
+.qa-btn:nth-child(1) { --qa-c: linear-gradient(90deg, var(--accent), var(--c-cyan)); }
+.qa-btn:nth-child(2) { --qa-c: linear-gradient(90deg, var(--c-blue), var(--c-violet)); }
+.qa-btn:nth-child(3) { --qa-c: linear-gradient(90deg, var(--c-amber), var(--c-rose)); }
+.qa-btn:active { transform: scale(0.95); }
+
+/* 24h chart: cool gradient for allowed, hot for blocked, bars grow in */
+.lg-allowed { background: var(--grad-cool); opacity: 1; }
+.lg-blocked { background: var(--grad-hot); }
+.act-col .seg-a { background: var(--grad-cool); opacity: 0.8; }
+.act-col .seg-b { background: var(--grad-hot); }
+.act-col { transform-origin: bottom; animation: growUp 0.7s var(--ease) both; }
+.act-col.now { box-shadow: inset 0 0 0 1px var(--c-cyan), 0 0 12px rgba(34, 211, 238, 0.35); animation: growUp 0.7s var(--ease) both, nowPulse 2.4s ease-in-out 0.8s infinite; }
+@keyframes growUp { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
+@keyframes nowPulse { 50% { box-shadow: inset 0 0 0 1px var(--c-cyan), 0 0 20px rgba(34, 211, 238, 0.6); } }
+.act-chart .act-col:nth-child(4n+1) { animation-delay: 0.02s; }
+.act-chart .act-col:nth-child(4n+2) { animation-delay: 0.06s; }
+.act-chart .act-col:nth-child(4n+3) { animation-delay: 0.10s; }
+.act-chart .act-col:nth-child(4n+4) { animation-delay: 0.14s; }
+#act-total { background: linear-gradient(90deg, var(--text), var(--c-cyan)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* Stat tiles: each its own colour, glow + top edge */
+.stat-tile { position: relative; overflow: hidden; }
+.stat-tile::before {
+  content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: var(--tile-c);
+}
+.stat-tile::after {
+  content: ""; position: absolute; width: 120px; height: 120px; right: -40px; top: -50px; border-radius: 50%;
+  background: radial-gradient(circle, var(--tile-glow), transparent 70%); pointer-events: none;
+}
+.stat-grid .stat-tile:nth-child(1) { --tile-c: linear-gradient(90deg, var(--c-blue), var(--c-cyan)); --tile-glow: rgba(96, 165, 250, 0.22); }
+.stat-grid .stat-tile:nth-child(2) { --tile-c: var(--grad-hot); --tile-glow: rgba(251, 113, 133, 0.22); }
+.stat-grid .stat-tile:nth-child(3) { --tile-c: linear-gradient(90deg, var(--c-cyan), var(--accent)); --tile-glow: rgba(34, 211, 238, 0.2); }
+.stat-grid .stat-tile:nth-child(4) { --tile-c: linear-gradient(90deg, var(--c-violet), var(--c-pink)); --tile-glow: rgba(167, 139, 250, 0.22); }
+.stat-grid .stat-tile:nth-child(1) .stat-value { color: #bfdbfe; }
+.stat-grid .stat-tile:nth-child(3) .stat-value { color: #a5f3fc; }
+.stat-grid .stat-tile:nth-child(4) .stat-value { color: #ddd6fe; }
+#stat-blocked.tile-red { background: var(--grad-hot); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* Bar lists (countries, domains): hot gradient with a moving shine */
+.bar-fill {
+  background: var(--grad-hot);
+  background-size: 200% 100%;
+  position: relative;
+  overflow: hidden;
+  animation: barIn 0.9s var(--ease) both;
+  transform-origin: left;
+}
+.bar-fill::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  transform: translateX(-100%);
+  animation: shine 3.2s ease-in-out infinite;
+}
+@keyframes barIn { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes shine { 60%, 100% { transform: translateX(100%); } }
+#top-countries-card .bar-fill { background: linear-gradient(90deg, var(--c-blue), var(--c-violet), var(--c-pink)); }
+.bar-row:nth-child(2) .bar-fill::after { animation-delay: 0.3s; }
+.bar-row:nth-child(3) .bar-fill::after { animation-delay: 0.6s; }
+.bar-row:nth-child(4) .bar-fill::after { animation-delay: 0.9s; }
+.bar-row:nth-child(5) .bar-fill::after { animation-delay: 1.2s; }
+
+/* Cards rise in one after another when a tab opens */
+.tab.active > * { animation: riseIn 0.5s var(--ease) both; }
+.tab.active > *:nth-child(2) { animation-delay: 0.05s; }
+.tab.active > *:nth-child(3) { animation-delay: 0.10s; }
+.tab.active > *:nth-child(4) { animation-delay: 0.15s; }
+.tab.active > *:nth-child(5) { animation-delay: 0.20s; }
+.tab.active > *:nth-child(6) { animation-delay: 0.25s; }
+.tab.active > *:nth-child(n+7) { animation-delay: 0.30s; }
+@keyframes riseIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.card { transition: transform 0.18s var(--ease), border-color 0.2s; }
+.card[data-jump-tab]:active, .acc-card summary:active { transform: scale(0.985); }
+
+/* Bottom nav: gradient pill for the active tab */
+.nav-btn::before {
+  background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 26%, transparent), rgba(167, 139, 250, 0.22));
+}
+.nav-btn.active svg { color: var(--accent); filter: drop-shadow(0 0 6px var(--accent-glow)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-glow, .orbit-stage::before, .orbit-ring-outer, .power-btn.orbital-power, .orbit-chip,
+  body.state-on .status-title, .act-col, .bar-fill, .bar-fill::after, .tab.active > * { animation: none !important; }
+}
