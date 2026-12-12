@@ -1611,6 +1611,12 @@ impl Drop for InflightGuard<'_> {
     }
 }
 
+/// Firefox's DoH canary domain (`use-application-dns.net`). Answering it with NXDOMAIN
+/// keeps Firefox's default ("automatic") DNS-over-HTTPS off, so the filter still sees it.
+pub(crate) fn is_doh_canary(qname: &str) -> bool {
+    qname.trim_end_matches('.').eq_ignore_ascii_case("use-application-dns.net")
+}
+
 fn block_mode_static(mode: &str) -> &'static str {
     match mode.trim().to_ascii_lowercase().as_str() {
         "nxdomain" => "nxdomain",
@@ -1872,6 +1878,14 @@ impl DnsContext {
         // 1. Check filter rules first (so newly blocked domains take effect immediately).
         let mut decision_reason: Option<&'static str> = None;
         if enabled && !parsed.qname.is_empty() {
+            // 0. Firefox DoH canary (review module #6): NXDOMAIN tells Firefox not to switch
+            // on its own DNS-over-HTTPS by default, so its lookups keep coming through here.
+            // A user who turned DoH on by hand in Firefox is not affected (Firefox rule).
+            if is_doh_canary(&parsed.qname) {
+                let resp = build_blocked_response(query, &parsed, "nxdomain");
+                self.record(&parsed.qname, true, false, Some("doh_canary"), started, client_uid);
+                return Some(resp);
+            }
             let decision = self.filter.check_domain(&parsed.qname);
             if decision.blocked {
                 let resp = build_blocked_response(query, &parsed, dns_block_mode);
@@ -4673,6 +4687,18 @@ mod tests {
         // Hit #5 at +89s (already refreshing) -> deduplicated, needs_refresh == false
         let h5 = cache.get(&key, 0x8805, FLAG_RD, base + Duration::from_secs(89)).unwrap();
         assert!(!h5.needs_refresh);
+    }
+
+    #[test]
+    fn test_doh_canary_nxdomain() {
+        assert!(is_doh_canary("use-application-dns.net"));
+        assert!(is_doh_canary("USE-Application-DNS.net."));
+        assert!(!is_doh_canary("x.use-application-dns.net"));
+        assert!(!is_doh_canary("application-dns.net"));
+        let q = make_query(9, "use-application-dns.net", QTYPE_A);
+        let parsed = parse_dns_query(&q).unwrap();
+        let r = build_blocked_response(&q, &parsed, "nxdomain");
+        assert_eq!(u16::from_be_bytes([r[2], r[3]]) & 0x000F, RCODE_NXDOMAIN);
     }
 
     #[test]
