@@ -24,7 +24,7 @@ fn main() {
                 println!(
                     "ihateadsd {} - Ultra-lightweight Rust DNS + HTTPS AdBlocker\n\n\
                      USAGE:\n  ihateadsd [OPTIONS]\n\n\
-                     OPTIONS:\n  -h, --help       Print help information\n  --update-lists   Ask the running daemon to re-download all enabled filter lists\n  -V, --version    Print version information\n\n\
+                     OPTIONS:\n  -h, --help       Print help information\n  --update-lists   Ask the running daemon to re-download all enabled filter lists\n  --health         Probe the running daemon (API + DNS); exit 0 = answering, 1 = unresponsive\n  -V, --version    Print version information\n\n\
                      ENVIRONMENT:\n  IHATEADS_CONFIG   Path to config.json (default: /data/adb/ihateads/config.json)\n  IHATEADS_DATA_DIR Data directory for lists & CA (default: parent of config)\n  IHATEADS_WEBROOT  WebUI static directory",
                     env!("CARGO_PKG_VERSION")
                 );
@@ -32,6 +32,9 @@ fn main() {
             }
             "--update-lists" => {
                 std::process::exit(cli_update_lists());
+            }
+            "--health" => {
+                std::process::exit(cli_health());
             }
             "-V" | "--version" => {
                 println!("ihateadsd {}", env!("CARGO_PKG_VERSION"));
@@ -90,9 +93,49 @@ where
             "[supervisor] {} task {}; restarting in {}s",
             name, outcome, backoff
         );
+        // A listener task is gone: fail open right away. `iptables.sh sync` only keeps
+        // redirects to listeners it verifies are bound by this daemon, so it removes the
+        // rules for the dead one now instead of waiting for the next watcher tick.
+        if task_owns_listener(name) {
+            request_iptables_sync();
+        }
         tokio::time::sleep(std::time::Duration::from_secs(backoff)).await;
         backoff = (backoff.saturating_mul(2)).min(60);
+        if task_owns_listener(name) {
+            // Re-add the redirects once the restarted task has (hopefully) bound again.
+            tokio::spawn(async {
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                request_iptables_sync();
+            });
+        }
     }
+}
+
+/// Tasks whose sockets are targets of iptables redirects.
+fn task_owns_listener(name: &str) -> bool {
+    matches!(name, "dns" | "https")
+}
+
+/// Run `iptables.sh sync` in the background (root only; no-op elsewhere, e.g. tests).
+fn request_iptables_sync() {
+    if unsafe { libc::geteuid() } != 0 || !std::path::Path::new(IPTABLES_SCRIPT).exists() {
+        return;
+    }
+    tokio::spawn(async {
+        let _ = run_iptables_sync().await;
+    });
+}
+
+/// `iptables.sh sync`: re-checks listeners, Private DNS mode, config and every hook jump,
+/// and re-applies on drift. Returns the script's exit code (0 ok, 3 re-applied, 2 busy).
+async fn run_iptables_sync() -> Option<i32> {
+    tokio::process::Command::new("sh")
+        .args([IPTABLES_SCRIPT, "sync"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await
+        .ok()
+        .and_then(|o| o.status.code())
 }
 
 /// Protect daemon from LMKD/OPLUS throttling & re-home out of ALL app cgroups
@@ -441,25 +484,24 @@ async fn async_main() {
                     ensure_root_cgroups_quiet();
                 }
 
-                // Firewall survival check on network change or every 300s (20 ticks)
-                if enabled && unsafe { libc::geteuid() } == 0 && (net_changed || ticks % 20 == 0) {
-                    let script = std::path::Path::new("/data/adb/modules/ihateads/scripts/iptables.sh");
-                    if script.exists() {
-                        let ok = tokio::process::Command::new("iptables")
-                            .args(["-t", "nat", "-C", "OUTPUT", "-j", "IHATEADS_DNS"])
-                            .output()
-                            .await
-                            .map(|o| o.status.success())
-                            .unwrap_or(true);
-                        if !ok {
-                            eprintln!(
-                                "[net] IHATEADS_DNS missing from nat OUTPUT; re-applying iptables.sh start"
-                            );
-                            let _ = tokio::process::Command::new("sh")
-                                .args(["/data/adb/modules/ihateads/scripts/iptables.sh", "start"])
-                                .output()
-                                .await;
-                        }
+                // Rule survival + fail-open sync on network change or every 30 s (2 ticks).
+                // `iptables.sh sync` (under the script lock, `iptables -w`) re-checks:
+                //  - every hook jump it installed, v4 + v6, and the `ip -6 rule` netd may
+                //    flush (was: only the v4 nat jump, without -w, so xtables-lock
+                //    contention on network switches read as "missing" -> full rebuild);
+                //  - that each redirect target listener is still bound by this daemon
+                //    (removes the redirect when it is not: fail open);
+                //  - Android's Private DNS mode (strict hostname mode = no 853 reject,
+                //    otherwise DNS would be dead for the whole phone);
+                //  - config / user changes.
+                if unsafe { libc::geteuid() } == 0
+                    && std::path::Path::new(IPTABLES_SCRIPT).exists()
+                    && should_run_sync(enabled, net_changed, ticks)
+                {
+                    match run_iptables_sync().await {
+                        Some(3) => eprintln!("[net] iptables state drifted; rules re-applied"),
+                        Some(2) => eprintln!("[net] iptables lock busy; sync retried next tick"),
+                        _ => {}
                     }
                 }
             }
@@ -524,6 +566,13 @@ fn remove_redirect_rules_on_shutdown() {
     }
 }
 
+/// When the watcher runs `iptables.sh sync`: every 30 s while protection is on (fast
+/// fail-open reaction), every 5 min while it is off (only the IPv6 input guard is kept),
+/// and always right after a network change.
+fn should_run_sync(enabled: bool, net_changed: bool, ticks: u32) -> bool {
+    net_changed || if enabled { ticks % 2 == 0 } else { ticks % 20 == 0 }
+}
+
 /// Pure-Rust network fingerprint from `/proc/net/route` and `/proc/net/if_inet6`
 /// (zero subprocess forks when idle).
 fn read_proc_net_fingerprint() -> Option<String> {
@@ -560,6 +609,93 @@ fn read_proc_net_fingerprint() -> Option<String> {
         return None;
     }
     Some(format!("{}|{}", routes.join(","), v6s.join(",")))
+}
+
+/// `ihateadsd --health`: used by the module supervisor. Exit 0 when the running daemon
+/// answers on its API port or on its DNS port, 1 when neither answers (process alive but
+/// wedged: frozen cgroup, deadlocked runtime, fd exhaustion). Never touches the daemon's
+/// state: the API request is unauthenticated (any HTTP status line counts as an answer),
+/// and the DNS probe is only sent when the API did not answer.
+fn cli_health() -> i32 {
+    use std::time::Duration;
+    let (api_port, dns_port) = Config::load_from(&crate::config::config_path())
+        .map(|c| (c.api_port, c.dns_port))
+        .unwrap_or((15380, 15353));
+    if probe_http_answers(api_port, Duration::from_secs(4)) {
+        println!("ok: api 127.0.0.1:{} answered", api_port);
+        return 0;
+    }
+    if probe_dns_answers(dns_port, Duration::from_secs(5)) {
+        println!("ok: dns 127.0.0.1:{} answered (api did not)", dns_port);
+        return 0;
+    }
+    println!("! daemon unresponsive: no answer on api :{} nor dns :{}", api_port, dns_port);
+    1
+}
+
+fn probe_http_answers(port: u16, timeout: std::time::Duration) -> bool {
+    use std::io::{Read, Write};
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, timeout) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    let req = format!(
+        "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+        port
+    );
+    if stream.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 16];
+    let mut got = 0usize;
+    while got < 5 {
+        match stream.read(&mut buf[got..]) {
+            Ok(0) => break,
+            Ok(n) => got += n,
+            Err(_) => break,
+        }
+    }
+    is_http_status_prefix(&buf[..got])
+}
+
+fn is_http_status_prefix(b: &[u8]) -> bool {
+    b.len() >= 5 && &b[..5] == b"HTTP/"
+}
+
+fn probe_dns_answers(port: u16, timeout: std::time::Duration) -> bool {
+    let Ok(sock) = std::net::UdpSocket::bind(("127.0.0.1", 0)) else {
+        return false;
+    };
+    let _ = sock.set_read_timeout(Some(timeout));
+    let id: u16 = (std::process::id() as u16) ^ 0x5a17;
+    let query = build_health_query(id);
+    if sock.send_to(&query, ("127.0.0.1", port)).is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 1500];
+    match sock.recv_from(&mut buf) {
+        Ok((n, _)) => is_dns_response_for(&buf[..n], id),
+        Err(_) => false,
+    }
+}
+
+/// Minimal DNS query: `localhost. IN A`, RD set.
+fn build_health_query(id: u16) -> Vec<u8> {
+    let mut q = Vec::with_capacity(32);
+    q.extend_from_slice(&id.to_be_bytes());
+    q.extend_from_slice(&[0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    q.push(9);
+    q.extend_from_slice(b"localhost");
+    q.push(0);
+    q.extend_from_slice(&[0x00, 0x01, 0x00, 0x01]);
+    q
+}
+
+/// Any well-formed reply (QR bit set) with our id counts, whatever its rcode.
+fn is_dns_response_for(resp: &[u8], id: u16) -> bool {
+    resp.len() >= 12 && resp[0..2] == id.to_be_bytes() && (resp[2] & 0x80) != 0
 }
 
 /// `ihateadsd --update-lists`: tiny blocking HTTP client used by the module's Action
@@ -649,4 +785,105 @@ fn cli_update_lists() -> i32 {
     let total = summary["stats"]["total_rules"].as_u64().unwrap_or(0);
     println!("- {} updated, {} failed. Active rules: {}", ok_n, fail_n, total);
     if ok_n == 0 && fail_n > 0 { 1 } else { 0 }
+}
+
+#[cfg(test)]
+mod module_fix_tests {
+    use super::*;
+
+    #[test]
+    fn health_query_is_well_formed() {
+        let q = build_health_query(0x1234);
+        assert_eq!(&q[0..2], &[0x12, 0x34]);
+        assert_eq!(q[2] & 0x80, 0, "a query must not have QR set");
+        assert_eq!(&q[4..6], &[0, 1], "one question");
+        assert_eq!(q[12], 9);
+        assert_eq!(&q[13..22], b"localhost");
+        assert_eq!(q[22], 0);
+        assert_eq!(&q[23..27], &[0, 1, 0, 1]);
+    }
+
+    #[test]
+    fn dns_response_check_requires_id_and_qr() {
+        let mut r = build_health_query(0xbeef);
+        assert!(!is_dns_response_for(&r, 0xbeef), "a query is not a response");
+        r[2] |= 0x80;
+        assert!(is_dns_response_for(&r, 0xbeef));
+        assert!(!is_dns_response_for(&r, 0xbeee), "wrong id");
+        // SERVFAIL still proves the DNS loop answers
+        r[3] = (r[3] & 0xf0) | 2;
+        assert!(is_dns_response_for(&r, 0xbeef));
+        assert!(!is_dns_response_for(&r[..11], 0xbeef), "truncated header");
+    }
+
+    #[test]
+    fn http_status_prefix() {
+        assert!(is_http_status_prefix(b"HTTP/1.1 403 Forbidden"));
+        assert!(is_http_status_prefix(b"HTTP/"));
+        assert!(!is_http_status_prefix(b"HTTP"));
+        assert!(!is_http_status_prefix(b"SSH-2.0"));
+        assert!(!is_http_status_prefix(b""));
+    }
+
+    #[test]
+    fn listener_tasks_trigger_fail_open_sync() {
+        assert!(task_owns_listener("dns"));
+        assert!(task_owns_listener("https"));
+        assert!(!task_owns_listener("api"));
+    }
+
+    #[test]
+    fn sync_cadence() {
+        // Network change always syncs.
+        assert!(should_run_sync(true, true, 1));
+        assert!(should_run_sync(false, true, 1));
+        // Enabled: every 2 ticks (30 s).
+        assert!(should_run_sync(true, false, 2));
+        assert!(!should_run_sync(true, false, 3));
+        // Disabled: every 20 ticks (5 min).
+        assert!(!should_run_sync(false, false, 2));
+        assert!(should_run_sync(false, false, 20));
+    }
+
+    #[test]
+    fn health_probe_against_local_servers() {
+        use std::io::{Read, Write};
+        // HTTP: a server that answers 403 like the real API without a token.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let t = std::thread::spawn(move || {
+            if let Ok((mut s, _)) = l.accept() {
+                let mut b = [0u8; 256];
+                let _ = s.read(&mut b);
+                let _ = s.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
+            }
+        });
+        assert!(probe_http_answers(port, std::time::Duration::from_secs(2)));
+        t.join().unwrap();
+
+        // HTTP: a listener that accepts but never answers (wedged runtime) = no answer.
+        let l2 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port2 = l2.local_addr().unwrap().port();
+        assert!(!probe_http_answers(port2, std::time::Duration::from_millis(300)));
+        drop(l2);
+
+        // DNS: echo the query back with QR set.
+        let u = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let dport = u.local_addr().unwrap().port();
+        let t2 = std::thread::spawn(move || {
+            let mut b = [0u8; 512];
+            if let Ok((n, from)) = u.recv_from(&mut b) {
+                b[2] |= 0x80;
+                let _ = u.send_to(&b[..n], from);
+            }
+        });
+        assert!(probe_dns_answers(dport, std::time::Duration::from_secs(2)));
+        t2.join().unwrap();
+
+        // DNS: nobody listening -> false (ICMP refused or timeout)
+        let dead = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let dead_port = dead.local_addr().unwrap().port();
+        drop(dead);
+        assert!(!probe_dns_answers(dead_port, std::time::Duration::from_millis(300)));
+    }
 }
