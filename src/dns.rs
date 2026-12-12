@@ -2294,16 +2294,20 @@ impl DnsContext {
         let fb_owned = effective_fallback(&mode_lower, upstream, fallback);
         let fb_target = fb_owned.as_str();
         let upstream_timeout = self.upstream_timeout();
+        // Opt-in strict encrypted DNS (review DNS #3): with DoH/DoT configured, never answer from
+        // the plaintext UDP/53 hedge/fallback; a failed encrypted lookup returns SERVFAIL instead.
+        // Default off (fail-open). The resolver's own hostname may still be bootstrapped over UDP.
+        let strict = encrypted && self.config.read().await.strict_encrypted_dns;
 
         let res = self
-            .forward_upstream_inner(query, &mode_lower, upstream, fb_target, tcp_proxy, upstream_timeout)
+            .forward_upstream_inner(query, &mode_lower, upstream, fb_target, tcp_proxy, upstream_timeout, strict)
             .await;
         let res = res.map(|(r, via_fb)| (r, via_fb && encrypted));
 
         // Fail-open last resort: a user fallback on the same private/LAN server as the primary is
         // kept (their own filtering/logging, review #3), but if that server is down entirely we
         // still resolve through a public resolver rather than kill the device's DNS.
-        if tcp_proxy.is_none() {
+        if tcp_proxy.is_none() && !strict {
             if let Some(last) = last_resort_fallback(&mode_lower, upstream, fallback) {
                 let unusable = match &res {
                     Err(_) => true,
@@ -2329,6 +2333,7 @@ impl DnsContext {
         fb_target: &str,
         tcp_proxy: Option<&ProxyConfig>,
         upstream_timeout: Duration,
+        strict: bool,
     ) -> Result<(Vec<u8>, bool), String> {
         let fb_owned = fb_target.to_string();
         let pick = |p: Result<Vec<u8>, String>, f: Result<Vec<u8>, String>| {
@@ -2338,6 +2343,7 @@ impl DnsContext {
         // 5G tail-latency hedged race: when DoH/DoT is direct (no TCP proxy) and stalls,
         // race fallback_dns UDP/53 in parallel and return whichever succeeds first.
         if tcp_proxy.is_none()
+            && !strict
             && (mode_lower == "doh" || mode_lower == "dot")
             && fb_target != upstream.trim()
         {
@@ -2439,7 +2445,7 @@ impl DnsContext {
             other => {
                 // When DNS is routed through SOCKS5/HTTP proxy, NEVER fall back to
                 // unproxied plaintext UDP/53 (would leak DNS queries outside the proxy).
-                if tcp_proxy.is_some() || fb_target == upstream.trim() {
+                if tcp_proxy.is_some() || strict || fb_target == upstream.trim() {
                     return other.map(|r| (r, false));
                 }
                 let fb = self.forward_plain(query, fb_target, FALLBACK_TIMEOUT).await;

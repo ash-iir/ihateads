@@ -495,3 +495,32 @@ fn fallback_differs_from_primary_provider() {
     assert_eq!(Config::default().fallback_dns, "1.1.1.1:53");
 }
 
+
+/// DNS #3 (opt-in strict encrypted DNS): a DoT upstream that stalls is not covered by the
+/// plaintext hedge/fallback when `strict_encrypted_dns` is on; off keeps the fail-open hedge.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn netqa_strict_encrypted_dns_never_uses_plain_fallback() {
+    // DoT handshake slower than the upstream timeout, plain UDP answers at once.
+    let dot = fake_dot(Duration::from_millis(3000), vec![]).await;
+    let (udp_port, hits) = fake_udp(Duration::from_millis(5), 0).await;
+    let up = format!("tls://dot.test:{}", dot.port);
+    let fb = format!("127.0.0.1:{}", udp_port);
+
+    let mut cfg = Config::default();
+    cfg.tuning.dns_timeout_ms = 800;
+    let relaxed = ctx_with(cfg.clone(), Some(dot.connector.clone()));
+    seed_bootstrap(&relaxed);
+    relaxed.set_upstream_timeout_ms(800);
+    let r = relaxed.forward_upstream(&make_query(7, "s.example.com", QTYPE_A), "dot", &up, &fb, &ProxyConfig::default()).await.unwrap();
+    assert_eq!(first_ip(&r), "Some(5.6.7.8)", "default mode keeps the plaintext hedge");
+    let plain_hits = hits.load(Ordering::SeqCst);
+    assert!(plain_hits >= 1);
+
+    cfg.strict_encrypted_dns = true;
+    let strict = ctx_with(cfg, Some(dot.connector.clone()));
+    seed_bootstrap(&strict);
+    strict.set_upstream_timeout_ms(800);
+    let r = strict.forward_upstream(&make_query(8, "s.example.com", QTYPE_A), "dot", &up, &fb, &ProxyConfig::default()).await;
+    assert!(r.is_err() || first_ip(r.as_ref().unwrap()) != "Some(5.6.7.8)", "strict mode answered from plaintext");
+    assert_eq!(hits.load(Ordering::SeqCst), plain_hits, "strict mode sent a plaintext query");
+}

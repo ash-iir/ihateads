@@ -333,6 +333,11 @@ pub struct Config {
     /// break DNS, so the WebUI warns about that.
     #[serde(default)]
     pub block_doh_bypass: bool,
+    /// Opt-in (review DNS #3): with DoH/DoT upstream, never fall back to plaintext UDP/53.
+    /// A failed encrypted lookup returns SERVFAIL. Default off: a blocked DoH/DoT path would
+    /// otherwise mean no DNS at all.
+    #[serde(default)]
+    pub strict_encrypted_dns: bool,
     /// DNS blocking response mode: "null_ip" | "nxdomain" | "refused" | "nodata"
     #[serde(default = "default_dns_block_mode")]
     pub dns_block_mode: String,
@@ -747,6 +752,7 @@ impl Default for Config {
             dns_rebinding_protection: default_true(),
             safe_search_enabled: false,
             block_doh_bypass: false,
+            strict_encrypted_dns: false,
             dns_block_mode: default_dns_block_mode(),
             https_uids: Vec::new(),
             excluded_uids: Vec::new(),
@@ -2039,6 +2045,7 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(cfg.dns_rebinding_protection);
         assert!(!cfg.safe_search_enabled);
         assert!(!cfg.block_doh_bypass);
+        assert!(!cfg.strict_encrypted_dns);
         assert_eq!(cfg.userscripts.len(), default_userscripts().len());
     }
 
