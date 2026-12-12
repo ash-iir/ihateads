@@ -482,3 +482,17 @@ fn fix6b_rebinding_embedded_v4_and_svcb_hints() {
     bad.truncate(bad.len() - 3);
     let _ = has_dns_rebinding_answer(&bad);
 }
+
+/// module #6b: the opt-in DoH host block never hits the Android Private DNS hostname.
+#[test]
+fn doh_bypass_block_spares_private_dns_hostname() {
+    assert!(is_known_doh_host("dns.google"));
+    set_private_dns_specifier("abc123.dns.nextdns.io\n");
+    assert!(is_private_dns_host("abc123.dns.nextdns.io"));
+    assert!(is_private_dns_host("dns.nextdns.io."), "parent of the specifier is spared too");
+    assert!(!is_private_dns_host("dns.google"));
+    assert!(!is_private_dns_host("xdns.nextdns.io"));
+    set_private_dns_specifier("null");
+    assert!(!is_private_dns_host("dns.nextdns.io"));
+    set_private_dns_specifier("");
+}

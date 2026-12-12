@@ -1737,6 +1737,27 @@ const KNOWN_DOH_HOSTS: &[&str] = &[
     "dns.twnic.tw",
 ];
 
+/// Android Private DNS hostname (`private_dns_specifier`), refreshed by the watcher in main.rs.
+/// The opt-in DoH bypass block never answers NXDOMAIN for it (or a parent of it): in strict
+/// mode that would take the whole phone's DNS down.
+static PRIVATE_DNS_SPECIFIER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+pub(crate) fn set_private_dns_specifier(spec: &str) {
+    let v = spec.trim().trim_end_matches('.').to_ascii_lowercase();
+    let v = if v == "null" { String::new() } else { v };
+    if let Ok(mut g) = PRIVATE_DNS_SPECIFIER.lock() {
+        *g = v;
+    }
+}
+
+pub(crate) fn is_private_dns_host(qname: &str) -> bool {
+    let n = qname.trim_end_matches('.').to_ascii_lowercase();
+    let Ok(spec) = PRIVATE_DNS_SPECIFIER.lock() else { return false };
+    !spec.is_empty()
+        && !n.is_empty()
+        && (*spec == n || (spec.len() > n.len() && spec.ends_with(&n) && spec.as_bytes()[spec.len() - n.len() - 1] == b'.'))
+}
+
 pub(crate) fn is_known_doh_host(qname: &str) -> bool {
     let n = qname.trim_end_matches('.').to_ascii_lowercase();
     KNOWN_DOH_HOSTS.iter().any(|h| {
@@ -2019,7 +2040,7 @@ impl DnsContext {
                 return Some(resp);
             }
             // 0b. Opt-in DoH/DoT bypass block (review module #6b, default off).
-            if block_doh_bypass && is_known_doh_host(&parsed.qname) {
+            if block_doh_bypass && is_known_doh_host(&parsed.qname) && !is_private_dns_host(&parsed.qname) {
                 let resp = build_blocked_response(query, &parsed, "nxdomain");
                 self.record(&parsed.qname, true, false, Some("doh_bypass"), started, client_uid);
                 return Some(resp);

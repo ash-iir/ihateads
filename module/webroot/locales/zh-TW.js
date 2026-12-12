@@ -588,7 +588,6 @@
  "Refresh failed": "重新整理失敗",
  "Auto (device language)": "自動（裝置語言）",
  "Block DoH Bypass": "攔截 DoH 繞過",
- "Stops apps from using public encrypted DNS (Google, Cloudflare, Quad9…) so filtering still applies. Leave off if Android Private DNS is set to one of these.": "阻止應用程式使用公共加密 DNS（Google、Cloudflare、Quad9…），讓過濾繼續生效。如果 Android 私人 DNS 設定為其中之一，請保持關閉。",
  "Toggle Block DoH Bypass": "切換攔截 DoH 繞過",
  "DoH bypass block enabled": "已開啟 DoH 繞過攔截",
  "DoH bypass block disabled": "已關閉 DoH 繞過攔截",
@@ -598,6 +597,7 @@
  "Strict encrypted DNS enabled": "已開啟嚴格加密 DNS",
  "Strict encrypted DNS disabled": "已關閉嚴格加密 DNS",
  "Kill Switch works with WireGuard only. A SOCKS5/HTTP proxy carries browser HTTP(S) only (traffic of apps in the HTTPS filter, plus IHateAds' own DNS); other apps connect directly.": "終止開關（Kill Switch）僅適用於 WireGuard。SOCKS5/HTTP 代理只承載瀏覽器 HTTP(S)（HTTPS 過濾中的應用程式流量以及 IHateAds 自身的 DNS），其他應用程式直接連線。",
- "Browser HTTP(S) only: the proxy carries traffic of apps in the HTTPS filter and IHateAds' own DNS. Other apps connect directly. Use WireGuard to tunnel the whole device.": "僅瀏覽器 HTTP(S)：代理承載 HTTPS 過濾中的應用程式流量和 IHateAds 自身的 DNS，其他應用程式直接連線。如需全裝置隧道，請使用 WireGuard。"
+ "Browser HTTP(S) only: the proxy carries traffic of apps in the HTTPS filter and IHateAds' own DNS. Other apps connect directly. Use WireGuard to tunnel the whole device.": "僅瀏覽器 HTTP(S)：代理承載 HTTPS 過濾中的應用程式流量和 IHateAds 自身的 DNS，其他應用程式直接連線。如需全裝置隧道，請使用 WireGuard。",
+ "Stops apps from using their own encrypted DNS (public DoH/DoT servers and QUIC / HTTP/3, which falls back to normal HTTPS) so filtering still applies. Your Android Private DNS server is never blocked.": "阻止應用程式使用自帶的加密 DNS（公共 DoH/DoT 伺服器以及 QUIC / HTTP/3，後者會回退到一般 HTTPS），讓過濾繼續生效。你的 Android 私人 DNS 伺服器永遠不會被攔截。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');
