@@ -214,7 +214,7 @@ Everything below ships in the same ~38 MB daemon — no extra apps, no extra ser
 
 <div align="center">
 
-| | **IHateAds** `v1.0.103` | Typical Java / Kotlin VPN blocker |
+| | **IHateAds** `v1.0.104` | Typical Java / Kotlin VPN blocker |
 | :--- | :---: | :---: |
 | 🧠 **RAM with 497k+ rules** | **~38 MB** | 180–270 MB |
 | 🔋 **Idle CPU** | **0.0 %** | Periodic GC + wakelocks |
@@ -330,6 +330,12 @@ Yes, your internet keeps working. With Private DNS set to a hostname (strict), A
 <summary><b>Do video calls work in the browser?</b></summary>
 <br>
 Yes. Since v1.0.103, Privacy Shield no longer breaks WebRTC, so Google Meet, Discord, WhatsApp Web and similar calls work with it on.
+</details>
+
+<details>
+<summary><b>Can I use the WebUI in my language?</b></summary>
+<br>
+Yes. The WebUI speaks 16 languages: English, 简体中文, 繁體中文, हिन्दी, اردو, العربية, Español, Português (Brasil), Русский, Bahasa Indonesia, Türkçe, Français, Deutsch, 日本語, 한국어 and Tiếng Việt. It starts in your phone's language; change it any time under <b>Settings → System → Language</b>. Translation fixes are welcome as GitHub issues.
 </details>
 
 <details>
