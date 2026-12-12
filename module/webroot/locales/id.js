@@ -587,3 +587,4 @@
  "Refresh failed": "Gagal menyegarkan",
  "Auto (device language)": "Otomatis (bahasa perangkat)"
 };
+if (window.I18N && window.I18N._late) window.I18N._late('id');

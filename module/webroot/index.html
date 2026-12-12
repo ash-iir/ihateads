@@ -26,7 +26,7 @@
     </div>
     <div class="topbar-badges">
       <button type="button" id="picker-active-pill" class="badge badge-picker hidden" title="Element Picker active — tap to manage" data-i18n-title data-i18n>🎯 Picker ON</button>
-      <span id="rules-badge" class="badge badge-glow">0 rules</span>
+      <span id="rules-badge" class="badge badge-glow" data-i18n="{n} rules" data-i18n-n="0">0 rules</span>
       <button type="button" id="btn-topbar-refresh" class="btn btn-icon topbar-refresh-btn" title="Refresh Dashboard" aria-label="Refresh" data-i18n-title data-i18n-aria>
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
       </button>
@@ -126,8 +126,8 @@
         <div class="activity-head">
           <div class="activity-nums">
             <span class="stat-label" data-i18n>Last 24 hours</span>
-            <strong id="act-total" class="stat-value">0</strong>
-            <span id="act-sub" class="stat-sub">0 blocked</span>
+            <strong id="act-total" class="stat-value" data-i18n="{n} queries" data-i18n-n="0">0</strong>
+            <span id="act-sub" class="stat-sub" data-i18n="{n} blocked" data-i18n-n="0">0 blocked</span>
           </div>
           <div class="act-legend">
             <span><i class="lg lg-allowed"></i><span data-i18n>Allowed</span></span>
@@ -153,7 +153,7 @@
         <div class="card stat-tile">
           <span class="tile-head"><span class="bento-ico ico-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span><span class="stat-label" data-i18n>Cache hit</span></span>
           <strong id="stat-cache" class="stat-value">0%</strong>
-          <span id="stat-cache-sub" class="stat-sub">0 cached</span>
+          <span id="stat-cache-sub" class="stat-sub" data-i18n="{n} cached" data-i18n-n="0">0 cached</span>
         </div>
         <div class="card stat-tile">
           <span class="tile-head"><span class="bento-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg></span><span class="stat-label" data-i18n>Memory</span></span>
@@ -205,7 +205,7 @@
             <h2 data-i18n>Top Apps</h2>
           </div>
           <div class="acc-right">
-            <span id="top-apps-badge" class="badge">0 apps</span>
+            <span id="top-apps-badge" class="badge" data-i18n="{n} apps" data-i18n-n="0">0 apps</span>
             <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
           </div>
         </summary>
@@ -475,7 +475,7 @@
             </span>
           </span>
           <span class="cat-row-right">
-            <span id="sni-spoof-pill" class="badge">0 rules</span>
+            <span id="sni-spoof-pill" class="badge" data-i18n="{n} rules" data-i18n-n="0">0 rules</span>
             <svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
           </span>
         </button>

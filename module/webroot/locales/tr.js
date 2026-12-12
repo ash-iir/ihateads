@@ -587,3 +587,4 @@
  "Refresh failed": "Yenilenemedi",
  "Auto (device language)": "Otomatik (cihaz dili)"
 };
+if (window.I18N && window.I18N._late) window.I18N._late('tr');

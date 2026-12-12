@@ -587,3 +587,4 @@
  "Refresh failed": "Làm mới thất bại",
  "Auto (device language)": "Tự động (ngôn ngữ thiết bị)"
 };
+if (window.I18N && window.I18N._late) window.I18N._late('vi');

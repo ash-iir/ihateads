@@ -3,6 +3,10 @@
 (window.IHA_LOCALES = window.IHA_LOCALES || {})['en'] = {
  "Connecting…": "Connecting…",
  "🎯 Picker ON": "🎯 Picker ON",
+ "{n} rules": {
+  "one": "{n} rule",
+  "other": "{n} rules"
+ },
  "Daemon Offline": "Daemon Offline",
  "Cannot reach ihateadsd API. Make sure the module service is running.": "Cannot reach ihateadsd API. Make sure the module service is running.",
  "Retry": "Retry",
@@ -19,11 +23,17 @@
  "Live logs": "Live logs",
  "DNS test": "DNS test",
  "Last 24 hours": "Last 24 hours",
+ "{n} queries": {
+  "one": "{n} query",
+  "other": "{n} queries"
+ },
+ "{n} blocked": "{n} blocked",
  "Allowed": "Allowed",
  "Blocked": "Blocked",
  "Now": "Now",
  "Queries": "Queries",
  "Cache hit": "Cache hit",
+ "{n} cached": "{n} cached",
  "Memory": "Memory",
  "Traffic Destinations": "Traffic Destinations",
  "Live": "Live",
@@ -31,6 +41,10 @@
  "Top Blocked Domains": "Top Blocked Domains",
  "No blocked domains yet.": "No blocked domains yet.",
  "Top Apps": "Top Apps",
+ "{n} apps": {
+  "one": "{n} app",
+  "other": "{n} apps"
+ },
  "No per-app activity recorded yet.": "No per-app activity recorded yet.",
  "Blocking & Rules": "Blocking & Rules",
  "Filter Lists": "Filter Lists",
@@ -340,10 +354,6 @@
  "Enabled": "Enabled",
  "WG Ready": "WG Ready",
  "No Kernel WG": "No Kernel WG",
- "{n} apps": {
-  "one": "{n} app",
-  "other": "{n} apps"
- },
  "WebUI is locked. Open IHateAds from your root manager: the KernelSU / APatch WebUI button, or on Magisk the IHateAds Action button (it opens this page with its access token).": "WebUI is locked. Open IHateAds from your root manager: the KernelSU / APatch WebUI button, or on Magisk the IHateAds Action button (it opens this page with its access token).",
  "Request timed out.": "Request timed out.",
  "Cannot reach ihateadsd API.": "Cannot reach ihateadsd API.",
@@ -351,26 +361,16 @@
  "Offline": "Offline",
  "Daemon unreachable — tap Retry below": "Daemon unreachable — tap Retry below",
  "Ad & tracker blocking is paused": "Ad & tracker blocking is paused",
- "{n} rules": {
-  "one": "{n} rule",
-  "other": "{n} rules"
- },
  "MITM On": "MITM On",
  "DNS Only": "DNS Only",
  "VPN On": "VPN On",
  "CA Installed": "CA Installed",
  "Not Installed": "Not Installed",
  "BBR Active": "BBR Active",
- "{n} queries": {
-  "one": "{n} query",
-  "other": "{n} queries"
- },
- "{n} blocked": "{n} blocked",
  "No activity yet": "No activity yet",
  "this hour": "this hour",
  "{n}h ago": "{n}h ago",
  "{pct} of queries": "{pct} of queries",
- "{n} cached": "{n} cached",
  "Up {time}": "Up {time}",
  "Top {n}": "Top {n}",
  "{n} subs": {
@@ -617,3 +617,4 @@
  "Refresh failed": "Refresh failed",
  "Auto (device language)": "Auto (device language)"
 };
+if (window.I18N && window.I18N._late) window.I18N._late('en');
