@@ -647,6 +647,25 @@ fn is_private_or_non_global_v6(ip: Ipv6Addr) -> bool {
         let v4 = Ipv4Addr::new(o[12], o[13], o[14], o[15]);
         return !v4.is_unspecified() && is_private_or_non_global_v4(v4);
     }
+    // RFC 8215 local-use NAT64 prefix 64:ff9b:1::/48: RFC 6052 puts the IPv4 in octets 6-7 and
+    // 9-10 (octet 8 is the reserved "u" byte).
+    if seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2] == 0x0001 {
+        let o = ip.octets();
+        let v4 = Ipv4Addr::new(o[6], o[7], o[9], o[10]);
+        return !v4.is_unspecified() && is_private_or_non_global_v4(v4);
+    }
+    // 6to4 2002::/16 embeds an IPv4 in segments 1-2 (2002:c0a8:0101:: = 192.168.1.1).
+    if seg[0] == 0x2002 {
+        let o = ip.octets();
+        let v4 = Ipv4Addr::new(o[2], o[3], o[4], o[5]);
+        return !v4.is_unspecified() && is_private_or_non_global_v4(v4);
+    }
+    // Deprecated IPv4-compatible ::a.b.c.d (still routed by some stacks to the IPv4 address).
+    if seg[..6] == [0, 0, 0, 0, 0, 0] {
+        let o = ip.octets();
+        let v4 = Ipv4Addr::new(o[12], o[13], o[14], o[15]);
+        return !v4.is_unspecified() && is_private_or_non_global_v4(v4);
+    }
     let seg0 = seg[0];
     // fc00::/7 (Unique Local), fe80::/10 (Link-Local), fec0::/10 (old site-local), ff00::/8 (multicast)
     (seg0 & 0xFE00) == 0xFC00
@@ -880,8 +899,71 @@ pub fn has_dns_rebinding_answer(resp: &[u8]) -> bool {
             if is_private_or_non_global_v6(Ipv6Addr::from(octets)) {
                 return true;
             }
+        } else if (rtype == QTYPE_HTTPS || rtype == QTYPE_SVCB)
+            && svcb_hints_private(resp, pos, pos + rdlen)
+        {
+            // Browsers connect straight to ipv4hint/ipv6hint addresses of HTTPS records
+            // (review DNS #6 follow-up): a private hint is the same rebinding vector as an A record.
+            return true;
         }
         pos += rdlen;
+    }
+    false
+}
+
+/// True when an HTTPS/SVCB ServiceMode RDATA (`resp[start..end]`) carries an `ipv4hint` (key 4)
+/// or `ipv6hint` (key 6) with a private / non-global address. Malformed data = false.
+fn svcb_hints_private(resp: &[u8], start: usize, end: usize) -> bool {
+    if end > resp.len() || start + 2 > end {
+        return false;
+    }
+    let priority = u16::from_be_bytes([resp[start], resp[start + 1]]);
+    if priority == 0 {
+        return false; // AliasMode has no SvcParams
+    }
+    // TargetName is uncompressed in SVCB RDATA (RFC 9460 §2.2): walk its labels.
+    let mut pos = start + 2;
+    loop {
+        let Some(&len) = resp.get(pos) else { return false };
+        if len & 0xC0 != 0 {
+            return false;
+        }
+        pos += 1 + len as usize;
+        if len == 0 {
+            break;
+        }
+        if pos > end {
+            return false;
+        }
+    }
+    while pos + 4 <= end {
+        let key = u16::from_be_bytes([resp[pos], resp[pos + 1]]);
+        let vlen = u16::from_be_bytes([resp[pos + 2], resp[pos + 3]]) as usize;
+        pos += 4;
+        if pos + vlen > end {
+            return false;
+        }
+        let val = &resp[pos..pos + vlen];
+        match key {
+            4 => {
+                for c in val.chunks_exact(4) {
+                    if is_private_or_non_global_v4(Ipv4Addr::new(c[0], c[1], c[2], c[3])) {
+                        return true;
+                    }
+                }
+            }
+            6 => {
+                for c in val.chunks_exact(16) {
+                    let mut o = [0u8; 16];
+                    o.copy_from_slice(c);
+                    if is_private_or_non_global_v6(Ipv6Addr::from(o)) {
+                        return true;
+                    }
+                }
+            }
+            _ => {}
+        }
+        pos += vlen;
     }
     false
 }
