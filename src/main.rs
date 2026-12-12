@@ -380,6 +380,60 @@ async fn async_main() {
     // refresh (checked every ~30 min, due after 24 h; survives restarts and deep sleep).
     tokio::spawn(filter.clone().auto_update_loop(shared_config.clone()));
 
+    // Private DNS mode watcher (3 s poll, `cmd settings` over binder, ~10 ms, no JVM).
+    // Device test 2026-12-12 (v1.0.105): switching Android Private DNS to strict while the
+    // 853 reject was live left the whole phone without DNS ("Private DNS server cannot be
+    // accessed") until the 30 s sync + 20 s mode cache caught up. Now a mode change refreshes
+    // the script's mode cache and runs `iptables.sh sync` within ~3 s (fail open: strict mode
+    // drops the 853 reject; Automatic / Off puts it back).
+    {
+        let pdns_cfg = shared_config.clone();
+        tokio::spawn(async move {
+            if unsafe { libc::geteuid() } != 0 {
+                return;
+            }
+            let mut last: Option<&'static str> = None;
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                let enabled = pdns_cfg.read().await.enabled;
+                if !enabled || !std::path::Path::new(IPTABLES_SCRIPT).exists() {
+                    last = None;
+                    continue;
+                }
+                let raw = match tokio::time::timeout(
+                    std::time::Duration::from_secs(3),
+                    tokio::process::Command::new("cmd")
+                        .args(["settings", "get", "global", "private_dns_mode"])
+                        .stdin(std::process::Stdio::null())
+                        .output(),
+                )
+                .await
+                {
+                    Ok(Ok(o)) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
+                    _ => continue,
+                };
+                let Some(mode) = normalize_pdns_mode(&raw) else { continue };
+                if pdns_mode_needs_sync(last, mode) {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    let _ = std::fs::write(PDNS_CACHE, format!("t {} {}\n", mode, now));
+                    eprintln!(
+                        "[net] Private DNS mode {} -> {}; re-syncing rules now",
+                        last.unwrap_or("?"),
+                        mode
+                    );
+                    // Lock busy (exit 2): keep the old mode so the next tick tries again.
+                    if run_iptables_sync().await == Some(2) {
+                        continue;
+                    }
+                }
+                last = Some(mode);
+            }
+        });
+    }
+
     // Background VoLTE / 5G / Wi-Fi network-change & firewall survival watcher (15s poll).
     // Runs continuously whether WireGuard is ON or OFF so stale DoH/DoT sockets are dropped
     // on ERR_NETWORK_CHANGED, WireGuard routes refresh, and flushed iptables chains auto-restore.
@@ -515,6 +569,26 @@ fn remove_redirect_rules_on_shutdown() {
 /// When the watcher runs `iptables.sh sync`: every 30 s while protection is on (fast
 /// fail-open reaction), every 5 min while it is off (only the IPv6 input guard is kept),
 /// and always right after a network change.
+/// Same cache file `iptables.sh` reads (`private_dns_mode`, format "t <mode> <unix_secs>").
+const PDNS_CACHE: &str = "/dev/.ihateads_pdns.cache";
+
+/// Normalize `settings get global private_dns_mode` the way `iptables.sh` does.
+/// "null" (never set) is Android's default, opportunistic. Unknown output -> None.
+fn normalize_pdns_mode(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "off" => Some("off"),
+        "hostname" => Some("hostname"),
+        "opportunistic" | "null" => Some("opportunistic"),
+        _ => None,
+    }
+}
+
+/// A sync is needed only on a real change; the first reading just records the mode
+/// (the 30 s watcher already applied rules for it).
+fn pdns_mode_needs_sync(last: Option<&str>, now: &str) -> bool {
+    matches!(last, Some(prev) if prev != now)
+}
+
 fn should_run_sync(enabled: bool, net_changed: bool, ticks: u32) -> bool {
     net_changed || if enabled { ticks % 2 == 0 } else { ticks % 20 == 0 }
 }
@@ -776,6 +850,24 @@ mod module_fix_tests {
         assert!(task_owns_listener("dns"));
         assert!(task_owns_listener("https"));
         assert!(!task_owns_listener("api"));
+    }
+
+    #[test]
+    fn pdns_mode_normalizes_like_iptables_script() {
+        assert_eq!(normalize_pdns_mode("hostname\n"), Some("hostname"));
+        assert_eq!(normalize_pdns_mode(" OFF "), Some("off"));
+        assert_eq!(normalize_pdns_mode("opportunistic"), Some("opportunistic"));
+        assert_eq!(normalize_pdns_mode("null"), Some("opportunistic"));
+        assert_eq!(normalize_pdns_mode(""), None);
+        assert_eq!(normalize_pdns_mode("Error: binder"), None);
+    }
+
+    #[test]
+    fn pdns_mode_syncs_only_on_change() {
+        assert!(!pdns_mode_needs_sync(None, "hostname"));
+        assert!(!pdns_mode_needs_sync(Some("opportunistic"), "opportunistic"));
+        assert!(pdns_mode_needs_sync(Some("opportunistic"), "hostname"));
+        assert!(pdns_mode_needs_sync(Some("hostname"), "off"));
     }
 
     #[test]
