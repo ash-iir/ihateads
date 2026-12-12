@@ -1628,6 +1628,40 @@ pub(crate) fn is_doh_canary(qname: &str) -> bool {
     qname.trim_end_matches('.').eq_ignore_ascii_case("use-application-dns.net")
 }
 
+/// Well-known public DoH/DoT resolver hostnames (review module #6b). Only blocked when the
+/// user turns on `block_doh_bypass`; a name matches itself and every subdomain.
+const KNOWN_DOH_HOSTS: &[&str] = &[
+    "dns.google",
+    "dns64.dns.google",
+    "cloudflare-dns.com",
+    "one.one.one.one",
+    "dns.quad9.net",
+    "dns9.quad9.net",
+    "dns10.quad9.net",
+    "dns11.quad9.net",
+    "doh.opendns.com",
+    "dns.adguard.com",
+    "dns.adguard-dns.com",
+    "dns.nextdns.io",
+    "doh.cleanbrowsing.org",
+    "doh.dns.sb",
+    "dns.mullvad.net",
+    "doh.mullvad.net",
+    "dns.controld.com",
+    "freedns.controld.com",
+    "doh.xfinity.com",
+    "dns.alidns.com",
+    "doh.pub",
+    "dns.twnic.tw",
+];
+
+pub(crate) fn is_known_doh_host(qname: &str) -> bool {
+    let n = qname.trim_end_matches('.').to_ascii_lowercase();
+    KNOWN_DOH_HOSTS.iter().any(|h| {
+        n == *h || (n.len() > h.len() && n.ends_with(h) && n.as_bytes()[n.len() - h.len() - 1] == b'.')
+    })
+}
+
 fn block_mode_static(mode: &str) -> &'static str {
     match mode.trim().to_ascii_lowercase().as_str() {
         "nxdomain" => "nxdomain",
@@ -1875,6 +1909,7 @@ impl DnsContext {
             safe_search_enabled,
             https_mitm_enabled,
             dns_block_mode,
+            block_doh_bypass,
         ) = {
             let cfg = self.config.read().await;
             (
@@ -1884,6 +1919,7 @@ impl DnsContext {
                 cfg.safe_search_enabled,
                 cfg.https_mitm_enabled,
                 block_mode_static(&cfg.dns_block_mode),
+                cfg.block_doh_bypass,
             )
         };
         let enabled = enabled && !bypass;
@@ -1898,6 +1934,12 @@ impl DnsContext {
             if is_doh_canary(&parsed.qname) {
                 let resp = build_blocked_response(query, &parsed, "nxdomain");
                 self.record(&parsed.qname, true, false, Some("doh_canary"), started, client_uid);
+                return Some(resp);
+            }
+            // 0b. Opt-in DoH/DoT bypass block (review module #6b, default off).
+            if block_doh_bypass && is_known_doh_host(&parsed.qname) {
+                let resp = build_blocked_response(query, &parsed, "nxdomain");
+                self.record(&parsed.qname, true, false, Some("doh_bypass"), started, client_uid);
                 return Some(resp);
             }
             let decision = self.filter.check_domain(&parsed.qname);
@@ -4712,6 +4754,18 @@ mod tests {
         assert!(!is_never_filtered_name("3gppnetwork.org.evil.com"));
         assert!(!is_never_filtered_name("ads.example.com"));
         assert!(!is_never_filtered_name("myarpa"));
+    }
+
+    #[test]
+    fn test_known_doh_hosts() {
+        assert!(is_known_doh_host("dns.google"));
+        assert!(is_known_doh_host("DNS.Google."));
+        assert!(is_known_doh_host("mozilla.cloudflare-dns.com"));
+        assert!(is_known_doh_host("abc123.dns.nextdns.io"));
+        assert!(!is_known_doh_host("google.com"));
+        assert!(!is_known_doh_host("evilcloudflare-dns.com"));
+        assert!(!is_known_doh_host("dns.google.evil.com"));
+        assert!(!crate::config::Config::default().block_doh_bypass);
     }
 
     #[test]
