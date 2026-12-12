@@ -946,15 +946,14 @@ impl FilterEngine {
             let url = list.url.clone();
             let h = tokio::spawn(async move {
                 let _permit = slots.acquire_owned().await.ok();
-                match fetch_url(&list.url, 5).await.and_then(validate_list_body) {
-                    Ok(body) => {
-                        let count = count_non_comment_lines(&body);
-                        let path = dir_c.join(sanitize_filename(&list.name));
+                let path = dir_c.join(sanitize_filename(&list.name));
+                // Streamed straight to disk (review filter #12); the old file stays on any error.
+                match fetch_list_to_file(&list.url, &path, 5).await {
+                    Ok(count) => {
                         let legacy = dir_c.join(legacy_sanitize_filename(&list.name));
                         let write = tokio::task::spawn_blocking(move || {
-                            let r = write_file_atomic(&path, body.as_bytes());
-                            drop(body);
-                            if r.is_ok() && legacy != path && legacy.is_file() {
+                            let r: std::io::Result<()> = Ok(());
+                            if legacy != path && legacy.is_file() {
                                 // Old (collision-prone) cache name: remove it unless another
                                 // list still maps to that exact file.
                                 let shared = all_names.iter().any(|n| {
@@ -1139,6 +1138,7 @@ impl FilterEngine {
 const LIST_DOWNLOAD_CONCURRENCY: usize = 3;
 
 /// Write `data` to `path` atomically: unique temp file, fsync, rename, fsync dir.
+#[allow(dead_code)] // kept for tests / other callers
 fn write_file_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -2975,6 +2975,7 @@ fn extract_adguard_domain(s: &str) -> Option<String> {
 /// Reject a 200 response that is not a usable filter list (an HTML error / captive-portal
 /// page, or a list with no rules), so a bad download never replaces the cached good copy
 /// and the UI reports it as failed instead of silently showing 0 rules.
+#[allow(dead_code)] // kept for tests / other callers
 fn validate_list_body(body: String) -> Result<String, String> {
     let head: String = body.trim_start().chars().take(256).collect::<String>().to_ascii_lowercase();
     if head.starts_with("<!doctype html") || head.starts_with("<html") {
@@ -2986,6 +2987,7 @@ fn validate_list_body(body: String) -> Result<String, String> {
     Ok(body)
 }
 
+#[allow(dead_code)] // kept for tests / other callers
 fn count_non_comment_lines(content: &str) -> usize {
     content
         .lines()
@@ -3134,6 +3136,7 @@ async fn connect_prefer_ipv4(host: &str, port: u16) -> Result<TcpStream, String>
 pub(crate) const MAX_LIST_BYTES: usize = 32 * 1024 * 1024;
 
 /// Minimal pure-Rust async HTTP/HTTPS GET client for filter list updates.
+#[allow(dead_code)] // kept for tests / other callers
 pub(crate) async fn fetch_url(url: &str, max_redirects: usize) -> Result<String, String> {
     fetch_url_limited(url, max_redirects, MAX_LIST_BYTES).await
 }
@@ -3287,6 +3290,374 @@ pub(crate) async fn fetch_url_limited(
         };
 
         return Ok(String::from_utf8_lossy(&final_bytes).into_owned());
+    }
+    Err("too many redirects".to_string())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Streaming list download (review filter #12): the body goes from the socket through the
+// chunked / gzip decoders straight into a temp file, so a 30 MB list no longer needs several
+// full in-memory copies (raw + dechunked + gunzipped + String) per download.
+
+/// Counts filter rules and keeps the first bytes while list data is written out.
+struct ListSink<W: std::io::Write> {
+    out: W,
+    written: usize,
+    max: usize,
+    head: Vec<u8>,
+    rules: usize,
+    /// 0 = at line start (only whitespace so far), 1 = inside a line already classified
+    line_state: u8,
+}
+
+impl<W: std::io::Write> ListSink<W> {
+    fn new(out: W, max: usize) -> Self {
+        Self { out, written: 0, max, head: Vec::with_capacity(256), rules: 0, line_state: 0 }
+    }
+    fn into_inner(self) -> W {
+        self.out
+    }
+}
+
+impl<W: std::io::Write> std::io::Write for ListSink<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.written + buf.len() > self.max {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Other,
+                format!("list larger than {} bytes", self.max),
+            ));
+        }
+        if self.head.len() < 256 {
+            let take = (256 - self.head.len()).min(buf.len());
+            self.head.extend_from_slice(&buf[..take]);
+        }
+        for &b in buf {
+            if b == b'\n' {
+                self.line_state = 0;
+            } else if self.line_state == 0 && !b.is_ascii_whitespace() {
+                if b != b'#' && b != b'!' {
+                    self.rules += 1;
+                }
+                self.line_state = 1;
+            }
+        }
+        self.out.write_all(buf)?;
+        self.written += buf.len();
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.out.flush()
+    }
+}
+
+/// Incremental `Transfer-Encoding: chunked` decoder.
+#[derive(Default)]
+struct ChunkedDecoder {
+    line: Vec<u8>,
+    remaining: u64,
+    /// 0 = reading size line, 1 = data, 2 = CRLF after data, 3 = trailers, 4 = done
+    state: u8,
+}
+
+impl ChunkedDecoder {
+    fn feed(&mut self, mut data: &[u8], out: &mut dyn std::io::Write) -> Result<(), String> {
+        while !data.is_empty() && self.state != 4 {
+            match self.state {
+                0 | 2 | 3 => {
+                    let Some(nl) = data.iter().position(|&b| b == b'\n') else {
+                        self.line.extend_from_slice(data);
+                        if self.line.len() > 4096 {
+                            return Err("bad chunked framing (line too long)".to_string());
+                        }
+                        return Ok(());
+                    };
+                    self.line.extend_from_slice(&data[..nl]);
+                    data = &data[nl + 1..];
+                    let line = std::mem::take(&mut self.line);
+                    let line = String::from_utf8_lossy(&line);
+                    let line = line.trim();
+                    match self.state {
+                        0 => {
+                            let size_str = line.split(';').next().unwrap_or("").trim();
+                            let size = u64::from_str_radix(size_str, 16)
+                                .map_err(|_| format!("bad chunk size {:?}", size_str))?;
+                            if size == 0 {
+                                self.state = 3;
+                            } else {
+                                self.remaining = size;
+                                self.state = 1;
+                            }
+                        }
+                        2 => {
+                            if !line.is_empty() {
+                                return Err("bad chunked framing (missing CRLF)".to_string());
+                            }
+                            self.state = 0;
+                        }
+                        _ => {
+                            if line.is_empty() {
+                                self.state = 4;
+                            }
+                        }
+                    }
+                }
+                1 => {
+                    let n = (self.remaining.min(data.len() as u64)) as usize;
+                    std::io::Write::write_all(out, &data[..n]).map_err(|e| e.to_string())?;
+                    self.remaining -= n as u64;
+                    data = &data[n..];
+                    if self.remaining == 0 {
+                        self.state = 2;
+                    }
+                }
+                _ => break,
+            }
+        }
+        Ok(())
+    }
+    fn done(&self) -> bool {
+        self.state == 4
+    }
+}
+
+/// Download a filter list straight to `path` (temp file + fsync + rename) and return its rule
+/// count. Same checks as `fetch_url` + `validate_list_body`: size cap, truncation, https -> http
+/// redirect refused, HTML page / 0 rules rejected. The old file stays untouched on any error.
+pub(crate) async fn fetch_list_to_file(url: &str, path: &std::path::Path, max_redirects: usize) -> Result<usize, String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    let mut os = path.as_os_str().to_os_string();
+    os.push(format!(".dl.{}.{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+    let tmp = PathBuf::from(os);
+    let res = fetch_list_to_tmp(url, &tmp, max_redirects, MAX_LIST_BYTES).await;
+    match res {
+        Ok(rules) => {
+            let p = path.to_path_buf();
+            let t = tmp.clone();
+            let mv = tokio::task::spawn_blocking(move || {
+                std::fs::rename(&t, &p).map(|_| crate::config::fsync_parent_dir(&p))
+            })
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r.map_err(|e| format!("write error: {}", e)));
+            if let Err(e) = mv {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
+            Ok(rules)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
+}
+
+enum BodySink {
+    Plain(ListSink<std::io::BufWriter<std::fs::File>>),
+    Gzip(flate2::write::GzDecoder<ListSink<std::io::BufWriter<std::fs::File>>>),
+}
+
+impl std::io::Write for BodySink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self {
+            BodySink::Plain(s) => s.write(buf),
+            BodySink::Gzip(g) => g.write(buf),
+        }
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            BodySink::Plain(s) => s.flush(),
+            BodySink::Gzip(g) => g.flush(),
+        }
+    }
+}
+
+async fn fetch_list_to_tmp(url: &str, tmp: &std::path::Path, max_redirects: usize, max_bytes: usize) -> Result<usize, String> {
+    let mut current = url.to_string();
+    for _ in 0..=max_redirects {
+        let (is_https, host, port, path) = parse_http_url(&current)?;
+        let host_hdr = if (is_https && port == 443) || (!is_https && port == 80) {
+            host.clone()
+        } else {
+            format!("{}:{}", host, port)
+        };
+        let req = format!(
+            "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: ihateadsd/0.1\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+            path, host_hdr
+        );
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        let mut stream: Box<dyn tokio::io::AsyncRead + Unpin + Send> = tokio::time::timeout_at(deadline, async {
+            let tcp = connect_prefer_ipv4(&host, port).await?;
+            if is_https {
+                let mut root_store = rustls::RootCertStore::empty();
+                root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+                let tls_cfg = rustls::ClientConfig::builder()
+                    .with_root_certificates(root_store)
+                    .with_no_client_auth();
+                let connector = TlsConnector::from(Arc::new(tls_cfg));
+                let server_name = ServerName::try_from(host.clone())
+                    .map_err(|_| format!("invalid TLS host: {}", host))?;
+                let mut s = connector
+                    .connect(server_name, tcp)
+                    .await
+                    .map_err(|e| format!("tls handshake {}: {}", host, e))?;
+                s.write_all(req.as_bytes()).await.map_err(|e| format!("tls write: {}", e))?;
+                Ok::<Box<dyn tokio::io::AsyncRead + Unpin + Send>, String>(Box::new(s))
+            } else {
+                let mut s = tcp;
+                s.write_all(req.as_bytes()).await.map_err(|e| format!("tcp write: {}", e))?;
+                Ok::<Box<dyn tokio::io::AsyncRead + Unpin + Send>, String>(Box::new(s))
+            }
+        })
+        .await
+        .map_err(|_| format!("timeout fetching {}", current))??;
+
+        // Headers (cap 64 KiB).
+        let mut buf = vec![0u8; 64 * 1024];
+        let mut have = 0usize;
+        let header_end = loop {
+            if let Some(h) = find_header_end(&buf[..have]) {
+                break h;
+            }
+            if have == buf.len() {
+                return Err("HTTP headers too large".to_string());
+            }
+            let n = tokio::time::timeout_at(deadline, stream.read(&mut buf[have..]))
+                .await
+                .map_err(|_| format!("timeout fetching {}", current))?
+                .map_err(|e| format!("read: {}", e))?;
+            if n == 0 {
+                return Err("malformed HTTP response (missing header separator)".to_string());
+            }
+            have += n;
+        };
+        let header_str = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+        let mut lines = header_str.lines();
+        let status_code: u16 = lines
+            .next()
+            .unwrap_or("")
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        let mut location = None;
+        let mut is_chunked = false;
+        let mut is_gzip = false;
+        let mut content_length: Option<u64> = None;
+        for line in lines {
+            if let Some((k, v)) = line.split_once(':') {
+                let k = k.trim().to_ascii_lowercase();
+                let v = v.trim();
+                if k == "location" {
+                    location = Some(v.to_string());
+                } else if k == "transfer-encoding" && v.to_ascii_lowercase().contains("chunked") {
+                    is_chunked = true;
+                } else if k == "content-encoding" && v.to_ascii_lowercase().contains("gzip") {
+                    is_gzip = true;
+                } else if k == "content-length" {
+                    content_length = v.parse::<u64>().ok();
+                }
+            }
+        }
+        if (300..400).contains(&status_code) {
+            if let Some(loc) = location {
+                let next = resolve_redirect(is_https, &host, port, &path, &loc)?;
+                if is_https && next.starts_with("http://") {
+                    return Err(format!("refusing https -> http redirect to {}", next));
+                }
+                current = next;
+                continue;
+            }
+        }
+        if !(200..300).contains(&status_code) {
+            return Err(format!("HTTP {} for {}", status_code, current));
+        }
+        if content_length.is_some_and(|cl| cl > max_bytes as u64) {
+            return Err(format!("response larger than {} bytes", max_bytes));
+        }
+
+        let file = std::fs::File::create(tmp).map_err(|e| format!("write error: {}", e))?;
+        let sink = ListSink::new(std::io::BufWriter::with_capacity(64 * 1024, file), max_bytes);
+        let mut body: BodySink = if is_gzip {
+            BodySink::Gzip(flate2::write::GzDecoder::new(sink))
+        } else {
+            BodySink::Plain(sink)
+        };
+        let mut chunked = if is_chunked { Some(ChunkedDecoder::default()) } else { None };
+        let mut raw_seen: u64 = 0;
+        let raw_cap = max_bytes as u64 + 256 * 1024;
+        let feed = |data: &[u8], body: &mut BodySink, chunked: &mut Option<ChunkedDecoder>, raw_seen: &mut u64| -> Result<(), String> {
+            *raw_seen += data.len() as u64;
+            let raw_seen = *raw_seen;
+            if raw_seen > raw_cap {
+                return Err(format!("response larger than {} bytes", max_bytes));
+            }
+            let data = match content_length {
+                Some(cl) if !is_chunked => {
+                    let before = raw_seen - data.len() as u64;
+                    let keep = cl.saturating_sub(before).min(data.len() as u64) as usize;
+                    &data[..keep]
+                }
+                _ => data,
+            };
+            match chunked {
+                Some(c) => c.feed(data, body),
+                None => std::io::Write::write_all(body, data).map_err(|e| e.to_string()),
+            }
+            .map_err(|e| {
+                if e.contains("larger than") { e } else { format!("download error: {}", e) }
+            })
+        };
+        let first = buf[header_end + 4..have].to_vec();
+        feed(&first, &mut body, &mut chunked, &mut raw_seen)?;
+        loop {
+            if chunked.as_ref().is_some_and(|c| c.done()) {
+                break;
+            }
+            if let Some(cl) = content_length {
+                if !is_chunked && raw_seen >= cl {
+                    break;
+                }
+            }
+            let n = tokio::time::timeout_at(deadline, stream.read(&mut buf))
+                .await
+                .map_err(|_| format!("timeout fetching {}", current))?
+                .map_err(|e| format!("read: {}", e))?;
+            if n == 0 {
+                break;
+            }
+            feed(&buf[..n], &mut body, &mut chunked, &mut raw_seen)?;
+        }
+        drop(stream);
+        if chunked.as_ref().is_some_and(|c| !c.done()) {
+            return Err("truncated chunked download (missing final chunk)".to_string());
+        }
+        if let Some(cl) = content_length {
+            if !is_chunked && raw_seen < cl {
+                return Err(format!("truncated download: got {} of {} bytes", raw_seen, cl));
+            }
+        }
+        // Finish the decoder, flush and fsync the temp file.
+        let sink = match body {
+            BodySink::Plain(s) => s,
+            BodySink::Gzip(g) => g.finish().map_err(|e| format!("gzip decode error: {}", e))?,
+        };
+        let (rules, head) = (sink.rules, sink.head.clone());
+        let file = sink
+            .into_inner()
+            .into_inner()
+            .map_err(|e| format!("write error: {}", e))?;
+        file.sync_all().map_err(|e| format!("write error: {}", e))?;
+        drop(file);
+        let head = String::from_utf8_lossy(&head).trim_start().to_ascii_lowercase();
+        if head.starts_with("<!doctype html") || head.starts_with("<html") {
+            return Err("server returned an HTML page, not a filter list".to_string());
+        }
+        if rules == 0 {
+            return Err("list is empty upstream (0 rules); URL probably moved".to_string());
+        }
+        return Ok(rules);
     }
     Err("too many redirects".to_string())
 }
@@ -3882,6 +4253,57 @@ nyteknik.se##html:style(overflow: visible !important)
         let _ = s.read(&mut buf).await;
         let _ = s.write_all(&resp).await;
         let _ = s.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn streamed_list_download_matches_in_memory_rules() {
+        let l = Arc::new(tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
+        let port = l.local_addr().unwrap().port();
+        let url = format!("http://127.0.0.1:{}/list.txt", port);
+        let dir = std::env::temp_dir().join(format!("iha_stream_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("l.txt");
+        // redirect + chunked + gzip, chunk boundaries mid-line
+        let body = b"! title\n# c\n||a.example^\n  \n||b.example^\n0.0.0.0 c.example\n";
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        std::io::Write::write_all(&mut gz, body).unwrap();
+        let gz = gz.finish().unwrap();
+        let mut chunked: Vec<u8> = Vec::new();
+        for part in gz.chunks(7) {
+            chunked.extend(format!("{:x}\r\n", part.len()).as_bytes());
+            chunked.extend_from_slice(part);
+            chunked.extend(b"\r\n");
+        }
+        chunked.extend(b"0\r\n\r\n");
+        let mut resp = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Encoding: gzip\r\n\r\n".to_vec();
+        resp.extend(chunked);
+        let l1 = l.clone();
+        let h = tokio::spawn(async move {
+            serve_once(&l1, b"HTTP/1.1 301 Moved\r\nLocation: /l2\r\nContent-Length: 0\r\n\r\n".to_vec()).await;
+            serve_once(&l1, resp).await;
+        });
+        let n = fetch_list_to_file(&url, &path, 5).await.unwrap();
+        h.await.unwrap();
+        assert_eq!(n, 3);
+        assert_eq!(n, count_non_comment_lines(std::str::from_utf8(body).unwrap()));
+        assert_eq!(std::fs::read(&path).unwrap(), body.to_vec());
+        // Truncated body / HTML / empty list: error and the old file is kept untouched.
+        for bad in [
+            b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n||x.example^\n".to_vec(),
+            b"HTTP/1.1 200 OK\r\nContent-Length: 22\r\n\r\n<!DOCTYPE html><p>hi\n".to_vec(),
+            b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n! a\n#\n".to_vec(),
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nd\r\n||y.example^\n\r\n".to_vec(),
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec(),
+        ] {
+            let l2 = l.clone();
+            let h = tokio::spawn(async move { serve_once(&l2, bad).await; });
+            assert!(fetch_list_to_file(&url, &path, 5).await.is_err());
+            h.await.unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), body.to_vec(), "old list must survive a failed update");
+        }
+        let leftovers = std::fs::read_dir(&dir).unwrap().count();
+        assert_eq!(leftovers, 1, "temp files left behind");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
