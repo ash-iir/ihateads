@@ -1979,22 +1979,36 @@ async fn probe_tcp_proxy_candidate(cand: ProxyCandidate, proto: &str) -> Option<
     })
 }
 
-/// End-to-end check of a SOCKS5/HTTP proxy: CONNECT to 1.1.1.1:443 through it and finish a
-/// verified TLS handshake with `one.one.one.one`. Many public proxies accept CONNECT but do
-/// not relay data; only a completed handshake proves the proxy really carries traffic.
-/// Returns the total time in ms, or `None` when the proxy is dead or too slow.
+/// End-to-end check of a SOCKS5/HTTP proxy: through it, finish a verified TLS handshake with
+/// Cloudflare (by IP, 1.1.1.1) and with Google (by host name, so the proxy must resolve names
+/// like it does for real browsing). Many public proxies accept CONNECT but do not relay data,
+/// or only reach some networks; only both handshakes prove the proxy really carries traffic.
+/// Returns the slower of the two times in ms, or `None` when the proxy is dead or too slow.
 pub async fn check_proxy_alive(pcfg: &ProxyConfig, limit: Duration) -> Option<u32> {
     let connector = build_sni_tls_connector();
     tokio::time::timeout(limit, async move {
-        let t0 = Instant::now();
-        let stream = connect_via_proxy(pcfg, "1.1.1.1", 443).await.ok()?;
-        let sni = ServerName::try_from("one.one.one.one".to_string()).ok()?;
-        let _tls = connector.connect(sni, stream).await.ok()?;
-        Some((t0.elapsed().as_millis() as u32).max(1))
+        let (a, b) = tokio::join!(
+            tls_through_proxy(pcfg, &connector, "1.1.1.1", "one.one.one.one"),
+            tls_through_proxy(pcfg, &connector, "www.google.com", "www.google.com"),
+        );
+        Some(a?.max(b?))
     })
     .await
     .ok()
     .flatten()
+}
+
+async fn tls_through_proxy(
+    pcfg: &ProxyConfig,
+    connector: &TlsConnector,
+    target: &str,
+    sni: &str,
+) -> Option<u32> {
+    let t0 = Instant::now();
+    let stream = connect_via_proxy(pcfg, target, 443).await.ok()?;
+    let name = ServerName::try_from(sni.to_string()).ok()?;
+    let _tls = connector.connect(name, stream).await.ok()?;
+    Some((t0.elapsed().as_millis() as u32).max(1))
 }
 
 fn dedup_candidates(raw: Vec<ProxyCandidate>) -> Vec<ProxyCandidate> {
