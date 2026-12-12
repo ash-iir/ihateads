@@ -15,7 +15,7 @@ No VPN app. No reboot. Light on battery.
   <img src="https://img.shields.io/badge/⬇%20%20Download-10b981?style=for-the-badge&logoColor=white" alt="Download the latest release" height="40">
 </a>
 
-<sub>Current version: <b>IHateAds</b> `v1.0.108` · one ZIP for all phones · KernelSU, APatch and Magisk</sub>
+<sub>Current version: <b>IHateAds</b> `v1.0.109` · one ZIP for all phones · KernelSU, APatch and Magisk</sub>
 
 [Install](#-install) · [What it does](#-what-it-does) · [FAQ](#-faq) · [Changelog](CHANGELOG.md)
 
@@ -30,6 +30,7 @@ No VPN app. No reboot. Light on battery.
 - ⚡ **No reboot**: install or update in about a second and it works right away.
 - 🔑 **Your VPN slot stays free**: use any VPN app at the same time.
 - 🌐 **Easy control panel (WebUI)** in 16 languages, including 简体中文, हिन्दी, اردو, العربية, Español and Русский.
+- 📋 **Per‑app DNS log**: tap an app on the Dashboard to see every site it looked up (allowed and blocked, with counts), then allow or block a site for all apps or just that app in one tap.
 - 🔥 **Per‑app firewall**: block Wi‑Fi, mobile data or both for any app.
 - 🔐 **Built‑in WireGuard and proxy** with Kill Switch, without using Android's VPN slot.
 - 🧹 **Cleaner web pages**: removes cookie popups, "disable your adblocker" walls and empty ad boxes.
@@ -55,10 +56,10 @@ No VPN app. No reboot. Light on battery.
 
 | Tab | What's there |
 | :--- | :--- |
-| **Dashboard** | On/off switch, blocked count, top apps and blocked sites |
+| **Dashboard** | On/off switch, blocked count, top apps (tap one for its own DNS log) and blocked sites, reset statistics and choose how long to keep them |
 | **Filters** | Ad lists, browser shields, user scripts |
 | **HTTPS** | Extra filtering inside chosen apps, per‑app firewall |
-| **Logs** | Live list of what each app is looking up |
+| **Logs** | Live list of every lookup with the app that made it, filter by app, merge same domains; tap a domain to allow or block it |
 | **Settings** | Language, VPN / proxy, DNS speed test, updates, backup |
 
 ---
