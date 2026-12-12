@@ -1072,32 +1072,36 @@ impl FilterEngine {
     pub async fn auto_update_loop(self: Arc<Self>, config: SharedConfig) {
         const CHECK_EVERY: u64 = 30 * 60;
         const MAX_AGE: u64 = 24 * 60 * 60;
-        let mut backoff: u64 = 0;
+        // After a refresh with failures, wait this long (doubling, capped) before the next
+        // attempt, so one dead list URL does not re-download every list every 30 min.
+        const RETRY_MIN: u64 = 15 * 60;
+        const RETRY_MAX: u64 = 12 * 60 * 60;
+        let mut retry_backoff: u64 = 0;
+        let mut retry_after: u64 = 0;
         let mut first = true;
         loop {
             let wait = if first {
                 2
             } else {
-                CHECK_EVERY + (std::process::id() as u64 * 7919 + unix_now()) % 300 + backoff
+                CHECK_EVERY + (std::process::id() as u64 * 7919 + unix_now()) % 300
             };
             first = false;
             tokio::time::sleep(Duration::from_secs(wait)).await;
+            let now = unix_now();
+            if now < retry_after {
+                continue;
+            }
             let due = {
                 let c = config.read().await;
-                self.needs_initial_download(&c) || Self::lists_due(&c, unix_now(), MAX_AGE)
+                self.needs_initial_download(&c) || Self::lists_due(&c, now, MAX_AGE)
             };
             if !due {
                 continue;
             }
             eprintln!("[filter] filter lists due for refresh, updating...");
-            match self.update_lists(&config).await {
+            let failed = match self.update_lists(&config).await {
                 Ok(summary) => {
                     let failed = summary.lists.iter().filter(|r| !r.ok).count();
-                    backoff = if failed > 0 && failed == summary.lists.len() {
-                        (backoff * 2).clamp(15 * 60, 6 * 60 * 60)
-                    } else {
-                        0
-                    };
                     let (enabled, https_mitm) = {
                         let c = config.read().await;
                         (c.enabled, c.https_mitm_enabled)
@@ -1113,11 +1117,19 @@ impl FilterEngine {
                         "[filter] list refresh done: {} rules loaded, {} list(s) failed",
                         summary.stats.total_rules, failed
                     );
+                    failed > 0
                 }
                 Err(e) => {
-                    backoff = (backoff * 2).clamp(15 * 60, 6 * 60 * 60);
                     eprintln!("[filter] list refresh failed: {}", e);
+                    true
                 }
+            };
+            if failed {
+                retry_backoff = (retry_backoff * 2).clamp(RETRY_MIN, RETRY_MAX);
+                retry_after = unix_now() + retry_backoff;
+            } else {
+                retry_backoff = 0;
+                retry_after = 0;
             }
         }
     }
@@ -4162,6 +4174,90 @@ nyteknik.se##html:style(overflow: visible !important)
         assert!(e.cosmetic_css("www.example.co.uk").unwrap_or_default().contains(".entity-ad"));
         assert!(e.cosmetic_css("example.de").unwrap_or_default().contains(".entity-ad"));
         assert!(!e.cosmetic_css("notexample.de").unwrap_or_default().contains(".entity-ad"));
+    }
+
+
+    /// Real default lists end-to-end (network): `IHATEADS_DATA_DIR=/tmp/iha_data cargo test
+    /// --release real_default_lists -- --ignored --nocapture`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn real_default_lists_end_to_end() {
+        let cfg = crate::config::Config::default();
+        let shared: SharedConfig = Arc::new(tokio::sync::RwLock::new(cfg.clone()));
+        let e = FilterEngine::new();
+        if std::env::var("IHA_SKIP_DL").is_err() {
+            let t = Instant::now();
+            let sum = e.update_lists(&shared).await.unwrap();
+            for r in &sum.lists {
+                eprintln!("{} ok={} rules={} err={:?}", r.name, r.ok, r.rule_count, r.error);
+            }
+            eprintln!("update took {:?}", t.elapsed());
+        }
+        let cfg = shared.read().await.clone();
+        let t = Instant::now();
+        let stats = e.load_from_disk(&cfg);
+        eprintln!("load {:?}: {:?}", t.elapsed(), stats);
+        {
+            let g = e.state.read().unwrap();
+            eprintln!(
+                "generic={} tokens={} always={} url_rules={} host={} token={} fallback={} 3p_url={} typed3p={}",
+                g.generic.len(),
+                g.generic.by_token.len(),
+                g.generic.always.len(),
+                g.url_rules.len(),
+                g.url_rules.by_host.len(),
+                g.url_rules.by_token.len(),
+                g.url_rules.fallback.len(),
+                g.third_party_url_rules.len(),
+                g.third_party_typed_blocks.len()
+            );
+        }
+        eprintln!("linksprf.com -> {:?}", e.check_domain("linksprf.com"));
+        eprintln!(
+            "badware -> {:?}",
+            e.check_https_url(
+                "raw.githubusercontent.com",
+                "https://raw.githubusercontent.com/om5678774/kt4567/main/landing2.txt",
+                Some("x.com"),
+                true
+            )
+        );
+        let urls: Vec<String> = (0..2000)
+            .map(|i| format!("https://cdn{}.example-site.com/static/js/app.{}.chunk.js?v={}", i % 50, i, i * 7))
+            .collect();
+        let t = Instant::now();
+        let mut blocked = 0;
+        for u in &urls {
+            if e.check_https_url("cdn.example-site.com", u, Some("www.news.site"), true).blocked {
+                blocked += 1;
+            }
+        }
+        eprintln!("check_https_url avg {:?} (blocked {})", t.elapsed() / 2000, blocked);
+        let html = br#"<html><head></head><body><div class="ad-banner advertisement"></div><ins class="adsbygoogle"></ins><div id="ad-banner"></div><div class="ad-container"></div></body></html>"#;
+        let host = e.cosmetic_css("www.some-news.example");
+        let t = Instant::now();
+        let css = e.page_cosmetic_css("www.some-news.example", host.as_deref(), html).unwrap();
+        eprintln!("page css {:?}, {} bytes", t.elapsed(), css.len());
+        for s in [".ad-banner", ".adsbygoogle", ".advertisement", ".ad-container", "#ad-banner"] {
+            eprintln!("  {} in page css: {}", s, css.contains(s));
+        }
+        // every injected selector passes the strict grammar
+        let first = css.split(" { display: none !important; }").next().unwrap();
+        let bad: Vec<&str> = split_selector_list(first).into_iter().filter(|s| !is_safe_css_selector(s)).collect();
+        eprintln!("invalid selectors in page css: {:?}", bad);
+        if let Some(rss) = std::fs::read_to_string("/proc/self/status").ok() {
+            for l in rss.lines().filter(|l| l.starts_with("VmRSS") || l.starts_with("VmHWM")) {
+                eprintln!("{}", l);
+            }
+        }
+        let t = Instant::now();
+        e.load_from_disk(&cfg);
+        eprintln!("reload {:?}", t.elapsed());
+        if let Some(rss) = std::fs::read_to_string("/proc/self/status").ok() {
+            for l in rss.lines().filter(|l| l.starts_with("VmRSS") || l.starts_with("VmHWM")) {
+                eprintln!("after reload {}", l);
+            }
+        }
     }
 
 }

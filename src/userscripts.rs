@@ -25,6 +25,8 @@ const MAX_SCRIPT_BYTES: usize = 4 * 1024 * 1024;
 pub struct CachedScript {
     pub version: String,
     pub body: Arc<String>,
+    /// Script declared `@run-at document-start` (should be injected right after `<head>`).
+    pub run_at_start: bool,
 }
 
 fn cache() -> &'static RwLock<HashMap<String, CachedScript>> {
@@ -66,6 +68,18 @@ pub fn cached_body(id: &str) -> Option<Arc<String>> {
     cache().read().ok()?.get(id).map(|c| c.body.clone())
 }
 
+/// True when the cached remote script declared `@run-at document-start`, so the HTML
+/// injector should place its `<script src>` right after `<head>`, before page scripts
+/// (review filter #13; the injection itself lives in `https.rs`).
+#[allow(dead_code)]
+pub fn cached_run_at_start(id: &str) -> bool {
+    cache()
+        .read()
+        .ok()
+        .and_then(|c| c.get(id).map(|s| s.run_at_start))
+        .unwrap_or(false)
+}
+
 /// Load every cached remote script from disk (called once at startup).
 pub fn load_from_disk(scripts: &[UserScript]) {
     let dir = cache_dir();
@@ -78,11 +92,13 @@ pub fn load_from_disk(scripts: &[UserScript]) {
             } else {
                 us.version.clone()
             };
+            let run_at_start = parse_meta(&body).run_at == "document-start";
             map.insert(
                 id,
                 CachedScript {
                     version,
                     body: Arc::new(body),
+                    run_at_start,
                 },
             );
         }
@@ -104,9 +120,17 @@ pub fn any_missing(scripts: &[UserScript]) -> bool {
 pub struct Meta {
     pub name: String,
     pub version: String,
+    /// `@match` patterns (Chrome match-pattern semantics).
     pub matches: Vec<String>,
+    /// `@include` globs (Greasemonkey: `*` matches anything).
+    pub includes: Vec<String>,
+    /// `@exclude-match` patterns (match-pattern semantics).
+    pub exclude_matches: Vec<String>,
+    /// `@exclude` globs.
     pub excludes: Vec<String>,
     pub grants: Vec<String>,
+    /// `@run-at` value (`document-start`, `document-end`, `document-idle`).
+    pub run_at: String,
 }
 
 /// Parse the `// ==UserScript== ... // ==/UserScript==` header.
@@ -134,8 +158,11 @@ pub fn parse_meta(src: &str) -> Meta {
         match key {
             "name" if m.name.is_empty() => m.name = val,
             "version" => m.version = val,
-            "match" | "include" if !val.is_empty() => m.matches.push(val),
-            "exclude" | "exclude-match" if !val.is_empty() => m.excludes.push(val),
+            "match" if !val.is_empty() => m.matches.push(val),
+            "include" if !val.is_empty() => m.includes.push(val),
+            "exclude-match" if !val.is_empty() => m.exclude_matches.push(val),
+            "exclude" if !val.is_empty() => m.excludes.push(val),
+            "run-at" if !val.is_empty() => m.run_at = val.to_ascii_lowercase(),
             "grant" if !val.is_empty() => m.grants.push(val),
             _ => {}
         }
@@ -165,35 +192,87 @@ fn glob_to_regex(glob: &str) -> String {
     out
 }
 
+/// Convert a Chrome/Tampermonkey `@match` pattern into a JS regex source.
+/// `*://*.example.com/*` matches `example.com` and its subdomains on http(s) only, and the
+/// host wildcard never spills into the path or query (review filter #13).
+fn match_pattern_to_regex(pat: &str) -> String {
+    let p = pat.trim();
+    let Some((scheme, rest)) = p.split_once("://") else {
+        return glob_to_regex(p);
+    };
+    let (host, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, "/*"),
+    };
+    let esc = |t: &str| -> String {
+        let mut o = String::new();
+        for ch in t.chars() {
+            match ch {
+                '.' | '+' | '?' | '^' | '$' | '{' | '}' | '(' | ')' | '|' | '[' | ']' | '\\' | '/' => {
+                    o.push('\\');
+                    o.push(ch);
+                }
+                '*' => o.push_str(".*"),
+                c => o.push(c),
+            }
+        }
+        o
+    };
+    let scheme_re = match scheme {
+        "*" => "https?".to_string(),
+        s => esc(s),
+    };
+    let host_re = if host == "*" {
+        "[^/?#]+".to_string()
+    } else if let Some(base) = host.strip_prefix("*.") {
+        format!("(?:[^/?#.]+\\.)*{}(?::\\d+)?", esc(base))
+    } else {
+        format!("{}(?::\\d+)?", esc(host))
+    };
+    format!("^{}:\\/\\/{}{}$", scheme_re, host_re, esc(path))
+}
+
 fn js_string(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
 }
 
-fn regex_array(globs: &[String]) -> String {
+fn is_all_urls(g: &str) -> bool {
+    let t = g.trim();
+    t == "*" || t == "*://*/*" || t == "http://*/*" || t == "https://*/*" || t == "<all_urls>"
+}
+
+fn regex_array(globs: &[String], match_patterns: &[String]) -> String {
     let parts: Vec<String> = globs
         .iter()
-        .filter(|g| {
-            let t = g.trim();
-            !(t == "*" || t == "*://*/*" || t == "http://*/*" || t == "https://*/*" || t == "<all_urls>")
-        })
+        .filter(|g| !is_all_urls(g))
         .map(|g| format!("new RegExp({})", js_string(&glob_to_regex(g))))
+        .chain(
+            match_patterns
+                .iter()
+                .filter(|g| !is_all_urls(g))
+                .map(|g| format!("new RegExp({})", js_string(&match_pattern_to_regex(g)))),
+        )
         .collect();
     format!("[{}]", parts.join(","))
 }
 
 /// Build the file served to pages: GM shim + URL guard + original script.
 pub fn wrap_script(id: &str, src: &str, meta: &Meta) -> String {
-    let all_sites = meta.matches.is_empty()
-        || meta.matches.iter().any(|g| {
-            let t = g.trim();
-            t == "*" || t == "*://*/*" || t == "<all_urls>"
-        });
+    let all_sites = (meta.matches.is_empty() && meta.includes.is_empty())
+        || meta
+            .matches
+            .iter()
+            .chain(meta.includes.iter())
+            .any(|g| {
+                let t = g.trim();
+                t == "*" || t == "*://*/*" || t == "<all_urls>"
+            });
     let inc = if all_sites {
         "[]".to_string()
     } else {
-        regex_array(&meta.matches)
+        regex_array(&meta.includes, &meta.matches)
     };
-    let exc = regex_array(&meta.excludes);
+    let exc = regex_array(&meta.excludes, &meta.exclude_matches);
     let prefix = format!("iha_gm_{}_", id);
     let mut out = String::with_capacity(src.len() + 2048);
     out.push_str("/* IHateAds remote UserScript: ");
@@ -332,6 +411,7 @@ pub async fn update_remote(config: &SharedConfig) -> Vec<ScriptUpdateResult> {
                         CachedScript {
                             version: version.clone(),
                             body: Arc::new(body),
+                            run_at_start: meta.run_at == "document-start",
                         },
                     );
                 }
@@ -376,7 +456,7 @@ pub async fn update_remote(config: &SharedConfig) -> Vec<ScriptUpdateResult> {
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = "// ==UserScript==\n// @name  Demo\n// @version 1.2.3\n// @match *://*.example.com/*\n// @exclude *://example.com/skip*\n// @grant GM_getValue\n// ==/UserScript==\nwindow.__demo=1;\n";
+    const SAMPLE: &str = "// ==UserScript==\n// @name  Demo\n// @version 1.2.3\n// @match *://*.example.com/*\n// @exclude *://example.com/skip*\n// @run-at document-start\n// @grant GM_getValue\n// ==/UserScript==\nwindow.__demo=1;\n";
 
     #[test]
     fn parses_meta() {
@@ -385,6 +465,7 @@ mod tests {
         assert_eq!(m.version, "1.2.3");
         assert_eq!(m.matches, vec!["*://*.example.com/*"]);
         assert_eq!(m.excludes, vec!["*://example.com/skip*"]);
+        assert_eq!(m.run_at, "document-start");
         assert_eq!(m.grants, vec!["GM_getValue"]);
     }
 
@@ -411,6 +492,19 @@ mod tests {
         assert!(safe_id("../etc").is_none());
         assert!(safe_id("a/b").is_none());
         assert!(safe_id("").is_none());
+    }
+
+    #[test]
+    fn match_pattern_host_semantics() {
+        // Review #13: `*.host` covers the apex and never matches across into the path/query.
+        let re = match_pattern_to_regex("*://*.example.com/*");
+        assert_eq!(re, "^https?:\\/\\/(?:[^/?#.]+\\.)*example\\.com(?::\\d+)?\\/.*$");
+        let re2 = match_pattern_to_regex("https://*.facebook.com/*");
+        assert!(re2.starts_with("^https:"));
+        // @include globs keep Greasemonkey semantics.
+        assert_eq!(glob_to_regex("*://a.com/*"), "^.*:\\/\\/a\\.com\\/.*$");
+        let w = wrap_script("demo", SAMPLE, &parse_meta(SAMPLE));
+        assert!(w.contains("(?:[^/?#.]+"));
     }
 
     #[test]
