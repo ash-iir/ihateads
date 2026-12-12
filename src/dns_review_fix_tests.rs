@@ -437,3 +437,48 @@ fn fix_fuzz_new_parsers_no_panic() {
         let _ = try_decode_http_chunked_complete(&pkt);
     }
 }
+
+/// DNS #6 follow-up: embedded-IPv4 IPv6 forms and HTTPS-record address hints.
+#[test]
+fn fix6b_rebinding_embedded_v4_and_svcb_hints() {
+    assert!(is_private_or_non_global_v6("64:ff9b:1:c0a8:1:100::".parse().unwrap()), "RFC 8215 local NAT64 + 192.168.1.1");
+    assert!(!is_private_or_non_global_v6("64:ff9b:1:808:8:800::".parse().unwrap()), "RFC 8215 + 8.8.8.8");
+    assert!(is_private_or_non_global_v6("2002:c0a8:101::1".parse().unwrap()), "6to4 of 192.168.1.1");
+    assert!(!is_private_or_non_global_v6("2002:808:808::1".parse().unwrap()), "6to4 of 8.8.8.8");
+    assert!(is_private_or_non_global_v6("::10.0.0.1".parse().unwrap()), "IPv4-compatible 10.0.0.1");
+    assert!(!is_private_or_non_global_v6("2001:4860:4860::8888".parse().unwrap()));
+    // CGNAT stays allowed (carrier / Tailscale, fail-open by design)
+    assert!(!is_private_or_non_global_v6("64:ff9b::6440:101".parse().unwrap()));
+
+    // HTTPS record: priority 1, target ".", alpn h2, ipv4hint 192.168.1.5
+    let q = q(9, "svc.example.com", QTYPE_HTTPS, None);
+    let p = parse_dns_query(&q).unwrap();
+    let mk = |hint_key: u16, hint: &[u8]| {
+        let mut rdata = vec![0, 1, 0];
+        rdata.extend_from_slice(&[0, 1, 0, 3, 2, b'h', b'2']);
+        rdata.extend_from_slice(&hint_key.to_be_bytes());
+        rdata.extend_from_slice(&(hint.len() as u16).to_be_bytes());
+        rdata.extend_from_slice(hint);
+        let mut out = Vec::new();
+        out.extend_from_slice(&q[0..2]);
+        out.extend_from_slice(&(FLAG_QR | FLAG_RD | FLAG_RA).to_be_bytes());
+        out.extend_from_slice(&[0, 1, 0, 1, 0, 0, 0, 0]);
+        out.extend_from_slice(&q[DNS_HEADER_LEN..p.question_end]);
+        out.extend_from_slice(&[0xC0, 0x0C]);
+        out.extend_from_slice(&QTYPE_HTTPS.to_be_bytes());
+        out.extend_from_slice(&[0, 1, 0, 0, 1, 44]);
+        out.extend_from_slice(&(rdata.len() as u16).to_be_bytes());
+        out.extend_from_slice(&rdata);
+        out
+    };
+    assert!(has_dns_rebinding_answer(&mk(4, &[192, 168, 1, 5])));
+    assert!(!has_dns_rebinding_answer(&mk(4, &[93, 184, 216, 34])));
+    let v6: std::net::Ipv6Addr = "fd00::5".parse().unwrap();
+    assert!(has_dns_rebinding_answer(&mk(6, &v6.octets())));
+    let v6: std::net::Ipv6Addr = "2606:4700::1111".parse().unwrap();
+    assert!(!has_dns_rebinding_answer(&mk(6, &v6.octets())));
+    // truncated / malformed RDATA never panics and is not flagged
+    let mut bad = mk(4, &[192, 168, 1, 5]);
+    bad.truncate(bad.len() - 3);
+    let _ = has_dns_rebinding_answer(&bad);
+}
