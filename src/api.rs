@@ -3496,6 +3496,83 @@ mod tests {
 
     // ---- v1.0.103 api fixes ----
 
+    /// Network test (run with --ignored): downloads the real latest release ZIP,
+    /// checks it against SHA256SUMS.txt, and refuses a wrong size.
+    #[tokio::test]
+    #[ignore]
+    async fn fix_net_verified_release_download() {
+        let tmp = std::env::temp_dir().join("ihateads_fix_upd");
+        let _ = std::fs::create_dir_all(&tmp);
+        std::env::set_var("IHATEADS_DATA_DIR", &tmp);
+        let info = check_github_update(true, "release").await;
+        assert!(info.ok, "{}", info.notes);
+        assert!(!info.sha256_url.is_empty() && info.asset_size > 0);
+        let part = tmp.join("u.zip.part");
+        let n = download_verified_zip(&info, part.to_str().unwrap()).await.unwrap();
+        assert_eq!(n, info.asset_size);
+        let mut bad = info.clone();
+        bad.asset_size += 1;
+        assert!(download_verified_zip(&bad, part.to_str().unwrap()).await.is_err());
+        let mut nosum = info.clone();
+        nosum.sha256_url.clear();
+        assert!(download_verified_zip(&nosum, part.to_str().unwrap()).await.is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Live kernel check (Linux only): a half-closed client and a client bound to
+    /// 127.0.0.2:<same port as the server> are both attributed to *this* process's uid,
+    /// never to the server side socket.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fix_token_lookup_live_proc_net() {
+        use std::io::Write;
+        use std::os::unix::io::FromRawFd;
+        if std::fs::read_to_string("/proc/net/tcp").is_err() {
+            return;
+        }
+        let me = unsafe { libc::geteuid() };
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let srv = listener.local_addr().unwrap();
+
+        // 1) half-close
+        let mut c = std::net::TcpStream::connect(srv).unwrap();
+        let (_s, peer) = listener.accept().unwrap();
+        c.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
+        c.shutdown(std::net::Shutdown::Write).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(lookup_client_socket_uid(peer, srv), Some(me));
+
+        // 2) client bound to 127.0.0.2:<srv port>
+        let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) };
+        assert!(fd >= 0);
+        let mk = |ip: [u8; 4], port: u16| libc::sockaddr_in {
+            sin_family: libc::AF_INET as libc::sa_family_t,
+            sin_port: port.to_be(),
+            sin_addr: libc::in_addr { s_addr: u32::from_ne_bytes(ip) },
+            sin_zero: [0; 8],
+        };
+        let one: libc::c_int = 1;
+        let len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+        unsafe {
+            libc::setsockopt(fd, libc::SOL_SOCKET, libc::SO_REUSEADDR, &one as *const _ as *const libc::c_void, 4);
+            let b = mk([127, 0, 0, 2], srv.port());
+            if libc::bind(fd, &b as *const _ as *const libc::sockaddr, len) != 0 {
+                libc::close(fd);
+                return; // 127.0.0.2 not routable here
+            }
+            let d = mk([127, 0, 0, 1], srv.port());
+            assert_eq!(libc::connect(fd, &d as *const _ as *const libc::sockaddr, len), 0);
+        }
+        let _c2 = unsafe { std::net::TcpStream::from_raw_fd(fd) };
+        let (_s2, peer2) = listener.accept().unwrap();
+        assert_eq!(peer2.port(), srv.port());
+        assert_eq!(lookup_client_socket_uid(peer2, srv), Some(me));
+        // The server end of that connection (local = srv) is never the answer for a
+        // tuple nobody owns.
+        let ghost: std::net::SocketAddr = format!("127.0.0.3:{}", srv.port()).parse().unwrap();
+        assert_eq!(lookup_client_socket_uid(ghost, srv), None);
+    }
+
     const PROC_HDR: &str = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n";
 
     #[test]
