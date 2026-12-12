@@ -5,31 +5,44 @@ MODDIR="${0%/*}"
 DATA_DIR="/data/adb/ihateads"
 PID_FILE="${DATA_DIR}/ihateadsd.pid"
 
-# 0. Back up user data (config, WireGuard profiles incl. private keys, custom lists)
-# so uninstalling never silently destroys credentials or customizations.
+# 0. Back up user data (config + WireGuard profiles incl. private keys) so uninstalling
+# never silently destroys credentials or customizations. service.sh restores config.json
+# and wg*.conf from the newest backup on the first start after a reinstall.
+# - umask 077: the archive holds private keys (was created 0666).
+# - lists/ is not included: lists are re-downloaded (was 5-10 MB per backup).
+# - only the 2 newest backups are kept.
 if [ -d "$DATA_DIR" ] && command -v tar >/dev/null 2>&1; then
     BACKUP="/data/adb/ihateads-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
-    # Only pass paths that exist: a missing wg*.conf glob or lists/ dir used to make tar
-    # fail, which silently skipped the whole backup before the data dir was deleted.
+    # Only pass paths that exist: a missing wg*.conf glob used to make tar fail, which
+    # silently skipped the whole backup before the data dir was deleted.
     ITEMS=""
-    for item in "$DATA_DIR"/config.json "$DATA_DIR"/wg*.conf "$DATA_DIR"/lists; do
+    for item in "$DATA_DIR"/config.json "$DATA_DIR"/wg*.conf; do
         [ -e "$item" ] && ITEMS="$ITEMS ihateads/${item##*/}"
     done
     # shellcheck disable=SC2086
-    if [ -n "$ITEMS" ] && (cd /data/adb && tar -czf "ihateads-backup.tmp.tar.gz" $ITEMS 2>/dev/null && mv -f ihateads-backup.tmp.tar.gz "${BACKUP#/data/adb/}"); then
+    if [ -n "$ITEMS" ] && (umask 077; cd /data/adb && tar -czf "ihateads-backup.tmp.tar.gz" $ITEMS 2>/dev/null && mv -f ihateads-backup.tmp.tar.gz "${BACKUP#/data/adb/}"); then
         echo "[ihateads-uninstall] Backup saved: $BACKUP"
     else
         rm -f "/data/adb/ihateads-backup.tmp.tar.gz" 2>/dev/null
         echo "[ihateads-uninstall] WARNING: could not create backup before deleting $DATA_DIR"
     fi
+    # Tighten old backups and keep only the 2 newest
+    chmod 0600 /data/adb/ihateads-backup-*.tar.gz 2>/dev/null
+    n=0
+    for old in $(ls -1t /data/adb/ihateads-backup-*.tar.gz 2>/dev/null); do
+        n=$((n + 1))
+        [ "$n" -gt 2 ] && rm -f "$old"
+    done
 fi
 
 # 0. Stop the supervisor first so it does not respawn the daemon we are stopping
 SUP="$(cat /dev/.ihateads_supervisor.pid 2>/dev/null)"
-if [ -n "$SUP" ] && tr '\0' ' ' < "/proc/$SUP/cmdline" 2>/dev/null | grep -q -- '--supervise'; then
+# (matches the old `service.sh --supervise` loop and scripts/supervise.sh)
+if [ -n "$SUP" ] && tr '\0' ' ' < "/proc/$SUP/cmdline" 2>/dev/null | grep -q 'supervise'; then
     kill "$SUP" 2>/dev/null || true
 fi
-rm -f /dev/.ihateads_supervisor.pid 2>/dev/null
+rm -f /dev/.ihateads_supervisor.pid /dev/.ihateads_start_failed /dev/.ihateads_deactivated \
+    /dev/.ihateads_ipt.state /dev/.ihateads_pdns.cache 2>/dev/null
 
 # 1. Stop ihateadsd daemon cleanly
 if [ -f "$PID_FILE" ]; then

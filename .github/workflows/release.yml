@@ -11,8 +11,9 @@ on:
         required: false
         default: ''
 
+# Least privilege (finding 11): read-only by default; only the publishing job can write.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test:
@@ -20,20 +21,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Cache Cargo registry & build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Run cargo test
-        run: cargo test --locked || cargo test
+        # --locked only: a lockfile drift must fail the release, not be hidden
+        run: cargo test --locked
 
       - name: Run cargo clippy (advisory)
         continue-on-error: true
-        run: cargo clippy --locked -- -D warnings || cargo clippy -- -D warnings
+        run: cargo clippy --locked -- -D warnings
 
       - name: Validate module shell scripts
         run: |
@@ -48,12 +50,14 @@ jobs:
     name: Build 4-ABI Universal Android Module
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Rust stable + 4 Android targets
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: |-
             aarch64-linux-android,
@@ -62,12 +66,16 @@ jobs:
             i686-linux-android
 
       - name: Cache Cargo registry & build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: android-4abi
 
       - name: Resolve Android NDK & Release Tag
         id: meta
+        env:
+          # Never expand workflow inputs inside the script text (injection, T3 L10)
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-${ANDROID_NDK_HOME:-}}}"
           if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
@@ -92,13 +100,29 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "Using NDK: $NDK"
 
-          if [ "${{ github.event_name }}" = "push" ]; then
+          if [ "$EVENT_NAME" = "push" ]; then
             TAG="${GITHUB_REF_NAME}"
-          elif [ -n "${{ inputs.tag }}" ]; then
-            TAG="${{ inputs.tag }}"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
           else
             TAG="$(sed -n 's/^version=//p' module.prop | head -n 1 | tr -d '\r')"
           fi
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$'; then
+            echo "ERROR: invalid release tag '$TAG' (expected vX.Y.Z or vX.Y.Z-channel.N)" >&2
+            exit 1
+          fi
+          # A stable tag must match the packaged module.prop, so the in-app updater's
+          # version/versionCode pair is consistent (T3 M1).
+          case "$TAG" in
+            *-*) ;;
+            *)
+              PROP_VER="$(sed -n 's/^version=//p' module/module.prop | head -n 1 | tr -d '\r')"
+              if [ "$PROP_VER" != "$TAG" ]; then
+                echo "ERROR: tag $TAG does not match module/module.prop version=$PROP_VER" >&2
+                exit 1
+              fi
+              ;;
+          esac
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Release tag: ${TAG}"
 
@@ -110,12 +134,13 @@ jobs:
             x86_64-linux-android \
             i686-linux-android; do
             echo "==> Building ${target}"
-            cargo build --release --target "${target}"
+            cargo build --release --locked --target "${target}"
           done
 
       - name: Strip binaries & package 4-ABI Universal ZIP
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          TAG="${{ steps.meta.outputs.tag }}"
           STRIP="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
 
           rm -rf dist stage_module
@@ -160,14 +185,15 @@ jobs:
           )
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ihateads-${{ steps.meta.outputs.tag }}-universal
           path: dist/*
 
       - name: Extract Release Notes from CHANGELOG.md
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          TAG="${{ steps.meta.outputs.tag }}"
           VER="${TAG#v}"
           python3 - "$TAG" "$VER" <<'EOF' > dist/RELEASE_NOTES.md
           import sys, re
@@ -190,7 +216,7 @@ jobs:
           cat dist/RELEASE_NOTES.md
 
       - name: Publish Universal ZIP to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: IHateAds ${{ steps.meta.outputs.tag }}
