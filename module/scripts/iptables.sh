@@ -366,6 +366,51 @@ cleanup_chain() {
     done
     $cmd -t "$table" -F "$chain" 2>/dev/null || true
     $cmd -t "$table" -X "$chain" 2>/dev/null || true
+    # Old copy kept live by prep_chain during a reload (module #9); normally gone already.
+    case "$chain" in
+        *_O) ;;
+        *) if $cmd -t "$table" -S "${chain}_O" >/dev/null 2>&1; then
+               cleanup_chain "$cmd" "$table" "${chain}_O" "$hook"
+           fi ;;
+    esac
+}
+
+# ---------------------------------------------------------------------------
+# Reload without a gap (review module #9). Instead of flushing the live chain and
+# rebuilding it (a window where traffic skips filtering, or meets a half-built chain),
+# the live chain is renamed to <chain>_O. The hook jumps follow the rename, so the old
+# rules keep working while a fresh <chain> is built. ensure_jump then inserts the jump to
+# the new chain and retire_old_chain drops the old one. If the rename is not supported,
+# fall back to the old flush-and-rebuild (same behaviour as before).
+# Usage: prep_chain <cmd> <table> <chain> <hook>
+# ---------------------------------------------------------------------------
+prep_chain() {
+    _pc_cmd="$1"; _pc_t="$2"; _pc_ch="$3"; _pc_hook="${4:-OUTPUT}"
+    # Leftover of a killed reload: if the live chain also exists, the _O copy is stale.
+    if $_pc_cmd -t "$_pc_t" -S "${_pc_ch}_O" >/dev/null 2>&1; then
+        if $_pc_cmd -t "$_pc_t" -S "$_pc_ch" >/dev/null 2>&1; then
+            cleanup_chain "$_pc_cmd" "$_pc_t" "${_pc_ch}_O" "$_pc_hook"
+        else
+            $_pc_cmd -t "$_pc_t" -E "${_pc_ch}_O" "$_pc_ch" 2>/dev/null || cleanup_chain "$_pc_cmd" "$_pc_t" "${_pc_ch}_O" "$_pc_hook"
+        fi
+    fi
+    if [ "$(count_jumps "$_pc_cmd" "$_pc_t" "$_pc_hook" "$_pc_ch")" -gt 0 ] 2>/dev/null \
+        && $_pc_cmd -t "$_pc_t" -E "$_pc_ch" "${_pc_ch}_O" 2>/dev/null; then
+        $_pc_cmd -t "$_pc_t" -N "$_pc_ch" 2>/dev/null && return 0
+        # Could not create the new chain: put the old one back and rebuild in place.
+        $_pc_cmd -t "$_pc_t" -E "${_pc_ch}_O" "$_pc_ch" 2>/dev/null || true
+    fi
+    $_pc_cmd -t "$_pc_t" -N "$_pc_ch" 2>/dev/null || true
+    $_pc_cmd -t "$_pc_t" -F "$_pc_ch"
+}
+
+retire_old_chain() {
+    _rc_cmd="$1"; _rc_t="$2"; _rc_hook="$3"; _rc_ch="$4"
+    case "$_rc_ch" in *_O) return 0 ;; esac
+    $_rc_cmd -t "$_rc_t" -S "${_rc_ch}_O" >/dev/null 2>&1 || return 0
+    while $_rc_cmd -t "$_rc_t" -D "$_rc_hook" -j "${_rc_ch}_O" 2>/dev/null; do :; done
+    $_rc_cmd -t "$_rc_t" -F "${_rc_ch}_O" 2>/dev/null || true
+    $_rc_cmd -t "$_rc_t" -X "${_rc_ch}_O" 2>/dev/null || true
 }
 
 # ---------------------------------------------------------------------------
@@ -390,6 +435,8 @@ ensure_jump() {
             n=$((n - 1))
         done
     fi
+    # New chain is hooked in: drop the old copy kept live during the rebuild.
+    retire_old_chain "$cmd" "$table" "$hook" "$chain"
     # Remember which hooks must exist so `sync` can restore them (netd flushes, OEM tools).
     EXPECTED_HOOKS="${EXPECTED_HOOKS}${cmd}:${table}:${hook}:${chain} "
 }
@@ -636,8 +683,7 @@ compute_desired() {
 
 start_input_guard_v6() {
     has_ip6_filter || return 0
-    ipt6 -t filter -N "$DNS6IN_CHAIN" 2>/dev/null || true
-    ipt6 -t filter -F "$DNS6IN_CHAIN"
+    prep_chain ipt6 filter "$DNS6IN_CHAIN" INPUT
     # TPROXY'd and REDIRECTed DNS is delivered through lo, so it still reaches the daemon.
     ipt6 -t filter -A "$DNS6IN_CHAIN" -i lo -j RETURN
     ipt6 -t filter -A "$DNS6IN_CHAIN" -p udp --dport "$DNS6_PORT" -j DROP
@@ -658,8 +704,7 @@ start_dns_v4() {
         cleanup_chain ipt4 nat "$DNS_CHAIN" OUTPUT
         return 0
     fi
-    ipt4 -t nat -N "$DNS_CHAIN" 2>/dev/null || true
-    ipt4 -t nat -F "$DNS_CHAIN"
+    prep_chain ipt4 nat "$DNS_CHAIN" OUTPUT
 
     # Bypass loopback to prevent redirect loops
     ipt4 -t nat -A "$DNS_CHAIN" -o lo -j RETURN
@@ -696,8 +741,7 @@ start_dns_v6() {
         cleanup_chain ipt6 mangle "$DNS6T_CHAIN" PREROUTING
         cleanup_tproxy_route
 
-        ipt6 -t nat -N "$DNS_CHAIN" 2>/dev/null || true
-        ipt6 -t nat -F "$DNS_CHAIN"
+        prep_chain ipt6 nat "$DNS_CHAIN" OUTPUT
 
         # Bypass loopback
         ipt6 -t nat -A "$DNS_CHAIN" -o lo -j RETURN
@@ -719,8 +763,7 @@ start_dns_v6() {
         # Order matters (make-before-break): stop marking while the delivery path is
         # rebuilt, so a marked packet never reaches lo without a TPROXY rule (= silent drop).
         cleanup_chain ipt6 nat "$DNS_CHAIN" OUTPUT
-        ipt6 -t mangle -N "$DNS6M_CHAIN" 2>/dev/null || true
-        ipt6 -t mangle -F "$DNS6M_CHAIN"
+        prep_chain ipt6 mangle "$DNS6M_CHAIN" OUTPUT
 
         # 1. Policy routing for marked packets (add only when missing)
         if command -v ip >/dev/null 2>&1; then
@@ -734,8 +777,7 @@ start_dns_v6() {
         fi
 
         # 2. TPROXY delivery
-        ipt6 -t mangle -N "$DNS6T_CHAIN" 2>/dev/null || true
-        ipt6 -t mangle -F "$DNS6T_CHAIN"
+        prep_chain ipt6 mangle "$DNS6T_CHAIN" PREROUTING
         [ "$1" -eq 1 ] && ipt6 -t mangle -A "$DNS6T_CHAIN" -p udp --dport 53 -m mark --mark "$TPROXY_MARK" \
             -j TPROXY --on-port "$DNS6_PORT" --tproxy-mark "$TPROXY_MARK"
         [ "$2" -eq 1 ] && ipt6 -t mangle -A "$DNS6T_CHAIN" -p tcp --dport 53 -m mark --mark "$TPROXY_MARK" \
@@ -768,8 +810,7 @@ start_dot_block() {
         return 0
     fi
     # IPv4 filter
-    ipt4 -t filter -N "$DOT_CHAIN" 2>/dev/null || true
-    ipt4 -t filter -F "$DOT_CHAIN"
+    prep_chain ipt4 filter "$DOT_CHAIN" OUTPUT
     ipt4 -t filter -A "$DOT_CHAIN" -o lo -j RETURN
     ipt4 -t filter -A "$DOT_CHAIN" -d 127.0.0.0/8 -j RETURN
     add_vpn_returns ipt4 filter "$DOT_CHAIN"
@@ -784,8 +825,7 @@ start_dot_block() {
 
     # IPv6 filter
     if has_ip6_filter; then
-        ipt6 -t filter -N "$DOT_CHAIN" 2>/dev/null || true
-        ipt6 -t filter -F "$DOT_CHAIN"
+        prep_chain ipt6 filter "$DOT_CHAIN" OUTPUT
         ipt6 -t filter -A "$DOT_CHAIN" -o lo -j RETURN
         ipt6 -t filter -A "$DOT_CHAIN" -d ::1/128 -j RETURN
         add_vpn_returns ipt6 filter "$DOT_CHAIN"
@@ -818,8 +858,7 @@ start_http_mitm() {
     fi
 
     # --- IPv4 HTTP/HTTPS TCP redirect (nat table) ---
-    ipt4 -t nat -N "$HTTP_CHAIN" 2>/dev/null || true
-    ipt4 -t nat -F "$HTTP_CHAIN"
+    prep_chain ipt4 nat "$HTTP_CHAIN" OUTPUT
     ipt4 -t nat -A "$HTTP_CHAIN" -o lo -j RETURN
     ipt4 -t nat -A "$HTTP_CHAIN" -d 127.0.0.0/8 -j RETURN
     for net in $LAN_V4; do ipt4 -t nat -A "$HTTP_CHAIN" -d "$net" -j RETURN; done
@@ -828,8 +867,7 @@ start_http_mitm() {
     add_gaming_returns ipt4 nat "$HTTP_CHAIN"
 
     # --- IPv4 QUIC UDP/443 reject (filter table) ---
-    ipt4 -t filter -N "$HTTP_CHAIN" 2>/dev/null || true
-    ipt4 -t filter -F "$HTTP_CHAIN"
+    prep_chain ipt4 filter "$HTTP_CHAIN" OUTPUT
     ipt4 -t filter -A "$HTTP_CHAIN" -o lo -j RETURN
     ipt4 -t filter -A "$HTTP_CHAIN" -d 127.0.0.0/8 -j RETURN
     for net in $LAN_V4; do ipt4 -t filter -A "$HTTP_CHAIN" -d "$net" -j RETURN; done
@@ -854,8 +892,7 @@ start_http_mitm() {
     IP6_REDIRECT=0
     if [ "$2" -eq 1 ] && has_ip6_nat; then
         IP6_REDIRECT=1
-        ipt6 -t nat -N "$HTTP_CHAIN" 2>/dev/null || true
-        ipt6 -t nat -F "$HTTP_CHAIN"
+        prep_chain ipt6 nat "$HTTP_CHAIN" OUTPUT
         ipt6 -t nat -A "$HTTP_CHAIN" -o lo -j RETURN
         ipt6 -t nat -A "$HTTP_CHAIN" -d ::1/128 -j RETURN
         for net in $LAN_V6; do ipt6 -t nat -A "$HTTP_CHAIN" -d "$net" -j RETURN; done
@@ -878,8 +915,7 @@ start_http_mitm() {
     # --- IPv6 QUIC UDP/443 reject (+ IPv6 TCP 80/443 Happy Eyeballs fallback to the
     # verified IPv4 proxy when IPv6 cannot be redirected: no ip6table_nat or no [::1] listener) ---
     if has_ip6_filter; then
-        ipt6 -t filter -N "$HTTP_CHAIN" 2>/dev/null || true
-        ipt6 -t filter -F "$HTTP_CHAIN"
+        prep_chain ipt6 filter "$HTTP_CHAIN" OUTPUT
         ipt6 -t filter -A "$HTTP_CHAIN" -o lo -j RETURN
         ipt6 -t filter -A "$HTTP_CHAIN" -d ::1/128 -j RETURN
         for net in $LAN_V6; do ipt6 -t filter -A "$HTTP_CHAIN" -d "$net" -j RETURN; done
@@ -924,8 +960,7 @@ apply_fw_chain() {
     cmd="$1"
     lo_net="$2"
     active_net="$(get_active_net_type)"
-    $cmd -t filter -N "$FW_CHAIN" 2>/dev/null || true
-    $cmd -t filter -F "$FW_CHAIN"
+    prep_chain $cmd filter "$FW_CHAIN" OUTPUT
     $cmd -t filter -A "$FW_CHAIN" -o lo -j RETURN
     $cmd -t filter -A "$FW_CHAIN" -d "$lo_net" -j RETURN
     $cmd -t filter -A "$FW_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
