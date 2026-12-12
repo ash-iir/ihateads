@@ -1709,21 +1709,7 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_proxifly_and_text_proxy_lists() {
-        let json = br#"[
-            {"ip":"91.239.7.227","port":443,"geolocation":{"country":"AL","city":"Tirana"}},
-            {"ip":"185.10.20.30","port":1080,"geolocation":{"country":"DE","city":"Frankfurt"}},
-            {"ip":"not-an-ip","port":1080,"geolocation":{"country":"US","city":"NYC"}},
-            {"ip":"1.2.3.4","port":0}
-        ]"#;
-        let parsed_json = parse_proxifly_json(json, "proxifly");
-        assert_eq!(parsed_json.len(), 2);
-        assert_eq!(parsed_json[0].ip, "91.239.7.227");
-        assert_eq!(parsed_json[0].port, 443);
-        assert_eq!(parsed_json[0].country, "AL");
-        assert_eq!(parsed_json[0].city, "Tirana");
-        assert_eq!(parsed_json[1].country, "DE");
-
+    fn test_parse_text_proxy_lists() {
         let txt = "\
 # comment line
 192.0.2.10:1080
@@ -1778,55 +1764,6 @@ struct ProxyCandidate {
     source: String,
 }
 
-#[derive(Deserialize)]
-struct ProxiflyGeo {
-    #[serde(default)]
-    country: String,
-    #[serde(default)]
-    city: String,
-}
-
-#[derive(Deserialize)]
-struct ProxiflyEntry {
-    #[serde(default)]
-    ip: String,
-    #[serde(default)]
-    port: u16,
-    #[serde(default)]
-    score: i64,
-    #[serde(default)]
-    geolocation: Option<ProxiflyGeo>,
-}
-
-fn parse_proxifly_json(body: &[u8], source: &str) -> Vec<ProxyCandidate> {
-    let Ok(mut entries) = serde_json::from_slice::<Vec<ProxiflyEntry>>(body) else {
-        return Vec::new();
-    };
-    entries.sort_by(|a, b| b.score.cmp(&a.score));
-    let mut out = Vec::with_capacity(entries.len().min(256));
-    for e in entries {
-        let ip = e.ip.trim();
-        if e.port == 0 || ip.parse::<IpAddr>().is_err() {
-            continue;
-        }
-        let (country, city) = match e.geolocation {
-            Some(g) => (
-                g.country.trim().to_ascii_uppercase(),
-                g.city.trim().to_string(),
-            ),
-            None => (String::new(), String::new()),
-        };
-        out.push(ProxyCandidate {
-            ip: ip.to_string(),
-            port: e.port,
-            country,
-            city,
-            source: source.to_string(),
-        });
-    }
-    out
-}
-
 fn parse_text_proxy_list(
     text: &str,
     default_country: &str,
@@ -1849,8 +1786,14 @@ fn parse_text_proxy_list(
                 continue;
             }
         }
-        let host_port = rest.split('/').next().unwrap_or(rest).trim();
-        let Ok((ip_str, port)) = parse_endpoint_host_port(host_port) else {
+        let host_port = rest
+            .split('/')
+            .next()
+            .unwrap_or(rest)
+            .split_whitespace()
+            .next()
+            .unwrap_or("");
+        let Some((ip_str, port)) = split_list_host_port(host_port) else {
             continue;
         };
         if port == 0 || ip_str.parse::<IpAddr>().is_err() {
@@ -1921,7 +1864,7 @@ async fn fetch_raw_list_inner(url: &str) -> Result<Vec<u8>, String> {
             break;
         }
         raw.extend_from_slice(&buf[..n]);
-        if raw.len() >= 2 * 1024 * 1024 {
+        if raw.len() >= MAX_LIST_DOWNLOAD_BYTES {
             break;
         }
     }
@@ -1959,9 +1902,10 @@ async fn fetch_raw_list_inner(url: &str) -> Result<Vec<u8>, String> {
     };
 
     if is_gzip {
-        let mut gz = GzDecoder::new(&body[..]);
+        let gz = GzDecoder::new(&body[..]);
         let mut out = Vec::new();
-        gz.read_to_end(&mut out)
+        gz.take(MAX_LIST_DOWNLOAD_BYTES as u64)
+            .read_to_end(&mut out)
             .map_err(|e| format!("gzip decode: {}", e))?;
         Ok(out)
     } else {
@@ -2014,31 +1958,39 @@ async fn probe_sni_candidate(
 }
 
 async fn probe_tcp_proxy_candidate(cand: ProxyCandidate, proto: &str) -> Option<DiscoveredProxy> {
-    let proto_owned = proto.to_string();
-    tokio::time::timeout(Duration::from_millis(3500), async move {
-        let pcfg = ProxyConfig {
-            enabled: true,
-            protocol: proto_owned.clone(),
-            host: cand.ip.clone(),
-            port: cand.port,
-            ..Default::default()
-        };
-        let t0 = Instant::now();
-        // Port 443 CONNECT works on far more public SOCKS5/HTTP proxies than port 80
-        let _stream = connect_via_proxy(&pcfg, "1.1.1.1", 443).await.ok()?;
-        let ping_ms = t0.elapsed().as_millis().max(1) as u32;
-        let speed_kbps = ((2048u32 * 8) / ping_ms).max(1);
+    let pcfg = ProxyConfig {
+        enabled: true,
+        protocol: proto.to_string(),
+        host: cand.ip.clone(),
+        port: cand.port,
+        ..Default::default()
+    };
+    let ping_ms = check_proxy_alive(&pcfg, Duration::from_millis(4500)).await?;
+    let speed_kbps = ((2048u32 * 8) / ping_ms).max(1);
+    Some(DiscoveredProxy {
+        ip: cand.ip,
+        port: cand.port,
+        protocol: proto.to_string(),
+        country: cand.country,
+        city: cand.city,
+        source: cand.source,
+        ping_ms,
+        speed_kbps,
+    })
+}
 
-        Some(DiscoveredProxy {
-            ip: cand.ip,
-            port: cand.port,
-            protocol: proto_owned,
-            country: cand.country,
-            city: cand.city,
-            source: cand.source,
-            ping_ms,
-            speed_kbps,
-        })
+/// End-to-end check of a SOCKS5/HTTP proxy: CONNECT to 1.1.1.1:443 through it and finish a
+/// verified TLS handshake with `one.one.one.one`. Many public proxies accept CONNECT but do
+/// not relay data; only a completed handshake proves the proxy really carries traffic.
+/// Returns the total time in ms, or `None` when the proxy is dead or too slow.
+pub async fn check_proxy_alive(pcfg: &ProxyConfig, limit: Duration) -> Option<u32> {
+    let connector = build_sni_tls_connector();
+    tokio::time::timeout(limit, async move {
+        let t0 = Instant::now();
+        let stream = connect_via_proxy(pcfg, "1.1.1.1", 443).await.ok()?;
+        let sni = ServerName::try_from("one.one.one.one".to_string()).ok()?;
+        let _tls = connector.connect(sni, stream).await.ok()?;
+        Some((t0.elapsed().as_millis() as u32).max(1))
     })
     .await
     .ok()
@@ -2141,14 +2093,6 @@ async fn discover_public_proxies_inner(mode: &str, country: &str) -> Vec<Discove
                 Some(parse_text_proxy_list(&text, "AL", "proxyscrape", Some(443), None))
             });
         }
-        if norm_cc == "ALL" {
-            fetch_set.spawn(async move {
-                let url = "https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/https.txt";
-                let body = fetch_raw_list(url).await.ok()?;
-                let text = String::from_utf8_lossy(&body);
-                Some(parse_text_proxy_list(&text, "", "vakhov", Some(443), None))
-            });
-        }
         while let Some(res) = fetch_set.join_next().await {
             if let Ok(Some(list)) = res {
                 candidates.extend(list);
@@ -2180,38 +2124,33 @@ async fn discover_public_proxies_inner(mode: &str, country: &str) -> Vec<Discove
         return verified;
     }
 
-    // SOCKS5 or HTTP mode: fetch 7 fault-tolerant sources in parallel (4s timeout each)
+    // SOCKS5 or HTTP mode: fetch the maintained GitHub lists in parallel (4 s timeout and
+    // 1 MiB cap each; a dead source just contributes nothing).
     let mut fetch_set = tokio::task::JoinSet::new();
     let proto_owned = norm_mode.to_string();
-
-    // 1. proxifly protocols/{proto}/data.json (sorted by score)
+    for (rank, src) in PUBLIC_PROXY_SOURCES
+        .iter()
+        .filter(|s| s.protocol == proto_owned)
+        .enumerate()
     {
         let p = proto_owned.clone();
         fetch_set.spawn(async move {
-            let url = format!(
-                "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/{}/data.json",
-                p
-            );
-            let body = fetch_raw_list(&url).await.ok()?;
-            Some(parse_proxifly_json(&body, "proxifly"))
+            let body = fetch_raw_list(src.url).await.ok()?;
+            let text = String::from_utf8_lossy(&body);
+            let mut list = parse_text_proxy_list(&text, "", src.name, None, Some(&p));
+            list.truncate(MAX_CANDIDATES_PER_SOURCE);
+            Some((rank, list))
         });
     }
-    // 2. proxifly country lists when filtering
-    if norm_cc == "ADFREE" {
-        for cc in ["AL", "MD", "MM", "RU", "BY"] {
-            let p = proto_owned.clone();
-            fetch_set.spawn(async move {
-                let url = format!(
-                    "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/countries/{}/data.txt",
-                    cc
-                );
-                let body = fetch_raw_list(&url).await.ok()?;
-                let text = String::from_utf8_lossy(&body);
-                Some(parse_text_proxy_list(&text, cc, "proxifly", None, Some(&p)))
-            });
-        }
+    // proxifly per-country lists carry the country code, needed for a country filter.
+    let country_codes: Vec<String> = if norm_cc == "ADFREE" {
+        ["AL", "MD", "MM", "RU", "BY"].iter().map(|s| s.to_string()).collect()
     } else if norm_cc != "ALL" {
-        let cc = norm_cc.clone();
+        vec![norm_cc.clone()]
+    } else {
+        Vec::new()
+    };
+    for cc in country_codes {
         let p = proto_owned.clone();
         fetch_set.spawn(async move {
             let url = format!(
@@ -2220,95 +2159,24 @@ async fn discover_public_proxies_inner(mode: &str, country: &str) -> Vec<Discove
             );
             let body = fetch_raw_list(&url).await.ok()?;
             let text = String::from_utf8_lossy(&body);
-            Some(parse_text_proxy_list(&text, &cc, "proxifly", None, Some(&p)))
-        });
-    }
-    // 3. TheSpeedX/SOCKS-List
-    {
-        let p = proto_owned.clone();
-        fetch_set.spawn(async move {
-            let url = format!(
-                "https://raw.githubusercontent.com/TheSpeedX/SOCKS-List/master/{}.txt",
-                p
-            );
-            let body = fetch_raw_list(&url).await.ok()?;
-            let text = String::from_utf8_lossy(&body);
-            Some(parse_text_proxy_list(&text, "", "thespeedx", None, Some(&p)))
-        });
-    }
-    // 4. monosans/proxy-list
-    {
-        let p = proto_owned.clone();
-        fetch_set.spawn(async move {
-            let url = format!(
-                "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/{}.txt",
-                p
-            );
-            let body = fetch_raw_list(&url).await.ok()?;
-            let text = String::from_utf8_lossy(&body);
-            Some(parse_text_proxy_list(&text, "", "monosans", None, Some(&p)))
-        });
-    }
-    // 5. vakhov/fresh-proxy-list
-    {
-        let p = proto_owned.clone();
-        fetch_set.spawn(async move {
-            let url = format!(
-                "https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/{}.txt",
-                p
-            );
-            let body = fetch_raw_list(&url).await.ok()?;
-            let text = String::from_utf8_lossy(&body);
-            Some(parse_text_proxy_list(&text, "", "vakhov", None, Some(&p)))
-        });
-    }
-    // 6. hookzof/socks5_list (socks5 only)
-    if proto_owned == "socks5" {
-        fetch_set.spawn(async move {
-            let url = "https://raw.githubusercontent.com/hookzof/socks5_list/master/proxy.txt";
-            let body = fetch_raw_list(url).await.ok()?;
-            let text = String::from_utf8_lossy(&body);
-            Some(parse_text_proxy_list(&text, "", "hookzof", None, Some("socks5")))
-        });
-    }
-    // 7. ProxyScrape v2 API
-    {
-        let p = proto_owned.clone();
-        let cc_param = if norm_cc == "ALL" {
-            "all".to_string()
-        } else if norm_cc == "ADFREE" {
-            "AL,MD,MM,RU,BY".to_string()
-        } else {
-            norm_cc.clone()
-        };
-        let def_cc = if norm_cc == "ALL" {
-            String::new()
-        } else if norm_cc == "ADFREE" {
-            "AL".to_string()
-        } else {
-            norm_cc.clone()
-        };
-        fetch_set.spawn(async move {
-            let url = format!(
-                "https://api.proxyscrape.com/v2/?request=displayproxies&protocol={}&timeout=5000&country={}",
-                p, cc_param
-            );
-            let body = fetch_raw_list(&url).await.ok()?;
-            let text = String::from_utf8_lossy(&body);
-            Some(parse_text_proxy_list(&text, &def_cc, "proxyscrape", None, Some(&p)))
+            let mut list = parse_text_proxy_list(&text, &cc, "proxifly", None, Some(&p));
+            list.truncate(MAX_CANDIDATES_PER_SOURCE);
+            Some((0, list))
         });
     }
 
-    let mut candidates = Vec::new();
+    let mut per_source: Vec<(usize, Vec<ProxyCandidate>)> = Vec::new();
     while let Some(res) = fetch_set.join_next().await {
-        if let Ok(Some(list)) = res {
-            candidates.extend(list);
+        if let Ok(Some(entry)) = res {
+            per_source.push(entry);
         }
     }
+    per_source.sort_by_key(|(rank, _)| *rank);
+    let candidates = interleave_sources(per_source.into_iter().map(|(_, l)| l).collect());
 
     let mut unique = dedup_candidates(candidates);
     unique.retain(|c| matches_country_filter(&c.country, &norm_cc));
-    unique.truncate(80);
+    unique.truncate(MAX_PROBED_CANDIDATES);
 
     let mut probe_set = tokio::task::JoinSet::new();
     for cand in unique {
@@ -2328,4 +2196,565 @@ async fn discover_public_proxies_inner(mode: &str, country: &str) -> Vec<Discove
     verified.sort_by_key(|p| p.ping_ms);
     verified.truncate(15);
     verified
+}
+
+// ---------------------------------------------------------------------------
+// Public proxy sources + auto-refresh of the active public profile (v1.0.110)
+// ---------------------------------------------------------------------------
+
+/// One maintained, auto-updated free proxy list on GitHub (or a live API).
+#[derive(Debug, Clone, Copy)]
+pub struct PublicProxySource {
+    pub name: &'static str,
+    pub protocol: &'static str,
+    pub url: &'static str,
+}
+
+/// Lists used for SOCKS5/HTTP discovery, best first: they are interleaved in this order,
+/// so the probe budget goes to the lists whose entries most often work. Every entry was
+/// checked to be updated within the last day and to serve real proxies (2026-12-12).
+pub const PUBLIC_PROXY_SOURCES: &[PublicProxySource] = &[
+    PublicProxySource { name: "monosans", protocol: "socks5", url: "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks5.txt" },
+    PublicProxySource { name: "kangproxy", protocol: "socks5", url: "https://raw.githubusercontent.com/officialputuid/KangProxy/main/socks5/socks5.txt" },
+    PublicProxySource { name: "dpangestuw", protocol: "socks5", url: "https://raw.githubusercontent.com/dpangestuw/Free-Proxy/main/socks5_proxies.txt" },
+    PublicProxySource { name: "hideip", protocol: "socks5", url: "https://raw.githubusercontent.com/zloi-user/hideip.me/main/socks5.txt" },
+    PublicProxySource { name: "iplocate", protocol: "socks5", url: "https://raw.githubusercontent.com/iplocate/free-proxy-list/main/protocols/socks5.txt" },
+    PublicProxySource { name: "aliilapro", protocol: "socks5", url: "https://raw.githubusercontent.com/ALIILAPRO/Proxy/main/socks5.txt" },
+    PublicProxySource { name: "proxifly", protocol: "socks5", url: "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/socks5/data.txt" },
+    PublicProxySource { name: "monosans", protocol: "http", url: "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt" },
+    PublicProxySource { name: "kangproxy", protocol: "http", url: "https://raw.githubusercontent.com/officialputuid/KangProxy/main/http/http.txt" },
+    PublicProxySource { name: "proxyscrape", protocol: "http", url: "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=5000&country=all" },
+    PublicProxySource { name: "dpangestuw", protocol: "http", url: "https://raw.githubusercontent.com/dpangestuw/Free-Proxy/main/http_proxies.txt" },
+    PublicProxySource { name: "hideip", protocol: "http", url: "https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt" },
+    PublicProxySource { name: "iplocate", protocol: "http", url: "https://raw.githubusercontent.com/iplocate/free-proxy-list/main/protocols/http.txt" },
+    PublicProxySource { name: "openproxylist", protocol: "http", url: "https://raw.githubusercontent.com/roosterkid/openproxylist/main/HTTPS_RAW.txt" },
+    PublicProxySource { name: "aliilapro", protocol: "http", url: "https://raw.githubusercontent.com/ALIILAPRO/Proxy/main/http.txt" },
+    PublicProxySource { name: "proxifly", protocol: "http", url: "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/http/data.txt" },
+];
+
+/// Per-list download cap (bytes, also applied after gzip): keeps memory bounded.
+const MAX_LIST_DOWNLOAD_BYTES: usize = 1024 * 1024;
+/// At most this many entries are kept from one list.
+const MAX_CANDIDATES_PER_SOURCE: usize = 300;
+/// At most this many candidates are probed per discovery run.
+const MAX_PROBED_CANDIDATES: usize = 100;
+
+/// `ip:port`, `[v6]:port`, and `ip:port:anything` (some lists append the country).
+fn split_list_host_port(s: &str) -> Option<(String, u16)> {
+    if s.starts_with('[') {
+        return parse_endpoint_host_port(s).ok();
+    }
+    let mut parts = s.splitn(3, ':');
+    let host = parts.next()?;
+    let port = parts.next()?;
+    if parts.next().is_some() && host.parse::<std::net::Ipv4Addr>().is_err() {
+        // Bare IPv6 without brackets: not a usable proxy line.
+        return None;
+    }
+    let port = port.trim().parse::<u16>().ok()?;
+    Some((host.trim().to_string(), port))
+}
+
+/// Round-robin merge: one entry from each list in turn, so no single (possibly stale) list
+/// fills the whole probe budget.
+fn interleave_sources(lists: Vec<Vec<ProxyCandidate>>) -> Vec<ProxyCandidate> {
+    let total: usize = lists.iter().map(Vec::len).sum();
+    let mut iters: Vec<std::vec::IntoIter<ProxyCandidate>> =
+        lists.into_iter().map(Vec::into_iter).collect();
+    let mut out = Vec::with_capacity(total);
+    loop {
+        let mut any = false;
+        for it in iters.iter_mut() {
+            if let Some(c) = it.next() {
+                out.push(c);
+                any = true;
+            }
+        }
+        if !any {
+            break;
+        }
+    }
+    out
+}
+
+pub const PUBLIC_PROFILE_PREFIX: &str = "pub-";
+
+pub fn is_public_profile_id(id: &str) -> bool {
+    id.starts_with(PUBLIC_PROFILE_PREFIX)
+}
+
+/// Same id scheme as the WebUI "Use" button: `pub-<proto>-<ip with non-alnum as _>-<port>`.
+pub fn public_profile_id(protocol: &str, ip: &str, port: u16) -> String {
+    let ip_part: String = ip
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    format!("{}{}-{}-{}", PUBLIC_PROFILE_PREFIX, protocol, ip_part, port)
+}
+
+fn country_flag(cc: &str) -> String {
+    let cc = cc.trim().to_ascii_uppercase();
+    if cc.len() != 2 || !cc.bytes().all(|b| b.is_ascii_uppercase()) {
+        return String::new();
+    }
+    cc.chars()
+        .filter_map(|c| char::from_u32(0x1F1E6 + (c as u32 - 'A' as u32)))
+        .collect()
+}
+
+pub fn public_profile_from(p: &DiscoveredProxy) -> crate::config::ProxyProfile {
+    let country_label = if p.country.is_empty() { "Public" } else { p.country.as_str() };
+    let city = if p.city.is_empty() { String::new() } else { format!(" · {}", p.city) };
+    crate::config::ProxyProfile {
+        id: public_profile_id(&p.protocol, &p.ip, p.port),
+        name: format!("{}{} ({})", country_label, city, p.protocol.to_ascii_uppercase()),
+        country: p.country.clone(),
+        flag: country_flag(&p.country),
+        provider: if p.source.is_empty() { "Public".to_string() } else { p.source.clone() },
+        protocol: p.protocol.clone(),
+        host: p.ip.clone(),
+        port: p.port,
+        username: String::new(),
+        password: String::new(),
+        wg_config: String::new(),
+    }
+}
+
+/// The active public profile as the watchdog sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivePublicProxy {
+    pub id: String,
+    pub protocol: String,
+    pub host: String,
+    pub port: u16,
+    pub country: String,
+}
+
+/// `Some` only when a public SOCKS5/HTTP profile is the active, enabled proxy.
+pub fn active_public_proxy(cfg: &crate::config::Config) -> Option<ActivePublicProxy> {
+    let proto = cfg.proxy.protocol.to_ascii_lowercase();
+    if !cfg.proxy.enabled
+        || !(proto == "socks5" || proto == "http")
+        || !is_public_profile_id(&cfg.active_proxy_id)
+    {
+        return None;
+    }
+    let country = cfg
+        .proxy_profiles
+        .iter()
+        .find(|p| p.id == cfg.active_proxy_id)
+        .map(|p| p.country.trim().to_ascii_uppercase())
+        .filter(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase()))
+        .unwrap_or_default();
+    Some(ActivePublicProxy {
+        id: cfg.active_proxy_id.clone(),
+        protocol: proto,
+        host: cfg.proxy.host.trim().to_string(),
+        port: cfg.proxy.port,
+        country,
+    })
+}
+
+/// Replace the active public profile `old` with `new`. Does nothing (returns false) when the
+/// user changed the proxy in the meantime. The old public profile is removed so dead entries
+/// do not pile up; user-made profiles are never touched.
+pub fn apply_public_switch(
+    cfg: &mut crate::config::Config,
+    old: &ActivePublicProxy,
+    new: &DiscoveredProxy,
+) -> bool {
+    if active_public_proxy(cfg).as_ref() != Some(old) {
+        return false;
+    }
+    let prof = public_profile_from(new);
+    cfg.proxy_profiles
+        .retain(|p| p.id != old.id && p.id != prof.id);
+    cfg.proxy.protocol = prof.protocol.clone();
+    cfg.proxy.host = prof.host.clone();
+    cfg.proxy.port = prof.port;
+    cfg.proxy.username.clear();
+    cfg.proxy.password.clear();
+    cfg.active_proxy_id = prof.id.clone();
+    cfg.proxy_profiles.push(prof);
+    true
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct PublicProxyStatus {
+    /// Unix seconds of the last liveness check (0 = none yet).
+    pub last_check: u64,
+    pub last_ok: bool,
+    pub last_latency_ms: u32,
+    pub failures: u32,
+    /// Unix seconds of the last automatic or manual switch.
+    pub last_switch: u64,
+    pub last_switch_from: String,
+    pub last_switch_to: String,
+    pub last_error: String,
+}
+
+fn public_status() -> &'static std::sync::Mutex<PublicProxyStatus> {
+    static S: OnceLock<std::sync::Mutex<PublicProxyStatus>> = OnceLock::new();
+    S.get_or_init(|| std::sync::Mutex::new(PublicProxyStatus::default()))
+}
+
+pub fn public_proxy_status() -> PublicProxyStatus {
+    public_status().lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+fn update_public_status(f: impl FnOnce(&mut PublicProxyStatus)) {
+    if let Ok(mut s) = public_status().lock() {
+        f(&mut s);
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn public_refresh_lock() -> &'static tokio::sync::Mutex<()> {
+    static L: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    L.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PublicRefreshResult {
+    pub ok: bool,
+    pub switched: bool,
+    pub active_proxy_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latency_ms: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+const LIVENESS_LIMIT: Duration = Duration::from_secs(8);
+
+/// Discover fresh proxies for the active public profile's protocol (and country, if it has
+/// one), re-check the best ones end to end and switch to the first that works. On any
+/// failure the current proxy is kept as is (nothing else changes).
+pub async fn refresh_public_proxy(config: &crate::config::SharedConfig) -> PublicRefreshResult {
+    let _guard = public_refresh_lock().lock().await;
+    let Some(old) = active_public_proxy(&*config.read().await) else {
+        return PublicRefreshResult {
+            ok: false,
+            switched: false,
+            active_proxy_id: config.read().await.active_proxy_id.clone(),
+            latency_ms: None,
+            error: Some("no public SOCKS5/HTTP proxy is active".to_string()),
+        };
+    };
+    let country = if old.country.is_empty() { "ALL" } else { old.country.as_str() };
+    let found = discover_public_proxies(&old.protocol, country).await;
+    for cand in found
+        .into_iter()
+        .filter(|p| !(p.ip == old.host && p.port == old.port))
+        .take(5)
+    {
+        let pcfg = ProxyConfig {
+            enabled: true,
+            protocol: cand.protocol.clone(),
+            host: cand.ip.clone(),
+            port: cand.port,
+            ..Default::default()
+        };
+        let Some(ms) = check_proxy_alive(&pcfg, LIVENESS_LIMIT).await else {
+            continue;
+        };
+        let switched = {
+            let mut cfg = config.write().await;
+            let ok = apply_public_switch(&mut cfg, &old, &cand);
+            if ok {
+                let _ = cfg.save();
+            }
+            ok
+        };
+        let new_id = public_profile_id(&cand.protocol, &cand.ip, cand.port);
+        if switched {
+            eprintln!(
+                "[proxy] public proxy: switched {} -> {} ({} ms)",
+                old.id, new_id, ms
+            );
+            update_public_status(|s| {
+                s.last_switch = unix_now();
+                s.last_switch_from = old.id.clone();
+                s.last_switch_to = new_id.clone();
+                s.last_ok = true;
+                s.last_latency_ms = ms;
+                s.failures = 0;
+                s.last_error.clear();
+            });
+        }
+        return PublicRefreshResult {
+            ok: switched,
+            switched,
+            active_proxy_id: config.read().await.active_proxy_id.clone(),
+            latency_ms: Some(ms),
+            error: if switched { None } else { Some("proxy settings changed meanwhile".to_string()) },
+        };
+    }
+    let err = "no working public proxy found; keeping the current one".to_string();
+    update_public_status(|s| s.last_error = err.clone());
+    PublicRefreshResult {
+        ok: false,
+        switched: false,
+        active_proxy_id: old.id,
+        latency_ms: None,
+        error: Some(err),
+    }
+}
+
+/// Next action of the public proxy watchdog after a liveness check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WatchStep {
+    /// Healthy (or nothing to watch): check again after the normal interval.
+    Idle,
+    /// Failed, but not often enough yet: re-check soon.
+    Recheck,
+    /// Dead: look for a replacement now.
+    Replace,
+}
+
+const PUBLIC_CHECK_INTERVAL: Duration = Duration::from_secs(60);
+const PUBLIC_RECHECK_INTERVAL: Duration = Duration::from_secs(15);
+const PUBLIC_FAILS_BEFORE_SWITCH: u32 = 3;
+const PUBLIC_MIN_SEARCH_GAP: Duration = Duration::from_secs(5 * 60);
+
+fn watch_step(alive: bool, failures: u32) -> WatchStep {
+    if alive {
+        WatchStep::Idle
+    } else if failures >= PUBLIC_FAILS_BEFORE_SWITCH {
+        WatchStep::Replace
+    } else {
+        WatchStep::Recheck
+    }
+}
+
+/// Keeps an active *public* SOCKS5/HTTP profile working: checks it every minute (end-to-end
+/// TLS through the proxy); after 3 failed checks in a row (~30 s) it looks for a fresh proxy
+/// in the maintained lists and switches to it. Searches are at most every 5 minutes. Only
+/// touches `proxy` / `active_proxy_id` / the old `pub-` profile, and only while that public
+/// profile is still the active one. User-made profiles and WireGuard are never touched.
+pub fn spawn_public_proxy_watchdog(config: crate::config::SharedConfig) {
+    tokio::spawn(async move {
+        let mut failures: u32 = 0;
+        let mut last_search: Option<Instant> = None;
+        let mut delay = Duration::from_secs(30);
+        loop {
+            tokio::time::sleep(delay).await;
+            delay = PUBLIC_CHECK_INTERVAL;
+            let (active, pcfg) = {
+                let cfg = config.read().await;
+                (active_public_proxy(&cfg), cfg.proxy.clone())
+            };
+            let Some(active) = active else {
+                failures = 0;
+                continue;
+            };
+            let latency = check_proxy_alive(&pcfg, LIVENESS_LIMIT).await;
+            failures = if latency.is_some() { 0 } else { failures + 1 };
+            update_public_status(|s| {
+                s.last_check = unix_now();
+                s.last_ok = latency.is_some();
+                s.last_latency_ms = latency.unwrap_or(0);
+                s.failures = failures;
+            });
+            match watch_step(latency.is_some(), failures) {
+                WatchStep::Idle => {}
+                WatchStep::Recheck => delay = PUBLIC_RECHECK_INTERVAL,
+                WatchStep::Replace => {
+                    if last_search.is_some_and(|t| t.elapsed() < PUBLIC_MIN_SEARCH_GAP) {
+                        continue;
+                    }
+                    last_search = Some(Instant::now());
+                    eprintln!(
+                        "[proxy] public proxy {} failed {} checks; looking for a fresh one",
+                        active.id, failures
+                    );
+                    let res = refresh_public_proxy(&config).await;
+                    if res.switched {
+                        failures = 0;
+                    } else if let Some(e) = res.error {
+                        eprintln!("[proxy] public proxy refresh: {}", e);
+                    }
+                }
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod public_proxy_tests {
+    use super::*;
+
+    fn cfg_with_public(id: &str, host: &str, port: u16) -> crate::config::Config {
+        let mut cfg = crate::config::Config::default();
+        cfg.proxy.enabled = true;
+        cfg.proxy.protocol = "socks5".to_string();
+        cfg.proxy.host = host.to_string();
+        cfg.proxy.port = port;
+        cfg.active_proxy_id = id.to_string();
+        cfg.proxy_profiles.push(crate::config::ProxyProfile {
+            id: id.to_string(),
+            protocol: "socks5".to_string(),
+            host: host.to_string(),
+            port,
+            ..Default::default()
+        });
+        cfg.proxy_profiles.push(crate::config::ProxyProfile {
+            id: "my-own".to_string(),
+            protocol: "wireguard".to_string(),
+            ..Default::default()
+        });
+        cfg
+    }
+
+    fn found(ip: &str, port: u16) -> DiscoveredProxy {
+        DiscoveredProxy {
+            ip: ip.to_string(),
+            port,
+            protocol: "socks5".to_string(),
+            country: "DE".to_string(),
+            city: String::new(),
+            source: "monosans".to_string(),
+            ping_ms: 120,
+            speed_kbps: 100,
+        }
+    }
+
+    #[test]
+    fn sources_are_https_unique_and_cover_both_protocols() {
+        let mut seen = std::collections::HashSet::new();
+        for s in PUBLIC_PROXY_SOURCES {
+            assert!(s.url.starts_with("https://"), "{}", s.url);
+            assert!(s.protocol == "socks5" || s.protocol == "http");
+            assert!(seen.insert(s.url), "duplicate {}", s.url);
+            // stale (not updated for months) or mirror-only lists must not come back
+            assert!(!s.url.contains("vakhov/") && !s.url.contains("hookzof/") && !s.url.contains("jetkai/"));
+        }
+        assert!(PUBLIC_PROXY_SOURCES.iter().filter(|s| s.protocol == "socks5").count() >= 5);
+        assert!(PUBLIC_PROXY_SOURCES.iter().filter(|s| s.protocol == "http").count() >= 5);
+    }
+
+    #[test]
+    fn parses_lines_with_country_suffix_and_schemes() {
+        let txt = "208.102.51.6:58208:United States\nsocks5://178.158.196.154:1080\n1.2.3.4:80 # c\nfe80::1:80\n";
+        let l = parse_text_proxy_list(txt, "", "x", None, Some("socks5"));
+        let got: Vec<(String, u16)> = l.into_iter().map(|c| (c.ip, c.port)).collect();
+        assert_eq!(
+            got,
+            vec![
+                ("208.102.51.6".to_string(), 58208),
+                ("178.158.196.154".to_string(), 1080),
+                ("1.2.3.4".to_string(), 80)
+            ]
+        );
+    }
+
+    #[test]
+    fn interleave_takes_one_from_each_list_in_turn() {
+        let mk = |ip: &str| ProxyCandidate {
+            ip: ip.to_string(),
+            port: 1,
+            country: String::new(),
+            city: String::new(),
+            source: String::new(),
+        };
+        let out = interleave_sources(vec![
+            vec![mk("a1"), mk("a2"), mk("a3")],
+            vec![mk("b1")],
+            vec![mk("c1"), mk("c2")],
+        ]);
+        let ips: Vec<&str> = out.iter().map(|c| c.ip.as_str()).collect();
+        assert_eq!(ips, vec!["a1", "b1", "c1", "a2", "c2", "a3"]);
+    }
+
+    #[test]
+    fn profile_id_matches_webui_scheme() {
+        assert_eq!(public_profile_id("socks5", "5.255.117.250", 1080), "pub-socks5-5_255_117_250-1080");
+        let p = public_profile_from(&found("1.2.3.4", 1080));
+        assert_eq!(p.id, "pub-socks5-1_2_3_4-1080");
+        assert_eq!(p.flag, "🇩🇪");
+        assert_eq!(p.name, "DE (SOCKS5)");
+    }
+
+    #[test]
+    fn only_enabled_public_socks_or_http_is_watched() {
+        let mut cfg = cfg_with_public("pub-socks5-5_255_117_250-1080", "5.255.117.250", 1080);
+        assert!(active_public_proxy(&cfg).is_some());
+        cfg.proxy.enabled = false;
+        assert!(active_public_proxy(&cfg).is_none());
+        cfg.proxy.enabled = true;
+        cfg.active_proxy_id = "my-own".to_string();
+        assert!(active_public_proxy(&cfg).is_none());
+        cfg.active_proxy_id = "pub-socks5-5_255_117_250-1080".to_string();
+        cfg.proxy.protocol = "wireguard".to_string();
+        assert!(active_public_proxy(&cfg).is_none());
+    }
+
+    #[test]
+    fn switch_replaces_old_public_profile_and_keeps_user_profiles() {
+        let mut cfg = cfg_with_public("pub-socks5-5_255_117_250-1080", "5.255.117.250", 1080);
+        cfg.proxy.route_dns = false;
+        let old = active_public_proxy(&cfg).unwrap();
+        assert!(apply_public_switch(&mut cfg, &old, &found("9.9.9.10", 1081)));
+        assert_eq!(cfg.active_proxy_id, "pub-socks5-9_9_9_10-1081");
+        assert_eq!(cfg.proxy.host, "9.9.9.10");
+        assert_eq!(cfg.proxy.port, 1081);
+        assert!(cfg.proxy.enabled);
+        assert!(!cfg.proxy.route_dns, "other proxy settings are kept");
+        let ids: Vec<&str> = cfg.proxy_profiles.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, vec!["my-own", "pub-socks5-9_9_9_10-1081"]);
+    }
+
+    #[test]
+    fn switch_is_skipped_when_user_changed_proxy_meanwhile() {
+        let mut cfg = cfg_with_public("pub-socks5-5_255_117_250-1080", "5.255.117.250", 1080);
+        let old = active_public_proxy(&cfg).unwrap();
+        cfg.active_proxy_id = "my-own".to_string();
+        assert!(!apply_public_switch(&mut cfg, &old, &found("9.9.9.10", 1081)));
+        assert_eq!(cfg.active_proxy_id, "my-own");
+        assert_eq!(cfg.proxy_profiles.len(), 2);
+    }
+
+    #[test]
+    fn watchdog_switches_only_after_three_failures() {
+        assert_eq!(watch_step(true, 0), WatchStep::Idle);
+        assert_eq!(watch_step(false, 1), WatchStep::Recheck);
+        assert_eq!(watch_step(false, 2), WatchStep::Recheck);
+        assert_eq!(watch_step(false, 3), WatchStep::Replace);
+    }
+
+    /// Live network check of the real lists: `cargo test live_discovery -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore]
+    async fn live_discovery_finds_working_proxies() {
+        for proto in ["socks5", "http"] {
+            let found = discover_public_proxies(proto, "ALL").await;
+            eprintln!("{proto}: {} working", found.len());
+            for p in found.iter().take(5) {
+                eprintln!("  {}:{} {} ms via {}", p.ip, p.port, p.ping_ms, p.source);
+            }
+            assert!(!found.is_empty(), "no working {proto} proxy found");
+        }
+    }
+
+    #[tokio::test]
+    async fn dead_proxy_is_not_alive() {
+        // Nothing listens on this port: the check must fail fast, not hang.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        drop(l);
+        let pcfg = ProxyConfig {
+            enabled: true,
+            protocol: "socks5".to_string(),
+            host: "127.0.0.1".to_string(),
+            port,
+            ..Default::default()
+        };
+        assert!(check_proxy_alive(&pcfg, Duration::from_secs(2)).await.is_none());
+    }
 }

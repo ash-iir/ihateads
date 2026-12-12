@@ -874,6 +874,23 @@ async fn handle_connection(
                 }
             }
         }
+        ("GET", "/api/proxy/public/status") => {
+            let active = crate::proxy::active_public_proxy(&*config.read().await).map(|a| a.id);
+            write_json(
+                &mut stream,
+                200,
+                &json!({
+                    "ok": true,
+                    "active_public_id": active,
+                    "status": crate::proxy::public_proxy_status(),
+                }),
+            )
+            .await?;
+        }
+        ("POST", "/api/proxy/public/refresh") => {
+            let res = crate::proxy::refresh_public_proxy(&config).await;
+            write_json(&mut stream, 200, &res).await?;
+        }
         ("POST", "/api/proxy/test") => {
             let base_cfg = config.read().await.proxy.clone();
             let test_cfg = match serde_json::from_slice::<serde_json::Value>(body) {

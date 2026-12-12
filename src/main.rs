@@ -288,6 +288,9 @@ async fn async_main() {
     // failed reconnects), so tunnel + kill switch come back instead of staying off for the
     // whole session. While it is down the phone stays online (fail open, owner rule).
     proxy::spawn_wireguard_watchdog(shared_config.clone());
+    // Keep an active public SOCKS5/HTTP profile working: re-check it every minute and switch
+    // to a fresh proxy from the maintained lists when it stops working.
+    proxy::spawn_public_proxy_watchdog(shared_config.clone());
     // Load persisted stats so query counts / blocked domains survive module updates
     let stats = Stats::load_from_file(&crate::stats::stats_file());
     stats.set_logging_enabled(query_logging_enabled);
