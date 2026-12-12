@@ -20,6 +20,10 @@ CONFIG_FILE="${DATA_DIR}/config.json"
 
 DNS_CHAIN="IHATEADS_DNS"
 HTTP_CHAIN="IHATEADS_HTTP"
+# LAN / link-local / CGNAT destinations are never MITM'd (review https #4): routers, NAS,
+# printers and carrier services use self-signed or private certificates.
+LAN_V4="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10"
+LAN_V6="fc00::/7 fe80::/10"
 DOT_CHAIN="IHATEADS_DOT"
 FW_CHAIN="IHATEADS_FW"
 WG_IF="wg_ihateads"
@@ -818,6 +822,7 @@ start_http_mitm() {
     ipt4 -t nat -F "$HTTP_CHAIN"
     ipt4 -t nat -A "$HTTP_CHAIN" -o lo -j RETURN
     ipt4 -t nat -A "$HTTP_CHAIN" -d 127.0.0.0/8 -j RETURN
+    for net in $LAN_V4; do ipt4 -t nat -A "$HTTP_CHAIN" -d "$net" -j RETURN; done
     ipt4 -t nat -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_excluded_returns ipt4 nat "$HTTP_CHAIN"
     add_gaming_returns ipt4 nat "$HTTP_CHAIN"
@@ -827,6 +832,7 @@ start_http_mitm() {
     ipt4 -t filter -F "$HTTP_CHAIN"
     ipt4 -t filter -A "$HTTP_CHAIN" -o lo -j RETURN
     ipt4 -t filter -A "$HTTP_CHAIN" -d 127.0.0.0/8 -j RETURN
+    for net in $LAN_V4; do ipt4 -t filter -A "$HTTP_CHAIN" -d "$net" -j RETURN; done
     ipt4 -t filter -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_excluded_returns ipt4 filter "$HTTP_CHAIN"
     add_gaming_returns ipt4 filter "$HTTP_CHAIN"
@@ -852,6 +858,7 @@ start_http_mitm() {
         ipt6 -t nat -F "$HTTP_CHAIN"
         ipt6 -t nat -A "$HTTP_CHAIN" -o lo -j RETURN
         ipt6 -t nat -A "$HTTP_CHAIN" -d ::1/128 -j RETURN
+        for net in $LAN_V6; do ipt6 -t nat -A "$HTTP_CHAIN" -d "$net" -j RETURN; done
         ipt6 -t nat -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 nat "$HTTP_CHAIN"
         add_gaming_returns ipt6 nat "$HTTP_CHAIN"
@@ -875,6 +882,7 @@ start_http_mitm() {
         ipt6 -t filter -F "$HTTP_CHAIN"
         ipt6 -t filter -A "$HTTP_CHAIN" -o lo -j RETURN
         ipt6 -t filter -A "$HTTP_CHAIN" -d ::1/128 -j RETURN
+        for net in $LAN_V6; do ipt6 -t filter -A "$HTTP_CHAIN" -d "$net" -j RETURN; done
         ipt6 -t filter -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 filter "$HTTP_CHAIN"
         add_gaming_returns ipt6 filter "$HTTP_CHAIN"
