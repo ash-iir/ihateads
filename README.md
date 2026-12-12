@@ -15,7 +15,7 @@ No VPN app. No reboot. Light on battery.
   <img src="https://img.shields.io/badge/⬇%20%20Download-10b981?style=for-the-badge&logoColor=white" alt="Download the latest release" height="40">
 </a>
 
-<sub>Current version: <b>IHateAds</b> `v1.0.107` · one ZIP for all phones · KernelSU, APatch and Magisk</sub>
+<sub>Current version: <b>IHateAds</b> `v1.0.108` · one ZIP for all phones · KernelSU, APatch and Magisk</sub>
 
 [Install](#-install) · [What it does](#-what-it-does) · [FAQ](#-faq) · [Changelog](CHANGELOG.md)
 
@@ -92,7 +92,7 @@ Yes. IHateAds never takes Android's VPN slot, even when its own WireGuard is on.
 <details>
 <summary><b>Will banking apps or games break?</b></summary>
 <br>
-No. Banking, payment and government sites are never intercepted. For games, add them under <b>Gaming bypass</b> so they skip the extra filtering.
+No. Banking, payment and government sites are never intercepted. For games, add them under <b>Gaming bypass</b> so they skip the extra filtering. If an app still has trouble, put it on the <b>Bypass</b> list: IHateAds then leaves that app completely alone, including its DNS (your own per‑app firewall rules still apply).
 </details>
 
 <details>
@@ -163,6 +163,7 @@ In <code>/data/adb/ihateads/</code>. Logs stay in memory and are never written t
 - Include / exclude apps from the VPN.
 - Per‑app Wi‑Fi / mobile data firewall.
 - Gaming bypass for zero added lag.
+- Bypass list: chosen apps skip IHateAds completely (DNS, HTTPS filtering, VPN).
 </details>
 
 <details>
