@@ -319,6 +319,17 @@ async fn async_main() {
         async move { dns::run_dns_server(cfg, flt, st).await }
     }));
 
+    // Faster start: re-sync the redirect rules as soon as the DNS / HTTPS listeners are
+    // bound, instead of waiting for the next 30 s watcher tick. After an install or a
+    // toggle, service.sh's own `iptables.sh start` can run before a listener is up (it then
+    // fails open and leaves that redirect out); this closes the gap in ~1-5 s.
+    tokio::spawn(async {
+        for delay in [1u64, 2, 3, 5, 10, 20] {
+            tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+            request_iptables_sync();
+        }
+    });
+
     // Start transparent HTTP/HTTPS MITM proxy if Root CA is ready
     if let Some(ca) = ca_opt {
         let https_cfg = shared_config.clone();
