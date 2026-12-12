@@ -1,5 +1,6 @@
 ## [Unreleased]
 - **Fix: switching Private DNS to strict no longer cuts the internet (`src/main.rs`)**: found in a watched device test on 2026-12-12 (v1.0.105, OnePlus 13): with strict mode turned on, the DoT (853) reject stayed for up to ~50 s (30 s sync + 20 s mode cache) and Android showed "Private DNS server cannot be accessed". The daemon now reads the mode every 3 s (`cmd settings`, binder, no JVM) and re-syncs the rules at once on a change. Not yet device-tested.
+- **Faster start after install / restart (`src/main.rs`)**: the daemon re-syncs the redirect rules at 1, 3, 6, 11, 21 and 41 s after it starts, so blocking comes back as soon as the listeners are bound instead of on the next 30 s tick (owner saw ~2 min without blocking after an update). Fail open as before: a rule is only added for a listener that is up. Not yet device-tested.
 
 ## [1.0.105] - 2026-12-12 — small fixes
 - **WebUI**: the "24h ago" label on the dashboard chart is now translated in all 16 languages (found by rendering every language after v1.0.104).
