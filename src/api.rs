@@ -322,6 +322,7 @@ async fn handle_connection(
                 "dns_rebinding_protection": cfg.dns_rebinding_protection,
                 "safe_search_enabled": cfg.safe_search_enabled,
                 "block_doh_bypass": cfg.block_doh_bypass,
+                "strict_encrypted_dns": cfg.strict_encrypted_dns,
                 "dns_block_mode": cfg.dns_block_mode,
                 "ca_installed": ca_installed,
                 "version": version_clean,

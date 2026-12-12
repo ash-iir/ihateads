@@ -1177,6 +1177,7 @@
     $('settings-rebinding-toggle').checked = cfg.dns_rebinding_protection !== false;
     $('settings-safesearch-toggle').checked = !!cfg.safe_search_enabled;
     $('settings-dohblock-toggle').checked = !!cfg.block_doh_bypass;
+    if ($('settings-strictdns-toggle')) $('settings-strictdns-toggle').checked = !!cfg.strict_encrypted_dns;
     $('settings-tracking-toggle').checked = cfg.strip_tracking_params !== false;
     $('settings-element-picker-toggle').checked = !!cfg.element_picker_enabled;
     state.dnsBlockMode = cfg.dns_block_mode || 'null_ip';
@@ -2321,6 +2322,19 @@
       await savePartialConfig(
         { dns_rebinding_protection: want },
         want ? t('DNS Rebinding Protection enabled') : t('DNS Rebinding Protection disabled')
+      );
+    } catch (err) {
+      e.target.checked = !want;
+      toast(t('Save failed: {msg}', { msg: err.message }));
+    }
+  });
+
+  if ($('settings-strictdns-toggle')) $('settings-strictdns-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    try {
+      await savePartialConfig(
+        { strict_encrypted_dns: want },
+        want ? t('Strict encrypted DNS enabled') : t('Strict encrypted DNS disabled')
       );
     } catch (err) {
       e.target.checked = !want;

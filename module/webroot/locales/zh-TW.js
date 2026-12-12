@@ -586,6 +586,16 @@
  "SNI rule removed": "SNI 規則已刪除",
  "Refreshed": "已重新整理",
  "Refresh failed": "重新整理失敗",
- "Auto (device language)": "自動（裝置語言）"
+ "Auto (device language)": "自動（裝置語言）",
+ "Block DoH Bypass": "攔截 DoH 繞過",
+ "Stops apps from using public encrypted DNS (Google, Cloudflare, Quad9…) so filtering still applies. Leave off if Android Private DNS is set to one of these.": "阻止應用程式使用公共加密 DNS（Google、Cloudflare、Quad9…），讓過濾繼續生效。如果 Android 私人 DNS 設定為其中之一，請保持關閉。",
+ "Toggle Block DoH Bypass": "切換攔截 DoH 繞過",
+ "DoH bypass block enabled": "已開啟 DoH 繞過攔截",
+ "DoH bypass block disabled": "已關閉 DoH 繞過攔截",
+ "Strict Encrypted DNS": "嚴格加密 DNS",
+ "With DoH/DoT, never fall back to plain DNS. If the encrypted server is unreachable, lookups fail instead of leaking. Off = safer for connectivity.": "使用 DoH/DoT 時絕不回退到明文 DNS。加密伺服器無法連線時，解析會失敗而不是洩漏。關閉 = 連線更穩妥。",
+ "Toggle Strict Encrypted DNS": "切換嚴格加密 DNS",
+ "Strict encrypted DNS enabled": "已開啟嚴格加密 DNS",
+ "Strict encrypted DNS disabled": "已關閉嚴格加密 DNS"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

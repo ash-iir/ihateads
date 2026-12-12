@@ -744,6 +744,16 @@
               <button type="button" class="preset" data-fallback="8.8.8.8:53">8.8.8.8:53</button>
               <button type="button" class="preset" data-fallback="9.9.9.9:53">9.9.9.9:53</button>
             </div>
+            <div class="setting-subrow">
+              <div class="card-title-block">
+                <span class="subrow-title" data-i18n>Strict Encrypted DNS</span>
+                <p class="muted" data-i18n>With DoH/DoT, never fall back to plain DNS. If the encrypted server is unreachable, lookups fail instead of leaking. Off = safer for connectivity.</p>
+              </div>
+              <label class="switch switch-sm" aria-label="Toggle Strict Encrypted DNS" data-i18n-aria>
+                <input type="checkbox" id="settings-strictdns-toggle">
+                <span class="slider"></span>
+              </label>
+            </div>
             <div class="field">
               <div class="row-between">
                 <label for="cache-size" class="no-margin" data-i18n>DNS Cache Size</label>
