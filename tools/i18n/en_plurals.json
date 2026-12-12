@@ -1,0 +1,12 @@
+{
+  "{n} apps": { "one": "{n} app", "other": "{n} apps" },
+  "{n} rules": { "one": "{n} rule", "other": "{n} rules" },
+  "{n} queries": { "one": "{n} query", "other": "{n} queries" },
+  "{n} regions": { "one": "{n} region", "other": "{n} regions" },
+  "{n} subs": { "one": "{n} sub", "other": "{n} subs" },
+  "Saved {n} MITM apps": { "one": "Saved {n} MITM app", "other": "Saved {n} MITM apps" },
+  "Firewall updated ({n} apps)": { "one": "Firewall updated ({n} app)", "other": "Firewall updated ({n} apps)" },
+  "Excluded {n} apps": { "one": "Excluded {n} app", "other": "Excluded {n} apps" },
+  "Gaming bypass: {n} apps": { "one": "Gaming bypass: {n} app", "other": "Gaming bypass: {n} apps" },
+  "{n} apps routed via VPN": { "one": "{n} app routed via VPN", "other": "{n} apps routed via VPN" }
+}
