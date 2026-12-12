@@ -12,8 +12,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
-const MAX_GLOBAL_COSMETIC: usize = 20_000;
-
 /// Always-on cosmetic selectors for the biggest consent-management platforms (CMPs).
 /// Applied first in cosmetic_css() so cookie / privacy dialogs are never crowded out
 /// by the bounded generic selector cap, and keep working even if every list is
@@ -192,18 +190,6 @@ fn is_cosmetic_only_list(name: &str, url: &str) -> bool {
         || n.contains("social media")
         || n.contains("experimental")
         || ADGUARD_BROWSER_IDS.iter().any(|p| u.contains(p))
-}
-
-fn is_annoyances_list(name: &str, url: &str) -> bool {
-    let n = name.to_ascii_lowercase();
-    let u = url.to_ascii_lowercase();
-    n.contains("cookie")
-        || n.contains("annoyance")
-        || n.contains("popup")
-        || n.contains("app banner")
-        || u.contains("cookiemonster")
-        || u.contains("annoyances")
-        || u.contains("brave-cookie")
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -388,20 +374,29 @@ impl DomainSet {
 struct FilterState {
     blocked_domains: DomainSet,
     allowed_domains: DomainSet,
+    /// `||d^$important`: wins over list allow rules (not over the user's custom allow).
+    important_blocked_domains: DomainSet,
+    /// `*.d` / `||*.d^`: blocks subdomains of d, not d itself.
+    subdomain_blocked: DomainSet,
     custom_blocked_domains: HashSet<String>,
     custom_allowed_domains: HashSet<String>,
-    url_patterns: Vec<String>,
+    url_rules: UrlRuleSet,
+    url_allow_rules: UrlRuleSet,
     third_party_blocked_domains: DomainSet,
+    /// Type-limited `$third-party,image` rules: domain -> request-type mask.
+    third_party_typed_blocks: HashMap<String, u16>,
     third_party_allowed_domains: DomainSet,
     third_party_site_allows: HashMap<String, Vec<String>>,
-    third_party_site_blocks: HashMap<String, Vec<String>>,
-    third_party_url_patterns: Vec<String>,
-    annoyances_global_cosmetic: Vec<String>,
-    global_cosmetic: Vec<String>,
+    /// domain -> (initiator site pattern, request-type mask; 0 = all types)
+    third_party_site_blocks: HashMap<String, Vec<(String, u16)>>,
+    third_party_url_rules: UrlRuleSet,
+    generic: GenericCosmetics,
     domain_cosmetic: HashMap<String, Vec<String>>,
     domain_cosmetic_style: HashMap<String, Vec<String>>,
     domain_cosmetic_except: HashMap<String, HashSet<String>>,
-    in_annoyances_list: bool,
+    has_entity_cosmetic: bool,
+    /// Normalized rules cancelled by `$badfilter` (cleared after loading).
+    badfilters: HashSet<String>,
     stats: FilterStats,
 }
 
@@ -441,6 +436,15 @@ impl FilterEngine {
         let mut next = FilterState::default();
         let dir = Self::lists_dir();
 
+        // Pass 1: `$badfilter` rules from every enabled list and the custom rules (#4).
+        for list in config.filter_lists.iter().filter(|l| l.enabled) {
+            if let Ok(content) = std::fs::read_to_string(list_cache_path(&dir, &list.name)) {
+                collect_badfilters(&content, &mut next.badfilters);
+            }
+        }
+        collect_badfilters(&config.custom_block.join("\n"), &mut next.badfilters);
+
+        // Pass 2: the rules.
         for list in &config.filter_lists {
             if !list.enabled {
                 continue;
@@ -448,11 +452,9 @@ impl FilterEngine {
             let path = list_cache_path(&dir, &list.name);
             if let Ok(content) = std::fs::read_to_string(&path) {
                 let cosmetic_only = is_cosmetic_only_list(&list.name, &list.url);
-                next.in_annoyances_list = is_annoyances_list(&list.name, &list.url);
                 parse_filter_content(&content, &mut next, false, cosmetic_only);
             }
         }
-        next.in_annoyances_list = false;
 
         // Built-in Essential Push & Messaging Safety Allowlist (overrideable by custom_block)
         for dom in ESSENTIAL_PUSH_ALLOWLIST {
@@ -463,41 +465,31 @@ impl FilterEngine {
         for rule in &config.custom_block {
             parse_rule_line(rule, &mut next, true, false, false);
         }
-        // Custom allow rules
+        // Custom allow rules (only ever allow / unhide, review filter #6)
         for rule in &config.custom_allow {
             parse_rule_line(rule, &mut next, true, true, false);
         }
+        next.badfilters = HashSet::new();
 
-        next.url_patterns.sort();
-        next.url_patterns.dedup();
-        next.third_party_url_patterns.sort();
-        next.third_party_url_patterns.dedup();
-        next.annoyances_global_cosmetic.sort();
-        next.annoyances_global_cosmetic.dedup();
-        if next.annoyances_global_cosmetic.len() > MAX_GLOBAL_COSMETIC {
-            next.annoyances_global_cosmetic.truncate(MAX_GLOBAL_COSMETIC);
-        }
-        next.global_cosmetic.sort();
-        next.global_cosmetic.dedup();
-        if next.global_cosmetic.len() > MAX_GLOBAL_COSMETIC {
-            next.global_cosmetic.truncate(MAX_GLOBAL_COSMETIC);
-        }
+        next.url_rules.finalize();
+        next.url_allow_rules.finalize();
+        next.third_party_url_rules.finalize();
+        next.generic.finalize();
 
         // Compact sorted arenas & prune redundant subdomains before releasing slack capacity
         next.blocked_domains.finalize();
         next.allowed_domains.finalize();
+        next.important_blocked_domains.finalize();
+        next.subdomain_blocked.finalize();
         next.third_party_blocked_domains.finalize();
         next.third_party_allowed_domains.finalize();
         next.blocked_domains
             .prune_covered_subdomains(&next.allowed_domains, &next.custom_allowed_domains);
         next.custom_blocked_domains.shrink_to_fit();
         next.custom_allowed_domains.shrink_to_fit();
-        next.url_patterns.shrink_to_fit();
-        next.third_party_url_patterns.shrink_to_fit();
+        next.third_party_typed_blocks.shrink_to_fit();
         next.third_party_site_allows.shrink_to_fit();
         next.third_party_site_blocks.shrink_to_fit();
-        next.annoyances_global_cosmetic.shrink_to_fit();
-        next.global_cosmetic.shrink_to_fit();
         for v in next.domain_cosmetic.values_mut() {
             v.shrink_to_fit();
         }
@@ -508,17 +500,20 @@ impl FilterEngine {
         next.domain_cosmetic_style.shrink_to_fit();
         next.domain_cosmetic_except.shrink_to_fit();
 
-        let cosmetic_count = next.annoyances_global_cosmetic.len()
-            + next.global_cosmetic.len()
+        let cosmetic_count = next.generic.len()
             + next.domain_cosmetic.values().map(|v| v.len()).sum::<usize>()
             + next.domain_cosmetic_style.values().map(|v| v.len()).sum::<usize>();
         let domain_rules = next.blocked_domains.len()
+            + next.important_blocked_domains.len()
+            + next.subdomain_blocked.len()
             + next.custom_blocked_domains.len()
-            + next.third_party_blocked_domains.len();
+            + next.third_party_blocked_domains.len()
+            + next.third_party_typed_blocks.len();
         let allow_rules = next.allowed_domains.len()
             + next.custom_allowed_domains.len()
-            + next.third_party_allowed_domains.len();
-        let url_rules = next.url_patterns.len() + next.third_party_url_patterns.len();
+            + next.third_party_allowed_domains.len()
+            + next.url_allow_rules.len();
+        let url_rules = next.url_rules.len() + next.third_party_url_rules.len();
 
         next.stats = FilterStats {
             domain_rules,
@@ -621,7 +616,6 @@ impl FilterEngine {
                 reason: None,
             };
         }
-
         let guard = match self.state.read() {
             Ok(g) => g,
             Err(_) => {
@@ -631,42 +625,10 @@ impl FilterEngine {
                 }
             }
         };
-
-        if matches_domain_or_parent(&norm, &guard.custom_allowed_domains) {
-            return BlockDecision {
-                blocked: false,
-                reason: Some("custom_allow"),
-            };
-        }
-        if matches_domain_or_parent(&norm, &guard.custom_blocked_domains) {
-            return BlockDecision {
-                blocked: true,
-                reason: Some("custom_block"),
-            };
-        }
-        if is_essential_service_domain(&norm) {
-            return BlockDecision {
-                blocked: false,
-                reason: Some("essential_allow"),
-            };
-        }
-        if matches_domain_set_or_parent(&norm, &guard.allowed_domains) {
-            return BlockDecision {
-                blocked: false,
-                reason: Some("allow_rule"),
-            };
-        }
-        if matches_domain_set_or_parent(&norm, &guard.blocked_domains) {
-            return BlockDecision {
-                blocked: true,
-                reason: Some("domain_rule"),
-            };
-        }
-
-        BlockDecision {
+        domain_decision(&guard, &norm).unwrap_or(BlockDecision {
             blocked: false,
             reason: None,
-        }
+        })
     }
 
     #[allow(dead_code)]
@@ -685,56 +647,7 @@ impl FilterEngine {
                 }
             }
         };
-
-        if !norm.is_empty() {
-            if matches_domain_or_parent(&norm, &guard.custom_allowed_domains) {
-                return BlockDecision {
-                    blocked: false,
-                    reason: Some("custom_allow"),
-                };
-            }
-            if matches_domain_or_parent(&norm, &guard.custom_blocked_domains) {
-                return BlockDecision {
-                    blocked: true,
-                    reason: Some("custom_block"),
-                };
-            }
-            if is_essential_service_domain(&norm) {
-                return BlockDecision {
-                    blocked: false,
-                    reason: Some("essential_allow"),
-                };
-            }
-            if matches_domain_set_or_parent(&norm, &guard.allowed_domains) {
-                return BlockDecision {
-                    blocked: false,
-                    reason: Some("allow_rule"),
-                };
-            }
-            if matches_domain_set_or_parent(&norm, &guard.blocked_domains) {
-                return BlockDecision {
-                    blocked: true,
-                    reason: Some("domain_rule"),
-                };
-            }
-        }
-
-        if !guard.url_patterns.is_empty() {
-            let lower_url = url.to_ascii_lowercase();
-            for pat in &guard.url_patterns {
-                if lower_url.contains(pat.as_str()) {
-                    return BlockDecision {
-                        blocked: true,
-                        reason: Some("url_rule"),
-                    };
-                }
-            }
-        }
-
-        BlockDecision {
-            blocked: false,
-            reason: None,
-        }
+        url_decision(&guard, &norm, url, 0)
     }
 
     /// HTTPS-aware request check enforcing both standard domain/URL rules and
@@ -746,85 +659,112 @@ impl FilterEngine {
         initiator_domain: Option<&str>,
         is_third_party: bool,
     ) -> BlockDecision {
-        let base = self.check_url(domain, url);
+        let norm = normalize_domain(domain);
+        let Ok(guard) = self.state.read() else {
+            return BlockDecision {
+                blocked: false,
+                reason: None,
+            };
+        };
+        let req_type = infer_request_type(url);
+        let base = url_decision(&guard, &norm, url, req_type);
         if base.blocked
             || matches!(
                 base.reason,
-                Some("custom_allow") | Some("essential_allow") | Some("allow_rule")
+                Some("custom_allow") | Some("allow_rule") | Some("url_allow")
             )
             || !is_third_party
+            || norm.is_empty()
         {
             return base;
         }
-
-        let norm = normalize_domain(domain);
-        if norm.is_empty() {
-            return base;
-        }
+        let essential = base.reason == Some("essential_allow");
         let init_norm = initiator_domain.map(normalize_domain).unwrap_or_default();
-        let Ok(guard) = self.state.read() else {
-            return base;
-        };
 
-        if matches_domain_set_or_parent(&norm, &guard.third_party_allowed_domains) {
-            return BlockDecision {
-                blocked: false,
-                reason: Some("third_party_allow"),
-            };
-        }
-        if !init_norm.is_empty()
-            && matches_third_party_site_map(&norm, &init_norm, &guard.third_party_site_allows)
-        {
-            return BlockDecision {
-                blocked: false,
-                reason: Some("third_party_allow"),
-            };
-        }
-        if matches_domain_set_or_parent(&norm, &guard.third_party_blocked_domains) {
-            return BlockDecision {
-                blocked: true,
-                reason: Some("third_party_rule"),
-            };
-        }
-        if !init_norm.is_empty()
-            && matches_third_party_site_map(&norm, &init_norm, &guard.third_party_site_blocks)
-        {
-            return BlockDecision {
-                blocked: true,
-                reason: Some("third_party_rule"),
-            };
-        }
-        if !guard.third_party_url_patterns.is_empty() {
-            let lower_url = url.to_ascii_lowercase();
-            for pat in &guard.third_party_url_patterns {
-                if lower_url.contains(pat.as_str()) {
-                    return BlockDecision {
-                        blocked: true,
-                        reason: Some("third_party_url"),
-                    };
+        // Essential-service hosts skip the domain-wide third-party sets (they exist to stop
+        // whole-host blocks of shared hosts) but still get host-anchored URL rules (#5).
+        if !essential {
+            if matches_domain_set_or_parent(&norm, &guard.third_party_allowed_domains) {
+                return BlockDecision {
+                    blocked: false,
+                    reason: Some("third_party_allow"),
+                };
+            }
+            if !init_norm.is_empty()
+                && matches_third_party_site_map(&norm, &init_norm, &guard.third_party_site_allows)
+            {
+                return BlockDecision {
+                    blocked: false,
+                    reason: Some("third_party_allow"),
+                };
+            }
+            if matches_domain_set_or_parent(&norm, &guard.third_party_blocked_domains) {
+                return BlockDecision {
+                    blocked: true,
+                    reason: Some("third_party_rule"),
+                };
+            }
+            if req_type != 0 && !guard.third_party_typed_blocks.is_empty() {
+                for cand in domain_ancestors(&norm) {
+                    if let Some(mask) = guard.third_party_typed_blocks.get(cand) {
+                        if mask & req_type != 0 {
+                            return BlockDecision {
+                                blocked: true,
+                                reason: Some("third_party_rule"),
+                            };
+                        }
+                    }
                 }
             }
+            if !init_norm.is_empty()
+                && matches_third_party_site_block(&norm, &init_norm, req_type, &guard.third_party_site_blocks)
+            {
+                return BlockDecision {
+                    blocked: true,
+                    reason: Some("third_party_rule"),
+                };
+            }
         }
-
-        BlockDecision {
-            blocked: false,
-            reason: None,
+        if !guard.third_party_url_rules.rules.is_empty() {
+            let lower_url = url.to_ascii_lowercase();
+            if guard
+                .third_party_url_rules
+                .matches(&lower_url, &norm, req_type, essential)
+            {
+                return BlockDecision {
+                    blocked: true,
+                    reason: Some("third_party_url"),
+                };
+            }
         }
+        base
     }
 
-    /// Returns a compact, safe CSS snippet hiding cosmetic ad selectors for `domain`, or `None`.
-    pub fn cosmetic_css(&self, domain: &str) -> Option<String> {
-        let norm = normalize_domain(domain);
-        let guard = self.state.read().ok()?;
-
+    /// Exceptions (`#@#`) that apply on `norm`, generic exceptions included.
+    fn cosmetic_exclusions<'a>(guard: &'a FilterState, keys: &[String]) -> HashSet<&'a str> {
         let mut excluded: HashSet<&str> = HashSet::new();
-        for cand in domain_ancestors(&norm) {
-            if let Some(exc) = guard.domain_cosmetic_except.get(cand) {
+        for cand in keys {
+            if let Some(exc) = guard.domain_cosmetic_except.get(cand.as_str()) {
                 for s in exc {
                     excluded.insert(s.as_str());
                 }
             }
         }
+        for s in &guard.generic.except {
+            excluded.insert(s.as_str());
+        }
+        excluded
+    }
+
+    /// Returns a compact, safe CSS snippet hiding cosmetic ad selectors for `domain`, or `None`.
+    /// Holds everything that does not depend on the page: built-in CMP selectors, the
+    /// site's own rules, `:style()` rules and the always-on generic bucket. Token-matched
+    /// generic selectors are added per page by `page_cosmetic_css`.
+    pub fn cosmetic_css(&self, domain: &str) -> Option<String> {
+        let norm = normalize_domain(domain);
+        let guard = self.state.read().ok()?;
+        let keys = cosmetic_keys(&norm, guard.has_entity_cosmetic);
+        let excluded = Self::cosmetic_exclusions(&guard, &keys);
 
         let mut seen: HashSet<&str> = HashSet::new();
         let mut selectors: Vec<&str> = Vec::new();
@@ -844,9 +784,9 @@ impl FilterEngine {
             selectors.push(sel);
         }
 
-        // 1. Prioritize domain-specific selectors first
-        for cand in domain_ancestors(&norm) {
-            if let Some(list) = guard.domain_cosmetic.get(cand) {
+        // 1. Domain-specific selectors
+        for cand in &keys {
+            if let Some(list) = guard.domain_cosmetic.get(cand.as_str()) {
                 for s in list {
                     let sel = s.as_str();
                     if excluded.contains(sel) || !seen.insert(sel) {
@@ -861,17 +801,17 @@ impl FilterEngine {
             }
         }
 
-        // 2. Prioritize annoyances/cookie global cosmetic selectors, then general global selectors
-        let mut generic_added = 0usize;
-        for s in guard
-            .annoyances_global_cosmetic
-            .iter()
-            .chain(guard.global_cosmetic.iter())
-        {
-            if generic_added >= MAX_PAGE_GENERIC_COSMETIC {
-                break;
-            }
-            let sel = s.as_str();
+        // 2. Generic selectors: all of them for a small set, else the always-on bucket.
+        let small = guard.generic.len() <= SMALL_GENERIC_SET;
+        let generic_iter: Box<dyn Iterator<Item = &u32>> = if small {
+            Box::new(guard.generic.by_token.values().flatten().chain(guard.generic.always.iter()))
+        } else {
+            Box::new(guard.generic.always.iter())
+        };
+        let mut generic_idx: Vec<u32> = generic_iter.copied().collect();
+        generic_idx.sort_unstable();
+        for i in generic_idx {
+            let sel: &str = &guard.generic.selectors[i as usize];
             if excluded.contains(sel) || !seen.insert(sel) {
                 continue;
             }
@@ -880,7 +820,6 @@ impl FilterEngine {
             }
             approx_bytes += sel.len() + 2;
             selectors.push(sel);
-            generic_added += 1;
         }
 
         let mut out = String::new();
@@ -890,8 +829,8 @@ impl FilterEngine {
         }
 
         // 3. Append domain-scoped CSS action rules (`#$#` / `:style(...)`, e.g. overflow: auto)
-        for cand in domain_ancestors(&norm) {
-            if let Some(rules) = guard.domain_cosmetic_style.get(cand) {
+        for cand in &keys {
+            if let Some(rules) = guard.domain_cosmetic_style.get(cand.as_str()) {
                 for r in rules {
                     if approx_bytes + r.len() + 1 > MAX_PAGE_CSS_BYTES {
                         break;
@@ -910,6 +849,50 @@ impl FilterEngine {
         } else {
             Some(out)
         }
+    }
+
+    /// The stylesheet for one HTML page: `host_css` (from `cosmetic_css_cached`) plus the
+    /// generic selectors whose class / id token occurs in the page's markup (review
+    /// filter #2). Fail-open: on any problem it returns `host_css` unchanged.
+    pub fn page_cosmetic_css(&self, domain: &str, host_css: Option<&str>, html: &[u8]) -> Option<String> {
+        let Ok(guard) = self.state.read() else {
+            return host_css.map(|c| c.to_string());
+        };
+        if guard.generic.len() <= SMALL_GENERIC_SET || guard.generic.by_token.is_empty() {
+            return host_css.map(|c| c.to_string());
+        }
+        let tokens = collect_page_tokens(html);
+        if tokens.is_empty() {
+            return host_css.map(|c| c.to_string());
+        }
+        let mut idx: Vec<u32> = Vec::new();
+        for t in &tokens {
+            if let Some(list) = guard.generic.by_token.get(*t) {
+                idx.extend_from_slice(list);
+            }
+        }
+        if idx.is_empty() {
+            return host_css.map(|c| c.to_string());
+        }
+        idx.sort_unstable();
+        idx.dedup();
+        let norm = normalize_domain(domain);
+        let keys = cosmetic_keys(&norm, guard.has_entity_cosmetic);
+        let excluded = Self::cosmetic_exclusions(&guard, &keys);
+        let mut extra: Vec<&str> = Vec::new();
+        let mut bytes = 0usize;
+        for i in idx {
+            let sel: &str = &guard.generic.selectors[i as usize];
+            if excluded.contains(sel) || BUILTIN_CMP_SELECTORS.contains(&sel) {
+                continue;
+            }
+            if bytes + sel.len() + 2 > MAX_PAGE_GENERIC_CSS_BYTES {
+                break;
+            }
+            bytes += sel.len() + 2;
+            extra.push(sel);
+        }
+        merge_hide_selectors(host_css, &extra)
     }
 
     /// Downloads enabled filter lists (at most `LIST_DOWNLOAD_CONCURRENCY` at a time), saves
@@ -1225,7 +1208,7 @@ fn list_cache_path(dir: &std::path::Path, name: &str) -> PathBuf {
 /// Curated anti-breakage allowlist for essential platform, push/auth, link-redirect,
 /// CAPTCHA, CDN, and messaging domains that third-party blocklists occasionally over-block.
 /// Checked after user `custom_allowed_domains` and `custom_blocked_domains` (so explicit
-/// user `custom_block` still wins) and before third-party `blocked_domains` / `url_patterns`.
+/// user `custom_block` still wins) and before third-party `blocked_domains` / URL rules.
 fn is_essential_service_domain(norm: &str) -> bool {
     // Keep Google beacon/telemetry subdomains under gvt2/gvt3 blocked while allowing Play/CDN gvt1/gvt2.
     if norm.starts_with("beacons") && (norm.ends_with(".gvt2.com") || norm.ends_with(".gvt3.com")) {
@@ -1314,6 +1297,109 @@ fn is_essential_service_domain(norm: &str) -> bool {
                 && norm.as_bytes()[norm.len() - dom.len() - 1] == b'.')
         {
             return true;
+        }
+    }
+    false
+}
+
+/// Domain-level decision shared by `check_domain` / `check_url` (None = no rule).
+fn domain_decision(guard: &FilterState, norm: &str) -> Option<BlockDecision> {
+    if matches_domain_or_parent(norm, &guard.custom_allowed_domains) {
+        return Some(BlockDecision {
+            blocked: false,
+            reason: Some("custom_allow"),
+        });
+    }
+    if matches_domain_or_parent(norm, &guard.custom_blocked_domains) {
+        return Some(BlockDecision {
+            blocked: true,
+            reason: Some("custom_block"),
+        });
+    }
+    if is_essential_service_domain(norm) {
+        return Some(BlockDecision {
+            blocked: false,
+            reason: Some("essential_allow"),
+        });
+    }
+    // `$important` blocks override list exception rules (#15).
+    if matches_domain_set_or_parent(norm, &guard.important_blocked_domains) {
+        return Some(BlockDecision {
+            blocked: true,
+            reason: Some("domain_rule"),
+        });
+    }
+    if matches_domain_set_or_parent(norm, &guard.allowed_domains) {
+        return Some(BlockDecision {
+            blocked: false,
+            reason: Some("allow_rule"),
+        });
+    }
+    if matches_domain_set_or_parent(norm, &guard.blocked_domains)
+        || norm
+            .split_once('.')
+            .map(|(_, parent)| matches_domain_set_or_parent(parent, &guard.subdomain_blocked))
+            .unwrap_or(false)
+    {
+        return Some(BlockDecision {
+            blocked: true,
+            reason: Some("domain_rule"),
+        });
+    }
+    None
+}
+
+/// Domain + URL decision. The essential-service allowlist only bypasses domain-wide
+/// rules; `||host/path` rules anchored on that host still apply (review filter #5).
+fn url_decision(guard: &FilterState, norm: &str, url: &str, req_type: u16) -> BlockDecision {
+    let mut essential = false;
+    if !norm.is_empty() {
+        match domain_decision(guard, norm) {
+            Some(d) if d.reason == Some("essential_allow") => essential = true,
+            Some(d) => return d,
+            None => {}
+        }
+    }
+    let has_rules = !guard.url_rules.rules.is_empty();
+    if has_rules {
+        let lower_url = url.to_ascii_lowercase();
+        if !guard.url_allow_rules.rules.is_empty()
+            && guard.url_allow_rules.matches(&lower_url, norm, req_type, false)
+        {
+            return BlockDecision {
+                blocked: false,
+                reason: Some("url_allow"),
+            };
+        }
+        if guard.url_rules.matches(&lower_url, norm, req_type, essential) {
+            return BlockDecision {
+                blocked: true,
+                reason: Some("url_rule"),
+            };
+        }
+    }
+    BlockDecision {
+        blocked: false,
+        reason: if essential { Some("essential_allow") } else { None },
+    }
+}
+
+fn matches_third_party_site_block(
+    target_norm: &str,
+    initiator_norm: &str,
+    req_type: u16,
+    map: &HashMap<String, Vec<(String, u16)>>,
+) -> bool {
+    if map.is_empty() {
+        return false;
+    }
+    for cand in domain_ancestors(target_norm) {
+        if let Some(sites) = map.get(cand) {
+            if sites.iter().any(|(p, mask)| {
+                (*mask == 0 || mask & req_type != 0) && site_pattern_matches(initiator_norm, p)
+            }) {
+                return true;
+            }
         }
     }
     false
@@ -1408,6 +1494,210 @@ fn parse_filter_content(
     }
 }
 
+/// Normalized text of a rule for `$badfilter` matching: the rule part plus its options
+/// lower-cased and sorted, with the `badfilter` option itself removed.
+fn badfilter_key(line: &str) -> String {
+    let line = line.trim();
+    match line.rsplit_once('$') {
+        Some((rule, opts)) if !rule.is_empty() && !opts.contains('/') && !opts.contains('#') => {
+            let mut parts: Vec<String> = opts
+                .split(',')
+                .map(|o| o.trim().to_ascii_lowercase())
+                .filter(|o| !o.is_empty() && o != "badfilter")
+                .collect();
+            parts.sort();
+            parts.dedup();
+            if parts.is_empty() {
+                rule.to_string()
+            } else {
+                format!("{}${}", rule, parts.join(","))
+            }
+        }
+        _ => line.to_string(),
+    }
+}
+
+/// First pass of `$badfilter` support (review filter #4): collect the rules cancelled by
+/// `...$badfilter` lines so the second pass skips them in every list.
+fn collect_badfilters(content: &str, out: &mut HashSet<String>) {
+    for line in content.lines() {
+        let l = line.trim();
+        if l.starts_with('!') || l.contains("##") || l.contains("#@#") {
+            continue;
+        }
+        if let Some((_, opts)) = l.rsplit_once('$') {
+            if opts
+                .split(',')
+                .any(|o| o.trim().eq_ignore_ascii_case("badfilter"))
+            {
+                out.insert(badfilter_key(l));
+            }
+        }
+    }
+}
+
+fn is_badfiltered(line: &str, set: &HashSet<String>) -> bool {
+    if set.is_empty() {
+        return false;
+    }
+    if !line.contains('$') {
+        return set.contains(line);
+    }
+    set.contains(&badfilter_key(line))
+}
+
+/// Split a selector list on top-level commas (outside brackets, parens and quotes).
+fn split_selector_list(sel: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let b = sel.as_bytes();
+    let (mut depth_b, mut depth_p) = (0i32, 0i32);
+    let mut quote: Option<u8> = None;
+    let mut start = 0;
+    for (i, &c) in b.iter().enumerate() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            b'"' | b'\'' => quote = Some(c),
+            b'[' => depth_b += 1,
+            b']' => depth_b -= 1,
+            b'(' => depth_p += 1,
+            b')' => depth_p -= 1,
+            b',' if depth_b == 0 && depth_p == 0 => {
+                let s = sel[start..i].trim();
+                if !s.is_empty() {
+                    out.push(s);
+                }
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    let s = sel[start..].trim();
+    if !s.is_empty() {
+        out.push(s);
+    }
+    out
+}
+
+/// Add a hide rule `##sel` that is valid for every site (minus exceptions).
+fn add_generic_cosmetic(state: &mut FilterState, sel: &str) {
+    for one in split_selector_list(sel) {
+        state.generic.add(one);
+    }
+}
+
+/// Custom allow entries (review filter #6): only domain exceptions, `#@#` cosmetic
+/// exceptions and URL exceptions are accepted; nothing in the allow list can ever
+/// block or hide anything.
+fn parse_custom_allow(line: &str, state: &mut FilterState) {
+    // Cosmetic: `dom##sel` / `dom#@#sel` both mean "do not hide sel on dom".
+    let cosmetic = line
+        .split_once("#@#")
+        .or_else(|| line.split_once("##"))
+        .filter(|(d, _)| !d.contains('/') && !d.contains('$'));
+    if let Some((domains_part, selector)) = cosmetic {
+        let sel = selector.trim();
+        if !is_safe_css_selector(sel) {
+            return;
+        }
+        let domains_part = domains_part.trim();
+        if domains_part.is_empty() {
+            for s in split_selector_list(sel) {
+                state.generic.except.insert(s.to_string());
+            }
+        } else {
+            for d in domains_part.split(',') {
+                let d = normalize_domain(d.trim().trim_start_matches('~'));
+                if !d.is_empty() {
+                    let e = state.domain_cosmetic_except.entry(d).or_default();
+                    for s in split_selector_list(sel) {
+                        e.insert(s.to_string());
+                    }
+                }
+            }
+        }
+        return;
+    }
+    if line.contains("#$#") || line.contains("#?#") || line.contains("#%#") {
+        return;
+    }
+    let body = line.strip_prefix("@@").unwrap_or(line);
+    let (rule, _opts) = split_adguard_rule(body);
+    // Domain forms: `||d^`, `d`, `*.d`, hosts line.
+    if let Some(dom) = extract_adguard_domain(rule) {
+        state.custom_allowed_domains.insert(dom);
+        return;
+    }
+    let no_comment = rule.split('#').next().unwrap_or("").trim();
+    let mut parts = no_comment.split_whitespace();
+    if let (Some(first), Some(second)) = (parts.next(), parts.next()) {
+        if matches!(first, "0.0.0.0" | "127.0.0.1" | "::" | "::1") {
+            let dom = normalize_domain(second);
+            if is_valid_domain_token(&dom) {
+                state.custom_allowed_domains.insert(dom);
+            }
+            return;
+        }
+    }
+    let plain = normalize_domain(no_comment.trim_start_matches("*."));
+    if is_valid_domain_token(&plain) {
+        state.custom_allowed_domains.insert(plain);
+        return;
+    }
+    // URL / path exception: unblocks matching URLs only.
+    if !rule.contains(' ') && rule.len() >= 4 && (rule.contains('/') || rule.starts_with('|')) {
+        state.url_allow_rules.add(rule, 0);
+    }
+}
+
+/// True when the options scope the rule to some sites / party (so it must never become a
+/// device-wide DNS block, even from the user's own custom block list).
+fn has_scope_options(opts: Option<&str>) -> bool {
+    let Some(opts) = opts else { return false };
+    opts.split(',').any(|o| {
+        let o = o.trim().to_ascii_lowercase();
+        o.starts_with("domain=")
+            || o == "third-party"
+            || o == "3p"
+            || o.starts_with('~')
+            || o == "first-party"
+            || o == "1p"
+            || o.starts_with("denyallow=")
+            || o.starts_with("from=")
+            || o.starts_with("to=")
+            || o == "badfilter"
+    })
+}
+
+fn has_important_option(opts: Option<&str>) -> bool {
+    opts.map(|o| o.split(',').any(|t| t.trim().eq_ignore_ascii_case("important")))
+        .unwrap_or(false)
+}
+
+fn insert_cosmetic_style(state: &mut FilterState, domains_part: &str, formatted: &str) {
+    for d in domains_part.split(',') {
+        let d = d.trim();
+        if d.is_empty() || d.starts_with('~') {
+            continue;
+        }
+        let norm = normalize_domain(d);
+        if !norm.is_empty() {
+            if norm.ends_with(".*") {
+                state.has_entity_cosmetic = true;
+            }
+            state
+                .domain_cosmetic_style
+                .entry(norm)
+                .or_default()
+                .push(formatted.to_string());
+        }
+    }
+}
+
 fn parse_rule_line(
     raw: &str,
     state: &mut FilterState,
@@ -1421,6 +1711,13 @@ fn parse_rule_line(
         || line.starts_with('[')
         || (line.starts_with('#') && !line.starts_with("##") && !line.starts_with("#@#"))
     {
+        return;
+    }
+    if is_badfiltered(line, &state.badfilters) {
+        return;
+    }
+    if force_allow {
+        parse_custom_allow(line, state);
         return;
     }
 
@@ -1451,33 +1748,28 @@ fn parse_rule_line(
                     } else {
                         format!("{} {{ {}; }}", sel, decls)
                     };
-                    for d in domains_part.split(',') {
-                        let d = d.trim();
-                        if d.is_empty() || d.starts_with('~') {
-                            continue;
-                        }
-                        let norm = normalize_domain(d);
-                        if !norm.is_empty() {
-                            state
-                                .domain_cosmetic_style
-                                .entry(norm)
-                                .or_default()
-                                .push(formatted.clone());
-                        }
-                    }
+                    insert_cosmetic_style(state, domains_part, &formatted);
                 }
             }
         }
         return;
     }
 
-    // Cosmetic exception: domain#@#selector
+    // Cosmetic exception: [domains]#@#selector (empty domains = generic exception)
     if let Some((domains_part, selector)) = line.split_once("#@#") {
         let sel = selector.trim();
         if is_safe_css_selector(sel) {
+            if domains_part.trim().is_empty() {
+                for s in split_selector_list(sel) {
+                    state.generic.except.insert(s.to_string());
+                }
+            }
             for d in domains_part.split(',') {
-                let d = normalize_domain(d);
+                let d = normalize_domain(d.trim().trim_start_matches('~'));
                 if !d.is_empty() {
+                    if d.ends_with(".*") {
+                        state.has_entity_cosmetic = true;
+                    }
                     state
                         .domain_cosmetic_except
                         .entry(d)
@@ -1504,20 +1796,7 @@ fn parse_rule_line(
                         } else {
                             format!("{} {{ {}; }}", base_sel, decls)
                         };
-                        for d in domains_part.split(',') {
-                            let d = d.trim();
-                            if d.is_empty() || d.starts_with('~') {
-                                continue;
-                            }
-                            let norm = normalize_domain(d);
-                            if !norm.is_empty() {
-                                state
-                                    .domain_cosmetic_style
-                                    .entry(norm)
-                                    .or_default()
-                                    .push(formatted.clone());
-                            }
-                        }
+                        insert_cosmetic_style(state, domains_part, &formatted);
                     }
                 }
                 return;
@@ -1527,23 +1806,17 @@ fn parse_rule_line(
             return;
         }
         if domains_part.is_empty() {
-            // Keep generic cosmetic rules compact (safe class/id/attribute selectors)
-            let target = if state.in_annoyances_list {
-                &mut state.annoyances_global_cosmetic
-            } else {
-                &mut state.global_cosmetic
-            };
-            if target.len() < MAX_GLOBAL_COSMETIC * 2
-                && (sel.starts_with('.') || sel.starts_with('#') || sel.starts_with('['))
-            {
-                target.push(sel.to_string());
-            }
+            add_generic_cosmetic(state, sel);
         } else {
+            let mut any_positive = false;
             for d in domains_part.split(',') {
                 let d = d.trim();
-                if d.starts_with('~') {
-                    let exc = normalize_domain(&d[1..]);
+                if let Some(neg) = d.strip_prefix('~') {
+                    let exc = normalize_domain(neg);
                     if !exc.is_empty() {
+                        if exc.ends_with(".*") {
+                            state.has_entity_cosmetic = true;
+                        }
                         state
                             .domain_cosmetic_except
                             .entry(exc)
@@ -1553,6 +1826,10 @@ fn parse_rule_line(
                 } else {
                     let norm = normalize_domain(d);
                     if !norm.is_empty() {
+                        any_positive = true;
+                        if norm.ends_with(".*") {
+                            state.has_entity_cosmetic = true;
+                        }
                         state
                             .domain_cosmetic
                             .entry(norm)
@@ -1561,22 +1838,30 @@ fn parse_rule_line(
                     }
                 }
             }
+            // `~a.com##.x` (only negated domains) = generic rule except on a.com (#15).
+            if !any_positive {
+                add_generic_cosmetic(state, sel);
+            }
         }
         return;
     }
 
-    // AdGuard / ABP allow rule: @@||domain^
+    // AdGuard / ABP allow rule: @@||domain^ / @@||host/path / @@/path
     if let Some(rest) = line.strip_prefix("@@") {
         let (rule, opts) = split_adguard_rule(rest);
         if !cosmetic_only && (is_custom || is_dns_safe_options(opts)) {
             if let Some(dom) = extract_adguard_domain(rule) {
-                if is_custom || force_allow {
+                if is_custom {
                     state.custom_allowed_domains.insert(dom);
                 } else {
                     state.allowed_domains.insert(&dom);
                 }
+            } else if !rule.contains(' ') && rule.len() >= 4 && rule.contains('/') {
+                // URL exception: only ever unblocks.
+                state.url_allow_rules.add(rule, 0);
             }
-        } else if let Some(tp) = parse_third_party_options(opts, true) {
+        } else if let Some((tp, _mask)) = parse_third_party_options(opts, true) {
+            // Allow rules ignore the type mask (wider allow = fail-open).
             if let Some(dom) = extract_adguard_domain(rule) {
                 match tp {
                     ThirdPartyOpts::Unscoped => state.third_party_allowed_domains.insert(&dom),
@@ -1598,32 +1883,58 @@ fn parse_rule_line(
         return;
     }
 
-    // AdGuard / ABP domain or URL rule: ||domain^ or ||domain/path
-    if let Some(rest) = line.strip_prefix("||") {
-        let (rule, opts) = split_adguard_rule(rest);
-        if is_custom || is_dns_safe_options(opts) {
-            if let Some(dom) = extract_adguard_domain(rule) {
-                if !cosmetic_only {
-                    insert_domain(state, dom, is_custom, force_allow);
+    // AdGuard / ABP block rule: ||domain^, ||host/path, |https://..., ||*.domain^
+    if line.starts_with('|') {
+        let (rule, opts) = split_adguard_rule(line);
+        let dns_ok = is_dns_safe_options(opts) || (is_custom && !has_scope_options(opts));
+        if dns_ok {
+            if let Some(host_rule) = rule.strip_prefix("||") {
+                if let Some(sub) = host_rule.strip_prefix("*.") {
+                    // `||*.example.org^`: subdomains only (#15).
+                    if let Some(dom) = extract_adguard_domain(sub) {
+                        if !cosmetic_only {
+                            if is_custom {
+                                state.custom_blocked_domains.insert(dom);
+                            } else {
+                                state.subdomain_blocked.insert(&dom);
+                            }
+                        }
+                        return;
+                    }
                 }
-                return;
+                if let Some(dom) = extract_adguard_domain(host_rule) {
+                    if !cosmetic_only {
+                        if has_important_option(opts) && !is_custom {
+                            state.important_blocked_domains.insert(&dom);
+                        } else {
+                            insert_domain(state, dom, is_custom, false);
+                        }
+                    }
+                    return;
+                }
             }
-            // URL pattern like ||example.com/ads/
-            let pat = rule.trim_end_matches('^').to_ascii_lowercase();
-            if pat.len() >= 4 && pat.contains('/') {
-                state.url_patterns.push(pat);
+            if rule.len() >= 4 && (rule.contains('/') || rule.starts_with("|http")) {
+                state.url_rules.add(rule, 0);
             }
-        } else if let Some(tp) = parse_third_party_options(opts, false) {
-            if let Some(dom) = extract_adguard_domain(rule) {
+        } else if let Some((tp, mask)) = parse_third_party_options(opts, false) {
+            if let Some(dom) = rule.strip_prefix("||").and_then(extract_adguard_domain) {
                 match tp {
                     ThirdPartyOpts::Unscoped => {
-                        state.third_party_blocked_domains.insert(&dom);
+                        if mask == 0 {
+                            state.third_party_blocked_domains.insert(&dom);
+                        } else {
+                            *state.third_party_typed_blocks.entry(dom).or_insert(0) |= mask;
+                        }
                     }
                     ThirdPartyOpts::Scoped {
                         sites,
                         negated_only: true,
                     } => {
-                        state.third_party_blocked_domains.insert(&dom);
+                        if mask == 0 {
+                            state.third_party_blocked_domains.insert(&dom);
+                        } else {
+                            *state.third_party_typed_blocks.entry(dom.clone()).or_insert(0) |= mask;
+                        }
                         let entry = state.third_party_site_allows.entry(dom).or_default();
                         for s in sites {
                             entry.push(s.to_ascii_lowercase());
@@ -1635,17 +1946,14 @@ fn parse_rule_line(
                     } => {
                         let entry = state.third_party_site_blocks.entry(dom).or_default();
                         for s in sites {
-                            entry.push(s.to_ascii_lowercase());
+                            entry.push((s.to_ascii_lowercase(), mask));
                         }
                     }
                 }
                 return;
             }
-            if matches!(tp, ThirdPartyOpts::Unscoped) {
-                let pat = rule.trim_end_matches('^').to_ascii_lowercase();
-                if pat.len() >= 4 && pat.contains('/') {
-                    state.third_party_url_patterns.push(pat);
-                }
+            if matches!(tp, ThirdPartyOpts::Unscoped) && rule.len() >= 4 && rule.contains('/') {
+                state.third_party_url_rules.add(rule, mask);
             }
         }
         return;
@@ -1660,7 +1968,7 @@ fn parse_rule_line(
                 for tok in parts {
                     let dom = normalize_domain(tok);
                     if is_valid_domain_token(&dom) {
-                        insert_domain(state, dom, is_custom, force_allow);
+                        insert_domain(state, dom, is_custom, false);
                     }
                 }
             }
@@ -1670,63 +1978,317 @@ fn parse_rule_line(
 
     // Plain domain line or wildcard *.domain.com
     let (plain_rule, plain_opts) = split_adguard_rule(no_comment);
-    if is_custom || is_dns_safe_options(plain_opts) {
-        let trimmed = plain_rule.trim_start_matches("*.");
+    if is_dns_safe_options(plain_opts) || (is_custom && !has_scope_options(plain_opts)) {
+        let (subdomains_only, trimmed) = match plain_rule.strip_prefix("*.") {
+            Some(t) => (true, t),
+            None => (false, plain_rule),
+        };
         let norm = normalize_domain(trimmed);
         if is_valid_domain_token(&norm) {
             if !cosmetic_only {
-                insert_domain(state, norm, is_custom, force_allow);
+                if subdomains_only && !is_custom {
+                    // `*.example.org` blocks subdomains, not the apex (#15).
+                    state.subdomain_blocked.insert(&norm);
+                } else {
+                    insert_domain(state, norm, is_custom, false);
+                }
             }
             return;
         }
     }
 
     // URL substring / path pattern (e.g. "/ads/banner.js" or "adserver.php?")
-    if (line.starts_with('/') || line.contains('/')) && !line.contains(' ') && line.len() >= 4 {
+    if line.contains('/') && !line.contains(' ') && line.len() >= 4 {
         let (url_rule, url_opts) = split_adguard_rule(line);
-        if is_custom || is_dns_safe_options(url_opts) {
-            let pat = url_rule.to_ascii_lowercase();
-            if pat.len() >= 4 {
-                state.url_patterns.push(pat);
+        if is_dns_safe_options(url_opts) || (is_custom && !has_scope_options(url_opts)) {
+            if url_rule.len() >= 4 {
+                state.url_rules.add(url_rule, 0);
+            }
+        } else if let Some((ThirdPartyOpts::Unscoped, mask)) = parse_third_party_options(url_opts, false) {
+            if url_rule.len() >= 4 {
+                state.third_party_url_rules.add(url_rule, mask);
             }
         }
     }
 }
 
+/// CSS pseudo-classes / pseudo-elements every supported browser parses. Anything else
+/// (uBO/AdGuard procedural operators such as `:remove-attr()`, `:contains()`,
+/// `:matches-css-before()`, `:if()`, `:nth-ancestor()`, `:has()` ...) makes the whole
+/// selector invalid, and one invalid selector would drop the whole injected hide rule.
+const CSS_PSEUDO_CLASSES: &[&str] = &[
+    "first-child", "last-child", "only-child", "first-of-type", "last-of-type", "only-of-type",
+    "empty", "root", "link", "visited", "hover", "focus", "focus-within", "focus-visible",
+    "active", "checked", "disabled", "enabled", "target", "any-link", "required", "optional",
+    "read-only", "read-write", "placeholder-shown", "default", "indeterminate", "valid",
+    "invalid", "in-range", "out-of-range", "defined", "scope", "before", "after",
+    "first-line", "first-letter",
+];
+const CSS_PSEUDO_ELEMENTS: &[&str] = &[
+    "before", "after", "first-line", "first-letter", "placeholder", "selection", "marker",
+    "backdrop",
+];
+
+struct SelParser<'a> {
+    b: &'a [u8],
+    i: usize,
+}
+
+impl<'a> SelParser<'a> {
+    fn peek(&self) -> Option<u8> {
+        self.b.get(self.i).copied()
+    }
+    fn skip_ws(&mut self) -> bool {
+        let start = self.i;
+        while matches!(self.peek(), Some(b' ' | b'\t')) {
+            self.i += 1;
+        }
+        self.i > start
+    }
+    fn is_name_char(c: u8) -> bool {
+        c.is_ascii_alphanumeric() || c == b'-' || c == b'_' || c >= 0x80
+    }
+    fn ident(&mut self) -> Option<&'a str> {
+        let start = self.i;
+        let mut j = self.i;
+        if self.b.get(j) == Some(&b'-') {
+            j += 1;
+            if self.b.get(j) == Some(&b'-') {
+                j += 1;
+            }
+        }
+        match self.b.get(j) {
+            Some(&c) if c.is_ascii_alphabetic() || c == b'_' || c >= 0x80 => {}
+            _ => return None,
+        }
+        while matches!(self.b.get(j), Some(&c) if Self::is_name_char(c)) {
+            j += 1;
+        }
+        self.i = j;
+        std::str::from_utf8(&self.b[start..j]).ok()
+    }
+    fn string(&mut self) -> bool {
+        let Some(q) = self.peek() else { return false };
+        if q != b'"' && q != b'\'' {
+            return false;
+        }
+        self.i += 1;
+        while let Some(c) = self.peek() {
+            self.i += 1;
+            if c == q {
+                return true;
+            }
+            if c == b'\\' || c == b'\n' {
+                return false;
+            }
+        }
+        false
+    }
+    fn attribute(&mut self) -> bool {
+        // after '['
+        self.skip_ws();
+        if self.ident().is_none() {
+            return false;
+        }
+        self.skip_ws();
+        match self.peek() {
+            Some(b']') => {
+                self.i += 1;
+                return true;
+            }
+            Some(b'=') => self.i += 1,
+            Some(b'~' | b'|' | b'^' | b'$' | b'*') => {
+                self.i += 1;
+                if self.peek() != Some(b'=') {
+                    return false;
+                }
+                self.i += 1;
+            }
+            _ => return false,
+        }
+        self.skip_ws();
+        if matches!(self.peek(), Some(b'"' | b'\'')) {
+            if !self.string() {
+                return false;
+            }
+        } else if self.ident().is_none() {
+            // unquoted value must be an identifier (digits-first values are invalid)
+            return false;
+        }
+        self.skip_ws();
+        if matches!(self.peek(), Some(b'i' | b'I' | b's' | b'S')) {
+            self.i += 1;
+            self.skip_ws();
+        }
+        if self.peek() == Some(b']') {
+            self.i += 1;
+            true
+        } else {
+            false
+        }
+    }
+    fn nth_arg(&mut self) -> bool {
+        let start = self.i;
+        while let Some(c) = self.peek() {
+            if c == b')' {
+                break;
+            }
+            if !(c.is_ascii_digit() || matches!(c, b'n' | b'N' | b'+' | b'-' | b' ' | b'o' | b'd' | b'e' | b'v')) {
+                return false;
+            }
+            self.i += 1;
+        }
+        let arg = String::from_utf8_lossy(&self.b[start..self.i]).trim().to_ascii_lowercase();
+        if arg.is_empty() {
+            return false;
+        }
+        arg == "odd"
+            || arg == "even"
+            || arg.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'n' | b'+' | b'-' | b' '))
+    }
+    fn pseudo(&mut self, depth: usize) -> bool {
+        // after ':'
+        let element = if self.peek() == Some(b':') {
+            self.i += 1;
+            true
+        } else {
+            false
+        };
+        let Some(name) = self.ident() else { return false };
+        let name = name.to_ascii_lowercase();
+        if self.peek() == Some(b'(') {
+            if element {
+                return false;
+            }
+            self.i += 1;
+            let ok = match name.as_str() {
+                "not" | "is" | "where" if depth < 3 => self.selector_list(depth + 1),
+                "nth-child" | "nth-last-child" | "nth-of-type" | "nth-last-of-type" => self.nth_arg(),
+                "lang" | "dir" => {
+                    self.skip_ws();
+                    let ok = self.ident().is_some();
+                    self.skip_ws();
+                    ok
+                }
+                _ => false,
+            };
+            if !ok || self.peek() != Some(b')') {
+                return false;
+            }
+            self.i += 1;
+            return true;
+        }
+        if element {
+            CSS_PSEUDO_ELEMENTS.contains(&name.as_str())
+        } else {
+            CSS_PSEUDO_CLASSES.contains(&name.as_str())
+        }
+    }
+    fn compound(&mut self, depth: usize) -> bool {
+        let mut any = false;
+        if self.peek() == Some(b'*') {
+            self.i += 1;
+            any = true;
+        } else if self.ident().is_some() {
+            any = true;
+        }
+        loop {
+            match self.peek() {
+                Some(b'.') => {
+                    self.i += 1;
+                    if self.ident().is_none() {
+                        return false;
+                    }
+                }
+                Some(b'#') => {
+                    self.i += 1;
+                    if self.ident().is_none() {
+                        return false;
+                    }
+                }
+                Some(b'[') => {
+                    self.i += 1;
+                    if !self.attribute() {
+                        return false;
+                    }
+                }
+                Some(b':') => {
+                    self.i += 1;
+                    if !self.pseudo(depth) {
+                        return false;
+                    }
+                }
+                _ => break,
+            }
+            any = true;
+        }
+        any
+    }
+    fn complex(&mut self, depth: usize) -> bool {
+        self.skip_ws();
+        // Relative selectors (leading combinator) are only valid inside :has(), which we reject.
+        if !self.compound(depth) {
+            return false;
+        }
+        loop {
+            let ws = self.skip_ws();
+            match self.peek() {
+                Some(b'>' | b'+' | b'~') => {
+                    self.i += 1;
+                    self.skip_ws();
+                    if !self.compound(depth) {
+                        return false;
+                    }
+                }
+                Some(b',' | b')') | None => return true,
+                Some(_) if ws => {
+                    if !self.compound(depth) {
+                        return false;
+                    }
+                }
+                Some(_) => return false,
+            }
+        }
+    }
+    fn selector_list(&mut self, depth: usize) -> bool {
+        loop {
+            if !self.complex(depth) {
+                return false;
+            }
+            self.skip_ws();
+            if self.peek() == Some(b',') {
+                self.i += 1;
+                continue;
+            }
+            return true;
+        }
+    }
+}
+
+/// Strict check that `sel` is a standard CSS selector list a browser accepts
+/// (review filter #3). Rejects procedural operators, HTML filters (`^...`), comments,
+/// escapes, unbalanced brackets/quotes, hosts-file banner lines (`#####`) etc.
 fn is_safe_css_selector(sel: &str) -> bool {
-    if sel.is_empty() || sel.len() > 120 {
+    if sel.is_empty() || sel.len() > 250 {
         return false;
     }
-    // Reject HTML/CSS injection characters and procedural pseudo-classes
     if sel.contains('{')
         || sel.contains('}')
         || sel.contains('<')
         || sel.contains(';')
         || sel.contains('\n')
         || sel.contains('\r')
+        || sel.contains('\\')
+        || sel.contains("/*")
+        || sel.contains("+js(")
     {
         return false;
     }
-    let lower = sel.to_ascii_lowercase();
-    if lower.contains(":has(")
-        || lower.contains(":has-text(")
-        || lower.contains(":xpath(")
-        || lower.contains(":matches-css(")
-        || lower.contains(":matches-path(")
-        || lower.contains(":matches-attr(")
-        || lower.contains(":matches-media(")
-        || lower.contains(":min-text-length(")
-        || lower.contains(":watch-attr(")
-        || lower.contains(":others(")
-        || lower.contains(":upward(")
-        || lower.contains(":remove(")
-        || lower.contains(":-abp-")
-        || lower.contains(":style(")
-        || lower.contains("+js(")
-    {
-        return false;
-    }
-    true
+    let mut p = SelParser {
+        b: sel.as_bytes(),
+        i: 0,
+    };
+    p.selector_list(0) && p.i == sel.len()
 }
 
 fn insert_domain(state: &mut FilterState, dom: String, is_custom: bool, force_allow: bool) {
@@ -1740,9 +2302,10 @@ fn insert_domain(state: &mut FilterState, dom: String, is_custom: bool, force_al
 }
 
 fn split_adguard_rule(s: &str) -> (&str, Option<&str>) {
-    match s.split_once('$') {
-        Some((rule, opts)) => (rule.trim(), Some(opts.trim())),
-        None => (s.trim(), None),
+    // Options follow the last `$` (a `$` inside a regex/URL path comes before it).
+    match s.rsplit_once('$') {
+        Some((rule, opts)) if !opts.contains('/') => (rule.trim(), Some(opts.trim())),
+        _ => (s.trim(), None),
     }
 }
 
@@ -1770,14 +2333,51 @@ enum ThirdPartyOpts<'a> {
     },
 }
 
-/// Parse `$third-party` / `$script,third-party` / `$domain=...` options for HTTPS MITM enforcement.
-fn parse_third_party_options<'a>(opts: Option<&'a str>, is_allow: bool) -> Option<ThirdPartyOpts<'a>> {
+/// Request types a `$third-party` rule can be limited to (review filter #8).
+const RT_SCRIPT: u16 = 1;
+const RT_IMAGE: u16 = 2;
+const RT_STYLESHEET: u16 = 4;
+const RT_FONT: u16 = 8;
+const RT_MEDIA: u16 = 16;
+const RT_XHR: u16 = 32;
+const RT_SUBDOCUMENT: u16 = 64;
+const RT_OTHER: u16 = 128;
+
+/// Best-effort request type from the URL path (the MITM request check has no
+/// `Sec-Fetch-Dest`). `0` = unknown: type-limited rules then do NOT apply (fail-open).
+fn infer_request_type(url: &str) -> u16 {
+    let path = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .rsplit('/')
+        .next()
+        .unwrap_or("");
+    let ext = match path.rsplit_once('.') {
+        Some((_, e)) => e.to_ascii_lowercase(),
+        None => return 0,
+    };
+    match ext.as_str() {
+        "js" | "mjs" | "cjs" => RT_SCRIPT,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "svg" | "ico" | "bmp" => RT_IMAGE,
+        "css" => RT_STYLESHEET,
+        "woff" | "woff2" | "ttf" | "otf" | "eot" => RT_FONT,
+        "mp4" | "webm" | "m3u8" | "mpd" | "mp3" | "m4s" | "m4a" | "aac" | "ogg" => RT_MEDIA,
+        "json" => RT_XHR,
+        _ => 0,
+    }
+}
+
+/// Parse `$third-party` / `$script,third-party` / `$domain=...` options for HTTPS MITM
+/// enforcement. Returns the scope and a request-type mask (`0` = every type).
+fn parse_third_party_options<'a>(opts: Option<&'a str>, is_allow: bool) -> Option<(ThirdPartyOpts<'a>, u16)> {
     let opts = opts?.trim();
     if opts.is_empty() {
         return None;
     }
     let mut has_third_party = false;
     let mut domain_list: Option<&'a str> = None;
+    let mut mask: u16 = 0;
     for raw_opt in opts.split(',') {
         let opt = raw_opt.trim();
         if opt.is_empty() {
@@ -1788,27 +2388,24 @@ fn parse_third_party_options<'a>(opts: Option<&'a str>, is_allow: bool) -> Optio
             has_third_party = true;
             continue;
         }
-        if let Some(doms) = opt.strip_prefix("domain=").or_else(|| opt.strip_prefix("DOMAIN=")) {
-            domain_list = Some(doms.trim());
+        if lower.starts_with("domain=") {
+            domain_list = Some(opt[7..].trim());
             continue;
         }
-        let allowed_tok = matches!(
-            lower.as_str(),
-            "script"
-                | "subdocument"
-                | "xmlhttprequest"
-                | "xhr"
-                | "stylesheet"
-                | "image"
-                | "font"
-                | "media"
-                | "other"
-                | "important"
-                | "all"
-        ) || (is_allow && lower == "document");
-        if !allowed_tok {
-            return None;
-        }
+        let bit = match lower.as_str() {
+            "script" => RT_SCRIPT,
+            "image" => RT_IMAGE,
+            "stylesheet" | "css" => RT_STYLESHEET,
+            "font" => RT_FONT,
+            "media" => RT_MEDIA,
+            "xmlhttprequest" | "xhr" => RT_XHR,
+            "subdocument" | "frame" => RT_SUBDOCUMENT,
+            "other" => RT_OTHER,
+            "important" | "all" => 0,
+            "document" | "doc" if is_allow => 0,
+            _ => return None,
+        };
+        mask |= bit;
     }
     if !is_allow && !has_third_party {
         return None;
@@ -1830,23 +2427,465 @@ fn parse_third_party_options<'a>(opts: Option<&'a str>, is_allow: bool) -> Optio
             }
         }
         if !pos.is_empty() && neg.is_empty() {
-            return Some(ThirdPartyOpts::Scoped {
-                sites: pos,
-                negated_only: false,
-            });
+            return Some((
+                ThirdPartyOpts::Scoped {
+                    sites: pos,
+                    negated_only: false,
+                },
+                mask,
+            ));
         }
         if !neg.is_empty() && pos.is_empty() {
-            return Some(ThirdPartyOpts::Scoped {
-                sites: neg,
-                negated_only: true,
-            });
+            return Some((
+                ThirdPartyOpts::Scoped {
+                    sites: neg,
+                    negated_only: true,
+                },
+                mask,
+            ));
         }
         return None;
     }
     if has_third_party {
-        Some(ThirdPartyOpts::Unscoped)
+        Some((ThirdPartyOpts::Unscoped, mask))
     } else {
         None
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// URL rules (review filter #7): real ABP pattern semantics (`||`, `|`, `*`, `^`) with a
+// host index for `||host/...` rules and a token index for the rest.
+// ---------------------------------------------------------------------------------------
+
+struct UrlRule {
+    pattern: Box<str>,
+    /// Request-type mask (0 = any type).
+    mask: u16,
+}
+
+#[derive(Default)]
+struct UrlRuleSet {
+    rules: Vec<UrlRule>,
+    by_host: HashMap<Box<str>, Vec<u32>>,
+    by_token: HashMap<Box<str>, Vec<u32>>,
+    fallback: Vec<u32>,
+    seen: HashSet<Box<str>>,
+}
+
+fn is_url_sep(c: u8) -> bool {
+    !(c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.' | b'%'))
+}
+
+impl UrlRuleSet {
+    fn len(&self) -> usize {
+        self.rules.len()
+    }
+
+    /// Add an ABP URL pattern (the part before `$`). Regex rules are skipped.
+    fn add(&mut self, raw: &str, mask: u16) -> bool {
+        let pat = raw.trim().to_ascii_lowercase();
+        if pat.len() < 3 || pat.contains(' ') {
+            return false;
+        }
+        if pat.len() > 2 && pat.starts_with('/') && pat.ends_with('/') {
+            let inner = &pat[1..pat.len() - 1];
+            if inner.bytes().any(|c| b"\\()[]{}?+|$^".contains(&c)) {
+                return false; // regex rule: not supported
+            }
+        }
+        if pat.starts_with("||") && pat.len() < 5 {
+            return false;
+        }
+        let key: Box<str> = format!("{}\u{0}{}", mask, pat).into_boxed_str();
+        if !self.seen.insert(key) {
+            return false;
+        }
+        let idx = self.rules.len() as u32;
+        // Host index for `||host...`
+        if let Some(rest) = pat.strip_prefix("||") {
+            let end = rest
+                .find(|c: char| matches!(c, '/' | '^' | '*' | '|' | ':' | '?'))
+                .unwrap_or(rest.len());
+            let host = &rest[..end];
+            if is_valid_domain_token(host) {
+                self.by_host.entry(host.into()).or_default().push(idx);
+                self.rules.push(UrlRule {
+                    pattern: pat.into_boxed_str(),
+                    mask,
+                });
+                return true;
+            }
+        }
+        match best_pattern_token(&pat) {
+            Some(tok) => self.by_token.entry(tok.into()).or_default().push(idx),
+            None => self.fallback.push(idx),
+        }
+        self.rules.push(UrlRule {
+            pattern: pat.into_boxed_str(),
+            mask,
+        });
+        true
+    }
+
+    fn finalize(&mut self) {
+        self.seen = HashSet::new();
+        self.rules.shrink_to_fit();
+        self.by_host.shrink_to_fit();
+        self.by_token.shrink_to_fit();
+        self.fallback.shrink_to_fit();
+    }
+
+    fn rule_ok(&self, idx: u32, url: &str, req_type: u16) -> bool {
+        let r = &self.rules[idx as usize];
+        if r.mask != 0 && (req_type & r.mask) == 0 {
+            return false;
+        }
+        abp_pattern_matches(&r.pattern, url)
+    }
+
+    /// `url` must be lower-case. `host_rules_only`: evaluate only `||host` rules anchored
+    /// on this request's host (used for essential-service hosts, review filter #5).
+    fn matches(&self, url: &str, host: &str, req_type: u16, host_rules_only: bool) -> bool {
+        if self.rules.is_empty() {
+            return false;
+        }
+        if !self.by_host.is_empty() && !host.is_empty() {
+            for cand in domain_ancestors(host) {
+                if let Some(list) = self.by_host.get(cand) {
+                    if list.iter().any(|&i| self.rule_ok(i, url, req_type)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        if host_rules_only {
+            return false;
+        }
+        if !self.by_token.is_empty() {
+            for tok in url
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .filter(|t| t.len() >= 3)
+            {
+                if let Some(list) = self.by_token.get(tok) {
+                    if list.iter().any(|&i| self.rule_ok(i, url, req_type)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        self.fallback.iter().any(|&i| self.rule_ok(i, url, req_type))
+    }
+}
+
+/// The longest alphanumeric run (>= 3 chars) in a pattern that is delimited on both
+/// sides by a literal non-alphanumeric character, so it is guaranteed to be a whole
+/// token of any URL the pattern matches.
+fn best_pattern_token(pat: &str) -> Option<&str> {
+    let b = pat.as_bytes();
+    let mut best: Option<(usize, usize)> = None;
+    let mut i = 0;
+    while i < b.len() {
+        if b[i].is_ascii_alphanumeric() {
+            let start = i;
+            while i < b.len() && b[i].is_ascii_alphanumeric() {
+                i += 1;
+            }
+            let before_ok = start > 0 && !matches!(b[start - 1], b'*' | b'|') && start >= 1;
+            let after_ok = i < b.len() && b[i] != b'*' && b[i] != b'|';
+            // `||` prefix: the char before the first token is '|' (host start) -> not safe.
+            if before_ok && after_ok && i - start >= 3 && best.map(|(s, e)| e - s < i - start).unwrap_or(true) {
+                best = Some((start, i));
+            }
+        } else {
+            i += 1;
+        }
+    }
+    best.map(|(s, e)| &pat[s..e])
+}
+
+/// ABP pattern match on a lower-case URL.
+fn abp_pattern_matches(pat: &str, url: &str) -> bool {
+    let u = url.as_bytes();
+    if let Some(rest) = pat.strip_prefix("||") {
+        // Start of host or after any '.' in the host.
+        let host_start = match url.find("://") {
+            Some(i) => i + 3,
+            None => 0,
+        };
+        let host_end = url[host_start..]
+            .find(['/', '?', '#', ':'])
+            .map(|i| host_start + i)
+            .unwrap_or(u.len());
+        let p = rest.as_bytes();
+        let mut s = host_start;
+        while s < host_end {
+            if (s == host_start || u[s - 1] == b'.') && glob_match(p, &u[s..], true) {
+                return true;
+            }
+            s += 1;
+        }
+        return false;
+    }
+    if let Some(rest) = pat.strip_prefix('|') {
+        return glob_match(rest.as_bytes(), u, true);
+    }
+    // Unanchored: try every start.
+    let p = pat.as_bytes();
+    (0..=u.len()).any(|s| glob_match(p, &u[s..], true))
+}
+
+/// Match `p` (with `*`, `^` and an optional trailing `|` end anchor) against the start
+/// of `s`. Without the end anchor the pattern only has to match a prefix.
+fn glob_match(p: &[u8], s: &[u8], _prefix: bool) -> bool {
+    let (p, end_anchor) = match p.last() {
+        Some(b'|') => (&p[..p.len() - 1], true),
+        _ => (p, false),
+    };
+    let (mut pi, mut si) = (0usize, 0usize);
+    let mut star: Option<(usize, usize)> = None;
+    loop {
+        if pi == p.len() {
+            if !end_anchor || si == s.len() {
+                return true;
+            }
+        } else {
+            let pc = p[pi];
+            if pc == b'*' {
+                star = Some((pi, si));
+                pi += 1;
+                continue;
+            }
+            if si < s.len() {
+                let sc = s[si];
+                let ok = if pc == b'^' { is_url_sep(sc) } else { pc == sc };
+                if ok {
+                    pi += 1;
+                    si += 1;
+                    continue;
+                }
+            } else if pc == b'^' {
+                // `^` also matches the end of the address.
+                pi += 1;
+                continue;
+            }
+        }
+        // mismatch: backtrack to the last '*'
+        match star {
+            Some((sp, ss)) if ss < s.len() => {
+                star = Some((sp, ss + 1));
+                pi = sp + 1;
+                si = ss + 1;
+            }
+            _ => return false,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Generic cosmetic filtering (review filter #2): generic `##sel` rules are indexed by
+// the first class / id token they require; a page only gets the selectors whose token
+// occurs in its own `class="..."` / `id="..."` attributes (like uBO), plus a small
+// always-on bucket of token-less selectors (attribute / tag selectors).
+// ---------------------------------------------------------------------------------------
+
+/// Upper bound on stored generic selectors (memory guard).
+const MAX_GENERIC_SELECTORS: usize = 80_000;
+/// Upper bound on token-less generic selectors applied to every page.
+const MAX_ALWAYS_ON_GENERIC: usize = 300;
+/// When a whole configuration has at most this many generic selectors they are simply
+/// all applied on every page (no page scan needed).
+const SMALL_GENERIC_SET: usize = MAX_PAGE_GENERIC_COSMETIC;
+/// Budget for token-matched generic selectors added per page.
+const MAX_PAGE_GENERIC_CSS_BYTES: usize = 24 * 1024;
+/// Upper bound on distinct class/id tokens read from one page.
+const MAX_PAGE_TOKENS: usize = 20_000;
+
+#[derive(Default)]
+struct GenericCosmetics {
+    selectors: Vec<Box<str>>,
+    by_token: HashMap<Box<str>, Vec<u32>>,
+    always: Vec<u32>,
+    /// Generic `#@#sel` exceptions: never applied anywhere.
+    except: HashSet<String>,
+    dedup: HashSet<Box<str>>,
+}
+
+impl GenericCosmetics {
+    fn len(&self) -> usize {
+        self.selectors.len()
+    }
+
+    fn add(&mut self, sel: &str) {
+        if self.selectors.len() >= MAX_GENERIC_SELECTORS {
+            return;
+        }
+        let key = selector_key_token(sel);
+        if key.is_none() && self.always.len() >= MAX_ALWAYS_ON_GENERIC {
+            return;
+        }
+        if !self.dedup.insert(sel.into()) {
+            return;
+        }
+        let idx = self.selectors.len() as u32;
+        self.selectors.push(sel.into());
+        match key {
+            Some(tok) => self.by_token.entry(tok.into()).or_default().push(idx),
+            None => self.always.push(idx),
+        }
+    }
+
+    fn finalize(&mut self) {
+        self.dedup = HashSet::new();
+        self.selectors.shrink_to_fit();
+        self.by_token.shrink_to_fit();
+        self.always.shrink_to_fit();
+        self.except.shrink_to_fit();
+    }
+}
+
+/// The first `.class` or `#id` token of a selector that is outside any `[...]`, `(...)`
+/// or string, i.e. a token every element the selector matches must carry.
+fn selector_key_token(sel: &str) -> Option<&str> {
+    let b = sel.as_bytes();
+    let (mut db, mut dp) = (0i32, 0i32);
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        match c {
+            b'"' | b'\'' => quote = Some(c),
+            b'[' => db += 1,
+            b']' => db -= 1,
+            b'(' => dp += 1,
+            b')' => dp -= 1,
+            b'.' | b'#' if db == 0 && dp == 0 => {
+                let start = i + 1;
+                let mut j = start;
+                while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'-' || b[j] == b'_' || b[j] >= 0x80) {
+                    j += 1;
+                }
+                if j > start {
+                    return Some(&sel[start..j]);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Class names and ids used in a page's markup (`class="a b"`, `id="c"`).
+fn collect_page_tokens(html: &[u8]) -> HashSet<&str> {
+    let mut out: HashSet<&str> = HashSet::new();
+    let n = html.len();
+    let mut i = 0;
+    while i + 3 < n && out.len() < MAX_PAGE_TOKENS {
+        // find "class" or "id" attribute names preceded by whitespace
+        let c = html[i] | 0x20;
+        let is_class = c == b'c'
+            && i + 5 <= n
+            && html[i..i + 5].eq_ignore_ascii_case(b"class");
+        let is_id = !is_class && c == b'i' && html[i + 1] | 0x20 == b'd';
+        if !(is_class || is_id) || i == 0 || !html[i - 1].is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        let mut j = i + if is_class { 5 } else { 2 };
+        while j < n && html[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if j >= n || html[j] != b'=' {
+            i += 1;
+            continue;
+        }
+        j += 1;
+        while j < n && html[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if j >= n {
+            break;
+        }
+        let (start, end) = if html[j] == b'"' || html[j] == b'\'' {
+            let q = html[j];
+            let s = j + 1;
+            let mut e = s;
+            while e < n && html[e] != q && e - s < 4096 {
+                e += 1;
+            }
+            (s, e)
+        } else {
+            let s = j;
+            let mut e = s;
+            while e < n && !html[e].is_ascii_whitespace() && html[e] != b'>' && e - s < 512 {
+                e += 1;
+            }
+            (s, e)
+        };
+        if let Ok(v) = std::str::from_utf8(&html[start..end.min(n)]) {
+            if is_class {
+                for t in v.split_ascii_whitespace() {
+                    out.insert(t);
+                }
+            } else {
+                let t = v.trim();
+                if !t.is_empty() {
+                    out.insert(t);
+                }
+            }
+        }
+        i = end.max(i + 1);
+    }
+    out
+}
+
+/// Keys a host's cosmetic rules can be stored under: the host and its parents, plus the
+/// entity forms (`example.*`) when any entity rule is loaded (review filter #15).
+fn cosmetic_keys(norm: &str, with_entities: bool) -> Vec<String> {
+    let anc = domain_ancestors(norm);
+    let mut out: Vec<String> = anc.iter().map(|s| s.to_string()).collect();
+    if with_entities {
+        for a in anc {
+            if let Some((first, rest)) = a.split_once('.') {
+                if !rest.is_empty() {
+                    out.push(format!("{}.*", first));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Insert extra hide selectors into the first `... { display: none !important; }` rule of
+/// `css` (so the anti-adblock bait filter, which reads that first rule, still sees them).
+fn merge_hide_selectors(css: Option<&str>, extra: &[&str]) -> Option<String> {
+    if extra.is_empty() {
+        return css.map(|c| c.to_string());
+    }
+    let joined = extra.join(", ");
+    match css {
+        Some(c) if !c.is_empty() => {
+            if let Some(idx) = c.find(" { display: none !important; }") {
+                if !c[..idx].contains('{') {
+                    let mut out = String::with_capacity(c.len() + joined.len() + 2);
+                    out.push_str(&c[..idx]);
+                    out.push_str(", ");
+                    out.push_str(&joined);
+                    out.push_str(&c[idx..]);
+                    return Some(out);
+                }
+            }
+            Some(format!("{} {{ display: none !important; }}\n{}", joined, c))
+        }
+        _ => Some(format!("{} {{ display: none !important; }}", joined)),
     }
 }
 
@@ -2746,14 +3785,12 @@ example.com#$#body { overflow: auto !important; }
         let sample = "\
 ||usercentrics.eu^$third-party
 ||consent.cookiebot.com^$script,third-party
-||cdn.cookielaw.org/scripttemplates/^$third-party
+||cdn.cookielaw.org/scripttemplates/$third-party
 @@||usercentrics.eu^$script,subdocument,xmlhttprequest,domain=zalando.de|zalando.*
 nyteknik.se#$#body { overflow: auto !important; }
 nyteknik.se##html:style(overflow: visible !important)
 ";
-        state.in_annoyances_list = true;
         parse_filter_content(sample, &mut state, false, true);
-        state.in_annoyances_list = false;
         state.third_party_blocked_domains.finalize();
         state.third_party_allowed_domains.finalize();
         *engine.state.write().unwrap() = state;
@@ -2932,6 +3969,199 @@ nyteknik.se##html:style(overflow: visible !important)
         assert!(FilterEngine::lists_due(&cfg, 1_000_000 + 86_400, 86_400));
         // Clock far in the past relative to a stamp (wrong RTC at boot) also refreshes.
         assert!(FilterEngine::lists_due(&cfg, 1_000, 86_400));
+    }
+
+
+    fn engine_from(sample: &str) -> Arc<FilterEngine> {
+        let engine = FilterEngine::new();
+        let mut state = FilterState::default();
+        collect_badfilters(sample, &mut state.badfilters);
+        parse_filter_content(sample, &mut state, false, false);
+        state.badfilters = HashSet::new();
+        state.url_rules.finalize();
+        state.generic.finalize();
+        state.blocked_domains.finalize();
+        state.allowed_domains.finalize();
+        state.important_blocked_domains.finalize();
+        state.subdomain_blocked.finalize();
+        state.third_party_blocked_domains.finalize();
+        state.third_party_allowed_domains.finalize();
+        *engine.state.write().unwrap() = state;
+        engine
+    }
+
+    fn engine_from_config(custom_block: &[&str], custom_allow: &[&str]) -> Arc<FilterEngine> {
+        let mut cfg = crate::config::Config::default();
+        cfg.filter_lists.clear();
+        cfg.custom_block = custom_block.iter().map(|s| s.to_string()).collect();
+        cfg.custom_allow = custom_allow.iter().map(|s| s.to_string()).collect();
+        let e = FilterEngine::new();
+        e.load_from_disk(&cfg);
+        e
+    }
+
+    #[test]
+    fn generic_cosmetics_are_matched_by_page_tokens() {
+        // Review #2: >240 cookie-list ID selectors used to crowd out every generic ad rule.
+        let mut sample = String::new();
+        for i in 0..2000 {
+            sample.push_str(&format!("###-cookie-consent-{}\n", i));
+        }
+        sample.push_str("##.ad-banner\n##.adsbygoogle\n###AC_ad\n##.ad-space:not(.textads)\n##[id^=\"div-gpt-ad\"]\n");
+        let e = engine_from(&sample);
+        let host = e.cosmetic_css_cached("news.example").map(|c| c.to_string());
+        // Token-less selectors are always on; token selectors are not in the host part.
+        assert!(host.as_deref().unwrap().contains("[id^=\"div-gpt-ad\"]"));
+        assert!(!host.as_deref().unwrap().contains(".adsbygoogle"));
+        let html = br#"<html><head></head><body><ins class="adsbygoogle  x"></ins><div id=AC_ad></div><div class='ad-space'></div><p data-id="ad-banner">t</p></body></html>"#;
+        let css = e.page_cosmetic_css("news.example", host.as_deref(), html).unwrap();
+        assert!(css.contains(".adsbygoogle"));
+        assert!(css.contains("#AC_ad"));
+        assert!(css.contains(".ad-space:not(.textads)"));
+        assert!(!css.contains(".ad-banner"), "data-id is not an id attribute");
+        assert!(!css.contains("-cookie-consent-1"));
+        // Still one hide rule first (the anti-adblock bait filter reads the first rule).
+        assert_eq!(css.matches("{ display: none !important; }").count(), 1);
+        assert!(css.starts_with("#onetrust-consent-sdk"));
+        // An exception on the site removes the generic selector.
+        let e2 = engine_from(&format!("{}news.example#@#.adsbygoogle\n", sample));
+        let css2 = e2.page_cosmetic_css("news.example", e2.cosmetic_css("news.example").as_deref(), html).unwrap();
+        assert!(!css2.contains(".adsbygoogle"));
+    }
+
+    #[test]
+    fn invalid_selectors_are_rejected() {
+        // Review #3: one invalid selector drops the whole hide rule in a browser.
+        for bad in [
+            "html.show-intro-popup:remove-class(show-intro-popup)",
+            "body:remove-attr(style)",
+            ".sponsor:contains(Ad)",
+            "div[class^=\"ad\"]:matches-css-before(content: /Ad/)",
+            ".x:-abp-contains(Ad)",
+            ".foo/*",
+            "################################################",
+            "### Version Information #",
+            "^script:has-text(ad)",
+            ".a:if(.b)",
+            ".a:nth-ancestor(2)",
+            "div:has(> .ad)",
+            ".a[b=\"c\"",
+            "#123",
+            ".a(",
+        ] {
+            assert!(!is_safe_css_selector(bad), "should reject {}", bad);
+        }
+        for good in [
+            ".ad-banner",
+            "#AC_ad",
+            ".ad-space:not(.textads)",
+            "div[id^=\"div-gpt-ad\"] > iframe",
+            "a[href*='doubleclick.net']",
+            "ul > li:nth-child(2n+1) + li ~ .x",
+            ".a, .b",
+            "[data-ad]",
+            "amp-ad",
+            "div.ad:is(.x, .y)::before",
+        ] {
+            assert!(is_safe_css_selector(good), "should accept {}", good);
+        }
+        let e = engine_from("example.com##.sponsor:contains(Ad)\nexample.com##.promo\n#####\n");
+        let css = e.cosmetic_css("example.com").unwrap();
+        assert!(css.contains(".promo"));
+        assert!(!css.contains("contains("));
+        assert!(!css.contains("###"));
+    }
+
+    #[test]
+    fn badfilter_cancels_rules_across_lists() {
+        let e = engine_from("||ads.example.com^\n||ads.example.com^$badfilter\n||keep.example^\n");
+        assert!(!e.is_domain_blocked("ads.example.com"));
+        assert!(e.is_domain_blocked("keep.example"));
+        let e = engine_from("||t.example^$third-party,script\n||t.example^$script,third-party,badfilter\n");
+        assert!(!e.check_https_url("t.example", "https://t.example/a.js", Some("x.org"), true).blocked);
+    }
+
+    #[test]
+    fn essential_hosts_still_get_host_anchored_url_rules() {
+        // Review #5.
+        let e = engine_from("||raw.githubusercontent.com/om5678774/kt4567/main/landing2.txt\n||tinyurl.com/setup-full-version\n/generic-path/\n");
+        assert!(e.check_url("raw.githubusercontent.com", "https://raw.githubusercontent.com/om5678774/kt4567/main/landing2.txt").blocked);
+        assert!(e.check_https_url("tinyurl.com", "https://tinyurl.com/setup-full-version", Some("x.com"), true).blocked);
+        // Domain-wide and generic path rules still never break essential hosts.
+        let d = e.check_url("raw.githubusercontent.com", "https://raw.githubusercontent.com/x/generic-path/y");
+        assert!(!d.blocked);
+        assert_eq!(d.reason, Some("essential_allow"));
+    }
+
+    #[test]
+    fn custom_allow_never_blocks_and_scoped_custom_block_stays_scoped() {
+        // Review #6.
+        let e = engine_from_config(
+            &["||cdn.shared.com^$third-party,domain=badsite.com", "||ads.example/banner.js"],
+            &["||cdn.example.com/player/ads.js", "/api/ads/", "example.com##.article-body", "@@||ads.example/banner.js"],
+        );
+        assert!(!e.check_url("cdn.example.com", "https://cdn.example.com/player/ads.js").blocked);
+        assert!(!e.check_url("shop.example", "https://shop.example/api/ads/list").blocked);
+        assert!(!e.cosmetic_css("example.com").unwrap_or_default().contains(".article-body"));
+        // Allow URL entry beats the custom URL block.
+        assert!(!e.check_url("ads.example", "https://ads.example/banner.js").blocked);
+        // Scoped custom block is not a DNS block, but applies on the scoped site.
+        assert!(!e.is_domain_blocked("cdn.shared.com"));
+        assert!(e.check_https_url("cdn.shared.com", "https://cdn.shared.com/x.js", Some("www.badsite.com"), true).blocked);
+        assert!(!e.check_https_url("cdn.shared.com", "https://cdn.shared.com/x.js", Some("good.org"), true).blocked);
+        // Allow entries that are cosmetic exceptions with explicit #@# still work.
+        let e2 = engine_from_config(&["example.org##.promo"], &["example.org#@#.promo"]);
+        assert!(!e2.cosmetic_css("example.org").unwrap_or_default().contains(".promo"));
+    }
+
+    #[test]
+    fn url_rules_follow_abp_semantics() {
+        // Review #7.
+        let e = engine_from("||example.com/ads/*.js\n||ads.example.com^*/banner/\n||trk.example/p\n|https://evil.example/x|\n/ad[0-9]+/\n/adserver/\n");
+        assert!(e.is_url_blocked("example.com", "https://example.com/ads/x.js"));
+        assert!(e.is_url_blocked("www.example.com", "https://www.example.com/ads/deep/x.js?a=1"));
+        assert!(!e.is_url_blocked("example.com", "https://example.com/ads/x.css"));
+        assert!(e.is_url_blocked("ads.example.com", "https://ads.example.com/a/banner/1"));
+        assert!(e.is_url_blocked("trk.example", "https://trk.example/page"));
+        assert!(!e.is_url_blocked("nottrk.example", "https://nottrk.example/page"));
+        assert!(!e.is_url_blocked("news.site", "https://news.site/?ref=trk.example/profile"));
+        assert!(e.is_url_blocked("evil.example", "https://evil.example/x"));
+        assert!(!e.is_url_blocked("evil.example", "https://evil.example/xy"));
+        assert!(e.is_url_blocked("clean.org", "https://clean.org/adserver/pixel.gif"));
+        assert!(!e.is_url_blocked("clean.org", "https://clean.org/ad5/x"));
+        // Separator semantics.
+        assert!(glob_match(b"ads^", b"ads/x", true));
+        assert!(glob_match(b"ads^", b"ads", true));
+        assert!(!glob_match(b"ads^", b"adsx", true));
+    }
+
+    #[test]
+    fn typed_third_party_rules_only_block_their_type() {
+        // Review #8.
+        let e = engine_from("||cdn.example.net^$third-party,image\n||s.example^$script,third-party,domain=news.site\n");
+        assert!(!e.check_https_url("cdn.example.net", "https://cdn.example.net/app.js", Some("news.site"), true).blocked);
+        assert!(e.check_https_url("cdn.example.net", "https://cdn.example.net/a.png", Some("news.site"), true).blocked);
+        assert!(!e.check_https_url("cdn.example.net", "https://cdn.example.net/api", Some("news.site"), true).blocked);
+        assert!(e.check_https_url("s.example", "https://s.example/t.js", Some("www.news.site"), true).blocked);
+        assert!(!e.check_https_url("s.example", "https://s.example/t.css", Some("www.news.site"), true).blocked);
+    }
+
+    #[test]
+    fn syntax_gaps_important_negated_generic_entity_wildcard() {
+        // Review #15.
+        let e = engine_from("||tracker.example^$important\n@@||tracker.example^\n*.example.org\n||*.wild.test^\n");
+        assert!(e.is_domain_blocked("tracker.example"));
+        assert!(!e.is_domain_blocked("example.org"));
+        assert!(e.is_domain_blocked("a.example.org"));
+        assert!(!e.is_domain_blocked("wild.test"));
+        assert!(e.is_domain_blocked("x.wild.test"));
+        let e = engine_from("~example.com##.gen-ad\n##.x-ad\n#@#.x-ad\nexample.*##.entity-ad\n");
+        assert!(e.cosmetic_css("other.org").unwrap_or_default().contains(".gen-ad"));
+        assert!(!e.cosmetic_css("example.com").unwrap_or_default().contains(".gen-ad"));
+        assert!(!e.cosmetic_css("other.org").unwrap_or_default().contains(".x-ad"));
+        assert!(e.cosmetic_css("www.example.co.uk").unwrap_or_default().contains(".entity-ad"));
+        assert!(e.cosmetic_css("example.de").unwrap_or_default().contains(".entity-ad"));
+        assert!(!e.cosmetic_css("notexample.de").unwrap_or_default().contains(".entity-ad"));
     }
 
 }

@@ -3350,6 +3350,8 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         body
     };
     let script_refs: Vec<&UserScript> = userscripts.iter().collect();
+    // Generic cosmetic selectors whose class/id occurs in this page (filter review #2).
+    let css = css.and_then(|c| filter.page_cosmetic_css(&domain, Some(&*c), &body));
     let out = inject_html_payload_checked(
         &body,
         css.as_deref(),
