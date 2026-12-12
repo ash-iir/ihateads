@@ -875,13 +875,20 @@ async fn handle_connection(
             }
         }
         ("GET", "/api/proxy/public/status") => {
-            let active = crate::proxy::active_public_proxy(&*config.read().await).map(|a| a.id);
+            let (active, selected) = {
+                let cfg = config.read().await;
+                (
+                    crate::proxy::active_public_proxy(&cfg).map(|a| a.id),
+                    crate::proxy::selected_public_proxy(&cfg).map(|a| a.id),
+                )
+            };
             write_json(
                 &mut stream,
                 200,
                 &json!({
                     "ok": true,
                     "active_public_id": active,
+                    "selected_public_id": selected,
                     "status": crate::proxy::public_proxy_status(),
                 }),
             )
