@@ -839,6 +839,9 @@
     $('stat-cache-sub').textContent = t('{n} cached', { n: Number(st.dns_cached || 0) });
     $('stat-ram').textContent = `${(window.I18N ? window.I18N.num((st.rss_kb || 0) / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : ((st.rss_kb || 0) / 1024).toFixed(1))} MB`;
     $('stat-uptime').textContent = t('Up {time}', { time: fmtUptime(st.uptime_secs) });
+    if ($('stats-since-label') && st.stats_since) {
+      $('stats-since-label').textContent = t('Counting since {date}', { date: (window.I18N && window.I18N.date) ? window.I18N.date(new Date(st.stats_since * 1000)) : new Date(st.stats_since * 1000).toLocaleString(LOCALE || undefined, { dateStyle: 'medium', timeStyle: 'short' }) });
+    }
 
     const list = $('top-blocked-list');
     const items = st.top_blocked || [];
@@ -866,7 +869,7 @@
           const subs = item.subdomains
             ? `<span class="bar-subs">${esc(t('{n} subs', { n: Number(item.subdomains) }))}</span>`
             : "";
-          return `<div class="bar-row" style="animation-delay:${Math.min(idx * 45, 400)}ms">
+          return `<div class="bar-row bar-tap" data-domain-menu="${d}" style="animation-delay:${Math.min(idx * 45, 400)}ms">
           <div class="bar-meta">
             <div class="bar-left">
               <span class="bar-rank">#${idx + 1}</span>
@@ -918,7 +921,8 @@
           ? `<img class="top-app-ico" loading="lazy" src="${iconUrl}" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="top-app-ico letter hidden" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>`
           : `<span class="top-app-ico letter" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>`;
         const blkChip = val > 0 ? `<span class="bar-blocked-chip">${esc(t('{n} blocked', { n: val }))}</span>` : '';
-        return `<div class="bar-row">
+        if (a.package || a.label) state.logApps[String(a.uid)] = { package: a.package, label: a.label };
+        return `<div class="bar-row bar-tap" data-app-menu="${Number(a.uid)}" data-app-label="${esc(label)}">
           <div class="bar-meta">
             <div class="bar-left">${icoHtml}<span class="bar-domain">${esc(label)}</span>${blkChip}</div>
             <span class="bar-count">${esc(t('{n} req', { n: tot }))}</span>
@@ -1177,6 +1181,7 @@
     $('settings-rebinding-toggle').checked = cfg.dns_rebinding_protection !== false;
     $('settings-safesearch-toggle').checked = !!cfg.safe_search_enabled;
     $('settings-dohblock-toggle').checked = !!cfg.block_doh_bypass;
+    if ($('stats-retention')) $('stats-retention').value = String([0, 1, 7, 30].includes(Number(cfg.stats_retention_days)) ? Number(cfg.stats_retention_days) : 0);
     if ($('settings-strictdns-toggle')) $('settings-strictdns-toggle').checked = !!cfg.strict_encrypted_dns;
     $('settings-tracking-toggle').checked = cfg.strip_tracking_params !== false;
     $('settings-element-picker-toggle').checked = !!cfg.element_picker_enabled;
@@ -1551,6 +1556,7 @@
     const el = $('log-list');
     const q = $('log-search').value.trim().toLowerCase();
     const filtered = state.logs.filter((l) => {
+      if (state.logApp && String(l.uid || '') !== state.logApp) return false;
       if (state.logFilter === 'blocked' && !l.blocked) return false;
       if (state.logFilter === 'cached' && (!l.cached || l.blocked)) return false;
       if (state.logFilter === 'allowed' && (l.blocked || l.cached)) return false;
@@ -1558,7 +1564,8 @@
       return (
         (l.domain || '').toLowerCase().includes(q) ||
         (l.kind || '').toLowerCase().includes(q) ||
-        (l.url || '').toLowerCase().includes(q)
+        (l.url || '').toLowerCase().includes(q) ||
+        (l.uid ? appInfo(l.uid).label.toLowerCase().includes(q) : false)
       );
     });
     const first = filtered[0];
@@ -1566,23 +1573,42 @@
     const liveOn = !!$('logs-autorefresh')?.checked;
     const userBlock = new Set((state.config && state.config.custom_block) || []);
     const userAllow = new Set((state.config && state.config.custom_allow) || []);
-    const sig = `${userBlock.size}:${userAllow.size}:${[...userBlock].slice(-1)}:${[...userAllow].slice(-1)}|${liveOn}|${state.logFilter}|${q}|${filtered.length}|${first ? `${first.timestamp}:${first.domain}:${first.blocked}` : ''}|${last ? `${last.timestamp}:${last.domain}:${last.blocked}` : ''}`;
+    const sig = `${userBlock.size}:${userAllow.size}:${[...userBlock].slice(-1)}:${[...userAllow].slice(-1)}|${liveOn}|${state.logFilter}|${state.logApp}|${state.logGroup}|${q}|${filtered.length}|${first ? `${first.timestamp}:${first.domain}:${first.blocked}` : ''}|${last ? `${last.timestamp}:${last.domain}:${last.blocked}` : ''}`;
     if (sig === lastLogsSig) return;
     lastLogsSig = sig;
     if (!filtered.length) {
       el.innerHTML = `<p class="empty">${esc(!liveOn && !state.logs.length ? t('Query logging is OFF — toggle Live ON to capture new queries.') : (state.logs.length ? t('No entries match this filter.') : t('No queries yet. Open any app or site and they appear here live.')))}</p>`;
       return;
     }
-    // Collapse consecutive identical queries (same domain + verdict) into one row with a ×N count.
+    // Collapse consecutive identical queries (same domain + verdict) into one row with a ×N count;
+    // with "Merge same domains" on (issue #15) every entry of a domain is one row.
     const rows = [];
-    for (const l of filtered) {
-      if (rows.length >= 150) break;
-      const prev = rows[rows.length - 1];
-      if (prev && prev.domain === l.domain && prev.blocked === l.blocked && !!prev.cached === !!l.cached && (prev.kind || '') === (l.kind || '')) {
-        prev._n += 1;
-        continue;
+    if (state.logGroup) {
+      const byDom = new Map();
+      for (const l of filtered) {
+        const key = `${l.domain}|${l.kind || 'dns'}`;
+        const g = byDom.get(key);
+        if (g) {
+          g._n += 1;
+          if (l.blocked) g._b += 1;
+          if (l.uid) g._uids.add(l.uid);
+          continue;
+        }
+        const row = { ...l, _n: 1, _b: l.blocked ? 1 : 0, _uids: new Set(l.uid ? [l.uid] : []) };
+        byDom.set(key, row);
+        rows.push(row);
       }
-      rows.push({ ...l, _n: 1 });
+      rows.splice(150);
+    } else {
+      for (const l of filtered) {
+        if (rows.length >= 150) break;
+        const prev = rows[rows.length - 1];
+        if (prev && prev.domain === l.domain && prev.blocked === l.blocked && !!prev.cached === !!l.cached && (prev.kind || '') === (l.kind || '') && prev.uid === l.uid) {
+          prev._n += 1;
+          continue;
+        }
+        rows.push({ ...l, _n: 1, _uids: new Set(l.uid ? [l.uid] : []) });
+      }
     }
     el.innerHTML = rows
       .map((l) => {
@@ -1611,11 +1637,16 @@
           actIco = ICO_BLOCK;
         }
         const reason = !ruled && l.blocked && l.reason ? `<span class="lg-reason">${esc(String(l.reason).replace(/_/g, ' '))}</span>` : '';
-        return `<div class="lg-row lgr-${st}${ruled ? ' lgr-ruled' : ''}">
+        const uids = [...(l._uids || [])];
+        const appChip = uids.length === 1
+          ? `<span class="lg-app" data-app-menu="${uids[0]}">${esc(appInfo(uids[0]).label)}</span>`
+          : uids.length > 1 ? `<span class="lg-app">${esc(t('{n} apps', { n: uids.length }))}</span>` : '';
+        const mixed = state.logGroup && l._b > 0 && l._b < l._n ? `<span>${esc(t('{n} blocked', { n: l._b }))}</span>` : '';
+        return `<div class="lg-row lg-tap lgr-${st}${ruled ? ' lgr-ruled' : ''}" data-domain-menu="${esc(l.domain)}" data-uid="${uids.length === 1 ? uids[0] : ''}">
           <span class="lg-dot" aria-hidden="true"></span>
           <div class="lg-main">
             <div class="lg-top">
-              <span class="lg-domain" data-copy-domain="${esc(l.domain)}" title="${esc(t('{v} (tap to copy)', { v: l.url || l.domain }))}">${esc(l.domain)}</span>
+              <span class="lg-domain" title="${esc(l.url || l.domain)}">${esc(l.domain)}</span>
               ${l._n > 1 ? `<span class="lg-count">×${l._n}</span>` : ''}
             </div>
             <div class="lg-meta">
@@ -1624,6 +1655,8 @@
               <span>${fmtTime(l.timestamp)}</span>
               ${l.blocked || l.cached ? '' : `<span>${l.latency_ms ?? 0} ms</span>`}
               ${reason}
+              ${mixed}
+              ${appChip}
             </div>
           </div>
           <button type="button" class="lg-act lg-act-${act}" data-quick="${act}" data-domain="${esc(l.domain)}" aria-label="${actTxt} ${esc(l.domain)}" title="${actTxt}">${actIco}</button>
@@ -1799,8 +1832,10 @@
   }
 
   async function refreshLogs() {
-    const data = await api('/api/logs?limit=200');
+    const data = await api(`/api/logs?limit=${state.logApp ? 300 : 400}${state.logApp ? `&uid=${encodeURIComponent(state.logApp)}` : ''}`);
     state.logs = data.logs || [];
+    Object.assign(state.logApps, data.apps || {});
+    syncLogAppFilter();
     if (logsScrollPaused) {
       logsPendingRender = true;
       return;
@@ -4120,6 +4155,380 @@
       toast(t('Refresh failed'));
     } finally {
       btn.classList.remove('spinning');
+    }
+  });
+
+  // ===========================================================================
+  // Issue #15: per-app DNS log, AdGuard-style action menus, stats reset/retention
+  // ===========================================================================
+  const AM_ICO = {
+    allow: '<svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>',
+    block: '<svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9A7.902 7.902 0 014 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1A7.902 7.902 0 0120 12c0 4.42-3.58 8-8 8z"/></svg>',
+    app: '<svg viewBox="0 0 24 24"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></svg>',
+    copy: '<svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>',
+    list: '<svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>',
+    undo: '<svg viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>',
+    shield: '<svg viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>',
+    wifi: '<svg viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3a4.237 4.237 0 00-6 0zm-4-4l2 2a7.074 7.074 0 0110 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg>',
+    cell: '<svg viewBox="0 0 24 24"><path d="M2 22h20V2L2 22z"/></svg>',
+    reset: '<svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>',
+    filter: '<svg viewBox="0 0 24 24"><path d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg>',
+  };
+
+  state.logApps = state.logApps || {};
+  state.logApp = '';
+  try { state.logGroup = localStorage.getItem('ihateads_log_group') === '1'; } catch { state.logGroup = false; }
+
+  function appInfo(uid) {
+    const u = String(uid);
+    const fromLogs = state.logApps[u];
+    const fromList = (state.apps || []).find((a) => Number(a.uid) === Number(uid));
+    const label = (fromList && fromList.label) || (fromLogs && fromLogs.label) || `UID ${uid}`;
+    const pkg = (fromList && fromList.package) || (fromLogs && fromLogs.package) || '';
+    return { uid: Number(uid), label, package: pkg.startsWith('uid.') ? '' : pkg };
+  }
+
+  function appIconHtml(info, cls = 'top-app-ico') {
+    const hue = appAvatarHue(info.package || String(info.uid));
+    const initial = esc((info.label.trim()[0] || '?').toUpperCase());
+    if (!info.package) return `<span class="${cls} letter" style="background:hsl(${hue},58%,42%)">${initial}</span>`;
+    const url = `${API_BASE}/api/app-icon?pkg=${encodeURIComponent(info.package)}&t=${encodeURIComponent(window.__WEBUI_TOKEN || '')}`;
+    return `<img class="${cls}" loading="lazy" src="${url}" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="${cls} letter hidden" style="background:hsl(${hue},58%,42%)">${initial}</span>`;
+  }
+
+  // ---- generic action menu -------------------------------------------------
+  let amItems = [];
+  function openActionMenu({ title, sub, iconHtml, items }) {
+    amItems = items.filter(Boolean);
+    $('am-title').textContent = title || '';
+    $('am-sub').textContent = sub || '';
+    $('am-icon').innerHTML = iconHtml || '';
+    $('am-icon').classList.toggle('hidden', !iconHtml);
+    $('am-list').innerHTML = amItems
+      .map((it, i) => `<button type="button" class="am-item${it.danger ? ' am-danger' : ''}${it.tone ? ` am-${it.tone}` : ''}" data-am="${i}">
+          <span class="am-ico">${it.icon || ''}</span>
+          <span class="am-text"><span class="am-label">${esc(it.label)}</span>${it.hint ? `<span class="am-hint">${esc(it.hint)}</span>` : ''}</span>
+        </button>`)
+      .join('');
+    $('action-menu').classList.remove('hidden');
+  }
+  function closeActionMenu() {
+    $('action-menu').classList.add('hidden');
+    amItems = [];
+  }
+  $('action-menu').addEventListener('click', async (e) => {
+    if (e.target === $('action-menu')) return closeActionMenu();
+    const b = e.target.closest('[data-am]');
+    if (!b) return;
+    const it = amItems[Number(b.dataset.am)];
+    closeActionMenu();
+    if (!it || !it.run) return;
+    try {
+      await it.run();
+    } catch (err) {
+      toast(t('Action failed: {msg}', { msg: err.message }));
+    }
+  });
+  $('am-cancel').addEventListener('click', closeActionMenu);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('action-menu').classList.contains('hidden')) closeActionMenu();
+  });
+
+  async function configOps(ops, okMsg) {
+    await savePartialConfig(ops, okMsg);
+  }
+
+  // ---- domain menu -----------------------------------------------------------
+  async function openDomainMenu(domain, ctx = {}) {
+    domain = String(domain || '').trim().toLowerCase().replace(/\.$/, '');
+    if (!domain) return;
+    if (!state.config) await loadConfig().catch(() => {});
+    let info = null;
+    try { info = await api(`/api/domain_info?domain=${encodeURIComponent(domain)}`); } catch {}
+    const app = ctx.uid ? appInfo(ctx.uid) : null;
+    const appRules = (info && info.app_rules) || [];
+    const myRule = app ? appRules.find((r) => Number(r.uid) === app.uid) : null;
+    const inBlock = !!(info && info.custom_block);
+    const inAllow = !!(info && info.custom_allow);
+    const parts = [];
+    if (info) {
+      parts.push(info.blocked_now ? t('Blocked now') : t('Allowed now'));
+      if (info.apps && info.apps.length) parts.push(t('{n} apps', { n: info.apps.length }));
+    }
+    const items = [];
+    if (inAllow) items.push({ icon: AM_ICO.undo, label: t('Remove from allowlist'), run: () => quickRule(domain, 'unallow') });
+    else items.push({ icon: AM_ICO.allow, tone: 'good', label: t('Allow (add to allowlist)'), hint: t('For all apps'), run: () => quickRule(domain, 'allow') });
+    if (inBlock) items.push({ icon: AM_ICO.undo, label: t('Remove block rule'), run: () => quickRule(domain, 'unblock') });
+    else items.push({ icon: AM_ICO.block, tone: 'bad', label: t('Block (custom rule)'), hint: t('For all apps'), run: () => quickRule(domain, 'block') });
+    if (app) {
+      if (!myRule || myRule.action !== 'block') items.push({ icon: AM_ICO.block, tone: 'bad', label: t('Block only for {app}', { app: app.label }), run: () => configOps({ app_rule_add: { uid: app.uid, domain, action: 'block' } }, t('Blocked {domain} for {app}', { domain, app: app.label })) });
+      if (!myRule || myRule.action !== 'allow') items.push({ icon: AM_ICO.allow, tone: 'good', label: t('Allow only for {app}', { app: app.label }), run: () => configOps({ app_rule_add: { uid: app.uid, domain, action: 'allow' } }, t('Allowed {domain} for {app}', { domain, app: app.label })) });
+    }
+    items.push({ icon: AM_ICO.copy, label: t('Copy domain'), run: async () => { if (await copyText(domain)) toast(t('Copied {domain}', { domain })); } });
+    items.push({ icon: AM_ICO.list, label: t('View all requests for this domain'), run: () => openDomainLog(domain) });
+    const nRules = (inBlock ? 1 : 0) + (inAllow ? 1 : 0) + appRules.length;
+    if (nRules) {
+      items.push({
+        icon: AM_ICO.reset, danger: true,
+        label: nRules > 1 ? t('Remove all {n} rules for this domain', { n: nRules }) : t('Remove existing rule'),
+        hint: appRules.map((r) => `${r.action === 'block' ? '⛔' : '✅'} ${appInfo(r.uid).label}`).join(' · '),
+        run: async () => {
+          const norm = (r) => r.trim().replace(/^@@/, '').replace(/^\|\|/, '').replace(/\^$/, '').replace(/\.$/, '').toLowerCase();
+          const block = (state.config.custom_block || []).filter((r) => norm(r) === domain);
+          const allow = (state.config.custom_allow || []).filter((r) => norm(r) === domain);
+          if (block.length || allow.length) await configOps({ custom_block_remove: block, custom_allow_remove: allow });
+          for (const r of appRules) await configOps({ app_rule_remove: { uid: Number(r.uid), domain } });
+          lastLogsSig = '';
+          renderLogs();
+          toast(t('Rules removed for {domain}', { domain }));
+          if (state.appLogUid) loadAppLog(state.appLogUid).catch(() => {});
+        },
+      });
+    }
+    openActionMenu({ title: domain, sub: parts.join(' · '), items });
+  }
+
+  // ---- app menu --------------------------------------------------------------
+  async function openAppMenu(uid, labelHint) {
+    uid = Number(uid);
+    if (!uid) return;
+    if (!state.config) await loadConfig().catch(() => {});
+    const app = appInfo(uid);
+    if (labelHint && app.label.startsWith('UID ')) app.label = labelHint;
+    const cfg = state.config || {};
+    const excluded = (cfg.excluded_uids || []).map(Number).includes(uid);
+    const fw = (cfg.firewall_rules || []).find((r) => Number(r.uid) === uid) || {};
+    const setFw = (wifi, mobile, msg) => configOps({ firewall_set: { uid, block_wifi: wifi, block_mobile: mobile } }, msg);
+    openActionMenu({
+      title: app.label,
+      sub: app.package || `UID ${uid}`,
+      iconHtml: appIconHtml(app, 'am-app-ico'),
+      items: [
+        { icon: AM_ICO.list, label: t('Open its DNS log'), run: () => openAppLog(uid) },
+        { icon: AM_ICO.filter, label: t('Show only this app in Logs'), run: () => { state.logApp = String(uid); switchTab('logs'); syncLogAppFilter(); lastLogsSig = ''; refreshLogs().catch(() => {}); } },
+        excluded
+          ? { icon: AM_ICO.shield, label: t('Remove from Bypass'), hint: t('IHateAds filters this app again'), run: () => configOps({ excluded_remove: uid }, t('{app} removed from Bypass', { app: app.label })) }
+          : { icon: AM_ICO.shield, tone: 'warn', label: t('Add to Bypass'), hint: t('This app skips all IHateAds filtering'), run: () => configOps({ excluded_add: uid }, t('{app} added to Bypass', { app: app.label })) },
+        fw.block_wifi
+          ? { icon: AM_ICO.wifi, label: t('Firewall: allow Wi-Fi'), run: () => setFw(false, !!fw.block_mobile, t('Wi-Fi allowed for {app}', { app: app.label })) }
+          : { icon: AM_ICO.wifi, tone: 'bad', label: t('Firewall: block Wi-Fi'), run: () => setFw(true, !!fw.block_mobile, t('Wi-Fi blocked for {app}', { app: app.label })) },
+        fw.block_mobile
+          ? { icon: AM_ICO.cell, label: t('Firewall: allow mobile data'), run: () => setFw(!!fw.block_wifi, false, t('Mobile data allowed for {app}', { app: app.label })) }
+          : { icon: AM_ICO.cell, tone: 'bad', label: t('Firewall: block mobile data'), run: () => setFw(!!fw.block_wifi, true, t('Mobile data blocked for {app}', { app: app.label })) },
+        { icon: AM_ICO.reset, danger: true, label: t('Reset its stats'), run: async () => {
+          await api('/api/stats/reset', { method: 'POST', body: { uid } });
+          toast(t('Stats reset for {app}', { app: app.label }));
+          refreshDashboard().catch(() => {});
+          if (state.appLogUid === uid) loadAppLog(uid).catch(() => {});
+        } },
+      ],
+    });
+  }
+
+  // ---- per-app log sheet -----------------------------------------------------
+  state.appLogUid = 0;
+  state.appLog = null;
+  state.alFilter = 'all';
+  async function openAppLog(uid) {
+    uid = Number(uid);
+    const app = appInfo(uid);
+    state.appLogUid = uid;
+    state.appLog = null;
+    state.alFilter = 'all';
+    document.querySelectorAll('[data-al-filter]').forEach((b) => b.classList.toggle('active', b.dataset.alFilter === 'all'));
+    $('app-log-search').value = '';
+    $('app-log-head').innerHTML = '';
+    $('app-log-list').innerHTML = `<p class="empty">${esc(t('Loading…'))}</p>`;
+    openSheet('app-log', app.label);
+    await loadAppLog(uid);
+  }
+
+  async function loadAppLog(uid) {
+    const data = await api(`/api/app_log?uid=${uid}`);
+    if (state.appLogUid !== uid) return;
+    if (data.app) state.logApps[String(uid)] = data.app;
+    state.appLog = data;
+    const app = appInfo(uid);
+    $('category-sheet-title').textContent = app.label;
+    const chips = [];
+    if (data.excluded) chips.push(`<span class="badge badge-warn">${esc(t('Bypass'))}</span>`);
+    if (data.block_wifi) chips.push(`<span class="badge badge-rose">${esc(t('Wi-Fi blocked'))}</span>`);
+    if (data.block_mobile) chips.push(`<span class="badge badge-rose">${esc(t('Mobile blocked'))}</span>`);
+    (data.app_rules || []).forEach((r) => chips.push(`<span class="badge">${r.action === 'block' ? '⛔' : '✅'} ${esc(r.domain)}</span>`));
+    const pct = data.total ? Math.round((data.blocked / data.total) * 100) : 0;
+    $('app-log-head').innerHTML = `<div class="al-top">
+        ${appIconHtml(app, 'al-ico')}
+        <div class="al-id"><strong>${esc(app.label)}</strong><span class="muted">${esc(app.package || `UID ${uid}`)}</span></div>
+        <button type="button" class="btn btn-xs" id="al-more" aria-label="${esc(t('Actions'))}">⋯</button>
+      </div>
+      <div class="al-stats">
+        <div><b>${fmt(data.total || 0)}</b><span>${esc(t('Requests'))}</span></div>
+        <div class="al-bad"><b>${fmt(data.blocked || 0)}</b><span>${esc(t('Blocked'))}</span></div>
+        <div><b>${fmt((data.domains || []).length)}</b><span>${esc(t('Domains'))}</span></div>
+        <div><b>${pct}%</b><span>${esc(t('Block rate'))}</span></div>
+      </div>
+      ${chips.length ? `<div class="al-chips">${chips.join('')}</div>` : ''}`;
+    $('al-more').addEventListener('click', () => openAppMenu(uid));
+    renderAppLog();
+  }
+
+  function renderAppLog() {
+    const data = state.appLog;
+    const el = $('app-log-list');
+    if (!data) return;
+    const rows = data.domains || [];
+    const q = $('app-log-search').value.trim().toLowerCase();
+    $('al-all').textContent = fmt(rows.length);
+    $('al-blocked').textContent = fmt(rows.filter((r) => r.blocked > 0).length);
+    $('al-allowed').textContent = fmt(rows.filter((r) => r.blocked < r.total).length);
+    const list = rows.filter((r) => {
+      if (state.alFilter === 'blocked' && !(r.blocked > 0)) return false;
+      if (state.alFilter === 'allowed' && !(r.blocked < r.total)) return false;
+      return !q || r.domain.includes(q);
+    });
+    if (!list.length) {
+      el.innerHTML = `<p class="empty">${esc(rows.length ? t('No entries match this filter.') : t('No DNS requests recorded for this app yet. Use the app, then pull to refresh.'))}</p>`;
+      return;
+    }
+    el.innerHTML = list.slice(0, 300).map((r) => {
+      const st = r.last_blocked ? 'blocked' : 'allowed';
+      const mixed = r.blocked > 0 && r.blocked < r.total;
+      const reason = r.last_blocked && r.reason ? `<span class="lg-reason">${esc(String(r.reason).replace(/_/g, ' '))}</span>` : '';
+      return `<div class="lg-row lgr-${st} lg-tap" data-domain-menu="${esc(r.domain)}" data-uid="${data.uid}">
+          <span class="lg-dot" aria-hidden="true"></span>
+          <div class="lg-main">
+            <div class="lg-top"><span class="lg-domain">${esc(r.domain)}</span><span class="lg-count">×${fmt(r.total)}</span></div>
+            <div class="lg-meta">
+              <span class="lg-st">${esc(r.last_blocked ? t('Blocked') : t('Allowed'))}</span>
+              ${mixed ? `<span>${esc(t('{n} blocked', { n: r.blocked }))}</span>` : ''}
+              <span>${esc(fmtRelative(r.last))}</span>
+              ${reason}
+            </div>
+          </div>
+          <span class="lg-chev" aria-hidden="true">›</span>
+        </div>`;
+    }).join('');
+  }
+
+  document.querySelectorAll('[data-al-filter]').forEach((b) => b.addEventListener('click', () => {
+    state.alFilter = b.dataset.alFilter;
+    document.querySelectorAll('[data-al-filter]').forEach((x) => x.classList.toggle('active', x === b));
+    renderAppLog();
+  }));
+  $('app-log-search').addEventListener('input', renderAppLog);
+
+  // ---- one domain across apps ------------------------------------------------
+  async function openDomainLog(domain) {
+    $('domain-log-body').innerHTML = `<p class="empty">${esc(t('Loading…'))}</p>`;
+    openSheet('domain-log', domain);
+    const d = await api(`/api/domain_info?domain=${encodeURIComponent(domain)}`);
+    const rules = [];
+    if (d.custom_block) rules.push(`<span class="badge badge-rose">${esc(t('Blocked by you'))}</span>`);
+    if (d.custom_allow) rules.push(`<span class="badge">${esc(t('Allowed by you'))}</span>`);
+    (d.app_rules || []).forEach((r) => rules.push(`<span class="badge">${r.action === 'block' ? '⛔' : '✅'} ${esc(appInfo(r.uid).label)}</span>`));
+    (d.apps || []).forEach((a) => { if (a.app) state.logApps[String(a.uid)] = a.app; });
+    const apps = (d.apps || []).map((a) => {
+      const info = appInfo(a.uid);
+      return `<div class="lg-row lg-tap" data-app-menu="${a.uid}">
+          ${appIconHtml(info, 'al-row-ico')}
+          <div class="lg-main"><div class="lg-top"><span class="lg-domain lg-app-name">${esc(info.label)}</span><span class="lg-count">×${fmt(a.total)}</span></div>
+          <div class="lg-meta">${a.blocked ? `<span class="lg-st lg-bad">${esc(t('{n} blocked', { n: a.blocked }))}</span>` : `<span class="lg-st">${esc(t('Allowed'))}</span>`}</div></div>
+          <span class="lg-chev" aria-hidden="true">›</span>
+        </div>`;
+    }).join('');
+    const recent = (d.recent || []).slice(0, 60).map((l) => {
+      const info = l.uid ? appInfo(l.uid) : null;
+      return `<div class="lg-row lgr-${l.blocked ? 'blocked' : l.cached ? 'cached' : 'allowed'}">
+          <span class="lg-dot" aria-hidden="true"></span>
+          <div class="lg-main"><div class="lg-meta">
+            <span class="lg-st">${esc(l.blocked ? t('Blocked') : l.cached ? t('Cached') : t('Allowed'))}</span>
+            <span>${esc((l.kind || 'dns').toUpperCase())}</span><span>${fmtTime(l.timestamp)}</span>
+            ${info ? `<span class="lg-app">${esc(info.label)}</span>` : ''}
+          </div></div>
+        </div>`;
+    }).join('');
+    $('domain-log-body').innerHTML = `<div class="al-head">
+        <div class="al-top"><div class="al-id"><strong class="mono">${esc(d.domain)}</strong>
+          <span class="${d.blocked_now ? 'lg-bad' : 'lg-good'}">${esc(d.blocked_now ? t('Blocked now') : t('Allowed now'))}${d.blocked_now && d.reason ? ` · ${esc(String(d.reason).replace(/_/g, ' '))}` : ''}</span></div>
+          <button type="button" class="btn btn-xs" id="dl-more" aria-label="${esc(t('Actions'))}">⋯</button></div>
+        ${rules.length ? `<div class="al-chips">${rules.join('')}</div>` : ''}
+      </div>
+      <div class="sub-label">${esc(t('Apps that looked it up'))}</div>
+      <div class="log-list">${apps || `<p class="empty">${esc(t('No app attributed yet.'))}</p>`}</div>
+      <div class="sub-label">${esc(t('Recent requests'))}</div>
+      <div class="log-list">${recent || `<p class="empty">${esc(t('Not in the recent log.'))}</p>`}</div>`;
+    $('dl-more').addEventListener('click', () => openDomainMenu(d.domain));
+  }
+
+  // Delegated taps: domain rows, app rows (sheet body + home lists)
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#action-menu')) return;
+    const appEl = e.target.closest('[data-app-menu]');
+    if (appEl) {
+      e.preventDefault();
+      openAppMenu(appEl.dataset.appMenu, appEl.dataset.appLabel).catch(() => {});
+      return;
+    }
+    const domEl = e.target.closest('[data-domain-menu]');
+    if (domEl && !e.target.closest('[data-quick]')) {
+      e.preventDefault();
+      openDomainMenu(domEl.dataset.domainMenu, { uid: Number(domEl.dataset.uid) || 0 }).catch(() => {});
+    }
+  });
+
+  // ---- logs tab: app filter + merge toggle ------------------------------------
+  function syncLogAppFilter() {
+    const sel = $('log-app-filter');
+    if (!sel) return;
+    const uids = new Set(Object.keys(state.logApps));
+    (state.logs || []).forEach((l) => { if (l.uid) uids.add(String(l.uid)); });
+    if (state.logApp) uids.add(state.logApp);
+    const opts = [...uids].map((u) => ({ u, label: appInfo(u).label })).sort((a, b) => a.label.localeCompare(b.label));
+    const sig = opts.map((o) => `${o.u}:${o.label}`).join('|') + `#${state.logApp}`;
+    if (sel.dataset.sig !== sig) {
+      sel.dataset.sig = sig;
+      sel.innerHTML = `<option value="">${esc(t('All apps'))}</option>` + opts.map((o) => `<option value="${esc(o.u)}">${esc(o.label)}</option>`).join('');
+    }
+    sel.value = state.logApp || '';
+  }
+  $('log-app-filter').addEventListener('change', (e) => {
+    state.logApp = e.target.value;
+    lastLogsSig = '';
+    refreshLogs().catch(() => {});
+  });
+  function syncGroupBtn() {
+    const b = $('log-group-toggle');
+    b.classList.toggle('active', !!state.logGroup);
+    b.setAttribute('aria-pressed', state.logGroup ? 'true' : 'false');
+  }
+  $('log-group-toggle').addEventListener('click', () => {
+    state.logGroup = !state.logGroup;
+    try { localStorage.setItem('ihateads_log_group', state.logGroup ? '1' : '0'); } catch {}
+    syncGroupBtn();
+    lastLogsSig = '';
+    renderLogs();
+  });
+  syncGroupBtn();
+
+  // ---- stats card: reset + retention -----------------------------------------
+  $('btn-reset-stats').addEventListener('click', async () => {
+    if (!window.confirm(t('Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.'))) return;
+    try {
+      await api('/api/stats/reset', { method: 'POST', body: {} });
+      lastTopSig = '';
+      lastTopAppsSig = null;
+      toast(t('Statistics reset'));
+      refreshDashboard().catch(() => {});
+    } catch (err) {
+      toast(t('Reset failed: {msg}', { msg: err.message }));
+    }
+  });
+  $('stats-retention').addEventListener('change', async (e) => {
+    const days = Number(e.target.value) || 0;
+    try {
+      await savePartialConfig({ stats_retention_days: days }, days ? t('Statistics kept for {n} days', { n: days }) : t('Statistics kept until you reset them'));
+    } catch (err) {
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 

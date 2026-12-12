@@ -215,8 +215,28 @@
           <div id="top-apps-list" class="bar-list">
             <p class="empty" data-i18n>No per-app activity recorded yet.</p>
           </div>
+          <p class="muted tap-hint" data-i18n>Tap an app for its DNS log and actions.</p>
         </div>
       </details>
+
+      <div id="stats-tools-card" class="card stats-tools">
+        <div class="row-between">
+          <div class="card-title-block">
+            <span class="subrow-title" data-i18n>Statistics</span>
+            <p class="muted" id="stats-since-label"></p>
+          </div>
+          <button type="button" id="btn-reset-stats" class="btn btn-xs" data-i18n>Reset stats</button>
+        </div>
+        <div class="row-between stats-keep-row">
+          <label for="stats-retention" class="muted" data-i18n>Keep statistics</label>
+          <select id="stats-retention" class="select-sm">
+            <option value="0" data-i18n>Until I reset</option>
+            <option value="1" data-i18n>1 day</option>
+            <option value="7" data-i18n>7 days</option>
+            <option value="30" data-i18n>30 days</option>
+          </select>
+        </div>
+      </div>
     </section>
 
     <!-- FILTERS -->
@@ -429,6 +449,12 @@
             <button type="button" class="lf-btn lf-cached" data-log-filter="cached"><span class="lf-n" id="lc-cached">0</span><span class="lf-l" data-i18n>Cached</span></button>
           </div>
         </div>
+        <div class="log-tools">
+          <select id="log-app-filter" class="select-sm" aria-label="Filter by app" data-i18n-aria>
+            <option value="" data-i18n>All apps</option>
+          </select>
+          <button type="button" id="log-group-toggle" class="btn btn-xs" aria-pressed="false" data-i18n>Merge same domains</button>
+        </div>
         <div id="log-top" class="log-top hidden"></div>
         <div id="log-list" class="log-list">
           <p class="empty" data-i18n>Waiting for queries…</p>
@@ -587,6 +613,21 @@
     </section>
   </main>
 
+  <!-- Action menu for apps / domains (issue #15) -->
+  <div id="action-menu" class="am-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="am-title">
+    <div class="am-card">
+      <div class="am-head">
+        <div id="am-icon" class="am-icon"></div>
+        <div class="am-head-text">
+          <div id="am-title" class="am-title"></div>
+          <div id="am-sub" class="am-sub"></div>
+        </div>
+      </div>
+      <div id="am-list" class="am-list"></div>
+      <button type="button" id="am-cancel" class="btn btn-block am-cancel" data-i18n>Cancel</button>
+    </div>
+  </div>
+
   <!-- Native Slide-Up Category Sheet -->
   <div id="category-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="category-sheet-title">
     <div id="category-sheet-card" class="sheet-card">
@@ -598,6 +639,27 @@
         <button type="button" id="btn-sheet-close" class="btn btn-icon sheet-nav-btn" aria-label="Close" data-i18n-aria>×</button>
       </div>
       <div id="category-sheet-body" class="sheet-body">
+        <!-- Sheet: per-app DNS log (issue #15) -->
+        <div id="sheet-app-log" class="sheet-panel" data-sheet-panel="app-log">
+          <div id="app-log-head" class="al-head"></div>
+          <div class="toolbar">
+            <div class="search-wrap">
+              <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+              <input type="search" id="app-log-search" placeholder="Search domain…" data-i18n-placeholder>
+            </div>
+            <div class="log-filters" role="tablist" aria-label="App log filter" data-i18n-aria>
+              <button type="button" class="lf-btn active" data-al-filter="all"><span class="lf-n" id="al-all">0</span><span class="lf-l" data-i18n>All</span></button>
+              <button type="button" class="lf-btn lf-blocked" data-al-filter="blocked"><span class="lf-n" id="al-blocked">0</span><span class="lf-l" data-i18n>Blocked</span></button>
+              <button type="button" class="lf-btn lf-allowed" data-al-filter="allowed"><span class="lf-n" id="al-allowed">0</span><span class="lf-l" data-i18n>Allowed</span></button>
+            </div>
+          </div>
+          <div id="app-log-list" class="log-list"></div>
+          <p class="muted al-note" data-i18n>Each domain is listed once with its request count. Android caches DNS answers for a while, so repeat lookups inside that time do not reach IHateAds and are not counted. When several apps look up at the same moment, the request is logged without an app.</p>
+        </div>
+        <!-- Sheet: one domain across apps (issue #15) -->
+        <div id="sheet-domain-log" class="sheet-panel" data-sheet-panel="domain-log">
+          <div id="domain-log-body"></div>
+        </div>
         <!-- Sheet: Filter Lists -->
         <div id="sheet-filter-lists" class="sheet-panel" data-sheet-panel="filter-lists">
           <div class="card-head filter-head-row">
