@@ -176,8 +176,25 @@ json_strip_userscripts() {
 json_get_uint_array() {
     key="$1"
     [ -f "$CONFIG_FILE" ] || return 0
-    json_strip_userscripts \
-        | sed -n 's/.*"'"$key"'"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' \
+    # Device test 2026-12-12 (v1.0.106-canary.1): the old `sed 's/.*"key"...'` on the one-line
+    # 15 KB config took ~2 s per call on toybox sed (10 s under load), 3 calls per run = most
+    # of the ~45 s it took to put the rules back after an install. index() is linear. Same
+    # result: the LAST "key": [ ... ] occurrence (the old greedy `.*` picked the last one).
+    json_strip_userscripts | awk -v k="\"$key\"" '
+    {
+        s = $0; pos = 1; out = ""; found = 0
+        while ((j = index(substr(s, pos), k)) > 0) {
+            at = pos + j - 1 + length(k)
+            r = substr(s, at)
+            if (match(r, /^[[:space:]]*:[[:space:]]*\[/)) {
+                r = substr(r, RLENGTH + 1)
+                e = index(r, "]")
+                if (e > 0) { out = substr(r, 1, e - 1); found = 1 }
+            }
+            pos = at
+        }
+        if (found) print out
+    }' \
         | tr ',' ' ' \
         | tr -cd '0-9 '
 }
