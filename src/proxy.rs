@@ -2330,13 +2330,20 @@ pub struct ActivePublicProxy {
     pub country: String,
 }
 
-/// `Some` only when a public SOCKS5/HTTP profile is the active, enabled proxy.
+/// `Some` only when a public SOCKS5/HTTP profile is the active, enabled proxy (what the
+/// watchdog keeps alive).
 pub fn active_public_proxy(cfg: &crate::config::Config) -> Option<ActivePublicProxy> {
+    if !cfg.proxy.enabled {
+        return None;
+    }
+    selected_public_proxy(cfg)
+}
+
+/// `Some` when a public SOCKS5/HTTP profile is the selected proxy, connected or not (a
+/// manual refresh may replace it while the proxy is switched off).
+pub fn selected_public_proxy(cfg: &crate::config::Config) -> Option<ActivePublicProxy> {
     let proto = cfg.proxy.protocol.to_ascii_lowercase();
-    if !cfg.proxy.enabled
-        || !(proto == "socks5" || proto == "http")
-        || !is_public_profile_id(&cfg.active_proxy_id)
-    {
+    if !(proto == "socks5" || proto == "http") || !is_public_profile_id(&cfg.active_proxy_id) {
         return None;
     }
     let country = cfg
@@ -2363,7 +2370,7 @@ pub fn apply_public_switch(
     old: &ActivePublicProxy,
     new: &DiscoveredProxy,
 ) -> bool {
-    if active_public_proxy(cfg).as_ref() != Some(old) {
+    if selected_public_proxy(cfg).as_ref() != Some(old) {
         return false;
     }
     let prof = public_profile_from(new);
@@ -2433,18 +2440,18 @@ pub struct PublicRefreshResult {
 
 const LIVENESS_LIMIT: Duration = Duration::from_secs(8);
 
-/// Discover fresh proxies for the active public profile's protocol (and country, if it has
+/// Discover fresh proxies for the selected public profile's protocol (and country, if it has
 /// one), re-check the best ones end to end and switch to the first that works. On any
 /// failure the current proxy is kept as is (nothing else changes).
 pub async fn refresh_public_proxy(config: &crate::config::SharedConfig) -> PublicRefreshResult {
     let _guard = public_refresh_lock().lock().await;
-    let Some(old) = active_public_proxy(&*config.read().await) else {
+    let Some(old) = selected_public_proxy(&*config.read().await) else {
         return PublicRefreshResult {
             ok: false,
             switched: false,
             active_proxy_id: config.read().await.active_proxy_id.clone(),
             latency_ms: None,
-            error: Some("no public SOCKS5/HTTP proxy is active".to_string()),
+            error: Some("no public SOCKS5/HTTP proxy is selected".to_string()),
         };
     };
     let country = if old.country.is_empty() { "ALL" } else { old.country.as_str() };
@@ -2708,6 +2715,17 @@ mod public_proxy_tests {
         assert!(!cfg.proxy.route_dns, "other proxy settings are kept");
         let ids: Vec<&str> = cfg.proxy_profiles.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(ids, vec!["my-own", "pub-socks5-9_9_9_10-1081"]);
+    }
+
+    #[test]
+    fn switch_while_proxy_off_keeps_it_off() {
+        let mut cfg = cfg_with_public("pub-socks5-5_255_117_250-1080", "5.255.117.250", 1080);
+        cfg.proxy.enabled = false;
+        assert!(active_public_proxy(&cfg).is_none(), "watchdog ignores a switched-off proxy");
+        let old = selected_public_proxy(&cfg).unwrap();
+        assert!(apply_public_switch(&mut cfg, &old, &found("9.9.9.10", 1081)));
+        assert!(!cfg.proxy.enabled);
+        assert_eq!(cfg.active_proxy_id, "pub-socks5-9_9_9_10-1081");
     }
 
     #[test]
