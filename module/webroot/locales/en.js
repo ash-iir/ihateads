@@ -30,6 +30,7 @@
  "{n} blocked": "{n} blocked",
  "Allowed": "Allowed",
  "Blocked": "Blocked",
+ "24h ago": "24h ago",
  "Now": "Now",
  "Queries": "Queries",
  "Cache hit": "Cache hit",

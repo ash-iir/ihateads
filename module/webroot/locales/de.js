@@ -22,6 +22,7 @@
  "Allowed": "Erlaubt",
  "Blocked": "Blockiert",
  "Now": "Jetzt",
+ "24h ago": "Vor 24 Std.",
  "Queries": "Anfragen",
  "Cache hit": "Cache-Treffer",
  "Memory": "Speicher",

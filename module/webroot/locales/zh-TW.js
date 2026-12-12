@@ -22,6 +22,7 @@
  "Allowed": "已放行",
  "Blocked": "已攔截",
  "Now": "現在",
+ "24h ago": "24 小時前",
  "Queries": "查詢數",
  "Cache hit": "快取命中",
  "Memory": "記憶體",

@@ -4398,6 +4398,28 @@ fn extract_host_from_raw_http(buf: &[u8]) -> Option<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn picker_request_gate_refuses_cross_site_and_bad_token() {
+        use std::collections::HashMap;
+        let tok = picker_token().to_string();
+        let run = |h: &[(&str, &str)], host: &str| {
+            let m: HashMap<String, String> = h.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            validate_picker_request(&|n: &str| m.get(n).cloned(), host)
+        };
+        let j = ("content-type", "application/json");
+        let t = ("x-ihateads-picker", tok.as_str());
+        assert!(run(&[t, j], "bank.example").is_ok());
+        assert!(run(&[t, ("content-type", "application/json; charset=utf-8"), ("origin", "http://bank.example:8080")], "bank.example").is_ok());
+        assert!(run(&[t, j, ("origin", "https://bank.example"), ("sec-fetch-site", "same-origin")], "bank.example").is_ok());
+        assert!(run(&[j], "bank.example").is_err());
+        assert!(run(&[("x-ihateads-picker", "wrong"), j], "bank.example").is_err());
+        assert!(run(&[t, ("content-type", "text/plain")], "bank.example").is_err());
+        assert!(run(&[t], "bank.example").is_err());
+        assert!(run(&[t, j, ("origin", "https://evil.example")], "bank.example").is_err());
+        assert!(run(&[t, j, ("origin", "null")], "bank.example").is_err());
+        assert!(run(&[t, j, ("sec-fetch-site", "cross-site")], "bank.example").is_err());
+    }
+
     /// Builds a minimal valid TLS 1.2/1.3 ClientHello containing an SNI extension.
     fn build_client_hello(sni: &str) -> Vec<u8> {
         let host_bytes = sni.as_bytes();

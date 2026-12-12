@@ -22,6 +22,7 @@
  "Allowed": "Diizinkan",
  "Blocked": "Diblokir",
  "Now": "Sekarang",
+ "24h ago": "24 jam lalu",
  "Queries": "Kueri",
  "Cache hit": "Cache hit",
  "Memory": "Memori",

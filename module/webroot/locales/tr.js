@@ -22,6 +22,7 @@
  "Allowed": "İzin verilen",
  "Blocked": "Engellenen",
  "Now": "Şimdi",
+ "24h ago": "24 sa önce",
  "Queries": "Sorgular",
  "Cache hit": "Önbellek isabeti",
  "Memory": "Bellek",

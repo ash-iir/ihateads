@@ -22,6 +22,7 @@
  "Allowed": "已放行",
  "Blocked": "已拦截",
  "Now": "现在",
+ "24h ago": "24 小时前",
  "Queries": "查询数",
  "Cache hit": "缓存命中",
  "Memory": "内存",
