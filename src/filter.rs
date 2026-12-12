@@ -921,7 +921,7 @@ impl FilterEngine {
             }
             let dir_c = dir.clone();
             handles.push(tokio::spawn(async move {
-                match fetch_url(&list.url, 5).await {
+                match fetch_url(&list.url, 5).await.and_then(validate_list_body) {
                     Ok(body) => {
                         let count = count_non_comment_lines(&body);
                         let path = dir_c.join(sanitize_filename(&list.name));
@@ -1715,6 +1715,20 @@ fn extract_adguard_domain(s: &str) -> Option<String> {
     }
 }
 
+/// Reject a 200 response that is not a usable filter list (an HTML error / captive-portal
+/// page, or a list with no rules), so a bad download never replaces the cached good copy
+/// and the UI reports it as failed instead of silently showing 0 rules.
+fn validate_list_body(body: String) -> Result<String, String> {
+    let head: String = body.trim_start().chars().take(256).collect::<String>().to_ascii_lowercase();
+    if head.starts_with("<!doctype html") || head.starts_with("<html") {
+        return Err("server returned an HTML page, not a filter list".to_string());
+    }
+    if count_non_comment_lines(&body) == 0 {
+        return Err("list is empty upstream (0 rules); URL probably moved".to_string());
+    }
+    Ok(body)
+}
+
 fn count_non_comment_lines(content: &str) -> usize {
     content
         .lines()
@@ -2036,6 +2050,14 @@ fn decode_chunked(data: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn validate_list_body_rejects_empty_and_html() {
+        assert!(super::validate_list_body("! Brave desktop filters\n".to_string()).is_err());
+        assert!(super::validate_list_body("  <!DOCTYPE html><html><body>404</body></html>".to_string()).is_err());
+        assert!(super::validate_list_body("<html><head></head></html>".to_string()).is_err());
+        assert!(super::validate_list_body("! Title: x\n||ads.example^\n".to_string()).is_ok());
+    }
+
     use super::*;
 
     #[test]
@@ -2506,4 +2528,5 @@ nyteknik.se##html:style(overflow: visible !important)
         assert!(css.contains("html { overflow: visible !important; }"));
     }
 }
+
 

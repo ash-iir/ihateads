@@ -1057,7 +1057,7 @@
       const isOpen = state.filterCat !== 'all' ? true : c.defaultOpen;
       const rowsHtml = items
         .map(({ list: l, idx }) => {
-          const rulesTxt = l.rule_count ? `${fmt(l.rule_count)} rules` : 'Not downloaded';
+          const rulesTxt = l.rule_count ? `${fmt(l.rule_count)} rules` : (l.last_updated ? '0 rules (list empty)' : 'Not downloaded');
           const updTxt = fmtRelative(l.last_updated);
           const delBtn =
             c.id === 'custom'
@@ -1956,11 +1956,15 @@
       const items = (res.summary && res.summary.lists) || [];
       const okCount = items.filter((i) => i.ok).length;
       const totalRules = res.summary && res.summary.stats ? res.summary.stats.total_rules : null;
+      const failed = items.filter((i) => !i.ok);
+      const base = totalRules !== null
+        ? `Updated ${okCount}/${items.length} lists (${fmt(totalRules)} rules)`
+        : `Updated ${okCount}/${items.length} lists`;
       toast(
-        totalRules !== null
-          ? `Updated ${okCount}/${items.length} lists (${fmt(totalRules)} rules)`
-          : `Updated ${okCount}/${items.length} lists`,
-        3500
+        failed.length
+          ? `${base}. Failed: ${failed.map((i) => `${i.name} (${i.error || 'error'})`).join('; ')}`
+          : base,
+        failed.length ? 8000 : 3500
       );
       await Promise.all([loadConfig(), refreshDashboard()]);
     } catch (err) {

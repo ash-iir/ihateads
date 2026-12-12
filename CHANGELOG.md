@@ -1,3 +1,9 @@
+## [1.0.102] - 2026-12-12
+- **Fix: Brave Unbreak list always showed 0 rules / "Not downloaded" after Update (`src/config.rs`)**: the preset pointed at `brave-lists/brave-unbreak.txt`, which has been an empty stub upstream since 2020. It now uses Brave's real list at the repo root (`brave/adblock-lists/master/brave-unbreak.txt`, ~900 rules). Existing configs are migrated automatically (`merge_default_lists` MOVED table).
+- **Fix: an empty or HTML response no longer replaces a good cached list (`src/filter.rs`)**: `update_lists` now rejects a 200 response that is an HTML page (error / captive portal) or has no rules, keeps the previous file and reports the list as failed with the reason.
+- **WebUI: failed lists are named after Update (`module/webroot/app.js`)**: the toast now lists each failed list with its error instead of only "Updated x/y", and a downloaded list with 0 rules says so instead of "Not downloaded".
+- QA 2026-12-12: all 41 preset URLs re-checked live, from a server with the daemon's own `fetch_url` and from the OnePlus 13 (curl, same UA); all return HTTP 200 with rules except the old Brave Unbreak URL. Report: `ai_documentation/ihateads/filter-url-audit-2026-12-12.md`.
+
 ## [1.0.101] - 2026-12-08
 - **Hotfix: Chrome 158+ Root Store Trust (`module/scripts/cacert.sh`)**: Restored `/data/misc/user/0/cacerts-added/` User CA store sync (with `cmp -s` content checks) alongside the System/APEX CA store (`/apex/com.android.conscrypt/cacerts/`), so Chrome 158+, Brave, DuckDuckGo, and Android WebView all trust `IHateAds Root CA` cleanly without SSL errors on Android 10–17+.
 

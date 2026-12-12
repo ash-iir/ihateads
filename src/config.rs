@@ -673,7 +673,7 @@ fn default_filter_lists() -> Vec<FilterList> {
         ),
         mk(
             "Brave Unbreak",
-            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-unbreak.txt",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt",
             true,
             "cosmetic",
         ),
@@ -869,10 +869,18 @@ impl Config {
     pub fn merge_default_lists(&mut self) -> bool {
         let mut changed = false;
         // Migrate list URLs that went dead upstream (matched exactly, user lists untouched).
-        const MOVED: &[(&str, &str)] = &[(
-            "https://easylist.to/easylist/easylist-cookie.txt",
-            "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
-        )];
+        const MOVED: &[(&str, &str)] = &[
+            (
+                "https://easylist.to/easylist/easylist-cookie.txt",
+                "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
+            ),
+            // brave-lists/brave-unbreak.txt has been an empty stub since 2020 (0 rules);
+            // Brave's real unbreak list lives at the repo root.
+            (
+                "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-unbreak.txt",
+                "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt",
+            ),
+        ];
         for l in &mut self.filter_lists {
             if let Some((_, new)) = MOVED.iter().find(|(old, _)| l.url == *old) {
                 l.url = (*new).to_string();
