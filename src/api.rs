@@ -68,6 +68,9 @@ struct UpdateInfo {
     /// URL of the release's SHA256SUMS.txt asset ("" = none published).
     #[serde(skip)]
     sha256_url: String,
+    /// URL of the release's SHA256SUMS.txt.sig asset ("" = none published).
+    #[serde(skip)]
+    sig_url: String,
 }
 
 struct ApiStream {
@@ -2664,6 +2667,7 @@ async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
             let mut download_url = String::new();
             let mut asset_size = 0u64;
             let mut sha256_url = String::new();
+            let mut sig_url = String::new();
             let mut have_universal = false;
             if let Some(assets) = val.get("assets").and_then(|a| a.as_array()) {
                 for a in assets {
@@ -2675,6 +2679,8 @@ async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
                     let size = a.get("size").and_then(|n| n.as_u64()).unwrap_or(0);
                     if name == "SHA256SUMS.txt" {
                         sha256_url = url.to_string();
+                    } else if name == "SHA256SUMS.txt.sig" {
+                        sig_url = url.to_string();
                     } else if have_universal {
                         continue;
                     } else if name.ends_with("-universal.zip") {
@@ -2705,6 +2711,7 @@ async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
                 notes,
                 asset_size,
                 sha256_url,
+                sig_url,
             };
             if let Ok(mut guard) = cache.lock() {
                 *guard = Some((Instant::now(), channel.to_string(), info.clone()));
@@ -2723,6 +2730,7 @@ async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
             notes: e,
             asset_size: 0,
             sha256_url: String::new(),
+            sig_url: String::new(),
         },
     }
 }
@@ -2937,6 +2945,52 @@ async fn run_update_job(info: &UpdateInfo) {
 
 const MAX_UPDATE_ZIP_BYTES: usize = 64 * 1024 * 1024;
 
+/// Ed25519 public key that signs `SHA256SUMS.txt` of every release from v1.0.109 on.
+/// The private key lives only in the repo secret `RELEASE_SIGNING_KEY` (release.yml).
+const RELEASE_SIGNING_PUBKEY: [u8; 32] = [
+    0xdc, 0xf4, 0xf6, 0xd5, 0xfa, 0x1e, 0x01, 0x1a, 0x6f, 0x22, 0x0c, 0x4d, 0x60, 0x1f, 0xf5, 0xb3,
+    0xe3, 0x72, 0x9a, 0xe7, 0xc4, 0x0f, 0xb9, 0x0a, 0xa2, 0xe0, 0x4a, 0x7a, 0x0e, 0x1b, 0xbf, 0xc5,
+];
+
+/// True when `sig` is a valid Ed25519 signature of `data` by the release key.
+fn release_signature_ok(data: &[u8], sig: &[u8]) -> bool {
+    use ring::signature::{UnparsedPublicKey, ED25519};
+    sig.len() == 64 && UnparsedPublicKey::new(&ED25519, &RELEASE_SIGNING_PUBKEY[..]).verify(data, sig).is_ok()
+}
+
+/// Releases after v1.0.108 must carry a valid `SHA256SUMS.txt.sig` (review api #4 /
+/// module #11). Older releases were never signed, so a move back to them only needs
+/// the hash check (the sums file still comes from the same GitHub release).
+fn signature_required(target_version: &str) -> bool {
+    is_newer_version("v1.0.108", target_version)
+}
+
+async fn verify_sums_signature(info: &UpdateInfo, sums: &[u8]) -> Result<(), String> {
+    if info.sig_url.is_empty() {
+        if signature_required(&info.latest_version) {
+            return Err("release has no SHA256SUMS.txt.sig; refusing an unsigned update".to_string());
+        }
+        return Ok(());
+    }
+    let (st, sig) = https_get(
+        &info.sig_url,
+        "*/*",
+        4 * 1024,
+        Duration::from_secs(20),
+        Duration::from_secs(60),
+        |_, _| {},
+    )
+    .await
+    .map_err(|e| format!("SHA256SUMS.txt.sig: {}", e))?;
+    if st != 200 {
+        return Err(format!("SHA256SUMS.txt.sig: HTTP {}", st));
+    }
+    if !release_signature_ok(sums, &sig) {
+        return Err("SHA256SUMS.txt signature is not valid; refusing the update".to_string());
+    }
+    Ok(())
+}
+
 /// Download the release ZIP and its SHA256SUMS.txt, and only write the ZIP to
 /// `part` once size and hash match. Returns the ZIP length.
 async fn download_verified_zip(info: &UpdateInfo, part: &str) -> Result<u64, String> {
@@ -2959,6 +3013,7 @@ async fn download_verified_zip(info: &UpdateInfo, part: &str) -> Result<u64, Str
     if st != 200 {
         return Err(format!("SHA256SUMS.txt: HTTP {}", st));
     }
+    verify_sums_signature(info, &sums).await?;
     let expected = expected_sha256_for(&String::from_utf8_lossy(&sums), &zip_name)
         .ok_or_else(|| format!("SHA256SUMS.txt has no entry for {}", zip_name))?;
 
@@ -3397,6 +3452,29 @@ mod tests {
     use super::*;
 
     // ---- v1.0.103 api fixes ----
+
+    #[test]
+    fn release_signature_check() {
+        // Signed with the release key by openssl (pkeyutl -sign -rawin).
+        let data = b"abc  x.zip\n";
+        let sig = hex_decode(SIG_HEX);
+        assert!(release_signature_ok(data, &sig));
+        assert!(!release_signature_ok(b"abd  x.zip\n", &sig));
+        let mut bad = sig.clone();
+        bad[5] ^= 1;
+        assert!(!release_signature_ok(data, &bad));
+        assert!(!release_signature_ok(data, &sig[..63]));
+        assert!(signature_required("v1.0.109"));
+        assert!(signature_required("v1.0.109-canary.2"));
+        assert!(!signature_required("v1.0.108"));
+        assert!(!signature_required("v1.0.107"));
+    }
+
+    const SIG_HEX: &str = "5ba15f652eef6c294eaddbff19323bc17ef1b475b2074af5b566477c8c723b4604d39a08c8cf316ac377a9e0b92fa06e107ed7d9741b9eb5f2e12408bf4d7f06";
+
+    fn hex_decode(h: &str) -> Vec<u8> {
+        (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap()).collect()
+    }
 
     /// Network test (run with --ignored): downloads the real latest release ZIP,
     /// checks it against SHA256SUMS.txt, and refuses a wrong size.
