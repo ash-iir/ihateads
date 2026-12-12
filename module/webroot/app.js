@@ -922,7 +922,7 @@
           : `<span class="top-app-ico letter" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>`;
         const blkChip = val > 0 ? `<span class="bar-blocked-chip">${esc(t('{n} blocked', { n: val }))}</span>` : '';
         if (a.package || a.label) state.logApps[String(a.uid)] = { package: a.package, label: a.label };
-        return `<div class="bar-row bar-tap" data-app-menu="${Number(a.uid)}" data-app-label="${esc(label)}">
+        return `<div class="bar-row bar-tap" data-app-page="${Number(a.uid)}" data-app-label="${esc(label)}">
           <div class="bar-meta">
             <div class="bar-left">${icoHtml}<span class="bar-domain">${esc(label)}</span>${blkChip}</div>
             <span class="bar-count">${esc(t('{n} req', { n: tot }))}</span>
@@ -1639,8 +1639,8 @@
         const reason = !ruled && l.blocked && l.reason ? `<span class="lg-reason">${esc(String(l.reason).replace(/_/g, ' '))}</span>` : '';
         const uids = [...(l._uids || [])];
         const appChip = uids.length === 1
-          ? `<span class="lg-app" data-app-menu="${uids[0]}">${esc(appInfo(uids[0]).label)}</span>`
-          : uids.length > 1 ? `<span class="lg-app">${esc(t('{n} apps', { n: uids.length }))}</span>` : '';
+          ? `<span class="lg-app" data-app-page="${uids[0]}">${esc(appInfo(uids[0]).label)}</span>`
+          : uids.length > 1 ? `<span class="lg-app">${esc(t('{n} apps', { n: uids.length }))}</span>` : `<span class="lg-app lg-app-none">${esc(t('Unknown app'))}</span>`;
         const mixed = state.logGroup && l._b > 0 && l._b < l._n ? `<span>${esc(t('{n} blocked', { n: l._b }))}</span>` : '';
         return `<div class="lg-row lg-tap lgr-${st}${ruled ? ' lgr-ruled' : ''}" data-domain-menu="${esc(l.domain)}" data-uid="${uids.length === 1 ? uids[0] : ''}">
           <span class="lg-dot" aria-hidden="true"></span>
@@ -1907,7 +1907,19 @@
   function switchTab(tab, fromPop = false) {
     const prevTab = state.tab;
     state.tab = tab;
-    if (!fromPop && tab !== prevTab) {
+    if (tab === 'applog') {
+      // Per-app log page (issue #15): its own history entry, so Back returns to where it was opened.
+      if (prevTab !== 'applog') state.appReturnTab = prevTab || 'dashboard';
+      if (!fromPop && prevTab !== 'applog') {
+        try {
+          // Opened from a sheet: reuse the sheet's history entry instead of stacking a new one.
+          if (state.appReplaceHistory) history.replaceState({ ihTab: 'applog' }, '');
+          else history.pushState({ ihTab: 'applog' }, '');
+        } catch {}
+      }
+      state.appReplaceHistory = false;
+    }
+    if (tab !== 'applog' && !fromPop && tab !== prevTab) {
       try {
         if (tab === 'dashboard') {
           if (history.state && (history.state.ihTab || history.state.ihSheet || history.state.ihModal)) {
@@ -1922,8 +1934,10 @@
       } catch {}
     }
     document.querySelectorAll('.tab').forEach((s) => s.classList.toggle('active', s.id === `tab-${tab}`));
-    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    const navTab = tab === 'applog' ? state.appReturnTab || 'dashboard' : tab;
+    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === navTab));
     document.body.classList.toggle('on-dashboard', tab === 'dashboard');
+    if (tab === 'applog') window.scrollTo(0, 0);
     if (tab === 'dashboard') refreshDashboard().catch(() => {});
     if (tab === 'filters' || tab === 'settings') loadConfig().catch(() => {});
     if (tab === 'https') {
@@ -3513,6 +3527,10 @@
       closeUpdateModal(false, true);
       return;
     }
+    if (state.tab === 'applog') {
+      switchTab(state.appReturnTab || 'dashboard', true);
+      return;
+    }
     if (state.tab !== 'dashboard') {
       switchTab('dashboard', true);
     }
@@ -4304,7 +4322,6 @@
       sub: app.package || `UID ${uid}`,
       iconHtml: appIconHtml(app, 'am-app-ico'),
       items: [
-        { icon: AM_ICO.list, label: t('Open its DNS log'), run: () => openAppLog(uid) },
         { icon: AM_ICO.filter, label: t('Show only this app in Logs'), run: () => { state.logApp = String(uid); switchTab('logs'); syncLogAppFilter(); lastLogsSig = ''; refreshLogs().catch(() => {}); } },
         excluded
           ? { icon: AM_ICO.shield, label: t('Remove from Bypass'), hint: t('IHateAds filters this app again'), run: () => configOps({ excluded_remove: uid }, t('{app} removed from Bypass', { app: app.label })) }
@@ -4339,7 +4356,13 @@
     $('app-log-search').value = '';
     $('app-log-head').innerHTML = '';
     $('app-log-list').innerHTML = `<p class="empty">${esc(t('Loading…'))}</p>`;
-    openSheet('app-log', app.label);
+    $('applog-title').textContent = app.label;
+    const sheet = $('category-sheet');
+    if (sheet && !sheet.classList.contains('hidden')) {
+      closeSheet(true);
+      state.appReplaceHistory = true;
+    }
+    switchTab('applog');
     await loadAppLog(uid);
   }
 
@@ -4349,7 +4372,7 @@
     if (data.app) state.logApps[String(uid)] = data.app;
     state.appLog = data;
     const app = appInfo(uid);
-    $('category-sheet-title').textContent = app.label;
+    $('applog-title').textContent = app.label;
     const chips = [];
     if (data.excluded) chips.push(`<span class="badge badge-warn">${esc(t('Bypass'))}</span>`);
     if (data.block_wifi) chips.push(`<span class="badge badge-rose">${esc(t('Wi-Fi blocked'))}</span>`);
@@ -4359,7 +4382,6 @@
     $('app-log-head').innerHTML = `<div class="al-top">
         ${appIconHtml(app, 'al-ico')}
         <div class="al-id"><strong>${esc(app.label)}</strong><span class="muted">${esc(app.package || `UID ${uid}`)}</span></div>
-        <button type="button" class="btn btn-xs" id="al-more" aria-label="${esc(t('Actions'))}">⋯</button>
       </div>
       <div class="al-stats">
         <div><b>${fmt(data.total || 0)}</b><span>${esc(t('Requests'))}</span></div>
@@ -4368,7 +4390,6 @@
         <div><b>${pct}%</b><span>${esc(t('Block rate'))}</span></div>
       </div>
       ${chips.length ? `<div class="al-chips">${chips.join('')}</div>` : ''}`;
-    $('al-more').addEventListener('click', () => openAppMenu(uid));
     renderAppLog();
   }
 
@@ -4416,6 +4437,18 @@
     renderAppLog();
   }));
   $('app-log-search').addEventListener('input', renderAppLog);
+  $('applog-back').addEventListener('click', () => {
+    if (history.state && history.state.ihTab === 'applog') history.back();
+    else switchTab(state.appReturnTab || 'dashboard');
+  });
+  $('applog-more').addEventListener('click', () => { if (state.appLogUid) openAppMenu(state.appLogUid).catch(() => {}); });
+  $('applog-refresh').addEventListener('click', () => { if (state.appLogUid) loadAppLog(state.appLogUid).then(() => toast(t('Refreshed'))).catch(() => toast(t('Refresh failed'))); });
+  // Keep the open app page current (same 5 s rhythm as the live log), only while it is visible.
+  setInterval(() => {
+    if (state.tab === 'applog' && state.appLogUid && !document.hidden && $('action-menu').classList.contains('hidden')) {
+      loadAppLog(state.appLogUid).catch(() => {});
+    }
+  }, 5000);
 
   // ---- one domain across apps ------------------------------------------------
   async function openDomainLog(domain) {
@@ -4429,7 +4462,7 @@
     (d.apps || []).forEach((a) => { if (a.app) state.logApps[String(a.uid)] = a.app; });
     const apps = (d.apps || []).map((a) => {
       const info = appInfo(a.uid);
-      return `<div class="lg-row lg-tap" data-app-menu="${a.uid}">
+      return `<div class="lg-row lg-tap" data-app-page="${a.uid}">
           ${appIconHtml(info, 'al-row-ico')}
           <div class="lg-main"><div class="lg-top"><span class="lg-domain lg-app-name">${esc(info.label)}</span><span class="lg-count">×${fmt(a.total)}</span></div>
           <div class="lg-meta">${a.blocked ? `<span class="lg-st lg-bad">${esc(t('{n} blocked', { n: a.blocked }))}</span>` : `<span class="lg-st">${esc(t('Allowed'))}</span>`}</div></div>
@@ -4463,10 +4496,13 @@
   // Delegated taps: domain rows, app rows (sheet body + home lists)
   document.addEventListener('click', (e) => {
     if (e.target.closest('#action-menu')) return;
-    const appEl = e.target.closest('[data-app-menu]');
+    const appEl = e.target.closest('[data-app-page]');
     if (appEl) {
       e.preventDefault();
-      openAppMenu(appEl.dataset.appMenu, appEl.dataset.appLabel).catch(() => {});
+      e.stopPropagation();
+      const uid = Number(appEl.dataset.appPage);
+      if (uid && appEl.dataset.appLabel && !state.logApps[String(uid)]) state.logApps[String(uid)] = { label: appEl.dataset.appLabel, package: '' };
+      if (uid) openAppLog(uid).catch(() => {});
       return;
     }
     const domEl = e.target.closest('[data-domain-menu]');

@@ -586,7 +586,6 @@
  "Refreshed": "Disegarkan",
  "Refresh failed": "Gagal menyegarkan",
  "Auto (device language)": "Otomatis (bahasa perangkat)",
- "Tap an app for its DNS log and actions.": "Ketuk aplikasi untuk melihat log DNS dan tindakannya.",
  "Statistics": "Statistik",
  "Reset stats": "Reset statistik",
  "Keep statistics": "Simpan statistik",
@@ -631,7 +630,6 @@
  "Remove all {n} rules for this domain": "Hapus semua {n} aturan untuk domain ini",
  "Remove existing rule": "Hapus aturan yang ada",
  "Rules removed for {domain}": "Aturan untuk {domain} dihapus",
- "Open its DNS log": "Buka log DNS-nya",
  "Show only this app in Logs": "Tampilkan hanya aplikasi ini di Log",
  "Remove from Bypass": "Hapus dari Bypass",
  "IHateAds filters this app again": "IHateAds menyaring aplikasi ini lagi",
@@ -664,6 +662,8 @@
  "Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.": "Reset statistik (total, grafik 24 jam, domain paling banyak diblokir, aplikasi aktif)? Log kueri dan aturan Anda tetap disimpan.",
  "Statistics reset": "Statistik direset",
  "Statistics kept for {n} days": "Statistik disimpan selama {n} hari",
- "Statistics kept until you reset them": "Statistik disimpan sampai Anda meresetnya"
+ "Statistics kept until you reset them": "Statistik disimpan sampai Anda meresetnya",
+ "Tap an app to open its DNS log.": "Ketuk aplikasi untuk membuka log DNS-nya.",
+ "Unknown app": "Aplikasi tidak dikenal"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

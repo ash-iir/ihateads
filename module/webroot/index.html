@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#06090f">
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1107">
+  <link rel="stylesheet" href="style.css?v=1108">
   <link rel="stylesheet" href="i18n.css?v=1">
 </head>
 <body class="state-on on-dashboard">
@@ -215,7 +215,7 @@
           <div id="top-apps-list" class="bar-list">
             <p class="empty" data-i18n>No per-app activity recorded yet.</p>
           </div>
-          <p class="muted tap-hint" data-i18n>Tap an app for its DNS log and actions.</p>
+          <p class="muted tap-hint" data-i18n>Tap an app to open its DNS log.</p>
         </div>
       </details>
 
@@ -463,6 +463,36 @@
     </section>
 
     <!-- SETTINGS -->
+    <!-- Per-app DNS log page (issue #15): opened by tapping an app in the home "active apps" ranking -->
+    <section id="tab-applog" class="tab" aria-labelledby="applog-title">
+      <div class="card applog-card">
+        <div class="applog-bar">
+          <button type="button" id="applog-back" class="btn btn-icon" aria-label="Back" data-i18n-aria>
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <h2 id="applog-title" class="applog-title"></h2>
+          <button type="button" id="applog-refresh" class="btn btn-icon" aria-label="Refresh" data-i18n-aria>
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+          </button>
+          <button type="button" id="applog-more" class="btn btn-icon applog-more" aria-label="Actions" data-i18n-aria>⋯</button>
+        </div>
+        <div id="app-log-head" class="al-head"></div>
+        <div class="toolbar">
+          <div class="search-wrap">
+            <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+            <input type="search" id="app-log-search" placeholder="Search domain…" data-i18n-placeholder>
+          </div>
+          <div class="log-filters" role="tablist" aria-label="App log filter" data-i18n-aria>
+            <button type="button" class="lf-btn active" data-al-filter="all"><span class="lf-n" id="al-all">0</span><span class="lf-l" data-i18n>All</span></button>
+            <button type="button" class="lf-btn lf-blocked" data-al-filter="blocked"><span class="lf-n" id="al-blocked">0</span><span class="lf-l" data-i18n>Blocked</span></button>
+            <button type="button" class="lf-btn lf-allowed" data-al-filter="allowed"><span class="lf-n" id="al-allowed">0</span><span class="lf-l" data-i18n>Allowed</span></button>
+          </div>
+        </div>
+        <div id="app-log-list" class="log-list"></div>
+        <p class="muted al-note" data-i18n>Each domain is listed once with its request count. Android caches DNS answers for a while, so repeat lookups inside that time do not reach IHateAds and are not counted. When several apps look up at the same moment, the request is logged without an app.</p>
+      </div>
+    </section>
+
     <section id="tab-settings" class="tab">
       <div class="cat-section-label" data-i18n>Protection</div>
       <div class="card cat-group-card">
@@ -639,23 +669,6 @@
         <button type="button" id="btn-sheet-close" class="btn btn-icon sheet-nav-btn" aria-label="Close" data-i18n-aria>×</button>
       </div>
       <div id="category-sheet-body" class="sheet-body">
-        <!-- Sheet: per-app DNS log (issue #15) -->
-        <div id="sheet-app-log" class="sheet-panel" data-sheet-panel="app-log">
-          <div id="app-log-head" class="al-head"></div>
-          <div class="toolbar">
-            <div class="search-wrap">
-              <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-              <input type="search" id="app-log-search" placeholder="Search domain…" data-i18n-placeholder>
-            </div>
-            <div class="log-filters" role="tablist" aria-label="App log filter" data-i18n-aria>
-              <button type="button" class="lf-btn active" data-al-filter="all"><span class="lf-n" id="al-all">0</span><span class="lf-l" data-i18n>All</span></button>
-              <button type="button" class="lf-btn lf-blocked" data-al-filter="blocked"><span class="lf-n" id="al-blocked">0</span><span class="lf-l" data-i18n>Blocked</span></button>
-              <button type="button" class="lf-btn lf-allowed" data-al-filter="allowed"><span class="lf-n" id="al-allowed">0</span><span class="lf-l" data-i18n>Allowed</span></button>
-            </div>
-          </div>
-          <div id="app-log-list" class="log-list"></div>
-          <p class="muted al-note" data-i18n>Each domain is listed once with its request count. Android caches DNS answers for a while, so repeat lookups inside that time do not reach IHateAds and are not counted. When several apps look up at the same moment, the request is logged without an app.</p>
-        </div>
         <!-- Sheet: one domain across apps (issue #15) -->
         <div id="sheet-domain-log" class="sheet-panel" data-sheet-panel="domain-log">
           <div id="domain-log-body"></div>
@@ -1380,8 +1393,8 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="i18n.js?v=2"></script>
+  <script src="i18n.js?v=3"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1112"></script>
+  <script src="app.js?v=1113"></script>
 </body>
 </html>

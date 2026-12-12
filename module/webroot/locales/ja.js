@@ -586,7 +586,6 @@
  "Refreshed": "更新しました",
  "Refresh failed": "更新に失敗しました",
  "Auto (device language)": "自動（デバイスの言語）",
- "Tap an app for its DNS log and actions.": "アプリをタップすると DNS ログと操作を表示します。",
  "Statistics": "統計",
  "Reset stats": "統計をリセット",
  "Keep statistics": "統計の保存期間",
@@ -631,7 +630,6 @@
  "Remove all {n} rules for this domain": "このドメインの {n} 件のルールをすべて削除",
  "Remove existing rule": "既存のルールを削除",
  "Rules removed for {domain}": "{domain} のルールを削除しました",
- "Open its DNS log": "DNS ログを開く",
  "Show only this app in Logs": "ログでこのアプリだけを表示",
  "Remove from Bypass": "バイパスから削除",
  "IHateAds filters this app again": "IHateAds がこのアプリを再びフィルタリングします",
@@ -664,6 +662,8 @@
  "Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.": "統計（合計、24 時間グラフ、ブロック数上位のドメイン、アクティブなアプリ）をリセットしますか？クエリログとルールは保持されます。",
  "Statistics reset": "統計をリセットしました",
  "Statistics kept for {n} days": "統計を {n} 日間保存します",
- "Statistics kept until you reset them": "統計はリセットするまで保存されます"
+ "Statistics kept until you reset them": "統計はリセットするまで保存されます",
+ "Tap an app to open its DNS log.": "アプリをタップすると DNS ログを開きます。",
+ "Unknown app": "不明なアプリ"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

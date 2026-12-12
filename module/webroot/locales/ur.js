@@ -610,7 +610,6 @@
  "Refreshed": "ریفریش ہو گیا",
  "Refresh failed": "ریفریش ناکام",
  "Auto (device language)": "آٹو (ڈیوائس کی زبان)",
- "Tap an app for its DNS log and actions.": "کسی ایپ کا DNS لاگ اور ایکشنز دیکھنے کے لیے اس پر ٹیپ کریں۔",
  "Statistics": "اعداد و شمار",
  "Reset stats": "اعداد و شمار ری سیٹ کریں",
  "Keep statistics": "اعداد و شمار رکھیں",
@@ -655,7 +654,6 @@
  "Remove all {n} rules for this domain": {"one": "اس ڈومین کا {n} قاعدہ ہٹائیں", "other": "اس ڈومین کے تمام {n} قواعد ہٹائیں"},
  "Remove existing rule": "موجودہ قاعدہ ہٹائیں",
  "Rules removed for {domain}": "{domain} کے قواعد ہٹا دیے گئے",
- "Open its DNS log": "اس کا DNS لاگ کھولیں",
  "Show only this app in Logs": "لاگز میں صرف یہ ایپ دکھائیں",
  "Remove from Bypass": "بائی پاس سے ہٹائیں",
  "IHateAds filters this app again": "IHateAds اس ایپ کو دوبارہ فلٹر کرے گا",
@@ -688,6 +686,8 @@
  "Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.": "اعداد و شمار (کل، 24 گھنٹے کا چارٹ، سب سے زیادہ بلاک ڈومینز، فعال ایپس) ری سیٹ کریں؟ کوئری لاگ اور آپ کے قواعد برقرار رہیں گے۔",
  "Statistics reset": "اعداد و شمار ری سیٹ ہو گئے",
  "Statistics kept for {n} days": {"one": "اعداد و شمار {n} دن رکھے جائیں گے", "other": "اعداد و شمار {n} دن رکھے جائیں گے"},
- "Statistics kept until you reset them": "اعداد و شمار آپ کے ری سیٹ کرنے تک رکھے جائیں گے"
+ "Statistics kept until you reset them": "اعداد و شمار آپ کے ری سیٹ کرنے تک رکھے جائیں گے",
+ "Tap an app to open its DNS log.": "کسی ایپ کا DNS لاگ کھولنے کے لیے اس پر ٹیپ کریں۔",
+ "Unknown app": "نامعلوم ایپ"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

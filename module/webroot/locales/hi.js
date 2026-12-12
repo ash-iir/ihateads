@@ -610,7 +610,6 @@
  "Refreshed": "रीफ़्रेश हुआ",
  "Refresh failed": "रीफ़्रेश विफल",
  "Auto (device language)": "ऑटो (डिवाइस की भाषा)",
- "Tap an app for its DNS log and actions.": "किसी ऐप का DNS लॉग और ऐक्शन देखने के लिए उस पर टैप करें।",
  "Statistics": "आँकड़े",
  "Reset stats": "आँकड़े रीसेट करें",
  "Keep statistics": "आँकड़े रखें",
@@ -655,7 +654,6 @@
  "Remove all {n} rules for this domain": {"one": "इस डोमेन का {n} नियम हटाएँ", "other": "इस डोमेन के सभी {n} नियम हटाएँ"},
  "Remove existing rule": "मौजूदा नियम हटाएँ",
  "Rules removed for {domain}": "{domain} के नियम हटाए गए",
- "Open its DNS log": "इसका DNS लॉग खोलें",
  "Show only this app in Logs": "लॉग में सिर्फ़ यह ऐप दिखाएँ",
  "Remove from Bypass": "बायपास से हटाएँ",
  "IHateAds filters this app again": "IHateAds इस ऐप को फिर से फ़िल्टर करेगा",
@@ -688,6 +686,8 @@
  "Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.": "आँकड़े (कुल, 24 घंटे का चार्ट, सबसे ज़्यादा ब्लॉक डोमेन, सक्रिय ऐप्स) रीसेट करें? क्वेरी लॉग और आपके नियम बने रहेंगे।",
  "Statistics reset": "आँकड़े रीसेट हुए",
  "Statistics kept for {n} days": {"one": "आँकड़े {n} दिन रखे जाएँगे", "other": "आँकड़े {n} दिन रखे जाएँगे"},
- "Statistics kept until you reset them": "आँकड़े तब तक रखे जाएँगे जब तक आप रीसेट न करें"
+ "Statistics kept until you reset them": "आँकड़े तब तक रखे जाएँगे जब तक आप रीसेट न करें",
+ "Tap an app to open its DNS log.": "किसी ऐप का DNS लॉग खोलने के लिए उस पर टैप करें।",
+ "Unknown app": "अज्ञात ऐप"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

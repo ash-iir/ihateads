@@ -621,7 +621,6 @@
  "Refreshed": "تم التحديث",
  "Refresh failed": "فشل التحديث",
  "Auto (device language)": "تلقائي (لغة الجهاز)",
- "Tap an app for its DNS log and actions.": "المس تطبيقًا لعرض سجل DNS الخاص به والإجراءات.",
  "Statistics": "الإحصاءات",
  "Reset stats": "إعادة ضبط الإحصاءات",
  "Keep statistics": "الاحتفاظ بالإحصاءات",
@@ -666,7 +665,6 @@
  "Remove all {n} rules for this domain": {"zero": "إزالة {n} قاعدة لهذا النطاق", "one": "إزالة القاعدة الوحيدة لهذا النطاق", "two": "إزالة القاعدتين لهذا النطاق", "few": "إزالة القواعد الـ {n} لهذا النطاق", "many": "إزالة القواعد الـ {n} لهذا النطاق", "other": "إزالة القواعد الـ {n} لهذا النطاق"},
  "Remove existing rule": "إزالة القاعدة الحالية",
  "Rules removed for {domain}": "تمت إزالة قواعد {domain}",
- "Open its DNS log": "فتح سجل DNS الخاص به",
  "Show only this app in Logs": "عرض هذا التطبيق فقط في السجلات",
  "Remove from Bypass": "إزالة من التجاوز",
  "IHateAds filters this app again": "سيصفّي IHateAds هذا التطبيق مجددًا",
@@ -699,6 +697,8 @@
  "Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.": "إعادة ضبط الإحصاءات (الإجماليات، مخطط 24 ساعة، أكثر النطاقات حظرًا، التطبيقات النشطة)؟ يُحتفظ بسجل الاستعلامات وقواعدك.",
  "Statistics reset": "تمت إعادة ضبط الإحصاءات",
  "Statistics kept for {n} days": {"zero": "يُحتفظ بالإحصاءات {n} يوم", "one": "يُحتفظ بالإحصاءات يومًا واحدًا", "two": "يُحتفظ بالإحصاءات يومين", "few": "يُحتفظ بالإحصاءات {n} أيام", "many": "يُحتفظ بالإحصاءات {n} يومًا", "other": "يُحتفظ بالإحصاءات {n} يوم"},
- "Statistics kept until you reset them": "يُحتفظ بالإحصاءات حتى تعيد ضبطها"
+ "Statistics kept until you reset them": "يُحتفظ بالإحصاءات حتى تعيد ضبطها",
+ "Tap an app to open its DNS log.": "المس تطبيقًا لفتح سجل DNS الخاص به.",
+ "Unknown app": "تطبيق غير معروف"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');
