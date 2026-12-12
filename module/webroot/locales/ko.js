@@ -587,3 +587,4 @@
  "Refresh failed": "새로 고침 실패",
  "Auto (device language)": "자동(기기 언어)"
 };
+if (window.I18N && window.I18N._late) window.I18N._late('ko');

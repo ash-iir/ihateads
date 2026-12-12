@@ -637,3 +637,4 @@
  "Refresh failed": "Не удалось обновить",
  "Auto (device language)": "Авто (язык устройства)"
 };
+if (window.I18N && window.I18N._late) window.I18N._late('ru');

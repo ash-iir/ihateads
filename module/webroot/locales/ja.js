@@ -587,3 +587,4 @@
  "Refresh failed": "更新に失敗しました",
  "Auto (device language)": "自動（デバイスの言語）"
 };
+if (window.I18N && window.I18N._late) window.I18N._late('ja');

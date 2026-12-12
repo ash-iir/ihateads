@@ -617,3 +617,4 @@
  "Refresh failed": "Falha ao atualizar",
  "Auto (device language)": "Automático (idioma do dispositivo)"
 };
+if (window.I18N && window.I18N._late) window.I18N._late('pt-BR');

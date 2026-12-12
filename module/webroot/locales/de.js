@@ -617,3 +617,4 @@
  "Refresh failed": "Aktualisieren fehlgeschlagen",
  "Auto (device language)": "Automatisch (Gerätesprache)"
 };
+if (window.I18N && window.I18N._late) window.I18N._late('de');

@@ -587,3 +587,4 @@
  "Refresh failed": "重新整理失敗",
  "Auto (device language)": "自動（裝置語言）"
 };
+if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

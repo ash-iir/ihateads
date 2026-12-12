@@ -587,3 +587,4 @@
  "Refresh failed": "刷新失败",
  "Auto (device language)": "自动（设备语言）"
 };
+if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

@@ -173,7 +173,8 @@
     return num(Number(n) / 100, { style: 'percent', minimumFractionDigits: d, maximumFractionDigits: d });
   }
   function unit(n, u) {
-    try { return num(n, { style: 'unit', unit: u, unitDisplay: 'narrow' }); }
+    // English keeps the compact "1d 2h" look; other languages use their own short unit names.
+    try { return num(n, { style: 'unit', unit: u, unitDisplay: lang === 'en' ? 'narrow' : 'short' }); }
     catch (e) { return n + ' ' + u; }
   }
   // "5 min ago" etc. secondsAgo >= 0
@@ -183,7 +184,8 @@
     if (s < 3600) { v = Math.floor(s / 60); u = 'minute'; }
     else if (s < 86400) { v = Math.floor(s / 3600); u = 'hour'; }
     else { v = Math.floor(s / 86400); u = 'day'; }
-    try { return new Intl.RelativeTimeFormat(lang, { numeric: 'always', style: 'narrow' }).format(-v, u); }
+    if (lang === 'en') return v + u.charAt(0) + ' ago'; // unchanged English look ("5m ago")
+    try { return new Intl.RelativeTimeFormat(lang, { numeric: 'always', style: 'short' }).format(-v, u); }
     catch (e) { return v + u.charAt(0) + ' ago'; }
   }
   function time(d) {
@@ -195,6 +197,8 @@
     catch (e) { return d.toDateString(); }
   }
 
+  // Translate marked static elements. A second pass (e.g. a late locale) never overwrites text
+  // that app.js has changed since our last write, so live values are not reset.
   function apply(scope) {
     var rootEl = scope || document;
     var each = function (sel, fn) {
@@ -203,22 +207,28 @@
     };
     var norm = function (s) { return String(s || '').replace(/\s+/g, ' ').trim(); };
     each('[data-i18n]', function (el) {
+      if (el.__i18nKey && el.textContent !== el.__i18nSet) return;
       var key = el.getAttribute('data-i18n') || el.__i18nKey || norm(el.textContent);
       el.__i18nKey = key;
-      if (key) el.textContent = t(key);
+      // Optional count for placeholders like data-i18n="{n} rules" data-i18n-n="0"
+      var n = el.getAttribute('data-i18n-n');
+      if (key) { el.textContent = t(key, n != null ? { n: Number(n) } : undefined); el.__i18nSet = el.textContent; }
     });
     each('[data-i18n-html]', function (el) {
+      if (el.__i18nHtmlKey && el.innerHTML !== el.__i18nHtmlSet) return;
       var key = el.getAttribute('data-i18n-html') || el.__i18nHtmlKey || norm(el.innerHTML);
       el.__i18nHtmlKey = key;
       var s = t(key);
       if (key && s !== key) el.innerHTML = s;
+      el.__i18nHtmlSet = el.innerHTML;
     });
     var attr = function (dataAttr, target) {
       each('[' + dataAttr + ']', function (el) {
         var prop = '__i18n_' + target;
+        if (el[prop] && el.getAttribute(target) !== el[prop + '_set']) return;
         var key = el.getAttribute(dataAttr) || el[prop] || norm(el.getAttribute(target));
         el[prop] = key;
-        if (key) el.setAttribute(target, t(key));
+        if (key) { el.setAttribute(target, t(key)); el[prop + '_set'] = el.getAttribute(target); }
       });
     };
     attr('data-i18n-placeholder', 'placeholder');
@@ -373,5 +383,12 @@
     window.__ihaI18nInit = true;
     init();
   }
+  // Called at the end of every locale file. Normally the locale is in place before init();
+  // if a WebView ever runs it late, re-translate the static page so nothing stays English.
+  window.I18N._late = function (code) {
+    if (window.__ihaI18nInit && (code === lang || code === 'en')) {
+      try { apply(document); fillSelect(document.getElementById('set-ui-lang')); } catch (e) {}
+    }
+  };
   window.I18N.init = function () { if (!window.__ihaI18nInit) { window.__ihaI18nInit = true; init(); } };
 })();

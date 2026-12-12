@@ -617,3 +617,4 @@
  "Refresh failed": "Error al actualizar",
  "Auto (device language)": "Automático (idioma del dispositivo)"
 };
+if (window.I18N && window.I18N._late) window.I18N._late('es');
