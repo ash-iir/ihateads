@@ -54,6 +54,13 @@ is_magisk() {
 
 open_webui_magisk() {
     TOKEN_FILE="${DATA_DIR}/webui_token"
+    # Fresh token for every browser launch (review api #9): the old one may sit in the
+    # browser history from an earlier ?t= URL. The daemon re-reads the file on change.
+    NEW_TOKEN="$(head -c 16 /dev/urandom 2>/dev/null | od -An -tx1 2>/dev/null | tr -dc '0-9a-f')"
+    if [ "${#NEW_TOKEN}" -eq 32 ]; then
+        ( umask 077; printf '%s\n' "$NEW_TOKEN" > "${TOKEN_FILE}.new" ) \
+            && chmod 0600 "${TOKEN_FILE}.new" && mv -f "${TOKEN_FILE}.new" "$TOKEN_FILE"
+    fi
     i=0
     while [ ! -s "$TOKEN_FILE" ] && [ "$i" -lt 10 ]; do
         sleep 1

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::io;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use tokio::sync::RwLock;
 
 pub const DEFAULT_DATA_DIR: &str = "/data/adb/ihateads";
@@ -775,25 +775,35 @@ pub fn config_path() -> PathBuf {
 
 /// WebUI API token: 32 random hex chars, persisted in the data dir with 0600 perms.
 /// Every /api/* request must present this token (header or ?t= query parameter).
-static WEBUI_TOKEN: OnceLock<String> = OnceLock::new();
+/// The file is re-read when its mtime changes, so `action.sh` can rotate the token for each
+/// Magisk browser launch without a daemon restart (review api #9).
+static WEBUI_TOKEN: std::sync::Mutex<Option<(String, Option<std::time::SystemTime>)>> =
+    std::sync::Mutex::new(None);
+
+fn valid_token(t: &str) -> bool {
+    t.len() == 32 && t.chars().all(|c| c.is_ascii_hexdigit())
+}
 
 pub fn webui_token() -> String {
-    if let Some(t) = WEBUI_TOKEN.get() {
-        return t.clone();
-    }
     let path = data_dir().join("webui_token");
-    let token = match std::fs::read_to_string(&path) {
-        Ok(s) => {
-            let t = s.trim().to_string();
-            if t.len() == 32 && t.chars().all(|c| c.is_ascii_hexdigit()) {
-                t
-            } else {
-                regenerate_webui_token(&path)
-            }
+    let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let mut guard = WEBUI_TOKEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((t, seen)) = guard.as_ref() {
+        // Unchanged file, or no readable file at all: keep the token in memory.
+        if *seen == mtime || mtime.is_none() {
+            return t.clone();
         }
-        Err(_) => regenerate_webui_token(&path),
+    }
+    let token = match std::fs::read_to_string(&path) {
+        Ok(s) if valid_token(s.trim()) => s.trim().to_string(),
+        // A file that is not a valid token (mid-rotation, damaged) keeps the last good token.
+        _ if guard.is_some() => {
+            return guard.as_ref().map(|(t, _)| t.clone()).unwrap_or_default();
+        }
+        _ => regenerate_webui_token(&path),
     };
-    let _ = WEBUI_TOKEN.set(token.clone());
+    let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    *guard = Some((token.clone(), mtime));
     token
 }
 
@@ -823,11 +833,13 @@ fn generate_webui_token() -> String {
             return buf.iter().map(|b| format!("{:02x}", b)).collect();
         }
     }
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("{:032x}", nanos)
+    // No /dev/urandom: use the kernel CSPRNG through ring (getrandom), never a clock value
+    // (review api #10).
+    use ring::rand::SecureRandom;
+    if ring::rand::SystemRandom::new().fill(&mut buf).is_ok() {
+        return buf.iter().map(|b| format!("{:02x}", b)).collect();
+    }
+    panic!("no secure random source for the WebUI token");
 }
 
 pub fn data_dir() -> PathBuf {
@@ -2083,6 +2095,15 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert_eq!(cfg.dns_block_mode, "nodata");
         cfg.reset_to_defaults(true);
         assert_eq!(cfg.dns_block_mode, "null_ip");
+    }
+
+    #[test]
+    fn test_webui_token_valid_format() {
+        assert!(valid_token("0123456789abcdef0123456789ABCDEF"));
+        assert!(!valid_token("0123456789abcdef"));
+        assert!(!valid_token("0123456789abcdef0123456789abcdeg"));
+        assert_eq!(generate_webui_token().len(), 32);
+        assert_ne!(generate_webui_token(), generate_webui_token());
     }
 
     #[test]
