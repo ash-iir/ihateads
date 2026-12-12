@@ -466,25 +466,33 @@ listener_up() {
 }
 
 # ---------------------------------------------------------------------------
-# Android Private DNS mode (cached by settings_global.xml mtime; `settings` is a JVM
-# process and too slow to spawn every 30 s).
+# Android Private DNS mode (cached 20 s; read with `cmd settings`, fallback `settings`).
 # Prints: off | opportunistic | hostname | unknown
 # ---------------------------------------------------------------------------
 private_dns_mode() {
+    # Device test 2026-12-12 (v1.0.103-canary.1): settings_global.xml mtime is written lazily, so an
+    # mtime-keyed cache kept a stale mode for minutes (853 reject not re-applied after strict -> automatic,
+    # and could keep rejecting 853 after automatic -> strict). Cache by time only (20 s) and prefer
+    # `cmd settings` (binder, no JVM, ~10 ms).
     _now="$(date +%s 2>/dev/null)"
-    _mt="$(stat -c %Y "$SETTINGS_GLOBAL" 2>/dev/null)"
-    if [ -n "$_mt" ] && [ -r "$PDNS_CACHE" ]; then
+    case "$_now" in ''|*[!0-9]*) _now="" ;; esac
+    if [ -n "$_now" ] && [ -r "$PDNS_CACHE" ]; then
         read -r _cmt _cmode _cat < "$PDNS_CACHE" 2>/dev/null
         case "$_cat" in ''|*[!0-9]*) _cat="" ;; esac
-        case "$_now" in ''|*[!0-9]*) _now="" ;; esac
-        if [ "$_cmt" = "$_mt" ] && [ -n "$_cmode" ] && [ -n "$_cat" ] && [ -n "$_now" ] \
-            && [ "$((_now - _cat))" -lt 600 ]; then
+        if [ -n "$_cmode" ] && [ -n "$_cat" ] && [ "$((_now - _cat))" -lt "${PDNS_CACHE_SECS:-20}" ] && [ "$((_now - _cat))" -ge 0 ]; then
             echo "$_cmode"
             return 0
         fi
     fi
     _raw=""
-    if command -v settings >/dev/null 2>&1; then
+    if command -v cmd >/dev/null 2>&1; then
+        if command -v timeout >/dev/null 2>&1; then
+            _raw="$(timeout 5 cmd settings get global private_dns_mode 2>/dev/null)"
+        else
+            _raw="$(cmd settings get global private_dns_mode 2>/dev/null)"
+        fi
+    fi
+    if [ -z "$_raw" ] && command -v settings >/dev/null 2>&1; then
         if command -v timeout >/dev/null 2>&1; then
             _raw="$(timeout 8 settings get global private_dns_mode 2>/dev/null)"
         else
@@ -499,8 +507,8 @@ private_dns_mode() {
         opportunistic|null) _mode="opportunistic" ;;
         *) _mode="unknown" ;;
     esac
-    if [ "$_mode" != "unknown" ] && [ -n "$_mt" ] && [ -n "$_now" ]; then
-        echo "$_mt $_mode $_now" > "$PDNS_CACHE" 2>/dev/null
+    if [ "$_mode" != "unknown" ] && [ -n "$_now" ]; then
+        echo "t $_mode $_now" > "$PDNS_CACHE" 2>/dev/null
     fi
     echo "$_mode"
 }
