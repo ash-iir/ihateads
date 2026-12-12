@@ -530,6 +530,65 @@ private_dns_mode() {
     echo "$_mode"
 }
 
+# ---------------------------------------------------------------------------
+# Private DNS server addresses (the hostname set in Android Settings, e.g. one.one.one.one).
+# Device test 2026-12-12 (v1.0.106-canary.2): even with the 853 reject removed within
+# seconds of a switch to strict, Android's FIRST validation hit the reject and it waited
+# ~30 s before retrying = no internet. Port 853 to the configured server is therefore never
+# rejected. Opportunistic mode does DoT to the network's own resolvers, which stay blocked
+# (so their DNS still falls back to port 53 -> IHateAds).
+# Sets PDNS_SPEC, PDNS_IPS4, PDNS_IPS6.
+# ---------------------------------------------------------------------------
+PDNS_SPEC=""; PDNS_IPS4=""; PDNS_IPS6=""
+private_dns_server_ips() {
+    PDNS_SPEC=""; PDNS_IPS4=""; PDNS_IPS6=""
+    _s=""
+    if command -v cmd >/dev/null 2>&1; then
+        if command -v timeout >/dev/null 2>&1; then
+            _s="$(timeout 5 cmd settings get global private_dns_specifier 2>/dev/null)"
+        else
+            _s="$(cmd settings get global private_dns_specifier 2>/dev/null)"
+        fi
+    fi
+    _s="$(echo "$_s" | tr -d '\r\n ' | tr 'A-Z' 'a-z')"
+    case "$_s" in ''|null) return 0 ;; esac
+    case "$_s" in *[!a-z0-9.:-]*) return 0 ;; esac
+    PDNS_SPEC="$_s"
+    _all=""
+    case "$_s" in
+        one.one.one.one|1dot1dot1dot1.cloudflare-dns.com|cloudflare-dns.com)
+            _all="1.1.1.1 1.0.0.1 2606:4700:4700::1111 2606:4700:4700::1001" ;;
+        security.cloudflare-dns.com) _all="1.1.1.2 1.0.0.2 2606:4700:4700::1112 2606:4700:4700::1002" ;;
+        family.cloudflare-dns.com) _all="1.1.1.3 1.0.0.3 2606:4700:4700::1113 2606:4700:4700::1003" ;;
+        dns.google|dns.google.com) _all="8.8.8.8 8.8.4.4 2001:4860:4860::8888 2001:4860:4860::8844" ;;
+        dns.quad9.net|dns9.quad9.net) _all="9.9.9.9 149.112.112.112 2620:fe::fe 2620:fe::9" ;;
+        dns.adguard-dns.com|dns.adguard.com) _all="94.140.14.14 94.140.15.15 2a10:50c0::ad1:ff 2a10:50c0::ad2:ff" ;;
+    esac
+    # IP literal, or any other hostname: resolve it (bounded; DNS works in Off/Automatic mode,
+    # which is the only time the 853 reject exists).
+    case "$_s" in
+        *[!0-9.]*) ;;
+        *) _all="$_all $_s" ;;
+    esac
+    case "$_s" in *:*) _all="$_all $_s" ;; esac
+    # Unknown hostname only (the table above covers the common servers without a lookup).
+    [ -n "$_all" ] || case "$_s" in
+        *[a-z]*)
+            if command -v timeout >/dev/null 2>&1; then
+                _r4="$(timeout 3 ping -c 1 -W 1 "$_s" 2>/dev/null | sed -n '1s/^PING [^(]*(\([0-9.]*\)).*/\1/p')"
+                _r6="$(timeout 3 ping6 -c 1 -W 1 "$_s" 2>/dev/null | sed -n '1s/^PING [^(]*(\([0-9a-fA-F:]*\)).*/\1/p')"
+                _all="$_all $_r4 $_r6"
+            fi
+            ;;
+    esac
+    for _ip in $_all; do
+        case "$_ip" in
+            *:*) case " $PDNS_IPS6 " in *" $_ip "*) ;; *) PDNS_IPS6="$PDNS_IPS6 $_ip" ;; esac ;;
+            *.*.*.*) case " $PDNS_IPS4 " in *" $_ip "*) ;; *) PDNS_IPS4="$PDNS_IPS4 $_ip" ;; esac ;;
+        esac
+    done
+}
+
 file_mtime() {
     stat -c %Y "$1" 2>/dev/null || echo 0
 }
@@ -562,12 +621,13 @@ compute_desired() {
             case "$PDNS_MODE" in
                 off|opportunistic) W_DOT=1 ;;
             esac
+            [ "$W_DOT" -eq 1 ] && private_dns_server_ips
         fi
     fi
     # The per-app firewall is a user block list, independent of the daemon's listeners.
     [ "$ENABLED" = "true" ] && [ -n "$FIREWALL_RULES" ] && W_FW=1
 
-    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} fw=${W_FW} pdns=${PDNS_MODE} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',')"
+    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} fw=${W_FW} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',')"
 }
 
 start_input_guard_v6() {
@@ -711,6 +771,9 @@ start_dot_block() {
     add_vpn_returns ipt4 filter "$DOT_CHAIN"
     ipt4 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_excluded_returns ipt4 filter "$DOT_CHAIN"
+    for _ip in $PDNS_IPS4; do
+        ipt4 -t filter -A "$DOT_CHAIN" -d "$_ip" -j RETURN
+    done
     ipt4 -t filter -A "$DOT_CHAIN" -p tcp --dport 853 -j REJECT --reject-with tcp-reset
     ipt4 -t filter -A "$DOT_CHAIN" -p udp --dport 853 -j REJECT
     ensure_jump ipt4 filter OUTPUT "$DOT_CHAIN" 1
@@ -724,6 +787,9 @@ start_dot_block() {
         add_vpn_returns ipt6 filter "$DOT_CHAIN"
         ipt6 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 filter "$DOT_CHAIN"
+        for _ip in $PDNS_IPS6; do
+            ipt6 -t filter -A "$DOT_CHAIN" -d "$_ip" -j RETURN
+        done
         ipt6 -t filter -A "$DOT_CHAIN" -p tcp --dport 853 -j REJECT --reject-with tcp-reset
         ipt6 -t filter -A "$DOT_CHAIN" -p udp --dport 853 -j REJECT
         ensure_jump ipt6 filter OUTPUT "$DOT_CHAIN" 1
