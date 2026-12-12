@@ -37,6 +37,14 @@ jobs:
         continue-on-error: true
         run: cargo clippy --locked -- -D warnings
 
+      - name: WebUI i18n + JS checks
+        run: |
+          npm i --no-save --no-package-lock --silent --prefix "$RUNNER_TEMP/jsdeps" jsdom@24
+          export NODE_PATH="$RUNNER_TEMP/jsdeps/node_modules"
+          node tools/i18n/extract.js --check
+          node tests/js/i18n.test.js
+          node tests/js/privacy_shield.test.js
+
       - name: Validate module shell scripts
         run: |
           for f in module/*.sh module/scripts/*.sh build_module.sh; do
