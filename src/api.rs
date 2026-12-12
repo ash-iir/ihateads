@@ -365,8 +365,108 @@ async fn handle_connection(
         }
         ("GET", "/api/logs") => {
             let limit = parse_query_usize(query, "limit").unwrap_or(200);
-            let logs = stats.recent_logs(limit);
-            write_json(&mut stream, 200, &json!({ "logs": logs })).await?;
+            let uid_f = parse_query_str(query, "uid").and_then(|u| u.parse::<u32>().ok());
+            let dom_f = parse_query_str(query, "domain").map(|d| url_decode(&d).to_ascii_lowercase());
+            let logs: Vec<crate::stats::QueryLog> = if uid_f.is_some() || dom_f.is_some() {
+                stats
+                    .recent_logs(usize::MAX)
+                    .into_iter()
+                    .filter(|l| uid_f.map_or(true, |u| l.uid == Some(u)))
+                    .filter(|l| dom_f.as_deref().map_or(true, |d| l.domain.eq_ignore_ascii_case(d)))
+                    .take(limit)
+                    .collect()
+            } else {
+                stats.recent_logs(limit)
+            };
+            // Labels for the apps in this page (issue #15: source app per entry).
+            let uids: Vec<u32> = logs.iter().filter_map(|l| l.uid).collect();
+            let apps = app_labels(&uids).await;
+            write_json(&mut stream, 200, &json!({ "logs": logs, "apps": apps })).await?;
+        }
+        ("GET", "/api/app_log") => {
+            // Issue #15: everything one app looked up, merged per domain with counts.
+            let Some(uid) = parse_query_str(query, "uid").and_then(|u| u.parse::<u32>().ok()) else {
+                write_json(&mut stream, 400, &json!({ "ok": false, "error": "uid required" })).await?;
+                return Ok(());
+            };
+            let domains = stats.app_domains(uid);
+            let recent: Vec<crate::stats::QueryLog> = stats
+                .recent_logs(usize::MAX)
+                .into_iter()
+                .filter(|l| l.uid == Some(uid))
+                .take(200)
+                .collect();
+            let labels = app_labels(&[uid]).await;
+            let (total, blocked) = stats.top_apps(usize::MAX).into_iter().find(|a| a.uid == uid).map(|a| (a.total, a.blocked)).unwrap_or((0, 0));
+            let cfg = config.read().await;
+            let app_rules: Vec<&crate::config::AppRule> = cfg.app_rules.iter().filter(|r| r.uid % 100_000 == uid % 100_000).collect();
+            let fw = cfg.firewall_rules.iter().find(|r| r.uid == uid);
+            let payload = json!({
+                "uid": uid,
+                "app": labels.get(&uid.to_string()),
+                "total": total,
+                "blocked": blocked,
+                "excluded": cfg.excluded_uids.contains(&uid),
+                "block_wifi": fw.map(|f| f.block_wifi).unwrap_or(false),
+                "block_mobile": fw.map(|f| f.block_mobile).unwrap_or(false),
+                "app_rules": app_rules,
+                "domains": domains,
+                "recent": recent,
+                "stats_since": stats.stats_since(),
+            });
+            drop(cfg);
+            write_json(&mut stream, 200, &payload).await?;
+        }
+        ("GET", "/api/domain_info") => {
+            // Issue #15: rule state of one domain + which apps looked it up.
+            let domain = parse_query_str(query, "domain").map(|d| url_decode(&d).trim().trim_end_matches('.').to_ascii_lowercase()).unwrap_or_default();
+            if domain.is_empty() || domain.len() > 253 {
+                write_json(&mut stream, 400, &json!({ "ok": false, "error": "domain required" })).await?;
+                return Ok(());
+            }
+            let decision = filter.check_domain(&domain);
+            let apps_raw = stats.domain_apps(&domain);
+            let uids: Vec<u32> = apps_raw.iter().map(|a| a.0).collect();
+            let labels = app_labels(&uids).await;
+            let apps: Vec<serde_json::Value> = apps_raw
+                .iter()
+                .map(|(u, t, b)| json!({ "uid": u, "total": t, "blocked": b, "app": labels.get(&u.to_string()) }))
+                .collect();
+            let recent: Vec<crate::stats::QueryLog> = stats
+                .recent_logs(usize::MAX)
+                .into_iter()
+                .filter(|l| l.domain.eq_ignore_ascii_case(&domain))
+                .take(100)
+                .collect();
+            let cfg = config.read().await;
+            let in_block = cfg.custom_block.iter().any(|r| custom_rule_domain(r).as_deref() == Some(domain.as_str()));
+            let in_allow = cfg.custom_allow.iter().any(|r| custom_rule_domain(r).as_deref() == Some(domain.as_str()));
+            let app_rules: Vec<&crate::config::AppRule> = cfg.app_rules.iter().filter(|r| r.domain.eq_ignore_ascii_case(&domain)).collect();
+            let payload = json!({
+                "domain": domain,
+                "blocked_now": decision.blocked,
+                "reason": decision.reason,
+                "custom_block": in_block,
+                "custom_allow": in_allow,
+                "app_rules": app_rules,
+                "apps": apps,
+                "recent": recent,
+            });
+            drop(cfg);
+            write_json(&mut stream, 200, &payload).await?;
+        }
+        ("POST", "/api/stats/reset") => {
+            // Issue #15: reset the dashboard stats (or one app's) without touching the config.
+            let uid = serde_json::from_slice::<serde_json::Value>(body)
+                .ok()
+                .and_then(|v| v.get("uid").and_then(|u| u.as_u64()))
+                .map(|u| u as u32);
+            match uid {
+                Some(u) => stats.reset_app(u),
+                None => stats.reset_stats(),
+            }
+            stats.save_to_file(&crate::stats::stats_file());
+            write_json(&mut stream, 200, &json!({ "ok": true, "stats_since": stats.stats_since() })).await?;
         }
         ("DELETE", "/api/logs") => {
             stats.clear_logs();
@@ -455,7 +555,10 @@ async fn handle_connection(
                                 return Ok(());
                             }
                         }
-                    } else if (val.get("excluded_uids").is_some() || val.get("tuning").is_some())
+                    } else if (val.get("excluded_uids").is_some()
+                        || ops.contains_key("excluded_add")
+                        || ops.contains_key("excluded_remove")
+                        || val.get("tuning").is_some())
                         && crate::proxy::is_wg_active()
                     {
                         let proxy_cfg = updated.proxy.clone();
@@ -910,6 +1013,11 @@ const CONFIG_OP_KEYS: &[&str] = &[
     "filter_list_set",
     "filter_list_remove",
     "filter_list_add",
+    "app_rule_add",
+    "app_rule_remove",
+    "excluded_add",
+    "excluded_remove",
+    "firewall_set",
 ];
 
 fn take_config_ops(val: &mut serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
@@ -964,6 +1072,42 @@ fn apply_config_ops(
                     if !list.iter().any(|x| x.trim() == r) {
                         list.push(r);
                     }
+                }
+            }
+            "app_rule_add" | "app_rule_remove" => {
+                let uid = v.get("uid").and_then(|u| u.as_u64()).ok_or(format!("{} needs uid", key))? as u32;
+                let domain = v
+                    .get("domain")
+                    .and_then(|d| d.as_str())
+                    .map(|d| d.trim().trim_end_matches('.').to_ascii_lowercase())
+                    .filter(|d| !d.is_empty() && d.len() <= 253 && d.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_'))
+                    .ok_or(format!("{} needs a valid domain", key))?;
+                cfg.app_rules.retain(|r| !(r.uid == uid && r.domain.eq_ignore_ascii_case(&domain)));
+                if key == "app_rule_add" {
+                    let action = v.get("action").and_then(|a| a.as_str()).unwrap_or("block");
+                    if action != "block" && action != "allow" {
+                        return Err("app_rule_add action must be block or allow".to_string());
+                    }
+                    if cfg.app_rules.len() >= 2000 {
+                        return Err("too many per-app rules (2000)".to_string());
+                    }
+                    cfg.app_rules.push(crate::config::AppRule { uid, domain, action: action.to_string() });
+                }
+            }
+            "excluded_add" | "excluded_remove" => {
+                let uid = v.as_u64().ok_or(format!("{} must be a uid", key))? as u32;
+                cfg.excluded_uids.retain(|u| *u != uid);
+                if key == "excluded_add" && uid >= 10_000 {
+                    cfg.excluded_uids.push(uid);
+                }
+            }
+            "firewall_set" => {
+                let uid = v.get("uid").and_then(|u| u.as_u64()).ok_or("firewall_set needs uid")? as u32;
+                let wifi = v.get("block_wifi").and_then(|b| b.as_bool()).unwrap_or(false);
+                let mobile = v.get("block_mobile").and_then(|b| b.as_bool()).unwrap_or(false);
+                cfg.firewall_rules.retain(|r| r.uid != uid);
+                if (wifi || mobile) && uid >= 10_000 {
+                    cfg.firewall_rules.push(crate::config::FirewallRule { uid, block_wifi: wifi, block_mobile: mobile });
                 }
             }
             "filter_list_set" => {
@@ -1034,6 +1178,69 @@ pub(crate) fn trigger_iptables_reload() {
             .output()
             .await;
     });
+}
+
+/// `uid -> {package, label}` for the given app UIDs (issue #15). Unknown UIDs get "UID n".
+async fn app_labels(uids: &[u32]) -> serde_json::Map<String, serde_json::Value> {
+    let mut out = serde_json::Map::new();
+    if uids.is_empty() {
+        return out;
+    }
+    let needs_populate = {
+        let cache = UID_APP_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        cache.lock().map(|m| m.is_empty()).unwrap_or(true)
+    };
+    if needs_populate {
+        let _ = list_android_apps(&Config::default()).await;
+    }
+    let cache = UID_APP_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let guard = cache.lock().ok();
+    for &uid in uids {
+        if out.contains_key(&uid.to_string()) {
+            continue;
+        }
+        let (package, label) = guard
+            .as_ref()
+            .and_then(|m| m.get(&uid).or_else(|| m.get(&(uid % 100_000))))
+            .cloned()
+            .unwrap_or_else(|| (format!("uid.{}", uid), format!("UID {}", uid)));
+        out.insert(uid.to_string(), json!({ "package": package, "label": label }));
+    }
+    out
+}
+
+/// The plain domain a simple custom rule targets (`example.com`, `||example.com^`,
+/// `@@||example.com^`), or None for anything more complex (paths, cosmetic, modifiers).
+fn custom_rule_domain(rule: &str) -> Option<String> {
+    let r = rule.trim();
+    let r = r.strip_prefix("@@").unwrap_or(r);
+    let r = r.strip_prefix("||").unwrap_or(r);
+    let r = r.strip_suffix('^').unwrap_or(r);
+    let r = r.trim_end_matches('.');
+    if r.is_empty() || !r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_') {
+        return None;
+    }
+    Some(r.to_ascii_lowercase())
+}
+
+/// Minimal %XX decoder for query-string values.
+fn url_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push(h * 16 + l);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(if b[i] == b'+' { b' ' } else { b[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 async fn enrich_top_apps(top_apps: &[crate::stats::AppStatEntry]) -> Vec<serde_json::Value> {
@@ -3767,6 +3974,45 @@ mod tests {
         assert!(cfg.filter_lists.iter().any(|l| l.url == "https://b.example/l.txt" && l.enabled));
         let mut bad = json!({"filter_list_set": {"url": "https://nope", "enabled": true}});
         assert!(apply_config_ops(&mut cfg, &take_config_ops(&mut bad)).is_err());
+    }
+
+    #[test]
+    fn issue15_app_rule_bypass_and_firewall_ops() {
+        let mut cfg = Config::default();
+        let mut p = json!({
+            "app_rule_add": {"uid": 10123, "domain": "Ads.Example.com.", "action": "block"},
+            "excluded_add": 10200,
+            "firewall_set": {"uid": 10300, "block_wifi": true, "block_mobile": false}
+        });
+        let ops = take_config_ops(&mut p);
+        assert_eq!(ops.len(), 3);
+        apply_config_ops(&mut cfg, &ops).unwrap();
+        assert_eq!(cfg.app_rules, vec![crate::config::AppRule { uid: 10123, domain: "ads.example.com".into(), action: "block".into() }]);
+        assert!(cfg.excluded_uids.contains(&10200));
+        assert!(cfg.firewall_rules.iter().any(|r| r.uid == 10300 && r.block_wifi && !r.block_mobile));
+        // same app + domain: replaced, not duplicated
+        let mut p = json!({"app_rule_add": {"uid": 10123, "domain": "ads.example.com", "action": "allow"}, "excluded_add": 10200});
+        apply_config_ops(&mut cfg, &take_config_ops(&mut p)).unwrap();
+        assert_eq!(cfg.app_rules.len(), 1);
+        assert_eq!(cfg.app_rules[0].action, "allow");
+        assert_eq!(cfg.excluded_uids.iter().filter(|u| **u == 10200).count(), 1);
+        let mut p = json!({"app_rule_remove": {"uid": 10123, "domain": "ads.example.com"}, "excluded_remove": 10200,
+                           "firewall_set": {"uid": 10300, "block_wifi": false, "block_mobile": false}});
+        apply_config_ops(&mut cfg, &take_config_ops(&mut p)).unwrap();
+        assert!(cfg.app_rules.is_empty() && !cfg.excluded_uids.contains(&10200));
+        assert!(!cfg.firewall_rules.iter().any(|r| r.uid == 10300));
+        // bad input refused
+        for bad in [json!({"app_rule_add": {"uid": 10123, "domain": "a b", "action": "block"}}),
+                    json!({"app_rule_add": {"uid": 10123, "domain": "x.example", "action": "maybe"}}),
+                    json!({"app_rule_add": {"domain": "x.example"}})] {
+            let mut b = bad;
+            assert!(apply_config_ops(&mut cfg, &take_config_ops(&mut b)).is_err());
+        }
+        assert_eq!(custom_rule_domain("||Ads.Example.com^").as_deref(), Some("ads.example.com"));
+        assert_eq!(custom_rule_domain("@@||ok.example^").as_deref(), Some("ok.example"));
+        assert_eq!(custom_rule_domain("example.com##.ad"), None);
+        assert_eq!(url_decode("a%2Eb.c%zz%"), "a.b.c%zz%");
+        assert_eq!(url_decode("%E4%B8%AD"), "中");
     }
 
     #[test]

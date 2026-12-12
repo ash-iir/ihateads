@@ -496,3 +496,38 @@ fn doh_bypass_block_spares_private_dns_hostname() {
     assert!(!is_private_dns_host("dns.nextdns.io"));
     set_private_dns_specifier("");
 }
+
+/// Issue #15: per-app DNS rules apply only to the attributed app, answers carry TTL 0.
+#[tokio::test]
+async fn issue15_per_app_rules() {
+    let (port, _) = udp_server(Arc::new(|qq: &[u8]| Some(resp(qq, None, [93, 184, 216, 34], 0)))).await;
+    let mut cfg = plain_cfg(port, "127.0.0.1:9");
+    cfg.custom_block.push("tracker.example".into());
+    cfg.app_rules.push(crate::config::AppRule { uid: 10123, domain: "shop.example".into(), action: "block".into() });
+    cfg.app_rules.push(crate::config::AppRule { uid: 10123, domain: "tracker.example".into(), action: "allow".into() });
+    let c = ctx(cfg);
+    let ttl = |r: &[u8]| -> u32 {
+        let p = parse_dns_query(r).unwrap();
+        let o = p.question_end + 2 + 2 + 2;
+        u32::from_be_bytes([r[o], r[o + 1], r[o + 2], r[o + 3]])
+    };
+    // app 10123: shop blocked (and its subdomain), tracker allowed
+    let r = c.handle_query_with_uid(&q(1, "m.shop.example", QTYPE_A, None), false, Some(10123)).await.unwrap();
+    assert_eq!(first_a(&r), Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
+    let r = c.handle_query_with_uid(&q(2, "tracker.example", QTYPE_A, None), false, Some(10123)).await.unwrap();
+    assert_eq!(first_a(&r), Some(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))));
+    assert_eq!(ttl(&r), 0, "per-app answer must not be cached by netd");
+    // another app: global rules
+    let r = c.handle_query_with_uid(&q(3, "shop.example", QTYPE_A, None), false, Some(10456)).await.unwrap();
+    assert_eq!(first_a(&r), Some(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))));
+    assert_eq!(ttl(&r), 0, "domain with a per-app rule: TTL 0 for everyone");
+    let r = c.handle_query_with_uid(&q(4, "tracker.example", QTYPE_A, None), false, Some(10456)).await.unwrap();
+    assert_eq!(first_a(&r), Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
+    // unrelated domain keeps its normal TTL
+    let r = c.handle_query_with_uid(&q(5, "news.example", QTYPE_A, None), false, Some(10456)).await.unwrap();
+    assert!(ttl(&r) > 0);
+    // the per-app log saw it
+    let rows = c.stats.app_domains(10123);
+    assert!(rows.iter().any(|r| r.domain == "m.shop.example" && r.stat.blocked == 1 && r.stat.reason.as_deref() == Some("app_rule")));
+    assert!(rows.iter().any(|r| r.domain == "tracker.example" && r.stat.blocked == 0));
+}

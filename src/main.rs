@@ -302,6 +302,9 @@ async fn async_main() {
             let path = crate::stats::stats_file();
             loop {
                 tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                // Stats retention (issue #15): 0 = keep until the user resets.
+                let keep_days = cfg2.read().await.stats_retention_days;
+                st.apply_retention(keep_days);
                 st.save_if_dirty(&path);
                 st.maybe_refresh_module_prop(&cfg2, &flt2).await;
             }

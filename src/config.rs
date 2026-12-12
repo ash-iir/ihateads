@@ -185,6 +185,36 @@ pub struct FirewallRule {
     pub block_mobile: bool,
 }
 
+/// Per-app DNS rule (issue #15, AdGuard-style "only for this app"): `action` is "block" or
+/// "allow" for `domain` and its subdomains, applied only when the lookup is attributed to `uid`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AppRule {
+    pub uid: u32,
+    pub domain: String,
+    pub action: String,
+}
+
+impl AppRule {
+    pub fn is_block(&self) -> bool {
+        self.action.eq_ignore_ascii_case("block")
+    }
+    /// `qname` is the rule's domain or one of its subdomains.
+    pub fn matches(&self, qname: &str) -> bool {
+        domain_matches(&self.domain, qname)
+    }
+}
+
+/// `qname` equals `domain` or is a subdomain of it (case-insensitive, trailing dots ignored).
+pub fn domain_matches(domain: &str, qname: &str) -> bool {
+    let d = domain.trim().trim_end_matches('.');
+    let q = qname.trim_end_matches('.');
+    if d.is_empty() || q.len() < d.len() {
+        return false;
+    }
+    let tail = &q[q.len() - d.len()..];
+    tail.eq_ignore_ascii_case(d) && (q.len() == d.len() || q.as_bytes()[q.len() - d.len() - 1] == b'.')
+}
+
 fn default_443() -> u16 {
     443
 }
@@ -349,6 +379,12 @@ pub struct Config {
     /// Per-app Wi-Fi / Mobile firewall rules.
     #[serde(default)]
     pub firewall_rules: Vec<FirewallRule>,
+    /// Per-app DNS allow/block rules (issue #15).
+    #[serde(default)]
+    pub app_rules: Vec<AppRule>,
+    /// Days of statistics to keep (issue #15); 0 = keep until reset.
+    #[serde(default)]
+    pub stats_retention_days: u32,
     /// Gaming low-latency UIDs that bypass HTTPS MITM inspection.
     #[serde(default)]
     pub gaming_uids: Vec<u32>,
@@ -757,6 +793,8 @@ impl Default for Config {
             https_uids: Vec::new(),
             excluded_uids: Vec::new(),
             firewall_rules: Vec::new(),
+            app_rules: Vec::new(),
+            stats_retention_days: 0,
             gaming_uids: Vec::new(),
             https_skip_domains: Vec::new(),
             sni_spoof_rules: Vec::new(),
@@ -2046,6 +2084,12 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(!cfg.safe_search_enabled);
         assert!(!cfg.block_doh_bypass);
         assert!(!cfg.strict_encrypted_dns);
+        assert!(cfg.app_rules.is_empty());
+        assert_eq!(cfg.stats_retention_days, 0);
+        assert!(domain_matches("example.com", "a.Example.COM."));
+        assert!(domain_matches("example.com", "example.com"));
+        assert!(!domain_matches("example.com", "badexample.com"));
+        assert!(!domain_matches("", "example.com"));
         assert_eq!(cfg.userscripts.len(), default_userscripts().len());
     }
 

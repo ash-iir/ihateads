@@ -1947,28 +1947,33 @@ impl DnsContext {
         is_tcp: bool,
         client_uid: Option<u32>,
     ) -> Option<Vec<u8>> {
-        let excluded_apps: Vec<u32> = {
+        let (enabled, excluded_apps, app_rules, block_mode) = {
             let cfg = self.config.read().await;
             if cfg.enabled {
-                cfg.excluded_uids.iter().map(|u| u % 100_000).collect()
+                (
+                    true,
+                    cfg.excluded_uids.iter().map(|u| u % 100_000).collect::<Vec<u32>>(),
+                    cfg.app_rules.clone(),
+                    block_mode_static(&cfg.dns_block_mode),
+                )
             } else {
-                Vec::new()
+                (false, Vec::new(), Vec::new(), "null_ip")
             }
         };
-        let ttl_now = if excluded_apps.is_empty() { BLOCKED_TTL } else { 0 };
+        let ttl_now = if excluded_apps.is_empty() && app_rules.is_empty() { BLOCKED_TTL } else { 0 };
         if blocked_ttl() != ttl_now {
             BLOCKED_TTL_NOW.store(ttl_now, std::sync::atomic::Ordering::Relaxed);
         }
-        if excluded_apps.is_empty() {
-            return self.handle_query_impl(query, is_tcp, client_uid, false).await;
-        }
         let is_bypassed = |uid: u32| uid >= 10_000 && excluded_apps.contains(&(uid % 100_000));
+        // Attribute the lookup to an app (Bypass, per-app rules, per-app log: issues #14, #15).
+        // Android sends app lookups from netd as root / AID_DNS; the app is found from the
+        // lookups netd has in progress. With several apps waiting at once it stays unknown.
         let (bypass, uid) = match client_uid {
             Some(u) if is_bypassed(u) => (true, Some(u)),
-            Some(u) if u == crate::requester::AID_ROOT || u == crate::requester::AID_DNS => {
+            Some(u) if enabled && (u == crate::requester::AID_ROOT || u == crate::requester::AID_DNS) => {
                 let pending = crate::requester::pending_lookup_uids();
                 let apps: Vec<u32> = pending.into_iter().filter(|p| *p >= 10_000).collect();
-                if !apps.is_empty() && apps.iter().all(|p| is_bypassed(*p)) {
+                if !excluded_apps.is_empty() && !apps.is_empty() && apps.iter().all(|p| is_bypassed(*p)) {
                     (true, Some(apps[0]))
                 } else if apps.len() == 1 {
                     (false, Some(apps[0]))
@@ -1978,9 +1983,38 @@ impl DnsContext {
             }
             other => (false, other),
         };
+        let mut bypass = bypass;
+        let mut zero_ttl = bypass;
+        if !app_rules.is_empty() {
+            if let Ok(parsed) = parse_dns_query(query) {
+                if app_rules.iter().any(|r| r.matches(&parsed.qname)) {
+                    // A per-app answer must never be cached by netd and shared with other apps.
+                    zero_ttl = true;
+                    if let Some(u) = uid.filter(|u| *u >= 10_000) {
+                        let app = u % 100_000;
+                        // Most specific rule for this app wins; block wins a tie.
+                        let rule = app_rules
+                            .iter()
+                            .filter(|r| r.uid % 100_000 == app && r.matches(&parsed.qname))
+                            .max_by_key(|r| (r.domain.trim().len(), r.is_block()));
+                        if let Some(r) = rule {
+                            if r.is_block() && !bypass {
+                                let started = Instant::now();
+                                let mut resp = build_blocked_response(query, &parsed, block_mode);
+                                zero_response_ttls(&mut resp);
+                                self.record(&parsed.qname, true, false, Some("app_rule"), started, Some(u));
+                                return Some(enforce_udp_limit(resp, query, &parsed, is_tcp));
+                            } else if !r.is_block() {
+                                bypass = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let resp = self.handle_query_impl(query, is_tcp, uid, bypass).await?;
-        if bypass {
-            // Never let netd cache (and share with other apps) an answer meant for a bypassed app.
+        if zero_ttl {
+            // Never let netd cache (and share with other apps) an answer meant for one app.
             let mut resp = resp;
             zero_response_ttls(&mut resp);
             return Some(resp);
@@ -2282,7 +2316,7 @@ impl DnsContext {
         client_uid: Option<u32>,
     ) {
         let ms = started.elapsed().as_millis() as u32;
-        self.stats.record_dns(qname, blocked, cached, reason, ms);
+        self.stats.record_dns_for(qname, blocked, cached, reason, ms, client_uid);
         if let Some(uid) = client_uid {
             if uid >= 10000 {
                 self.stats.record_app_hit(uid, blocked);
