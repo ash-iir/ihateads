@@ -22,6 +22,13 @@ const MAX_UDP_PACKET: usize = 4096;
 const STANDARD_UDP_LIMIT: usize = 512;
 const MAX_TCP_PACKET: usize = 65535;
 const BLOCKED_TTL: u32 = 60;
+/// TTL actually written into blocked answers. Drops to 0 while any app is on the Bypass list,
+/// so Android's shared netd cache never serves another app's blocked answer to a bypassed app.
+static BLOCKED_TTL_NOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(BLOCKED_TTL);
+
+fn blocked_ttl() -> u32 {
+    BLOCKED_TTL_NOW.load(std::sync::atomic::Ordering::Relaxed)
+}
 const SAFESEARCH_TTL: u32 = 300;
 const STALE_GRACE_TTL: Duration = Duration::from_secs(300);
 const STALE_RESPONSE_TTL: u32 = 5;
@@ -318,6 +325,7 @@ fn scan_edns_udp_size(
 /// Echoes an EDNS0 OPT record when the client query included EDNS0 (RFC 6891).
 pub fn build_blocked_response(query: &[u8], parsed: &DnsQuestion, mode: &str) -> Vec<u8> {
     let rd = parsed.flags & FLAG_RD;
+    let ttl = blocked_ttl();
     let norm_mode = mode.trim().to_ascii_lowercase();
     let (rcode, ancount, nscount): (u16, u16, u16) = match norm_mode.as_str() {
         "nxdomain" => (RCODE_NXDOMAIN, 0, 1),
@@ -351,7 +359,7 @@ pub fn build_blocked_response(query: &[u8], parsed: &DnsQuestion, mode: &str) ->
                 out.extend_from_slice(&[0xC0, 0x0C]);
                 out.extend_from_slice(&QTYPE_A.to_be_bytes());
                 out.extend_from_slice(&QCLASS_IN.to_be_bytes());
-                out.extend_from_slice(&BLOCKED_TTL.to_be_bytes());
+                out.extend_from_slice(&ttl.to_be_bytes());
                 out.extend_from_slice(&4u16.to_be_bytes());
                 out.extend_from_slice(&[0, 0, 0, 0]); // 0.0.0.0
             }
@@ -359,7 +367,7 @@ pub fn build_blocked_response(query: &[u8], parsed: &DnsQuestion, mode: &str) ->
                 out.extend_from_slice(&[0xC0, 0x0C]);
                 out.extend_from_slice(&QTYPE_AAAA.to_be_bytes());
                 out.extend_from_slice(&QCLASS_IN.to_be_bytes());
-                out.extend_from_slice(&BLOCKED_TTL.to_be_bytes());
+                out.extend_from_slice(&ttl.to_be_bytes());
                 out.extend_from_slice(&16u16.to_be_bytes());
                 out.extend_from_slice(&[0u8; 16]); // ::
             }
@@ -370,16 +378,16 @@ pub fn build_blocked_response(query: &[u8], parsed: &DnsQuestion, mode: &str) ->
         out.extend_from_slice(&[0xC0, 0x0C]);
         out.extend_from_slice(&QTYPE_SOA.to_be_bytes());
         out.extend_from_slice(&QCLASS_IN.to_be_bytes());
-        out.extend_from_slice(&BLOCKED_TTL.to_be_bytes());
+        out.extend_from_slice(&ttl.to_be_bytes());
         let rdata_len: u16 = 2 + 20;
         out.extend_from_slice(&rdata_len.to_be_bytes());
         out.push(0x00); // MNAME = .
         out.push(0x00); // RNAME = .
         out.extend_from_slice(&1u32.to_be_bytes()); // serial
-        out.extend_from_slice(&BLOCKED_TTL.to_be_bytes()); // refresh
-        out.extend_from_slice(&BLOCKED_TTL.to_be_bytes()); // retry
-        out.extend_from_slice(&BLOCKED_TTL.to_be_bytes()); // expire
-        out.extend_from_slice(&BLOCKED_TTL.to_be_bytes()); // minimum
+        out.extend_from_slice(&ttl.to_be_bytes()); // refresh
+        out.extend_from_slice(&ttl.to_be_bytes()); // retry
+        out.extend_from_slice(&ttl.to_be_bytes()); // expire
+        out.extend_from_slice(&ttl.to_be_bytes()); // minimum
     }
 
     // Echo minimal EDNS0 OPT record if client used EDNS0 (keeps Android netd happy).
@@ -894,6 +902,47 @@ fn build_truncated_response(query: &[u8], parsed: &DnsQuestion) -> Vec<u8> {
     out.extend_from_slice(&0u16.to_be_bytes());
     out.extend_from_slice(question_bytes);
     out
+}
+
+/// Set every TTL in a DNS response to 0 (OPT pseudo-RR left alone) so resolvers do not cache it.
+pub fn zero_response_ttls(resp: &mut [u8]) {
+    if resp.len() < DNS_HEADER_LEN {
+        return;
+    }
+    let qd = u16::from_be_bytes([resp[4], resp[5]]) as usize;
+    let rr = u16::from_be_bytes([resp[6], resp[7]]) as usize
+        + u16::from_be_bytes([resp[8], resp[9]]) as usize
+        + u16::from_be_bytes([resp[10], resp[11]]) as usize;
+    let mut pos = DNS_HEADER_LEN;
+    for _ in 0..qd {
+        match skip_dns_name(resp, pos) {
+            Some(p) if p + 4 <= resp.len() => pos = p + 4,
+            _ => return,
+        }
+    }
+    for _ in 0..rr {
+        pos = match skip_dns_name(resp, pos) {
+            Some(p) => p,
+            None => return,
+        };
+        if pos + 10 > resp.len() {
+            return;
+        }
+        let rtype = u16::from_be_bytes([resp[pos], resp[pos + 1]]);
+        let rdlen = u16::from_be_bytes([resp[pos + 8], resp[pos + 9]]) as usize;
+        if rtype != QTYPE_OPT {
+            resp[pos + 4..pos + 8].copy_from_slice(&[0, 0, 0, 0]);
+            if rtype == QTYPE_SOA && pos + 10 + rdlen <= resp.len() && rdlen >= 4 {
+                // SOA MINIMUM is the last 4 bytes of RDATA (negative-caching TTL).
+                let m = pos + 10 + rdlen - 4;
+                resp[m..m + 4].copy_from_slice(&[0, 0, 0, 0]);
+            }
+        }
+        pos += 10 + rdlen;
+        if pos > resp.len() {
+            return;
+        }
+    }
 }
 
 /// Extract the minimum TTL from a DNS response's Answer (or Authority) RRs.
@@ -1733,11 +1782,64 @@ impl DnsContext {
     }
 
     /// Process a single raw DNS query packet with optional client app UID attribution (`uid >= 10000`).
+    ///
+    /// Apps on the Bypass list (`excluded_uids`) get their DNS answered unfiltered. Android sends
+    /// app lookups from netd (root / AID_DNS), so the real app is found from the lookups netd has
+    /// in progress (see `requester`); a query is only passed unfiltered when every app waiting on
+    /// netd right now is on the Bypass list, so other apps are never left unfiltered.
     pub async fn handle_query_with_uid(
         self: &Arc<Self>,
         query: &[u8],
         is_tcp: bool,
         client_uid: Option<u32>,
+    ) -> Option<Vec<u8>> {
+        let excluded_apps: Vec<u32> = {
+            let cfg = self.config.read().await;
+            if cfg.enabled {
+                cfg.excluded_uids.iter().map(|u| u % 100_000).collect()
+            } else {
+                Vec::new()
+            }
+        };
+        let ttl_now = if excluded_apps.is_empty() { BLOCKED_TTL } else { 0 };
+        if blocked_ttl() != ttl_now {
+            BLOCKED_TTL_NOW.store(ttl_now, std::sync::atomic::Ordering::Relaxed);
+        }
+        if excluded_apps.is_empty() {
+            return self.handle_query_impl(query, is_tcp, client_uid, false).await;
+        }
+        let is_bypassed = |uid: u32| uid >= 10_000 && excluded_apps.contains(&(uid % 100_000));
+        let (bypass, uid) = match client_uid {
+            Some(u) if is_bypassed(u) => (true, Some(u)),
+            Some(u) if u == crate::requester::AID_ROOT || u == crate::requester::AID_DNS => {
+                let pending = crate::requester::pending_lookup_uids();
+                let apps: Vec<u32> = pending.into_iter().filter(|p| *p >= 10_000).collect();
+                if !apps.is_empty() && apps.iter().all(|p| is_bypassed(*p)) {
+                    (true, Some(apps[0]))
+                } else if apps.len() == 1 {
+                    (false, Some(apps[0]))
+                } else {
+                    (false, client_uid)
+                }
+            }
+            other => (false, other),
+        };
+        let resp = self.handle_query_impl(query, is_tcp, uid, bypass).await?;
+        if bypass {
+            // Never let netd cache (and share with other apps) an answer meant for a bypassed app.
+            let mut resp = resp;
+            zero_response_ttls(&mut resp);
+            return Some(resp);
+        }
+        Some(resp)
+    }
+
+    async fn handle_query_impl(
+        self: &Arc<Self>,
+        query: &[u8],
+        is_tcp: bool,
+        client_uid: Option<u32>,
+        bypass: bool,
     ) -> Option<Vec<u8>> {
         let started = Instant::now();
         let parsed = match parse_dns_query(query) {
@@ -1764,6 +1866,8 @@ impl DnsContext {
                 block_mode_static(&cfg.dns_block_mode),
             )
         };
+        let enabled = enabled && !bypass;
+        let safe_search_enabled = safe_search_enabled && !bypass;
 
         // 1. Check filter rules first (so newly blocked domains take effect immediately).
         let mut decision_reason: Option<&'static str> = None;
@@ -4569,6 +4673,19 @@ mod tests {
         // Hit #5 at +89s (already refreshing) -> deduplicated, needs_refresh == false
         let h5 = cache.get(&key, 0x8805, FLAG_RD, base + Duration::from_secs(89)).unwrap();
         assert!(!h5.needs_refresh);
+    }
+
+    #[test]
+    fn test_zero_response_ttls_blocked_a_and_soa() {
+        let q = make_query(7, "ads.example.com", QTYPE_A);
+        let parsed = parse_dns_query(&q).unwrap();
+        let mut a = build_blocked_response(&q, &parsed, "null_ip");
+        assert!(extract_response_ttl(&a).is_some());
+        zero_response_ttls(&mut a);
+        assert_eq!(extract_response_ttl(&a), None); // TTL 0 -> not cacheable
+        let mut nx = build_blocked_response(&q, &parsed, "nxdomain");
+        zero_response_ttls(&mut nx);
+        assert_eq!(extract_response_ttl(&nx), None);
     }
 
     #[test]

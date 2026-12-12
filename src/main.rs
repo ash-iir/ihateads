@@ -5,6 +5,7 @@ mod dns;
 mod filter;
 mod https;
 mod proxy;
+mod requester;
 mod stats;
 mod userscripts;
 
