@@ -15,7 +15,7 @@ No VPN app. No reboot. Light on battery.
   <img src="https://img.shields.io/badge/⬇%20%20Download-10b981?style=for-the-badge&logoColor=white" alt="Download the latest release" height="40">
 </a>
 
-<sub>Current version: <b>IHateAds</b> `v1.0.105` · one ZIP for all phones · KernelSU, APatch and Magisk</sub>
+<sub>Current version: <b>IHateAds</b> `v1.0.106` · one ZIP for all phones · KernelSU, APatch and Magisk</sub>
 
 [Install](#-install) · [What it does](#-what-it-does) · [FAQ](#-faq) · [Changelog](CHANGELOG.md)
 
@@ -80,7 +80,7 @@ It's built not to. If the blocker stops or isn't ready, its rules are removed an
 <details>
 <summary><b>I use Private DNS. Does it still work?</b></summary>
 <br>
-Your internet keeps working either way. With Private DNS set to a hostname (like <code>one.one.one.one</code>), Android sends DNS straight to that server, so ad blocking is skipped. For full blocking, set Private DNS to <b>Off</b> or <b>Automatic</b>.
+Your internet keeps working either way (tested in v1.0.106, switching back and forth). With Private DNS set to a hostname (like <code>one.one.one.one</code>), Android sends DNS straight to that server, so ad blocking is skipped. For full blocking, set Private DNS to <b>Off</b> or <b>Automatic</b>.
 </details>
 
 <details>
