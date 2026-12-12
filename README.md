@@ -214,7 +214,7 @@ Everything below ships in the same ~38 MB daemon — no extra apps, no extra ser
 
 <div align="center">
 
-| | **IHateAds** `v1.0.102` | Typical Java / Kotlin VPN blocker |
+| | **IHateAds** `v1.0.103` | Typical Java / Kotlin VPN blocker |
 | :--- | :---: | :---: |
 | 🧠 **RAM with 497k+ rules** | **~38 MB** | 180–270 MB |
 | 🔋 **Idle CPU** | **0.0 %** | Periodic GC + wakelocks |
@@ -312,6 +312,24 @@ No. Video and download CDNs (YouTube, Netflix, Twitch, Steam, GitHub and more) p
 <summary><b>Will it lag my games?</b></summary>
 <br>
 Add the game under <b>Gaming bypass</b> and it skips HTTPS filtering and QUIC rules completely, so there's no added jitter.
+</details>
+
+<details>
+<summary><b>Will IHateAds ever cut my internet?</b></summary>
+<br>
+It is built to fail open. If the daemon stops or a listener is not ready, its redirect rules are removed and your traffic flows normally, unfiltered, until it is back. A supervisor checks it every few seconds.
+</details>
+
+<details>
+<summary><b>I use Private DNS (e.g. one.one.one.one). Does it still work?</b></summary>
+<br>
+Yes, your internet keeps working. With Private DNS set to a hostname (strict), Android sends DNS straight to that server, so IHateAds leaves it alone and DNS‑level blocking is skipped. For full blocking, set Private DNS to Off or Automatic.
+</details>
+
+<details>
+<summary><b>Do video calls work in the browser?</b></summary>
+<br>
+Yes. Since v1.0.103, Privacy Shield no longer breaks WebRTC, so Google Meet, Discord, WhatsApp Web and similar calls work with it on.
 </details>
 
 <details>

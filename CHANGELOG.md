@@ -1,3 +1,16 @@
+## [1.0.103] - 2026-12-12
+Security and stability round: all findings of the 2026-12-12 full code review (65 findings, 5 areas) fixed or mitigated, every change fail-open (if anything goes wrong, traffic flows normally instead of the phone losing internet). Details per finding: `ai_documentation/ihateads/wip/v1.0.103/<area>-notes.md`.
+- **Critical: WebUI token could be read by any app (`src/api.rs`)**: token handout now fails closed and matches the exact 4-tuple socket in `/proc/net`; Host/Origin checks, token checked before the body is read, per-route body caps, connection cap.
+- **Fix: a broken `config.json` no longer wipes your settings (`src/config.rs`)**: a parse error keeps the file, restores the last good backup and never saves defaults over it (custom rules, lists and WireGuard keys are safe).
+- **Fix: strict Private DNS (e.g. `one.one.one.one`) no longer kills DNS (`module/scripts/iptables.sh`)**: the DoT (853) reject is only applied with Private DNS off/automatic; redirects are only installed for listeners verified to belong to the running daemon.
+- **Fix: WebRTC calls (Meet, Discord, WhatsApp Web…) work with Privacy Shield on**, and **CSP is no longer weakened**: nonce-based script injection instead of `'unsafe-inline'` (`src/https.rs`).
+- **Fix: WireGuard kill switch** keeps blocking during reconnect/boot (make-before-break + watchdog).
+- **DNS**: CNAME/SVCB uncloaking of trackers, error answers no longer win races, bounded concurrency (no fd exhaustion), cache byte budget, EDNS/DO handling, SafeSearch for all Google domains, rebinding fixes; query strings scrubbed from logged/stored URLs.
+- **Filters**: generic cosmetic rules now actually applied (by page tokens), selector validation, `$badfilter`, ABP URL-rule semantics, typed `$third-party` rules, atomic list updates, truncated downloads rejected, wall-clock auto refresh.
+- **Updater**: downloads are verified against `SHA256SUMS.txt` and size before install; element picker only accepts rules for the current site, rate-limited.
+- **Module**: new health-checking supervisor (`scripts/supervise.sh`), cacert.sh keeps other modules' CAs, run locks, uninstall backups private and restored, hardened release workflow (pinned actions, least privilege, tag validation).
+- Tests: `cargo test --release` 224 passed; module script tests (iptables 43/43, supervisor 14/14). Built by GitHub Actions.
+
 ## [1.0.102] - 2026-12-12
 - **Fix: Brave Unbreak list always showed 0 rules / "Not downloaded" after Update (`src/config.rs`)**: the preset pointed at `brave-lists/brave-unbreak.txt`, which has been an empty stub upstream since 2020. It now uses Brave's real list at the repo root (`brave/adblock-lists/master/brave-unbreak.txt`, ~900 rules). Existing configs are migrated automatically (`merge_default_lists` MOVED table).
 - **Fix: an empty or HTML response no longer replaces a good cached list (`src/filter.rs`)**: `update_lists` now rejects a 200 response that is an HTML page (error / captive portal) or has no rules, keeps the previous file and reports the list as failed with the reason.
