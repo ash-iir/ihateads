@@ -1,3 +1,15 @@
+## [1.0.109] - 2026-12-12 — Per-app DNS log
+- **Per-app DNS log (#15)**: Dashboard → Active apps → tap an app to open its own log page with all its DNS requests, allowed and blocked. Same domains are merged with a request count. App actions (Bypass, firewall, reset its stats) are under **⋯**.
+- **Domain quick actions**: tap a domain in an app's log or in Logs to allowlist it, block it with a custom rule, or allow/block it for that app only.
+- **Logs**: each entry shows its app; new app filter and "Merge same domains" switch.
+- **Statistics**: Dashboard card to reset statistics and choose how long to keep them (until reset, 1, 7 or 30 days).
+- **Strict Encrypted DNS** (optional): no fallback to plain DNS when using DoH/DoT.
+- **Block DoH Bypass** (optional): stops apps from using their own encrypted DNS or QUIC; your Private DNS server is never blocked.
+- **DNS**: wider rebinding protection; carrier (VoLTE) and NAT64 names are never filtered.
+- **Signed updates**: releases are signed and the updater checks the signature.
+- Rule reloads without a filtering gap, lower memory during list updates, HTTPS filter skips local network addresses, WireGuard Kill Switch improvements, user scripts run at document start.
+- New screens translated in all 16 languages.
+
 ## [1.0.108] - 2026-12-12 — Bypass apps really skip DNS filtering, livelier WebUI
 Installed and checked on the owner's OnePlus 13 (v1.0.108-canary.3): internet stable during and after the update.
 - **Fix: apps on the Bypass list were still DNS-filtered (GitHub issue #14, `src/requester.rs`, `src/dns.rs`)**: on current Android every app's DNS lookup is sent by the system resolver (netd) as root, so the per-app firewall rule never saw the app and a bypassed app (for example a game) still got blocked answers, which did not show up under that app in the logs. IHateAds now asks the kernel which apps are waiting on netd's DNS socket (`/dev/socket/dnsproxyd`, OEM variants too) when a lookup arrives, and answers unfiltered when they are all on the Bypass list. Those answers, and blocked answers while the Bypass list is not empty, are sent with TTL 0 so Android's shared DNS cache never hands one app's answer to another. If a normal app happens to look up a name at the very same moment, that one lookup stays filtered (safe default; the app's retry gets through). Device test: Chrome on the Bypass list opened `stats.g.doubleclick.net` (unfiltered) while the rest of the phone still got it blocked; Chrome off the list was blocked as before.
