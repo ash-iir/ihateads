@@ -1,6 +1,11 @@
 (() => {
   'use strict';
 
+  // i18n (module/webroot/i18n.js, loaded first): t('English source text {var}', { var }).
+  // Falls back to the English key if i18n.js did not load.
+  const t = (window.I18N && window.I18N.t) || ((k, v) => String(k).replace(/\{(\w+)\}/g, (m, x) => (v && x in v ? v[x] : m)));
+  const LOCALE = (window.I18N && window.I18N.lang) || undefined;
+
   const API_BASE =
     location.protocol.startsWith('http') &&
     (location.hostname === '127.0.0.1' || location.hostname === 'localhost' || location.port === '15380')
@@ -93,13 +98,13 @@
     '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
 
   const ACCENT_PRESETS = {
-    emerald: { name: 'Emerald', hex: '#10b981', soft: 'rgba(16, 185, 129, 0.16)', glow: 'rgba(16, 185, 129, 0.34)' },
-    indigo:  { name: 'Indigo',  hex: '#6366f1', soft: 'rgba(99, 102, 241, 0.16)', glow: 'rgba(99, 102, 241, 0.36)' },
-    sky:     { name: 'Sky',     hex: '#0ea5e9', soft: 'rgba(14, 165, 233, 0.16)', glow: 'rgba(14, 165, 233, 0.36)' },
-    rose:    { name: 'Rose',    hex: '#f43f5e', soft: 'rgba(244, 63, 94, 0.16)',  glow: 'rgba(244, 63, 94, 0.36)' },
-    amber:   { name: 'Amber',   hex: '#f59e0b', soft: 'rgba(245, 158, 11, 0.16)', glow: 'rgba(245, 158, 11, 0.36)' },
-    violet:  { name: 'Violet',  hex: '#8b5cf6', soft: 'rgba(139, 92, 246, 0.16)', glow: 'rgba(139, 92, 246, 0.36)' },
-    teal:    { name: 'Teal',    hex: '#14b8a6', soft: 'rgba(20, 184, 166, 0.16)', glow: 'rgba(20, 184, 166, 0.36)' },
+    emerald: { name: t('Emerald'), hex: '#10b981', soft: 'rgba(16, 185, 129, 0.16)', glow: 'rgba(16, 185, 129, 0.34)' },
+    indigo:  { name: t('Indigo'),  hex: '#6366f1', soft: 'rgba(99, 102, 241, 0.16)', glow: 'rgba(99, 102, 241, 0.36)' },
+    sky:     { name: t('Sky'),     hex: '#0ea5e9', soft: 'rgba(14, 165, 233, 0.16)', glow: 'rgba(14, 165, 233, 0.36)' },
+    rose:    { name: t('Rose'),    hex: '#f43f5e', soft: 'rgba(244, 63, 94, 0.16)',  glow: 'rgba(244, 63, 94, 0.36)' },
+    amber:   { name: t('Amber'),   hex: '#f59e0b', soft: 'rgba(245, 158, 11, 0.16)', glow: 'rgba(245, 158, 11, 0.36)' },
+    violet:  { name: t('Violet'),  hex: '#8b5cf6', soft: 'rgba(139, 92, 246, 0.16)', glow: 'rgba(139, 92, 246, 0.36)' },
+    teal:    { name: t('Teal'),    hex: '#14b8a6', soft: 'rgba(20, 184, 166, 0.16)', glow: 'rgba(20, 184, 166, 0.36)' },
   };
 
   function applyAccent(key) {
@@ -121,8 +126,8 @@
     {
       id: 'adguard',
       name: 'AdGuard',
-      desc: 'Blocks Ads',
-      tag: 'Adblock',
+      desc: t('Blocks Ads'),
+      tag: t('Adblock'),
       tagCls: 'cat-privacy',
       icon: '<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.58L17 10l-6 6z"/>',
       endpoints: {
@@ -134,8 +139,8 @@
     {
       id: 'cloudflare',
       name: 'Cloudflare',
-      desc: 'Fastest',
-      tag: 'Speed',
+      desc: t('Fastest'),
+      tag: t('Speed'),
       tagCls: 'cat-dns',
       icon: '<path d="M7 2v11h3v9l7-12h-4l4-8z"/>',
       endpoints: {
@@ -147,8 +152,8 @@
     {
       id: 'google',
       name: 'Google',
-      desc: 'Reliable',
-      tag: 'Stable',
+      desc: t('Reliable'),
+      tag: t('Stable'),
       tagCls: 'cat-mobile',
       icon: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>',
       endpoints: {
@@ -160,8 +165,8 @@
     {
       id: 'quad9',
       name: 'Quad9',
-      desc: 'Security',
-      tag: 'Malware',
+      desc: t('Security'),
+      tag: t('Malware'),
       tagCls: 'cat-security',
       icon: '<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/>',
       endpoints: {
@@ -173,8 +178,8 @@
     {
       id: 'mullvad',
       name: 'Mullvad',
-      desc: 'Zero-Log',
-      tag: 'Privacy',
+      desc: t('Zero-Log'),
+      tag: t('Privacy'),
       tagCls: 'cat-cosmetic',
       icon: '<path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/>',
       endpoints: {
@@ -184,9 +189,9 @@
     },
     {
       id: 'custom',
-      name: 'Custom',
-      desc: 'Advanced',
-      tag: 'Manual',
+      name: t('Custom'),
+      desc: t('Advanced'),
+      tag: t('Manual'),
       tagCls: 'badge',
       icon: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 000-1.41l-2.34-2.34a.996.996 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>',
       endpoints: {},
@@ -196,31 +201,31 @@
   const DNS_BLOCK_MODES = [
     {
       id: 'null_ip',
-      title: 'Null IP (0.0.0.0 / ::)',
-      badge: 'Recommended',
+      title: t('Null IP (0.0.0.0 / ::)'),
+      badge: t('Recommended'),
       badgeCls: 'badge-allowed',
-      desc: 'Fastest & best battery on Android. Apps fail immediately without aggressive retries.',
+      desc: t('Fastest & best battery on Android. Apps fail immediately without aggressive retries.'),
     },
     {
       id: 'nxdomain',
-      title: 'NXDOMAIN (Domain Not Found)',
-      badge: 'Strict',
+      title: t('NXDOMAIN (Domain Not Found)'),
+      badge: t('Strict'),
       badgeCls: 'cat-dns',
-      desc: "Tells apps the ad domain doesn't exist. Great for browsers; some apps may retry more.",
+      desc: t("Tells apps the ad domain doesn't exist. Great for browsers; some apps may retry more."),
     },
     {
       id: 'nodata',
-      title: 'NODATA (Empty Response)',
-      badge: 'Stealth',
+      title: t('NODATA (Empty Response)'),
+      badge: t('Stealth'),
       badgeCls: 'cat-cosmetic',
-      desc: 'Returns an empty valid answer. Good for apps that error out on NXDOMAIN or 0.0.0.0.',
+      desc: t('Returns an empty valid answer. Good for apps that error out on NXDOMAIN or 0.0.0.0.'),
     },
     {
       id: 'refused',
-      title: 'REFUSED (Query Refused)',
-      badge: 'Debug',
+      title: t('REFUSED (Query Refused)'),
+      badge: t('Debug'),
       badgeCls: 'badge',
-      desc: 'Explicitly refuses blocked queries (RCODE 5). Note: some apps/browsers may try fallback DNS.',
+      desc: t('Explicitly refuses blocked queries (RCODE 5). Note: some apps/browsers may try fallback DNS.'),
     },
   ];
 
@@ -268,15 +273,27 @@
       }
     }
     const flag = country ? countryCodeToFlag(country) : '🌐';
-    const suggestedName = nameHint.trim() || (countryLabel ? `${countryLabel} ${provider}` : `${provider} Profile`);
+    const suggestedName = nameHint.trim() || (countryLabel ? `${regionName(country, countryLabel)} ${provider}` : t('{provider} Profile', { provider }));
     return { country, flag, provider, endpoint: ep || host || '', suggestedName };
+  }
+
+  // Localised country name for a 2-letter code (Intl.DisplayNames), English label as fallback.
+  function regionName(cc, fallback) {
+    try {
+      const n = new Intl.DisplayNames([LOCALE || 'en'], { type: 'region' }).of(cc);
+      return n && n !== cc ? n : fallback;
+    } catch { return fallback; }
   }
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) =>
     String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const fmt = (n) => Number(n || 0).toLocaleString();
-  const fmtInt = (n) => Math.round(Number(n || 0)).toLocaleString();
+  const fmt = (n) => Number(n || 0).toLocaleString(LOCALE);
+  const fmtInt = (n) => Math.round(Number(n || 0)).toLocaleString(LOCALE);
+  const fmtCompact = (n, fallback) => {
+    try { return new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFractionDigits: 1 }).format(n); } catch { return fallback; }
+  };
+  const fmtPct = (v) => (window.I18N ? window.I18N.pct(v, 1) : `${Number(v || 0).toFixed(1)}%`);
 
   // Smoothly counts a numeric display from its previous value to the new one.
   function animateNum(el, target, format) {
@@ -302,33 +319,35 @@
     const d = Math.floor(secs / 86400);
     const h = Math.floor((secs % 86400) / 3600);
     const m = Math.floor((secs % 3600) / 60);
-    if (d > 0) return `${d}d ${h}h`;
-    if (h > 0) return `${h}h ${m}m`;
-    return `${m}m ${secs % 60}s`;
+    const U = (n, u) => (window.I18N ? window.I18N.unit(n, u) : `${n}${u[0]}`);
+    if (d > 0) return `${U(d, 'day')} ${U(h, 'hour')}`;
+    if (h > 0) return `${U(h, 'hour')} ${U(m, 'minute')}`;
+    return `${U(m, 'minute')} ${U(secs % 60, 'second')}`;
   }
 
   function fmtTime(ts) {
     if (!ts) return '';
     const d = new Date(ts > 1e12 ? ts : ts * 1000);
-    return d.toTimeString().slice(0, 8);
+    return window.I18N ? window.I18N.time(d) : d.toTimeString().slice(0, 8);
   }
 
   function fmtRelative(ts) {
-    if (!ts) return 'Never updated';
+    if (!ts) return t('Never updated');
     const ms = ts > 1e12 ? ts : ts * 1000;
     const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-    if (diff < 60) return 'Just now';
+    if (diff < 60) return t('Just now');
+    if (window.I18N) return window.I18N.ago(diff);
     if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
     if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
     return `${Math.floor(diff / 86400)}d ago`;
   }
 
   const FILTER_CATS = [
-    { id: 'dns', label: 'DNS & Ad Blocking', pill: 'DNS', defaultOpen: false, icon: '<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.58L17 10l-6 6z"/>' },
-    { id: 'cosmetic', label: 'Cosmetic & Mobile', pill: 'Cosmetic', defaultOpen: false, icon: '<path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8z"/>' },
-    { id: 'annoyances', label: 'Annoyances & Popups', pill: 'Annoyances', defaultOpen: false, icon: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>' },
-    { id: 'privacy', label: 'Privacy & Security', pill: 'Privacy', defaultOpen: false, icon: '<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/>' },
-    { id: 'custom', label: 'Custom Lists', pill: 'Custom', defaultOpen: false, icon: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z"/>' },
+    { id: 'dns', label: t('DNS & Ad Blocking'), pill: 'DNS', defaultOpen: false, icon: '<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.58L17 10l-6 6z"/>' },
+    { id: 'cosmetic', label: t('Cosmetic & Mobile'), pill: t('Cosmetic'), defaultOpen: false, icon: '<path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8z"/>' },
+    { id: 'annoyances', label: t('Annoyances & Popups'), pill: t('Annoyances'), defaultOpen: false, icon: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>' },
+    { id: 'privacy', label: t('Privacy & Security'), pill: t('Privacy'), defaultOpen: false, icon: '<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/>' },
+    { id: 'custom', label: t('Custom Lists'), pill: t('Custom'), defaultOpen: false, icon: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z"/>' },
   ];
 
   function resolveListCategory(list) {
@@ -350,7 +369,7 @@
   let toastTimer = null;
   function toast(msg, duration = 2600) {
     const el = $('toast');
-    el.textContent = msg;
+    el.textContent = window.I18N ? window.I18N.tMaybe(msg) : msg;
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.add('hidden'), duration);
@@ -477,8 +496,8 @@
     }
     box.classList.remove('hidden');
     box.innerHTML =
-      (ep ? `<span class="ip-chip">Endpoint: ${esc(ep)}</span>` : '') +
-      (addr ? `<span class="ip-chip">Addr: ${esc(addr)}</span>` : '');
+      (ep ? `<span class="ip-chip">${esc(t('Endpoint: {v}', { v: ep }))}</span>` : '') +
+      (addr ? `<span class="ip-chip">${esc(t('Addr: {v}', { v: addr }))}</span>` : '');
   }
 
   function renderProxyProfiles() {
@@ -511,9 +530,9 @@
           </div>
           <div class="prof-actions">
             <button type="button" class="btn btn-xs ${isConnected ? 'btn-allow' : 'btn-primary'}" data-prof-connect="${esc(p.id)}">${
-              isConnected ? 'Active' : 'Connect'
+              isConnected ? t('Active') : t('Connect')
             }</button>
-            <button type="button" class="btn btn-danger btn-icon" data-prof-del="${esc(p.id)}" aria-label="Delete profile">${TRASH_SVG}</button>
+            <button type="button" class="btn btn-danger btn-icon" data-prof-del="${esc(p.id)}" aria-label="${esc(t('Delete profile'))}">${TRASH_SVG}</button>
           </div>
         </div>`;
       })
@@ -530,23 +549,23 @@
     const accVpn = $('acc-vpn-pill');
     const protoLabel = (p.protocol || 'wireguard').toUpperCase();
     if (enabled && active) {
-      pill.textContent = p.egress_ip ? `Connected · ${p.egress_ip}` : 'Connected';
+      pill.textContent = p.egress_ip ? `${t('Connected')} · ${p.egress_ip}` : t('Connected');
       pill.className = 'pill pill-on';
-      if (accVpn) { accVpn.textContent = `${protoLabel} · Connected`; accVpn.className = 'badge badge-allowed'; }
+      if (accVpn) { accVpn.textContent = `${protoLabel} · ${t('Connected')}`; accVpn.className = 'badge badge-allowed'; }
     } else if (enabled) {
-      pill.textContent = 'Enabled';
+      pill.textContent = t('Enabled');
       pill.className = 'pill pill-on';
-      if (accVpn) { accVpn.textContent = `${protoLabel} · On`; accVpn.className = 'badge badge-glow'; }
+      if (accVpn) { accVpn.textContent = `${protoLabel} · ${t('On')}`; accVpn.className = 'badge badge-glow'; }
     } else {
-      pill.textContent = 'Off';
+      pill.textContent = t('Off');
       pill.className = 'pill pill-off';
-      if (accVpn) { accVpn.textContent = 'VPN Off'; accVpn.className = 'badge'; }
+      if (accVpn) { accVpn.textContent = t('VPN Off'); accVpn.className = 'badge'; }
     }
 
     if (p.wg_supported !== undefined) {
       const wgBadge = $('wg-kernel-badge');
       if (wgBadge) {
-        wgBadge.textContent = p.wg_supported ? 'WG Ready' : 'No Kernel WG';
+        wgBadge.textContent = p.wg_supported ? t('WG Ready') : t('No Kernel WG');
         wgBadge.className = `badge ${p.wg_supported ? 'badge-allowed' : 'ms-med'}`;
         wgBadge.classList.remove('hidden');
       }
@@ -560,10 +579,10 @@
     const on = $('settings-https-toggle').checked;
     const n = state.selectedUids.size;
     if (!on) {
-      pill.textContent = 'Off';
+      pill.textContent = t('Off');
       pill.className = 'badge';
     } else {
-      pill.textContent = `${n} ${n === 1 ? 'app' : 'apps'}`;
+      pill.textContent = t('{n} apps', { n });
       pill.className = 'badge badge-glow';
     }
   }
@@ -633,7 +652,7 @@
             return api(path, { ...opts, _retried: true });
           }
         }
-        setOnline(false, 'WebUI is locked. Open IHateAds from your root manager: the KernelSU / APatch WebUI button, or on Magisk the IHateAds Action button (it opens this page with its access token).');
+        setOnline(false, t('WebUI is locked. Open IHateAds from your root manager: the KernelSU / APatch WebUI button, or on Magisk the IHateAds Action button (it opens this page with its access token).'));
         throw new Error('unauthorized');
       }
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -641,7 +660,7 @@
       return data;
     } catch (err) {
       if (err.name === 'AbortError' || err instanceof TypeError) {
-        setOnline(false, err.name === 'AbortError' ? 'Request timed out.' : 'Cannot reach ihateadsd API.');
+        setOnline(false, err.name === 'AbortError' ? t('Request timed out.') : t('Cannot reach ihateadsd API.'));
       }
       throw err;
     } finally {
@@ -653,13 +672,13 @@
     state.online = ok;
     $('offline-banner').classList.toggle('hidden', ok);
     if (!ok) {
-      $('offline-msg').textContent = msg || 'Cannot reach ihateadsd API. Make sure the service is running.';
-      $('status-pill').textContent = 'Offline';
+      $('offline-msg').textContent = msg || t('Cannot reach ihateadsd API. Make sure the service is running.');
+      $('status-pill').textContent = t('Offline');
       $('status-pill').className = 'pill pill-offline';
-      $('hero-status-badge').textContent = 'Offline';
+      $('hero-status-badge').textContent = t('Offline');
       $('hero-status-badge').className = 'pill pill-offline';
-      if ($('status-title')) $('status-title').textContent = 'Offline';
-      if ($('status-sub')) $('status-sub').textContent = 'Daemon unreachable — tap Retry below';
+      if ($('status-title')) $('status-title').textContent = t('Offline');
+      if ($('status-sub')) $('status-sub').textContent = t('Daemon unreachable — tap Retry below');
     }
     applyThemeState();
   }
@@ -667,7 +686,7 @@
   function setProtectionUI(enabled) {
     state.enabled = !!enabled;
     $('master-power').setAttribute('aria-pressed', String(state.enabled));
-    const txt = state.enabled ? 'Protected' : 'Paused';
+    const txt = state.enabled ? t('Protected') : t('Paused');
     const cls = state.enabled ? 'pill-on' : 'pill-off';
     $('status-pill').textContent = txt;
     $('status-pill').className = `pill ${cls}`;
@@ -676,8 +695,8 @@
     if ($('status-title')) $('status-title').textContent = txt;
     if ($('status-sub')) {
       $('status-sub').textContent = state.enabled
-        ? 'Your device is protected from ads'
-        : 'Ad & tracker blocking is paused';
+        ? t('Your device is protected from ads')
+        : t('Ad & tracker blocking is paused');
     }
     applyThemeState();
   }
@@ -687,33 +706,33 @@
     setProtectionUI(s.enabled);
 
     const totalRules = s.rules ? s.rules.total_rules : 0;
-    $('rules-badge').textContent = `${fmt(totalRules)} rules`;
+    $('rules-badge').textContent = t('{n} rules', { n: totalRules });
     if ($('stat-rules')) $('stat-rules').textContent = fmt(totalRules);
     if ($('orbit-rules-count')) {
       $('orbit-rules-count').textContent =
         totalRules >= 1000000
-          ? `${(totalRules / 1000000).toFixed(1)}M`
+          ? fmtCompact(totalRules, `${(totalRules / 1000000).toFixed(1)}M`)
           : totalRules >= 1000
-            ? `${Math.round(totalRules / 1000)}K`
-            : String(totalRules);
+            ? fmtCompact(totalRules, `${Math.round(totalRules / 1000)}K`)
+            : fmt(totalRules);
     }
 
     const mode = (s.upstream_mode || 'doh').toUpperCase();
-    const mitm = s.https_mitm_enabled ? 'MITM On' : 'DNS Only';
+    const mitm = s.https_mitm_enabled ? t('MITM On') : t('DNS Only');
     const modeLabel = mode === 'DOH' ? 'DoH' : mode === 'DOT' ? 'DoT' : mode;
     $('hero-mode-line').textContent = `${modeLabel} · ${mitm}`;
     // Orbit chips show live state instead of static labels
     if ($('orbit-dns-label')) $('orbit-dns-label').textContent = `DNS · ${modeLabel}`;
     if ($('orbit-fw-label')) {
       const fw = Number(s.firewall_count || 0);
-      $('orbit-fw-label').textContent = fw ? `Firewall · ${fw}` : 'Firewall';
+      $('orbit-fw-label').textContent = fw ? `${t('Firewall')} · ${fmt(fw)}` : t('Firewall');
     }
     if ($('orbit-vpn-label')) {
       const on = !!(s.proxy && s.proxy.enabled && s.proxy.active);
-      $('orbit-vpn-label').textContent = on ? 'VPN On' : 'VPN Off';
+      $('orbit-vpn-label').textContent = on ? t('VPN On') : t('VPN Off');
     }
 
-    const caTxt = s.ca_installed ? 'CA Installed' : 'Not Installed';
+    const caTxt = s.ca_installed ? t('CA Installed') : t('Not Installed');
     const caCls = `pill ${s.ca_installed ? 'pill-on' : 'pill-warn'}`;
     const ca = $('ca-badge');
     ca.textContent = caTxt;
@@ -738,7 +757,7 @@
       const badge = $('tuning-cc-badge');
       const ccLabel = cc === 'bbr' ? 'BBR' : cc ? cc.charAt(0).toUpperCase() + cc.slice(1) : 'TCP';
       if (cc === 'bbr') {
-        badge.textContent = 'BBR Active';
+        badge.textContent = t('BBR Active');
         badge.className = 'badge badge-allowed';
       } else if (cc) {
         badge.textContent = ccLabel;
@@ -770,22 +789,22 @@
     let sumT = 0;
     let sumB = 0;
     buckets.forEach((b) => { sumT += b.total || 0; sumB += b.blocked || 0; });
-    $('act-total').textContent = `${fmtInt(sumT)} queries`;
+    $('act-total').textContent = t('{n} queries', { n: Math.round(sumT) });
     $('act-sub').textContent = sumT
-      ? `${fmtInt(sumB)} blocked · ${((sumB / sumT) * 100).toFixed(1)}%`
-      : 'No activity yet';
+      ? `${t('{n} blocked', { n: Math.round(sumB) })} · ${fmtPct((sumB / sumT) * 100)}`
+      : t('No activity yet');
     const sig = buckets.map((b) => `${b.total}:${b.blocked}`).join('|');
     if (sig === lastActSig) return;
     lastActSig = sig;
     const max = Math.max(1, ...buckets.map((b) => b.total || 0));
     chart.innerHTML = buckets
       .map((b, i) => {
-        const t = b.total || 0;
-        const bl = Math.min(t, b.blocked || 0);
-        const hA = ((t - bl) / max) * 100;
+        const tot = b.total || 0;
+        const bl = Math.min(tot, b.blocked || 0);
+        const hA = ((tot - bl) / max) * 100;
         const hB = (bl / max) * 100;
-        const when = i === buckets.length - 1 ? 'this hour' : `${buckets.length - 1 - i}h ago`;
-        return `<div class="act-col${i === buckets.length - 1 ? ' now' : ''}" title="${when}: ${fmtInt(t)} queries, ${fmtInt(bl)} blocked"><i class="seg-a" style="height:${hA.toFixed(1)}%"></i><i class="seg-b" style="height:${hB.toFixed(1)}%"></i></div>`;
+        const when = i === buckets.length - 1 ? t('this hour') : t('{n}h ago', { n: buckets.length - 1 - i });
+        return `<div class="act-col${i === buckets.length - 1 ? ' now' : ''}" title="${esc(`${when}: ${t('{n} queries', { n: Math.round(tot) })}, ${t('{n} blocked', { n: Math.round(bl) })}`)}"><i class="seg-a" style="height:${hA.toFixed(1)}%"></i><i class="seg-b" style="height:${hB.toFixed(1)}%"></i></div>`;
       })
       .join('');
   }
@@ -803,28 +822,28 @@
 
     // Hero circular ring & Block Rate card
     $('ring-progress').style.strokeDashoffset = (RING_CIRC * (1 - rate / 100)).toFixed(2);
-    if ($('hero-rate')) animateNum($('hero-rate'), rate, (v) => `${v.toFixed(1)}%`);
-    if ($('stat-rate')) animateNum($('stat-rate'), rate, (v) => `${v.toFixed(1)}%`);
+    if ($('hero-rate')) animateNum($('hero-rate'), rate, fmtPct);
+    if ($('stat-rate')) animateNum($('stat-rate'), rate, fmtPct);
     if ($('hero-blocked-num')) animateNum($('hero-blocked-num'), blocked, fmtInt);
-    if ($('hero-total-num')) animateNum($('hero-total-num'), total, (v) => `${fmtInt(v)} queries`);
+    if ($('hero-total-num')) animateNum($('hero-total-num'), total, (v) => t('{n} queries', { n: Math.round(v) }));
     renderActivity(st.hourly || []);
 
     // 2x2 stat cards
     animateNum($('stat-blocked'), blocked, fmtInt);
-    $('stat-blocked-pct').textContent = `${rate.toFixed(1)}% of queries`;
+    $('stat-blocked-pct').textContent = t('{pct} of queries', { pct: fmtPct(rate) });
     animateNum($('stat-total'), total, fmtInt);
     $('stat-breakdown').textContent = `${fmt(st.dns_total)} DNS · ${fmt(st.https_total)} HTTPS`;
-    animateNum($('stat-cache'), cachePctNum, (v) => `${v.toFixed(1)}%`);
-    $('stat-cache-sub').textContent = `${fmt(st.dns_cached)} cached`;
-    $('stat-ram').textContent = `${((st.rss_kb || 0) / 1024).toFixed(1)} MB`;
-    $('stat-uptime').textContent = `Up ${fmtUptime(st.uptime_secs)}`;
+    animateNum($('stat-cache'), cachePctNum, fmtPct);
+    $('stat-cache-sub').textContent = t('{n} cached', { n: Number(st.dns_cached || 0) });
+    $('stat-ram').textContent = `${(window.I18N ? window.I18N.num((st.rss_kb || 0) / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : ((st.rss_kb || 0) / 1024).toFixed(1))} MB`;
+    $('stat-uptime').textContent = t('Up {time}', { time: fmtUptime(st.uptime_secs) });
 
     const list = $('top-blocked-list');
     const items = st.top_blocked || [];
-    $('top-blocked-badge').textContent = items.length ? `Top ${items.length}` : 'Live';
+    $('top-blocked-badge').textContent = items.length ? t('Top {n}', { n: items.length }) : t('Live');
     if (!items.length) {
       lastTopSig = '';
-      list.innerHTML = '<p class="empty">No blocked domains yet.</p>';
+      list.innerHTML = `<p class="empty">${esc(t('No blocked domains yet.'))}</p>`;
       renderTopApps(st.top_apps || []);
       renderTopCountries(st.top_countries || []);
       return;
@@ -843,7 +862,7 @@
           hue %= 360;
           const letter = esc((rawDomain.charAt(0) || '?').toUpperCase());
           const subs = item.subdomains
-            ? `<span class="bar-subs">${item.subdomains} sub${item.subdomains > 1 ? "s" : ""}</span>`
+            ? `<span class="bar-subs">${esc(t('{n} subs', { n: Number(item.subdomains) }))}</span>`
             : "";
           return `<div class="bar-row" style="animation-delay:${Math.min(idx * 45, 400)}ms">
           <div class="bar-meta">
@@ -875,7 +894,7 @@
       return;
     }
     card.classList.remove('hidden');
-    $('top-apps-badge').textContent = `${apps.length} ${apps.length === 1 ? 'app' : 'apps'}`;
+    $('top-apps-badge').textContent = t('{n} apps', { n: apps.length });
     const sig = apps.map((a) => `${a.uid}:${a.blocked}:${a.total}`).join('|');
     if (sig === lastTopAppsSig) return;
     lastTopAppsSig = sig;
@@ -896,11 +915,11 @@
         const icoHtml = iconUrl
           ? `<img class="top-app-ico" loading="lazy" src="${iconUrl}" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="top-app-ico letter hidden" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>`
           : `<span class="top-app-ico letter" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>`;
-        const blkChip = val > 0 ? `<span class="bar-blocked-chip">${fmt(val)} blocked</span>` : '';
+        const blkChip = val > 0 ? `<span class="bar-blocked-chip">${esc(t('{n} blocked', { n: val }))}</span>` : '';
         return `<div class="bar-row">
           <div class="bar-meta">
             <div class="bar-left">${icoHtml}<span class="bar-domain">${esc(label)}</span>${blkChip}</div>
-            <span class="bar-count">${fmt(tot)} req</span>
+            <span class="bar-count">${esc(t('{n} req', { n: tot }))}</span>
           </div>
           <div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div>
         </div>`;
@@ -915,11 +934,11 @@
     if (!list) return;
     if (!countries || !countries.length) {
       lastTopCountriesSig = '';
-      if (badge) badge.textContent = 'Live';
-      list.innerHTML = '<p class="empty">No destination country data yet.</p>';
+      if (badge) badge.textContent = t('Live');
+      list.innerHTML = `<p class="empty">${esc(t('No destination country data yet.'))}</p>`;
       return;
     }
-    if (badge) badge.textContent = `${countries.length} ${countries.length === 1 ? 'region' : 'regions'}`;
+    if (badge) badge.textContent = t('{n} regions', { n: countries.length });
     const sig = countries.map((c) => `${c.code}:${c.count}`).join('|');
     if (sig === lastTopCountriesSig) return;
     lastTopCountriesSig = sig;
@@ -933,9 +952,9 @@
           <div class="bar-meta">
             <div class="bar-left">
               <span class="bar-flag">${esc(c.flag || '🌐')}</span>
-              <span class="bar-domain">${esc(c.name || c.code || 'Unknown')}</span>
+              <span class="bar-domain">${esc((c.code && regionName(String(c.code).toUpperCase(), '')) || c.name || c.code || t('Unknown'))}</span>
             </div>
-            <span class="bar-count">${fmt(cnt)}<span class="bar-pct">${pct}%</span></span>
+            <span class="bar-count">${fmt(cnt)}<span class="bar-pct">${window.I18N ? window.I18N.pct(pct, 0) : `${pct}%`}</span></span>
           </div>
           <div class="bar-track"><div class="bar-fill" style="width:${Math.max(5, pct)}%"></div></div>
         </div>`;
@@ -955,7 +974,7 @@
       ($('settings-collapse-ads-toggle')?.checked ? 1 : 0) +
       ($('settings-tracking-toggle')?.checked ? 1 : 0) +
       (pickerOn ? 1 : 0);
-    pill.textContent = `${on}/4 active`;
+    pill.textContent = t('{on}/{total} active', { on, total: 4 });
     pill.className = on ? 'badge badge-glow' : 'badge';
   }
 
@@ -1008,7 +1027,7 @@
     const totalEnabled = lists.filter((l) => l.enabled).length;
     if (bar) {
       const pills = [
-        `<button type="button" class="chip${state.filterCat === 'all' ? ' active' : ''}" data-fcat="all">All (${totalEnabled}/${lists.length})</button>`,
+        `<button type="button" class="chip${state.filterCat === 'all' ? ' active' : ''}" data-fcat="all">${esc(t('All'))} (${totalEnabled}/${lists.length})</button>`,
       ];
       ['dns', 'cosmetic', 'annoyances', 'privacy'].forEach((id) => {
         const c = FILTER_CATS.find((x) => x.id === id);
@@ -1025,23 +1044,23 @@
         ($('settings-tracking-toggle')?.checked ? 1 : 0) +
         ($('settings-element-picker-toggle')?.checked ? 1 : 0);
       pills.push(
-        `<button type="button" class="chip${state.filterCat === 'shields' ? ' active' : ''}" data-fcat="shields">Shields (${shieldsOn}/4)</button>`
+        `<button type="button" class="chip${state.filterCat === 'shields' ? ' active' : ''}" data-fcat="shields">${esc(t('Shields'))} (${shieldsOn}/4)</button>`
       );
       const usList = state.userscripts || [];
       const usOn = usList.filter((u) => u.enabled).length;
       pills.push(
-        `<button type="button" class="chip${state.filterCat === 'scripts' ? ' active' : ''}" data-fcat="scripts">Scripts (${usOn}/${usList.length})</button>`
+        `<button type="button" class="chip${state.filterCat === 'scripts' ? ' active' : ''}" data-fcat="scripts">${esc(t('Scripts'))} (${usOn}/${usList.length})</button>`
       );
       const customItems = grouped.get('custom') || [];
       const customOn = customItems.filter((x) => x.list.enabled).length;
       pills.push(
-        `<button type="button" class="chip${state.filterCat === 'custom' ? ' active' : ''}" data-fcat="custom">Custom${customItems.length ? ` (${customOn}/${customItems.length})` : ''}</button>`
+        `<button type="button" class="chip${state.filterCat === 'custom' ? ' active' : ''}" data-fcat="custom">${esc(t('Custom'))}${customItems.length ? ` (${customOn}/${customItems.length})` : ''}</button>`
       );
       bar.innerHTML = pills.join('');
     }
 
     if (!lists.length) {
-      el.innerHTML = '<div class="card"><p class="empty">No filter lists configured.</p></div>';
+      el.innerHTML = `<div class="card"><p class="empty">${esc(t('No filter lists configured.'))}</p></div>`;
       syncFilterSectionVisibility();
       return;
     }
@@ -1053,15 +1072,15 @@
       if (state.filterCat !== 'all' && state.filterCat !== c.id) return;
       const onCount = items.filter((x) => x.list.enabled).length;
       const catRules = items.reduce((sum, x) => sum + (x.list.enabled ? Number(x.list.rule_count || 0) : 0), 0);
-      const rulesBadge = catRules >= 1000 ? `${(catRules / 1000).toFixed(catRules >= 100000 ? 0 : 1)}k` : fmt(catRules);
+      const rulesBadge = catRules >= 1000 ? fmtCompact(catRules, `${(catRules / 1000).toFixed(catRules >= 100000 ? 0 : 1)}k`) : fmt(catRules);
       const isOpen = state.filterCat !== 'all' ? true : c.defaultOpen;
       const rowsHtml = items
         .map(({ list: l, idx }) => {
-          const rulesTxt = l.rule_count ? `${fmt(l.rule_count)} rules` : (l.last_updated ? '0 rules (list empty)' : 'Not downloaded');
+          const rulesTxt = esc(l.rule_count ? t('{n} rules', { n: Number(l.rule_count) }) : (l.last_updated ? t('0 rules (list empty)') : t('Not downloaded')));
           const updTxt = fmtRelative(l.last_updated);
           const delBtn =
             c.id === 'custom'
-              ? `<button type="button" class="btn btn-danger btn-icon" data-list-del="${idx}" aria-label="Remove list">${TRASH_SVG}</button>`
+              ? `<button type="button" class="btn btn-danger btn-icon" data-list-del="${idx}" aria-label="${esc(t('Remove list'))}">${TRASH_SVG}</button>`
               : '';
           return `<div class="list-item">
             <div class="list-info">
@@ -1083,7 +1102,7 @@
         <summary class="acc-head">
           <div class="card-title">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${c.icon}</svg>
-            <h2>${c.label}</h2>
+            <h2>${esc(c.label)}</h2>
           </div>
           <div class="acc-right">
             ${catRules > 0 ? `<span class="badge">${rulesBadge}</span>` : ''}
@@ -1121,7 +1140,7 @@
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     const hint = $('update-channel-hint');
-    if (hint) hint.textContent = ch === 'canary' ? 'Early test builds, may be unstable' : 'Official releases only';
+    if (hint) hint.textContent = ch === 'canary' ? t('Early test builds, may be unstable') : t('Official releases only');
   }
 
   function applyConfigUI(cfg) {
@@ -1173,7 +1192,7 @@
     const privPill = $('privacy-sheet-pill');
     if (privPill) {
       const privOn = cfg.privacy_shield_enabled !== false;
-      privPill.textContent = privOn ? 'On' : 'Off';
+      privPill.textContent = privOn ? t('On') : t('Off');
       privPill.className = privOn ? 'badge badge-glow' : 'badge';
     }
     updateShieldsPill();
@@ -1316,7 +1335,7 @@
   function renderApps() {
     const el = $('app-list');
     if (!state.apps) {
-      el.innerHTML = '<p class="empty">Loading installed apps…</p>';
+      el.innerHTML = `<p class="empty">${esc(t('Loading installed apps…'))}</p>`;
       return;
     }
     const scoped = state.apps.filter(matchesAppScope);
@@ -1328,7 +1347,7 @@
       return matchesAppQuery(a, q);
     });
     if (!filtered.length) {
-      el.innerHTML = '<p class="empty">No matching apps found.</p>';
+      el.innerHTML = `<p class="empty">${esc(t('No matching apps found.'))}</p>`;
       return;
     }
     el.innerHTML = filtered.map((a) => renderAppRowHTML(a, 'mitm')).join('');
@@ -1353,7 +1372,7 @@
     const el = $('fw-list');
     if (!el) return;
     if (!state.apps) {
-      el.innerHTML = '<p class="empty">Loading installed apps…</p>';
+      el.innerHTML = `<p class="empty">${esc(t('Loading installed apps…'))}</p>`;
       return;
     }
     const scoped = state.apps.filter(matchesAppScope);
@@ -1370,7 +1389,7 @@
       return matchesAppQuery(a, q);
     });
     if (!filtered.length) {
-      el.innerHTML = '<p class="empty">No matching apps found.</p>';
+      el.innerHTML = `<p class="empty">${esc(t('No matching apps found.'))}</p>`;
       return;
     }
     el.innerHTML = filtered
@@ -1381,7 +1400,7 @@
         return `<div class="app-row${wifiOn || mobOn ? ' excluded-checked' : ''}">
           ${renderAppIconHTML(a)}
           <div class="fw-toggles">
-            <button type="button" class="fw-chip${wifiOn ? ' fw-on' : ''}" data-fw-wifi="${a.uid}">Wi-Fi</button>
+            <button type="button" class="fw-chip${wifiOn ? ' fw-on' : ''}" data-fw-wifi="${a.uid}">${esc(t('Wi-Fi'))}</button>
             <button type="button" class="fw-chip${mobOn ? ' fw-on' : ''}" data-fw-mobile="${a.uid}">5G</button>
           </div>
         </div>`;
@@ -1392,7 +1411,7 @@
   function renderExcludedApps() {
     const el = $('excl-list');
     if (!state.apps) {
-      el.innerHTML = '<p class="empty">Loading installed apps…</p>';
+      el.innerHTML = `<p class="empty">${esc(t('Loading installed apps…'))}</p>`;
       return;
     }
     const scoped = state.apps.filter(matchesAppScope);
@@ -1415,7 +1434,7 @@
       return matchesAppQuery(a, q);
     });
     if (!filtered.length) {
-      el.innerHTML = '<p class="empty">No matching apps found.</p>';
+      el.innerHTML = `<p class="empty">${esc(t('No matching apps found.'))}</p>`;
       return;
     }
     const showVpn = state.vpnMode === 'include';
@@ -1425,10 +1444,10 @@
         const isGame = state.gamingUids.has(a.uid);
         const isVpn = state.vpnIncludeUids.has(a.uid);
         return `<div class="app-row${isExcl ? ' excluded-checked' : ''}">
-          <input type="checkbox" data-excl-uid="${a.uid}" ${isExcl ? 'checked' : ''} aria-label="Bypass ${esc(a.label || a.package)}">
+          <input type="checkbox" data-excl-uid="${a.uid}" ${isExcl ? 'checked' : ''} aria-label="${esc(t('Bypass {app}', { app: a.label || a.package }))}">
           ${renderAppIconHTML(a)}
           <div class="fw-toggles">
-            <button type="button" class="fw-chip${isGame ? ' game-on' : ''}" data-game-uid="${a.uid}">Game</button>
+            <button type="button" class="fw-chip${isGame ? ' game-on' : ''}" data-game-uid="${a.uid}">${esc(t('Game'))}</button>
             ${showVpn ? `<button type="button" class="fw-chip${isVpn ? ' vpn-on' : ''}" data-vpn-uid="${a.uid}">VPN</button>` : ''}
           </div>
         </div>`;
@@ -1471,27 +1490,27 @@
     if (!el || !pill) return;
     const list = state.userscripts || [];
     const active = list.filter((u) => u.enabled).length;
-    pill.textContent = `${active}/${list.length} active`;
+    pill.textContent = t('{on}/{total} active', { on: active, total: list.length });
     pill.className = active ? 'badge badge-glow' : 'badge';
     if (!list.length) {
-      el.innerHTML = '<p class="empty">No UserScripts configured.</p>';
+      el.innerHTML = `<p class="empty">${esc(t('No UserScripts configured.'))}</p>`;
       return;
     }
     el.innerHTML = list
       .map((u, idx) => {
         const isBuiltin = !!u.builtin || BUILTIN_US_IDS.has(u.id);
         const domains = (u.domains || []).slice(0, 4);
-        const domChips = domains.map((d) => `<span class="badge badge-proto">${esc(d === '*' ? 'All Sites' : d)}</span>`).join('');
+        const domChips = domains.map((d) => `<span class="badge badge-proto">${esc(d === '*' ? t('All Sites') : d)}</span>`).join('');
         const extra = (u.domains || []).length > 4 ? `<span class="badge">+${u.domains.length - 4}</span>` : '';
         const remote = !!u.source_url;
         const verified = remote && u.source && u.source !== 'Custom URL';
         const srcChip = remote
-          ? `<span class="badge ${verified ? 'badge-verified' : 'badge-proto'}">${verified ? '✓ ' : ''}${esc(u.source || 'Remote')}</span>`
+          ? `<span class="badge ${verified ? 'badge-verified' : 'badge-proto'}">${verified ? '✓ ' : ''}${esc(u.source || t('Remote'))}</span>`
           : '';
         const verChip = remote
           ? (u.version
               ? `<span class="badge">v${esc(u.version)}</span>`
-              : `<span class="badge badge-warn">${u.enabled ? 'Downloading…' : 'Not downloaded'}</span>`)
+              : `<span class="badge badge-warn">${esc(u.enabled ? t('Downloading…') : t('Not downloaded'))}</span>`)
           : '';
         return `<div class="list-item">
           <div class="list-info">
@@ -1505,7 +1524,7 @@
             </label>
             ${
               !isBuiltin
-                ? `<button type="button" class="btn btn-danger btn-icon" data-us-del="${idx}" aria-label="Delete UserScript">${TRASH_SVG}</button>`
+                ? `<button type="button" class="btn btn-danger btn-icon" data-us-del="${idx}" aria-label="${esc(t('Delete UserScript'))}">${TRASH_SVG}</button>`
                 : ''
             }
           </div>
@@ -1542,7 +1561,7 @@
     if (sig === lastLogsSig) return;
     lastLogsSig = sig;
     if (!filtered.length) {
-      el.innerHTML = `<p class="empty">${!liveOn && !state.logs.length ? 'Query logging is OFF — toggle Live ON to capture new queries.' : (state.logs.length ? 'No entries match this filter.' : 'No queries yet. Open any app or site and they appear here live.')}</p>`;
+      el.innerHTML = `<p class="empty">${esc(!liveOn && !state.logs.length ? t('Query logging is OFF — toggle Live ON to capture new queries.') : (state.logs.length ? t('No entries match this filter.') : t('No queries yet. Open any app or site and they appear here live.')))}</p>`;
       return;
     }
     // Collapse consecutive identical queries (same domain + verdict) into one row with a ×N count.
@@ -1562,7 +1581,7 @@
         const ruled = userBlock.has(l.domain) ? 'block' : userAllow.has(l.domain) ? 'allow' : '';
         const isBlocked = ruled ? ruled === 'block' : l.blocked;
         const st = isBlocked ? 'blocked' : !ruled && l.cached ? 'cached' : 'allowed';
-        const stTxt = ruled ? (ruled === 'block' ? 'Blocked by you' : 'Allowed by you') : l.blocked ? 'Blocked' : l.cached ? 'Cached' : 'Allowed';
+        const stTxt = esc(ruled ? (ruled === 'block' ? t('Blocked by you') : t('Allowed by you')) : l.blocked ? t('Blocked') : l.cached ? t('Cached') : t('Allowed'));
         const ICO_CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
         const ICO_BLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9A7.902 7.902 0 014 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1A7.902 7.902 0 0120 12c0 4.42-3.58 8-8 8z"/></svg>';
         const ICO_UNDO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>';
@@ -1571,15 +1590,15 @@
         let actIco;
         if (ruled) {
           act = ruled === 'block' ? 'unblock' : 'unallow';
-          actTxt = 'Undo';
+          actTxt = esc(t('Undo'));
           actIco = ICO_UNDO;
         } else if (l.blocked) {
           act = 'allow';
-          actTxt = 'Allow';
+          actTxt = esc(t('Allow'));
           actIco = ICO_CHECK;
         } else {
           act = 'block';
-          actTxt = 'Block';
+          actTxt = esc(t('Block'));
           actIco = ICO_BLOCK;
         }
         const reason = !ruled && l.blocked && l.reason ? `<span class="lg-reason">${esc(String(l.reason).replace(/_/g, ' '))}</span>` : '';
@@ -1587,7 +1606,7 @@
           <span class="lg-dot" aria-hidden="true"></span>
           <div class="lg-main">
             <div class="lg-top">
-              <span class="lg-domain" data-copy-domain="${esc(l.domain)}" title="${esc(l.url || l.domain)} (tap to copy)">${esc(l.domain)}</span>
+              <span class="lg-domain" data-copy-domain="${esc(l.domain)}" title="${esc(t('{v} (tap to copy)', { v: l.url || l.domain }))}">${esc(l.domain)}</span>
               ${l._n > 1 ? `<span class="lg-count">×${l._n}</span>` : ''}
             </div>
             <div class="lg-meta">
@@ -1630,7 +1649,7 @@
     }
     const max = items[0][1];
     box.classList.remove('hidden');
-    box.innerHTML = `<div class="log-top-title">Top blocked</div>${items
+    box.innerHTML = `<div class="log-top-title">${esc(t('Top blocked'))}</div>${items
       .map(([d, n]) => `<button type="button" class="log-top-item" data-log-search="${esc(d)}">
           <span class="log-top-bar" style="width:${Math.max(8, Math.round((n / max) * 100))}%"></span>
           <span class="log-top-name">${esc(d)}</span><span class="log-top-n">${fmt(n)}</span>
@@ -1673,8 +1692,8 @@
       if (typeof renderVpnScopeUI === 'function') renderVpnScopeUI();
       if (typeof renderSniProxyRules === 'function') renderSniProxyRules();
     } catch {
-      $('app-list').innerHTML = '<p class="empty">Failed to load installed apps.</p>';
-      $('excl-list').innerHTML = '<p class="empty">Failed to load installed apps.</p>';
+      $('app-list').innerHTML = `<p class="empty">${esc(t('Failed to load installed apps.'))}</p>`;
+      $('excl-list').innerHTML = `<p class="empty">${esc(t('Failed to load installed apps.'))}</p>`;
     }
   }
 
@@ -1683,12 +1702,12 @@
 
   function openUpdateModal(res) {
     if (!res || !res.update_available || !res.latest_version) return;
-    const cur = res.current_version || 'current';
+    const cur = res.current_version || t('current');
     $('update-modal-versions').textContent = `${cur} → ${res.latest_version}`;
     const rawNotes = (res.notes || '').trim();
     $('update-modal-notes').textContent = res.channel_switch
-      ? `You are on a canary test build. Installing ${res.latest_version} moves you back to the stable Release build.${rawNotes ? '\n\n' + rawNotes : ''}`
-      : (rawNotes || `IHateAds ${res.latest_version} is ready to install.`);
+      ? `${t('You are on a canary test build. Installing {v} moves you back to the stable Release build.', { v: res.latest_version })}${rawNotes ? '\n\n' + rawNotes : ''}`
+      : (rawNotes || t('IHateAds {v} is ready to install.', { v: res.latest_version }));
     $('modal-download-link').href = res.download_url || res.release_url || '#';
     $('modal-notes-link').href = res.release_url || '#';
     $('update-modal').classList.remove('hidden');
@@ -1723,7 +1742,7 @@
     if (force && btn) {
       btn.disabled = true;
       btn.classList.add('spinning');
-      lbl.textContent = 'Checking…';
+      lbl.textContent = t('Checking…');
     }
     try {
       const res = await api(`/api/update${force ? '?force=1' : ''}`, { timeout: 8000 });
@@ -1731,16 +1750,16 @@
       const banner = $('update-banner');
       if (res.update_available && res.latest_version) {
         if (res.channel_switch) {
-          $('update-title').textContent = `Switch to Release: ${res.latest_version}`;
-          $('update-sub').textContent = `You are on test build ${res.current_version || 'canary'}. Install ${res.latest_version} to go back to the stable release.`;
+          $('update-title').textContent = t('Switch to Release: {v}', { v: res.latest_version });
+          $('update-sub').textContent = t('You are on test build {cur}. Install {v} to go back to the stable release.', { cur: res.current_version || 'canary', v: res.latest_version });
         } else {
-          $('update-title').textContent = `Update Available: ${res.latest_version}`;
-          $('update-sub').textContent = `Installed ${res.current_version || 'current'} → ${res.latest_version} ready on GitHub.`;
+          $('update-title').textContent = t('Update Available: {v}', { v: res.latest_version });
+          $('update-sub').textContent = t('Installed {cur} → {v} ready on GitHub.', { cur: res.current_version || t('current'), v: res.latest_version });
         }
         $('update-download-link').href = res.download_url || res.release_url || '#';
         $('update-notes-link').href = res.release_url || '#';
         banner.classList.remove('hidden');
-        pill.textContent = `${res.latest_version} available`;
+        pill.textContent = t('{v} available', { v: res.latest_version });
         pill.className = 'badge badge-glow';
         pill.classList.remove('hidden');
         let dismissed = '';
@@ -1750,22 +1769,22 @@
         if (force || dismissed !== res.latest_version) {
           openUpdateModal(res);
         }
-        if (force) toast(res.channel_switch ? `Release build ${res.latest_version} available` : `Update available: ${res.latest_version}`, 3200);
+        if (force) toast(res.channel_switch ? t('Release build {v} available', { v: res.latest_version }) : t('Update available: {v}', { v: res.latest_version }), 3200);
       } else {
         banner.classList.add('hidden');
         closeUpdateModal(false);
-        pill.textContent = 'Up to date';
+        pill.textContent = t('Up to date');
         pill.className = 'badge badge-allowed';
         pill.classList.remove('hidden');
-        if (force) toast(`Up to date (${res.current_version || 'latest'})`);
+        if (force) toast(t('Up to date ({v})', { v: res.current_version || t('latest') }));
       }
     } catch (err) {
-      if (force) toast(`Update check failed: ${err.message}`);
+      if (force) toast(t('Update check failed: {msg}', { msg: err.message }));
     } finally {
       if (force && btn) {
         btn.disabled = false;
         btn.classList.remove('spinning');
-        lbl.textContent = 'Check Updates';
+        lbl.textContent = t('Check Updates');
       }
     }
   }
@@ -1796,17 +1815,17 @@
     if (action === 'allow') {
       block.delete(domain);
       allow.add(domain);
-      msg = `Allowed ${domain}`;
+      msg = t('Allowed {domain}', { domain });
     } else if (action === 'unblock') {
       block.delete(domain);
-      msg = `Removed block rule for ${domain}`;
+      msg = t('Removed block rule for {domain}', { domain });
     } else if (action === 'unallow') {
       allow.delete(domain);
-      msg = `Removed allow rule for ${domain}`;
+      msg = t('Removed allow rule for {domain}', { domain });
     } else {
       allow.delete(domain);
       block.add(domain);
-      msg = `Blocked ${domain}`;
+      msg = t('Blocked {domain}', { domain });
     }
     // Optimistic: show the new state on the log rows right away (the daemon's
     // filter reload can take a few seconds before the POST returns).
@@ -1867,14 +1886,14 @@
   $('btn-retry').addEventListener('click', async () => {
     pollDelayMs = 2500;
     await ensureToken();
-    refreshDashboard().then(() => loadConfig()).catch(() => toast('Still offline'));
+    refreshDashboard().then(() => loadConfig()).catch(() => toast(t('Still offline')));
   });
 
   const pickerPillEl = $('picker-active-pill');
   if (pickerPillEl) {
     pickerPillEl.addEventListener('click', () => {
       switchTab('filters');
-      openSheet('shields', 'Browser Shields & Picker');
+      openSheet('shields', t('Browser Shields & Picker'));
     });
   }
 
@@ -1886,9 +1905,9 @@
       const res = await api('/api/toggle', { method: 'POST', body: { enabled: want } });
       if (state.status) state.status.enabled = res.enabled;
       setProtectionUI(res.enabled);
-      toast(res.enabled ? 'Protection enabled' : 'Protection paused');
+      toast(res.enabled ? t('Protection enabled') : t('Protection paused'));
     } catch (err) {
-      toast(`Toggle failed: ${err.message}`);
+      toast(t('Toggle failed: {msg}', { msg: err.message }));
     } finally {
       btn.disabled = false;
     }
@@ -1899,10 +1918,10 @@
     if (idx === undefined || !state.config) return;
     const lists = state.config.filter_lists.map((l, i) => (i === Number(idx) ? { ...l, enabled: e.target.checked } : l));
     try {
-      await savePartialConfig({ filter_lists: lists }, 'Filter list updated');
+      await savePartialConfig({ filter_lists: lists }, t('Filter list updated'));
     } catch (err) {
       e.target.checked = !e.target.checked;
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -1912,9 +1931,9 @@
     const idx = Number(btn.dataset.listDel);
     const lists = state.config.filter_lists.filter((_, i) => i !== idx);
     try {
-      await savePartialConfig({ filter_lists: lists }, 'Filter list removed');
+      await savePartialConfig({ filter_lists: lists }, t('Filter list removed'));
     } catch (err) {
-      toast(`Remove failed: ${err.message}`);
+      toast(t('Remove failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -1936,11 +1955,11 @@
       { name, url, category: 'custom', enabled: true, last_updated: 0, rule_count: 0 },
     ];
     try {
-      await savePartialConfig({ filter_lists: lists }, `Added "${name}"`);
+      await savePartialConfig({ filter_lists: lists }, t('Added "{name}"', { name }));
       $('new-list-name').value = '';
       $('new-list-url').value = '';
     } catch (err) {
-      toast(`Add failed: ${err.message}`);
+      toast(t('Add failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -1949,8 +1968,8 @@
     const lbl = $('update-lists-label');
     btn.disabled = true;
     btn.classList.add('spinning');
-    lbl.textContent = 'Updating…';
-    toast('Downloading filter lists…', 15000);
+    lbl.textContent = t('Updating…');
+    toast(t('Downloading filter lists…'), 15000);
     try {
       const res = await api('/api/lists/update', { method: 'POST', timeout: 90000 });
       const items = (res.summary && res.summary.lists) || [];
@@ -1958,21 +1977,21 @@
       const totalRules = res.summary && res.summary.stats ? res.summary.stats.total_rules : null;
       const failed = items.filter((i) => !i.ok);
       const base = totalRules !== null
-        ? `Updated ${okCount}/${items.length} lists (${fmt(totalRules)} rules)`
-        : `Updated ${okCount}/${items.length} lists`;
+        ? t('Updated {ok}/{total} lists ({rules} rules)', { ok: okCount, total: items.length, rules: fmt(totalRules) })
+        : t('Updated {ok}/{total} lists', { ok: okCount, total: items.length });
       toast(
         failed.length
-          ? `${base}. Failed: ${failed.map((i) => `${i.name} (${i.error || 'error'})`).join('; ')}`
+          ? `${base}. ${t('Failed: {list}', { list: failed.map((i) => `${i.name} (${i.error || t('error')})`).join('; ') })}`
           : base,
         failed.length ? 8000 : 3500
       );
       await Promise.all([loadConfig(), refreshDashboard()]);
     } catch (err) {
-      toast(`Update failed: ${err.message}`, 3500);
+      toast(t('Update failed: {msg}', { msg: err.message }), 3500);
     } finally {
       btn.disabled = false;
       btn.classList.remove('spinning');
-      lbl.textContent = 'Update Lists';
+      lbl.textContent = t('Update Lists');
     }
   });
 
@@ -1981,14 +2000,14 @@
     if (qa.disabled) return;
     qa.disabled = true;
     qa.classList.add('busy');
-    $('qa-update-label').textContent = 'Updating…';
+    $('qa-update-label').textContent = t('Updating…');
     $('btn-update-lists').click();
     // The filters handler re-enables its own button when done; mirror it here.
     const done = () => {
       if ($('btn-update-lists').disabled) return setTimeout(done, 400);
       qa.disabled = false;
       qa.classList.remove('busy');
-      $('qa-update-label').textContent = 'Update lists';
+      $('qa-update-label').textContent = t('Update lists');
     };
     setTimeout(done, 400);
   });
@@ -1996,19 +2015,19 @@
   $('btn-save-rules').addEventListener('click', async () => {
     const parse = (id) => $(id).value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     try {
-      await savePartialConfig({ custom_block: parse('custom-block'), custom_allow: parse('custom-allow') }, 'Custom rules saved');
+      await savePartialConfig({ custom_block: parse('custom-block'), custom_allow: parse('custom-allow') }, t('Custom rules saved'));
     } catch (err) {
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
   $('https-toggle').addEventListener('change', async (e) => {
     const want = e.target.checked;
     try {
-      await savePartialConfig({ https_mitm_enabled: want }, want ? 'HTTPS MITM enabled' : 'HTTPS MITM disabled');
+      await savePartialConfig({ https_mitm_enabled: want }, want ? t('HTTPS MITM enabled') : t('HTTPS MITM disabled'));
     } catch (err) {
       e.target.checked = !want;
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2033,9 +2052,9 @@
 
   $('btn-save-apps').addEventListener('click', async () => {
     try {
-      await savePartialConfig({ https_uids: [...state.selectedUids].sort((a, b) => a - b) }, `Saved ${state.selectedUids.size} MITM apps`);
+      await savePartialConfig({ https_uids: [...state.selectedUids].sort((a, b) => a - b) }, t('Saved {n} MITM apps', { n: state.selectedUids.size }));
     } catch (err) {
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2063,7 +2082,7 @@
     logsScrollPaused = paused;
     const pill = $('logs-paused-pill');
     if (pill) {
-      pill.textContent = paused ? 'Paused while scrolling' : 'Paused';
+      pill.textContent = paused ? t('Paused while scrolling') : t('Paused');
       pill.classList.toggle('hidden', !paused);
     }
     if (!paused && logsPendingRender) {
@@ -2080,7 +2099,7 @@
     try {
       await savePartialConfig(
         { query_logging_enabled: live },
-        live ? 'Live query logging enabled' : 'Live query logging paused'
+        live ? t('Live query logging enabled') : t('Live query logging paused')
       );
       if (live) refreshLogs().catch(() => {});
       else { lastLogsSig = ''; renderLogs(); }
@@ -2088,7 +2107,7 @@
       e.target.checked = !live;
       try { localStorage.setItem('ihateads_logs_live', !live ? '1' : '0'); } catch {}
       updateLogsScrollPause();
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
   if ($('logs-paused-pill')) {
@@ -2104,7 +2123,7 @@
     const domEl = e.target.closest('[data-copy-domain]');
     if (domEl) {
       const dom = domEl.dataset.copyDomain || domEl.textContent.trim();
-      if (dom && (await copyText(dom))) toast(`Copied ${dom}`);
+      if (dom && (await copyText(dom))) toast(t('Copied {domain}', { domain: dom }));
       return;
     }
     const btn = e.target.closest('[data-quick]');
@@ -2113,7 +2132,7 @@
     try {
       await quickRule(btn.dataset.domain, btn.dataset.quick);
     } catch (err) {
-      toast(`Rule failed: ${err.message}`);
+      toast(t('Rule failed: {msg}', { msg: err.message }));
     } finally {
       btn.disabled = false;
     }
@@ -2125,9 +2144,9 @@
       lastLogsSig = '';
       state.logs = [];
       renderLogs();
-      toast('Logs cleared');
+      toast(t('Logs cleared'));
     } catch (err) {
-      toast(`Clear failed: ${err.message}`);
+      toast(t('Clear failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2154,9 +2173,9 @@
     $('upstream-dns').value = endpoint;
     renderProviders();
     try {
-      await savePartialConfig({ upstream_mode: mode, upstream_dns: endpoint }, `DNS switched to ${p.name}`);
+      await savePartialConfig({ upstream_mode: mode, upstream_dns: endpoint }, t('DNS switched to {name}', { name: p.name }));
     } catch (err) {
-      toast(`DNS save failed: ${err.message}`);
+      toast(t('DNS save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2196,10 +2215,10 @@
   $('settings-https-toggle').addEventListener('change', async (e) => {
     const want = e.target.checked;
     try {
-      await savePartialConfig({ https_mitm_enabled: want }, want ? 'HTTPS MITM enabled' : 'HTTPS MITM disabled');
+      await savePartialConfig({ https_mitm_enabled: want }, want ? t('HTTPS MITM enabled') : t('HTTPS MITM disabled'));
     } catch (err) {
       e.target.checked = !want;
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2209,12 +2228,12 @@
     try {
       await savePartialConfig(
         { anti_adblock_enabled: want },
-        want ? 'Anti-Adblock Bypass enabled' : 'Anti-Adblock Bypass disabled'
+        want ? t('Anti-Adblock Bypass enabled') : t('Anti-Adblock Bypass disabled')
       );
     } catch (err) {
       e.target.checked = !want;
       updateShieldsPill();
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2224,12 +2243,12 @@
     try {
       await savePartialConfig(
         { collapse_empty_ads: want },
-        want ? 'Collapse Empty Ad Space enabled' : 'Collapse Empty Ad Space disabled'
+        want ? t('Collapse Empty Ad Space enabled') : t('Collapse Empty Ad Space disabled')
       );
     } catch (err) {
       e.target.checked = !want;
       updateShieldsPill();
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2238,11 +2257,11 @@
     try {
       await savePartialConfig(
         { privacy_shield_enabled: want },
-        want ? 'WebRTC & Privacy Shield enabled' : 'WebRTC & Privacy Shield disabled'
+        want ? t('WebRTC & Privacy Shield enabled') : t('WebRTC & Privacy Shield disabled')
       );
     } catch (err) {
       e.target.checked = !want;
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2252,12 +2271,12 @@
     try {
       await savePartialConfig(
         { strip_tracking_params: want },
-        want ? 'URL Tracking Stripper enabled' : 'URL Tracking Stripper disabled'
+        want ? t('URL Tracking Stripper enabled') : t('URL Tracking Stripper disabled')
       );
     } catch (err) {
       e.target.checked = !want;
       updateShieldsPill();
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2267,12 +2286,12 @@
     try {
       await savePartialConfig(
         { element_picker_enabled: want },
-        want ? 'Element Picker enabled' : 'Element Picker disabled'
+        want ? t('Element Picker enabled') : t('Element Picker disabled')
       );
     } catch (err) {
       e.target.checked = !want;
       updateShieldsPill();
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2281,11 +2300,11 @@
     try {
       await savePartialConfig(
         { dns_rebinding_protection: want },
-        want ? 'DNS Rebinding Protection enabled' : 'DNS Rebinding Protection disabled'
+        want ? t('DNS Rebinding Protection enabled') : t('DNS Rebinding Protection disabled')
       );
     } catch (err) {
       e.target.checked = !want;
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2294,11 +2313,11 @@
     try {
       await savePartialConfig(
         { safe_search_enabled: want },
-        want ? 'SafeSearch enabled' : 'SafeSearch disabled'
+        want ? t('SafeSearch enabled') : t('SafeSearch disabled')
       );
     } catch (err) {
       e.target.checked = !want;
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2307,11 +2326,11 @@
     try {
       await savePartialConfig(
         { proxy: { kill_switch: want } },
-        want ? 'VPN Kill Switch enabled' : 'VPN Kill Switch disabled'
+        want ? t('VPN Kill Switch enabled') : t('VPN Kill Switch disabled')
       );
     } catch (err) {
       e.target.checked = !want;
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2323,10 +2342,10 @@
       try {
         await savePartialConfig(
           { proxy: { vpn_mode: mode } },
-          mode === 'include' ? 'VPN Include Mode active' : 'VPN Exclude Mode active'
+          mode === 'include' ? t('VPN Include Mode active') : t('VPN Exclude Mode active')
         );
       } catch (err) {
-        toast(`Save failed: ${err.message}`);
+        toast(t('Save failed: {msg}', { msg: err.message }));
       }
     })
   );
@@ -2337,7 +2356,7 @@
     if (idx === undefined) return;
     const next = state.userscripts.map((u, i) => (i === Number(idx) ? { ...u, enabled: e.target.checked } : u));
     try {
-      await savePartialConfig({ userscripts: next }, 'UserScript updated');
+      await savePartialConfig({ userscripts: next }, t('UserScript updated'));
       const t = next[Number(idx)];
       if (t && t.enabled && t.source_url && !t.version) {
         // Remote script: the daemon downloads it in the background; refresh to show its version.
@@ -2346,7 +2365,7 @@
       }
     } catch (err) {
       e.target.checked = !e.target.checked;
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2356,9 +2375,9 @@
     const idx = Number(btn.dataset.usDel);
     const next = state.userscripts.filter((_, i) => i !== idx);
     try {
-      await savePartialConfig({ userscripts: next }, 'UserScript removed');
+      await savePartialConfig({ userscripts: next }, t('UserScript removed'));
     } catch (err) {
-      toast(`Remove failed: ${err.message}`);
+      toast(t('Remove failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2370,11 +2389,11 @@
     const code = $('us-code').value.trim();
     if (!name) return;
     if (url && !/^https:\/\/\S+$/i.test(url)) {
-      toast('Script URL must start with https://');
+      toast(t('Script URL must start with https://'));
       return;
     }
     if (!url && (!code || !domains.length)) {
-      toast('Add a script URL, or code + domains');
+      toast(t('Add a script URL, or code + domains'));
       return;
     }
     if (url && !domains.length) domains = ['*'];
@@ -2387,7 +2406,7 @@
       ...(url ? { source_url: url, source: 'Custom URL' } : {}),
     };
     try {
-      await savePartialConfig({ userscripts: [...state.userscripts, script] }, `Added "${name}"`);
+      await savePartialConfig({ userscripts: [...state.userscripts, script] }, t('Added "{name}"', { name }));
       if (script.source_url) {
         setTimeout(() => loadConfig().catch(() => {}), 5000);
         setTimeout(() => loadConfig().catch(() => {}), 15000);
@@ -2397,7 +2416,7 @@
       $('us-domains').value = '';
       $('us-code').value = '';
     } catch (err) {
-      toast(`Add failed: ${err.message}`);
+      toast(t('Add failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2449,10 +2468,10 @@
       try {
         await savePartialConfig(
           { firewall_rules: [...state.firewallMap.values()] },
-          `Firewall updated (${state.firewallMap.size} apps)`
+          t('Firewall updated ({n} apps)', { n: state.firewallMap.size })
         );
       } catch (err) {
-        toast(`Firewall save failed: ${err.message}`);
+        toast(t('Firewall save failed: {msg}', { msg: err.message }));
       }
     }, 350);
   }
@@ -2496,18 +2515,18 @@
     $('excluded-app-count').textContent = state.excludedUids.size;
     $('excluded-tab-count').textContent = state.excludedUids.size;
     $('settings-excluded-pill').textContent = state.excludedUids.size;
-    $('excl-save-badge').textContent = 'Saving…';
+    $('excl-save-badge').textContent = t('Saving…');
     clearTimeout(exclSaveTimer);
     exclSaveTimer = setTimeout(async () => {
       try {
         await savePartialConfig(
           { excluded_uids: [...state.excludedUids].sort((a, b) => a - b) },
-          `Excluded ${state.excludedUids.size} apps`
+          t('Excluded {n} apps', { n: state.excludedUids.size })
         );
-        $('excl-save-badge').textContent = 'Saved';
+        $('excl-save-badge').textContent = t('Saved');
       } catch (err) {
-        $('excl-save-badge').textContent = 'Save Failed';
-        toast(`Save failed: ${err.message}`);
+        $('excl-save-badge').textContent = t('Save Failed');
+        toast(t('Save failed: {msg}', { msg: err.message }));
       }
     }, 350);
   });
@@ -2519,18 +2538,18 @@
       if (state.gamingUids.has(uid)) state.gamingUids.delete(uid);
       else state.gamingUids.add(uid);
       renderExcludedApps();
-      $('excl-save-badge').textContent = 'Saving…';
+      $('excl-save-badge').textContent = t('Saving…');
       clearTimeout(gameSaveTimer);
       gameSaveTimer = setTimeout(async () => {
         try {
           await savePartialConfig(
             { gaming_uids: [...state.gamingUids].sort((a, b) => a - b) },
-            `Gaming bypass: ${state.gamingUids.size} apps`
+            t('Gaming bypass: {n} apps', { n: state.gamingUids.size })
           );
-          $('excl-save-badge').textContent = 'Saved';
+          $('excl-save-badge').textContent = t('Saved');
         } catch (err) {
-          $('excl-save-badge').textContent = 'Save Failed';
-          toast(`Save failed: ${err.message}`);
+          $('excl-save-badge').textContent = t('Save Failed');
+          toast(t('Save failed: {msg}', { msg: err.message }));
         }
       }, 350);
       return;
@@ -2542,18 +2561,18 @@
       if (state.vpnIncludeUids.has(uid)) state.vpnIncludeUids.delete(uid);
       else state.vpnIncludeUids.add(uid);
       renderExcludedApps();
-      $('excl-save-badge').textContent = 'Saving…';
+      $('excl-save-badge').textContent = t('Saving…');
       clearTimeout(vpnSaveTimer);
       vpnSaveTimer = setTimeout(async () => {
         try {
           await savePartialConfig(
             { proxy: { vpn_include_uids: [...state.vpnIncludeUids].sort((a, b) => a - b) } },
-            `VPN apps: ${state.vpnIncludeUids.size}`
+            t('VPN apps: {n}', { n: state.vpnIncludeUids.size })
           );
-          $('excl-save-badge').textContent = 'Saved';
+          $('excl-save-badge').textContent = t('Saved');
         } catch (err) {
-          $('excl-save-badge').textContent = 'Save Failed';
-          toast(`Save failed: ${err.message}`);
+          $('excl-save-badge').textContent = t('Save Failed');
+          toast(t('Save failed: {msg}', { msg: err.message }));
         }
       }, 350);
     }
@@ -2573,14 +2592,14 @@
     const mode = getSelectedMode();
     btn.disabled = true;
     btn.classList.add('spinning');
-    lbl.textContent = 'Testing…';
+    lbl.textContent = t('Testing…');
     out.classList.remove('hidden');
-    out.innerHTML = `<p class="empty">Benchmarking ${esc(mode.toUpperCase())} providers…</p>`;
+    out.innerHTML = `<p class="empty">${esc(t('Benchmarking {mode} providers…', { mode: mode.toUpperCase() }))}</p>`;
     try {
       const res = await api('/api/dns/benchmark', { method: 'POST', body: { mode }, timeout: 30000 });
       const rows = res.results || [];
       if (!rows.length) {
-        out.innerHTML = '<p class="empty">No benchmark results returned.</p>';
+        out.innerHTML = `<p class="empty">${esc(t('No benchmark results returned.'))}</p>`;
         return;
       }
       const maxMs = Math.max(80, ...rows.filter((r) => r.ok).map((r) => Number(r.avg_ms || 0)));
@@ -2594,13 +2613,13 @@
             <div class="bench-top">
               <div class="bench-left">
                 <span class="bench-name">${esc(r.name)}</span>
-                ${r.recommended ? '<span class="badge ms-fast">Fastest</span>' : ''}
+                ${r.recommended ? `<span class="badge ms-fast">${esc(t('Fastest'))}</span>` : ''}
               </div>
               <div class="bench-right">
-                <span class="badge ms-${tier}">${r.ok ? `${avg} ms` : 'Failed'}</span>
+                <span class="badge ms-${tier}">${r.ok ? `${avg} ms` : esc(t('Failed'))}</span>
                 ${
                   r.ok
-                    ? `<button type="button" class="btn btn-xs btn-allow" data-bench-mode="${esc(resMode)}" data-bench-endpoint="${esc(r.endpoint)}" data-bench-id="${esc(r.id)}">Apply</button>`
+                    ? `<button type="button" class="btn btn-xs btn-allow" data-bench-mode="${esc(resMode)}" data-bench-endpoint="${esc(r.endpoint)}" data-bench-id="${esc(r.id)}">${esc(t('Apply'))}</button>`
                     : ''
                 }
               </div>
@@ -2610,12 +2629,12 @@
         })
         .join('');
     } catch (err) {
-      out.innerHTML = `<p class="empty">Benchmark failed: ${esc(err.message)}</p>`;
-      toast(`Benchmark failed: ${err.message}`);
+      out.innerHTML = `<p class="empty">${esc(t('Benchmark failed: {msg}', { msg: err.message }))}</p>`;
+      toast(t('Benchmark failed: {msg}', { msg: err.message }));
     } finally {
       btn.disabled = false;
       btn.classList.remove('spinning');
-      lbl.textContent = 'Run Benchmark';
+      lbl.textContent = t('Run Benchmark');
     }
   });
 
@@ -2632,9 +2651,9 @@
       $('upstream-dns').value = endpoint;
       state.selectedProvider = DNS_PROVIDERS.some((p) => p.id === id) ? id : detectProvider(endpoint);
       renderProviders();
-      await savePartialConfig({ upstream_mode: mode, upstream_dns: endpoint }, `Applied ${endpoint}`);
+      await savePartialConfig({ upstream_mode: mode, upstream_dns: endpoint }, t('Applied {endpoint}', { endpoint }));
     } catch (err) {
-      toast(`Apply failed: ${err.message}`);
+      toast(t('Apply failed: {msg}', { msg: err.message }));
     } finally {
       btn.disabled = false;
     }
@@ -2646,31 +2665,31 @@
     const out = $('leak-results');
     btn.disabled = true;
     btn.classList.add('spinning');
-    lbl.textContent = 'Testing…';
+    lbl.textContent = t('Testing…');
     out.classList.remove('hidden');
-    out.innerHTML = '<p class="empty">Running DNS leak &amp; firewall diagnostics…</p>';
+    out.innerHTML = `<p class="empty">${esc(t('Running DNS leak & firewall diagnostics…'))}</p>`;
     try {
       const res = await api('/api/dns/leak-test', { method: 'POST', timeout: 25000 });
       const st = res.status === 'protected' || res.status === 'warning' ? res.status : 'leaking';
       const title =
         st === 'protected'
-          ? 'No DNS Leak — Protected'
+          ? t('No DNS Leak — Protected')
           : st === 'warning'
-            ? 'Partial Protection — Warning'
-            : 'DNS Leaking';
+            ? t('Partial Protection — Warning')
+            : t('DNS Leaking');
       const ips = res.resolver_ips || [];
       const checks = res.checks || [];
       out.innerHTML = `
         <div class="leak-banner leak-banner-${st}">
           ${SHIELD_SVG}
           <div class="leak-banner-text">
-            <strong>${title}</strong>
+            <strong>${esc(title)}</strong>
             <span>${esc((res.upstream_mode || 'doh').toUpperCase())} · ${esc(res.upstream_dns || '—')}</span>
           </div>
         </div>
         <div class="ip-chips">
-          <span class="muted">Egress Resolver:</span>
-          ${ips.length ? ips.map((ip) => `<span class="ip-chip">${esc(ip)}</span>`).join('') : '<span class="badge ms-med">None detected</span>'}
+          <span class="muted">${esc(t('Egress Resolver:'))}</span>
+          ${ips.length ? ips.map((ip) => `<span class="ip-chip">${esc(ip)}</span>`).join('') : `<span class="badge ms-med">${esc(t('None detected'))}</span>`}
         </div>
         ${checks
           .map(
@@ -2681,12 +2700,12 @@
           )
           .join('')}`;
     } catch (err) {
-      out.innerHTML = `<p class="empty">Leak test failed: ${esc(err.message)}</p>`;
-      toast(`Leak test failed: ${err.message}`);
+      out.innerHTML = `<p class="empty">${esc(t('Leak test failed: {msg}', { msg: err.message }))}</p>`;
+      toast(t('Leak test failed: {msg}', { msg: err.message }));
     } finally {
       btn.disabled = false;
       btn.classList.remove('spinning');
-      lbl.textContent = 'Run Leak Test';
+      lbl.textContent = t('Run Leak Test');
     }
   });
 
@@ -2695,9 +2714,9 @@
       await api('/api/logs', { method: 'DELETE' });
       state.logs = [];
       renderLogs();
-      toast('Query logs cleared');
+      toast(t('Query logs cleared'));
     } catch (err) {
-      toast(`Clear failed: ${err.message}`);
+      toast(t('Clear failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2708,9 +2727,9 @@
     const fallback_dns = $('fallback-dns').value.trim();
     const cache_size = Math.max(0, parseInt($('cache-size').value, 10) || 4096);
     try {
-      await savePartialConfig({ upstream_mode: mode, upstream_dns, fallback_dns, cache_size }, 'Settings saved & applied');
+      await savePartialConfig({ upstream_mode: mode, upstream_dns, fallback_dns, cache_size }, t('Settings saved & applied'));
     } catch (err) {
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -2772,7 +2791,7 @@
       const meta = detectProfileMeta('wireguard', content, '', baseName);
       $('prof-name').value = meta.country ? `${meta.suggestedName} (${baseName})` : baseName;
       renderWgPreview();
-      toast(`Imported ${file.name}`);
+      toast(t('Imported {file}', { file: file.name }));
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -2824,13 +2843,13 @@
   }
 
   function validateWgConf(text) {
-    if (!text || !text.trim()) return 'WireGuard .conf is empty. Paste or import a valid .conf file first.';
+    if (!text || !text.trim()) return t('WireGuard .conf is empty. Paste or import a valid .conf file first.');
     const missing = [];
     if (!/^\s*PrivateKey\s*=\s*\S+/im.test(text)) missing.push('PrivateKey');
     if (!/^\s*PublicKey\s*=\s*\S+/im.test(text)) missing.push('PublicKey');
     if (!/^\s*Endpoint\s*=\s*\S+/im.test(text)) missing.push('Endpoint');
     if (!/^\s*Address\s*=\s*\S+/im.test(text)) missing.push('Address');
-    return missing.length ? `Invalid WireGuard .conf — missing: ${missing.join(', ')}` : null;
+    return missing.length ? t('Invalid WireGuard .conf — missing: {list}', { list: missing.join(', ') }) : null;
   }
 
   function showProxyBanner(ok, msg) {
@@ -2850,7 +2869,7 @@
         return;
       }
     } else if (!prof.host) {
-      showProxyBanner(false, 'Enter a proxy host/IP first.');
+      showProxyBanner(false, t('Enter a proxy host/IP first.'));
       return;
     }
     const nextProfiles = [...state.proxyProfiles, prof];
@@ -2860,13 +2879,13 @@
     try {
       await savePartialConfig(
         { proxy_profiles: nextProfiles, active_proxy_id: activeId },
-        `Saved ${prof.flag} ${prof.name}`
+        t('Saved {name}', { name: `${prof.flag} ${prof.name}` })
       );
       clearProfileForm();
       $('vpn-add-form-wrap')?.classList.add('hidden');
     } catch (err) {
       showProxyBanner(false, err.message);
-      toast(`Save failed: ${err.message}`, 3500);
+      toast(t('Save failed: {msg}', { msg: err.message }), 3500);
     } finally {
       btn.disabled = false;
     }
@@ -2882,7 +2901,7 @@
         return;
       }
     } else if (!prof.host) {
-      showProxyBanner(false, 'Enter a proxy host/IP first.');
+      showProxyBanner(false, t('Enter a proxy host/IP first.'));
       return;
     }
     const nextProfiles = [...state.proxyProfiles, prof];
@@ -2902,14 +2921,14 @@
     try {
       await savePartialConfig(
         { proxy_profiles: nextProfiles, active_proxy_id: prof.id, proxy: proxyCfg },
-        `Connected to ${prof.flag} ${prof.name}`
+        t('Connected to {name}', { name: `${prof.flag} ${prof.name}` })
       );
       clearProfileForm();
       $('vpn-add-form-wrap')?.classList.add('hidden');
       $('proxy-test-result').classList.add('hidden');
     } catch (err) {
       showProxyBanner(false, err.message);
-      toast(`Connect failed: ${err.message}`, 3500);
+      toast(t('Connect failed: {msg}', { msg: err.message }), 3500);
     } finally {
       btn.disabled = false;
     }
@@ -2933,9 +2952,9 @@
         patch.proxy = { enabled: false };
       }
       try {
-        await savePartialConfig(patch, 'Profile removed');
+        await savePartialConfig(patch, t('Profile removed'));
       } catch (err) {
-        toast(`Delete failed: ${err.message}`);
+        toast(t('Delete failed: {msg}', { msg: err.message }));
       }
       return;
     }
@@ -2945,7 +2964,7 @@
     const id = connEl.dataset.profConnect;
     const prof = state.proxyProfiles.find((p) => p.id === id);
     if (!prof) return;
-    toast(`Connecting to ${prof.flag || '🌐'} ${prof.name}…`, 8000);
+    toast(t('Connecting to {name}…', { name: `${prof.flag || '🌐'} ${prof.name}` }), 8000);
     try {
       const persisted = Array.isArray(state.config?.proxy_profiles) && state.config.proxy_profiles.some((p) => p.id === id);
       if (!persisted) {
@@ -2959,11 +2978,11 @@
       if (res.config) applyConfigUI(res.config);
       else await loadConfig();
       $('proxy-test-result').classList.add('hidden');
-      toast(`Connected: ${prof.flag || '🌐'} ${prof.name}`);
+      toast(t('Connected: {name}', { name: `${prof.flag || '🌐'} ${prof.name}` }));
       refreshDashboard().catch(() => {});
     } catch (err) {
       showProxyBanner(false, err.message);
-      toast(`Connect failed: ${err.message}`, 3500);
+      toast(t('Connect failed: {msg}', { msg: err.message }), 3500);
     }
   });
 
@@ -3002,12 +3021,12 @@
       const res = await api('/api/proxy/toggle', { method: 'POST', body: payload, timeout: 12000 });
       $('proxy-test-result').classList.add('hidden');
       renderProxyProfiles();
-      toast(res.enabled ? 'Root VPN / Proxy enabled' : 'Root VPN / Proxy disabled');
+      toast(res.enabled ? t('Root VPN / Proxy enabled') : t('Root VPN / Proxy disabled'));
       refreshDashboard().catch(() => {});
     } catch (err) {
       e.target.checked = !want;
       showProxyBanner(false, err.message);
-      toast(`Toggle failed: ${err.message}`, 3500);
+      toast(t('Toggle failed: {msg}', { msg: err.message }), 3500);
     }
   });
 
@@ -3034,10 +3053,10 @@
 
     btn.disabled = true;
     btn.classList.add('spinning');
-    lbl.textContent = 'Testing…';
+    lbl.textContent = t('Testing…');
     bar.className = 'proxy-test-bar';
     bar.classList.remove('hidden');
-    bar.textContent = 'Checking tunnel & egress IP…';
+    bar.textContent = t('Checking tunnel & egress IP…');
     try {
       const res = await api('/api/proxy/test', { method: 'POST', body: testBody, timeout: 10000 });
       if (res.ok) {
@@ -3045,18 +3064,18 @@
         const flag = cc ? countryCodeToFlag(cc) : '🌐';
         const geoTxt = cc ? `${flag} ${esc(cc)} · ` : `${flag} `;
         bar.className = 'proxy-test-bar proxy-test-ok';
-        bar.innerHTML = `<span><strong>Connected</strong> (${esc((res.protocol || testBody.protocol || 'VPN').toUpperCase())})</span><span class="ip-chip">${geoTxt}${esc(res.egress_ip || 'OK')} · ${res.latency_ms ?? 0} ms</span>`;
+        bar.innerHTML = `<span><strong>${esc(t('Connected'))}</strong> (${esc((res.protocol || testBody.protocol || 'VPN').toUpperCase())})</span><span class="ip-chip">${geoTxt}${esc(res.egress_ip || 'OK')} · ${res.latency_ms ?? 0} ms</span>`;
       } else {
         bar.className = 'proxy-test-bar proxy-test-err';
-        bar.textContent = res.error || 'Connection test failed';
+        bar.textContent = res.error || t('Connection test failed');
       }
     } catch (err) {
       bar.className = 'proxy-test-bar proxy-test-err';
-      bar.textContent = `Test failed: ${err.message}`;
+      bar.textContent = t('Test failed: {msg}', { msg: err.message });
     } finally {
       btn.disabled = false;
       btn.classList.remove('spinning');
-      lbl.textContent = 'Test Connection';
+      lbl.textContent = t('Test Connection');
     }
   });
 
@@ -3067,10 +3086,10 @@
       if (state.config && state.config.update_channel === ch) return;
       renderUpdateChannel(ch);
       try {
-        await savePartialConfig({ update_channel: ch }, ch === 'canary' ? 'Canary channel on: you will get test builds' : 'Release channel on');
+        await savePartialConfig({ update_channel: ch }, ch === 'canary' ? t('Canary channel on: you will get test builds') : t('Release channel on'));
         await checkForUpdates(true);
       } catch (err) {
-        toast(`Could not switch channel: ${err.message}`);
+        toast(t('Could not switch channel: {msg}', { msg: err.message }));
         renderUpdateChannel(state.config && state.config.update_channel);
       }
     });
@@ -3082,10 +3101,10 @@
     const bars = [$('update-progress-bar'), $('modal-update-progress-bar')];
     const wraps = [$('update-progress'), $('modal-update-progress')];
     const sts = [$('update-status-text'), $('modal-update-status-text')];
-    if (!updateInfo || !updateInfo.update_available) { toast('No update available'); return; }
+    if (!updateInfo || !updateInfo.update_available) { toast(t('No update available')); return; }
     const setBusy = (busy) => {
       btns.forEach((b) => { if (b) { b.disabled = busy; b.classList.toggle('spinning', busy); } });
-      lbls.forEach((l) => { if (l) l.textContent = busy ? 'Updating…' : 'Update Now'; });
+      lbls.forEach((l) => { if (l) l.textContent = busy ? t('Updating…') : t('Update Now'); });
     };
     const showProgress = (visible) => {
       wraps.forEach((w) => { if (w) w.classList.toggle('hidden', !visible); });
@@ -3097,12 +3116,12 @@
     };
     setBusy(true);
     showProgress(true);
-    setProgress(0, 'Starting download...');
+    setProgress(0, t('Starting download...'));
     try {
       const res = await api('/api/update/apply', { method: 'POST', timeout: 10000 });
-      if (!res.ok) throw new Error(res.error || 'failed to start update');
+      if (!res.ok) throw new Error(res.error || t('failed to start update'));
     } catch (err) {
-      toast(`Update failed: ${err.message}`, 3500);
+      toast(t('Update failed: {msg}', { msg: err.message }), 3500);
       setBusy(false);
       showProgress(false);
       return;
@@ -3127,31 +3146,31 @@
         if (restartSeen) {
           // The daemon restarted (installer kills + relaunches it): confirm the new version.
           const ui = await api('/api/update', { timeout: 8000 });
-          if (!ui.update_available) { await finish(true, `Updated to ${ui.current_version || 'latest'}!`); return; }
+          if (!ui.update_available) { await finish(true, t('Updated to {v}!', { v: ui.current_version || t('latest') })); return; }
         }
       } catch {
         if (!restartSeen) {
           restartSeen = true;
-          setProgress(100, 'Installed. Module restarting, waiting for it to come back...');
+          setProgress(100, t('Installed. Module restarting, waiting for it to come back...'));
         }
         continue;
       }
-      if (job.state === 'failed') { await finish(false, `Update failed: ${job.message || 'unknown error'}`); return; }
-      if (job.state === 'installing') { setProgress(100, 'Installing module...'); continue; }
+      if (job.state === 'failed') { await finish(false, t('Update failed: {msg}', { msg: job.message || t('unknown error') })); return; }
+      if (job.state === 'installing') { setProgress(100, t('Installing module...')); continue; }
       if (job.state === 'downloading') {
         const pct = job.total ? Math.round((job.downloaded / job.total) * 100) : 0;
-        setProgress(pct, `Downloading... ${pct}%`);
+        setProgress(pct, t('Downloading... {pct}', { pct: window.I18N ? window.I18N.pct(pct, 0) : `${pct}%` }));
         continue;
       }
       if (job.state === 'done') {
         if (!restartSeen) {
           restartSeen = true;
-          setProgress(100, 'Installed. Restarting module...');
+          setProgress(100, t('Installed. Restarting module...'));
         }
         continue;
       }
     }
-    setProgress(null, 'Still working... reload the WebUI in a minute to verify.');
+    setProgress(null, t('Still working... reload the WebUI in a minute to verify.'));
     setBusy(false);
   }
 
@@ -3191,16 +3210,16 @@
       dns_timeout_ms: Math.min(8000, Math.max(1000, parseInt($('tuning-dns-timeout').value, 10) || 2500)),
     };
     try {
-      await savePartialConfig({ tuning }, 'Performance tuning applied');
+      await savePartialConfig({ tuning }, t('Performance tuning applied'));
     } catch (err) {
-      toast(`Tuning failed: ${err.message}`, 3500);
+      toast(t('Tuning failed: {msg}', { msg: err.message }), 3500);
     } finally {
       btn.disabled = false;
     }
   });
 
   $('btn-reset-defaults').addEventListener('click', async () => {
-    if (!window.confirm('Reset all settings to optimal defaults? Your saved VPN profiles will be kept.')) return;
+    if (!window.confirm(t('Reset all settings to optimal defaults? Your saved VPN profiles will be kept.'))) return;
     const btn = $('btn-reset-defaults');
     btn.disabled = true;
     try {
@@ -3211,10 +3230,10 @@
       });
       if (res.config) applyConfigUI(res.config);
       else await loadConfig();
-      toast('Settings reset to optimal defaults (saved VPN profiles kept)', 3500);
+      toast(t('Settings reset to optimal defaults (saved VPN profiles kept)'), 3500);
       refreshDashboard().catch(() => {});
     } catch (err) {
-      toast(`Reset failed: ${err.message}`, 3500);
+      toast(t('Reset failed: {msg}', { msg: err.message }), 3500);
     } finally {
       btn.disabled = false;
     }
@@ -3230,11 +3249,11 @@
     renderDnsBlockModes();
     const meta = DNS_BLOCK_MODES.find((m) => m.id === mode);
     try {
-      await savePartialConfig({ dns_block_mode: mode }, `Block mode: ${meta ? meta.title : mode}`);
+      await savePartialConfig({ dns_block_mode: mode }, t('Block mode: {mode}', { mode: meta ? meta.title : mode }));
     } catch (err) {
       state.dnsBlockMode = prev;
       renderDnsBlockModes();
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -3243,11 +3262,11 @@
     if (!el) return;
     const list = state.httpsSkipDomains || [];
     if (!list.length) {
-      el.innerHTML = '<span class="muted">No custom bypassed domains yet.</span>';
+      el.innerHTML = `<span class="muted">${esc(t('No custom bypassed domains yet.'))}</span>`;
       return;
     }
     el.innerHTML = list
-      .map((d) => `<span class="skip-chip">${esc(d)}<button type="button" data-del-skip="${esc(d)}" aria-label="Remove ${esc(d)}">&times;</button></span>`)
+      .map((d) => `<span class="skip-chip">${esc(d)}<button type="button" data-del-skip="${esc(d)}" aria-label="${esc(t('Remove {domain}', { domain: d }))}">&times;</button></span>`)
       .join('');
   }
 
@@ -3255,15 +3274,15 @@
     const inp = $('https-skip-input');
     const raw = (inp.value || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
     if (!raw || !raw.includes('.')) {
-      toast('Enter a valid domain (e.g. mybank.com)');
+      toast(t('Enter a valid domain (e.g. mybank.com)'));
       return;
     }
     const next = Array.from(new Set([...(state.httpsSkipDomains || []), raw]));
     inp.value = '';
     try {
-      await savePartialConfig({ https_skip_domains: next }, `Bypassed ${raw}`);
+      await savePartialConfig({ https_skip_domains: next }, t('Bypassed {domain}', { domain: raw }));
     } catch (err) {
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   }
 
@@ -3277,9 +3296,9 @@
     const dom = btn.dataset.delSkip;
     const next = (state.httpsSkipDomains || []).filter((d) => d !== dom);
     try {
-      await savePartialConfig({ https_skip_domains: next }, `Removed ${dom}`);
+      await savePartialConfig({ https_skip_domains: next }, t('Removed {domain}', { domain: dom }));
     } catch (err) {
-      toast(`Remove failed: ${err.message}`);
+      toast(t('Remove failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -3287,7 +3306,7 @@
     const btn = e.target.closest('[data-accent]');
     if (!btn) return;
     applyAccent(btn.dataset.accent);
-    toast(`Accent: ${ACCENT_PRESETS[btn.dataset.accent]?.name || 'Updated'}`);
+    toast(t('Accent: {name}', { name: ACCENT_PRESETS[btn.dataset.accent]?.name || t('Updated') }));
   });
 
   $('btn-export-backup')?.addEventListener('click', async () => {
@@ -3306,24 +3325,24 @@
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       } catch {}
-      toast(copied ? 'Backup copied to clipboard & exported' : 'Backup exported');
+      toast(copied ? t('Backup copied to clipboard & exported') : t('Backup exported'));
     } catch (err) {
-      toast(`Export failed: ${err.message}`);
+      toast(t('Export failed: {msg}', { msg: err.message }));
     }
   });
 
   $('btn-import-backup')?.addEventListener('click', () => $('backup-file-input')?.click());
   $('btn-import-paste')?.addEventListener('click', async () => {
-    const raw = window.prompt('Paste exported IHateAds backup JSON:');
+    const raw = window.prompt(t('Paste exported IHateAds backup JSON:'));
     if (!raw || !raw.trim()) return;
     try {
       const parsed = JSON.parse(raw.trim());
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('Invalid backup JSON');
+        throw new Error(t('Invalid backup JSON'));
       }
-      await savePartialConfig(parsed, 'Backup restored & applied');
+      await savePartialConfig(parsed, t('Backup restored & applied'));
     } catch (err) {
-      toast(`Import failed: ${err.message}`, 3500);
+      toast(t('Import failed: {msg}', { msg: err.message }), 3500);
     }
   });
   $('backup-file-input')?.addEventListener('change', (e) => {
@@ -3334,11 +3353,11 @@
       try {
         const parsed = JSON.parse(String(reader.result || '{}'));
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          throw new Error('Invalid backup JSON');
+          throw new Error(t('Invalid backup JSON'));
         }
-        await savePartialConfig(parsed, 'Backup restored & applied');
+        await savePartialConfig(parsed, t('Backup restored & applied'));
       } catch (err) {
-        toast(`Import failed: ${err.message}`, 3500);
+        toast(t('Import failed: {msg}', { msg: err.message }), 3500);
       }
     };
     reader.readAsText(file);
@@ -3348,7 +3367,7 @@
   function openSheet(panelId, title) {
     const sheet = $('category-sheet');
     if (!sheet) return;
-    $('category-sheet-title').textContent = title || 'Settings';
+    $('category-sheet-title').textContent = title || t('Settings');
     document.querySelectorAll('#category-sheet-body .sheet-panel').forEach((p) =>
       p.classList.toggle('active', p.dataset.sheetPanel === panelId)
     );
@@ -3420,13 +3439,13 @@
     if (!el) return;
     if ($('sni-app-count')) $('sni-app-count').textContent = state.sniSelectedUids.size;
     if (!state.apps) {
-      el.innerHTML = '<p class="empty">Loading installed apps…</p>';
+      el.innerHTML = `<p class="empty">${esc(t('Loading installed apps…'))}</p>`;
       return;
     }
     const q = ($('sni-app-search')?.value || '').trim().toLowerCase();
     const filtered = state.apps.filter((a) => matchesAppQuery(a, q));
     if (!filtered.length) {
-      el.innerHTML = '<p class="empty">No matching apps.</p>';
+      el.innerHTML = `<p class="empty">${esc(t('No matching apps.'))}</p>`;
       return;
     }
     el.innerHTML = filtered
@@ -3444,11 +3463,11 @@
     if (state.vpnMode === 'include') {
       const cnt = countInstalledUids(state.vpnIncludeUids);
       sumEl.innerHTML = cnt > 0
-        ? `<span class="vpn-scope-pill">${cnt} ${cnt === 1 ? 'app' : 'apps'} routed via VPN</span>`
-        : '<span class="muted">No apps selected for Include Mode yet.</span>';
+        ? `<span class="vpn-scope-pill">${esc(t('{n} apps routed via VPN', { n: cnt }))}</span>`
+        : `<span class="muted">${esc(t('No apps selected for Include Mode yet.'))}</span>`;
     } else {
       const exclCnt = countInstalledUids(state.excludedUids);
-      sumEl.innerHTML = `<span class="vpn-scope-pill">${exclCnt ? `All apps except ${exclCnt} excluded use VPN` : 'All apps use VPN'}</span>`;
+      sumEl.innerHTML = `<span class="vpn-scope-pill">${esc(exclCnt ? t('All apps except {n} excluded use VPN', { n: exclCnt }) : t('All apps use VPN'))}</span>`;
     }
   }
 
@@ -3491,13 +3510,13 @@
     if (!el) return;
     if ($('sni-proxy-app-count')) $('sni-proxy-app-count').textContent = state.sniProxySelectedUids.size;
     if (!state.apps) {
-      el.innerHTML = '<p class="empty">Loading installed apps…</p>';
+      el.innerHTML = `<p class="empty">${esc(t('Loading installed apps…'))}</p>`;
       return;
     }
     const q = ($('sni-proxy-app-search')?.value || '').trim().toLowerCase();
     const filtered = state.apps.filter((a) => matchesAppQuery(a, q));
     if (!filtered.length) {
-      el.innerHTML = '<p class="empty">No matching apps.</p>';
+      el.innerHTML = `<p class="empty">${esc(t('No matching apps.'))}</p>`;
       return;
     }
     el.innerHTML = filtered
@@ -3543,24 +3562,24 @@
     if (app) {
       state.sniProxySelectedUids.add(app.uid);
       setSniProxyScope('apps');
-      toast(`${name} pre-filled — enter Target SNI Proxy IP`);
+      toast(t('{name} pre-filled — enter Target SNI Proxy IP', { name }));
     } else {
       setSniProxyScope('all');
-      toast(`${name} pre-filled (${pkg} not found, set to All Apps)`);
+      toast(t('{name} pre-filled ({pkg} not found, set to All Apps)', { name, pkg }));
     }
     $('sni-proxy-ip')?.focus();
   }
 
   $('btn-sni-proxy-yt')?.addEventListener('click', () =>
     applySniProxyPreset(
-      'YouTube SNI Proxy',
+      t('YouTube SNI Proxy'),
       'com.google.android.youtube',
       'youtubei.googleapis.com, googlevideo.com, www.youtube.com, m.youtube.com, youtube.com'
     )
   );
   $('btn-sni-proxy-reddit')?.addEventListener('click', () =>
     applySniProxyPreset(
-      'Reddit SNI Proxy',
+      t('Reddit SNI Proxy'),
       'com.reddit.frontpage',
       'www.reddit.com, gql-fed.reddit.com'
     )
@@ -3586,21 +3605,21 @@
     updateCombinedSniPill();
     if (!el) return;
     if (!rules.length) {
-      el.innerHTML = '<p class="empty">No SNI proxy rules configured yet.</p>';
+      el.innerHTML = `<p class="empty">${esc(t('No SNI proxy rules configured yet.'))}</p>`;
       return;
     }
     el.innerHTML = rules
       .map((r, idx) => {
         const on = r.enabled !== false;
-        const label = r.name || 'SNI Proxy';
+        const label = r.name || t('SNI Proxy');
         const addr = `${r.target_ip}:${r.target_port || 443}`;
-        let scopeTxt = 'All Apps';
+        let scopeTxt = t('All Apps');
         if (Array.isArray(r.uids) && r.uids.length) {
           if (state.apps) {
             const names = r.uids.map((u) => state.apps.find((a) => a.uid === u)?.label || `UID ${u}`);
-            scopeTxt = names.length <= 2 ? names.join(', ') : `${names[0]} +${names.length - 1} more`;
+            scopeTxt = names.length <= 2 ? names.join(', ') : t('{first} +{n} more', { first: names[0], n: names.length - 1 });
           } else {
-            scopeTxt = `${r.uids.length} ${r.uids.length === 1 ? 'app' : 'apps'}`;
+            scopeTxt = t('{n} apps', { n: r.uids.length });
           }
         }
         const doms = Array.isArray(r.domains) ? r.domains : [];
@@ -3621,11 +3640,11 @@
             </div>
           </div>
           <div class="list-controls">
-            <label class="switch switch-sm" aria-label="Toggle SNI proxy rule">
+            <label class="switch switch-sm" aria-label="${esc(t('Toggle SNI proxy rule'))}">
               <input type="checkbox" data-sni-proxy-toggle="${idx}" ${on ? 'checked' : ''}>
               <span class="slider"></span>
             </label>
-            <button type="button" class="btn-trash" data-sni-proxy-del="${idx}" aria-label="Delete SNI proxy rule">${TRASH_SVG}</button>
+            <button type="button" class="btn-trash" data-sni-proxy-del="${idx}" aria-label="${esc(t('Delete SNI proxy rule'))}">${TRASH_SVG}</button>
           </div>
         </div>`;
       })
@@ -3637,7 +3656,7 @@
     const name = ($('sni-proxy-name')?.value || '').trim();
     const rawIp = ($('sni-proxy-ip')?.value || '').trim();
     if (!rawIp) {
-      toast('Enter a Target SNI Proxy IP');
+      toast(t('Enter a Target SNI Proxy IP'));
       return;
     }
     let target_ip = rawIp;
@@ -3652,7 +3671,7 @@
     }
     const uids = state.sniProxyScope === 'apps' ? [...state.sniProxySelectedUids].sort((a, b) => a - b) : [];
     if (state.sniProxyScope === 'apps' && !uids.length) {
-      toast('Select at least one app or switch to All Apps');
+      toast(t('Select at least one app or switch to All Apps'));
       return;
     }
     const domains = ($('sni-proxy-domains')?.value || '')
@@ -3661,15 +3680,15 @@
       .filter(Boolean);
     const next = [
       ...(state.sniProxyRules || []),
-      { name: name || `SNI Proxy (${target_ip})`, target_ip, target_port, domains, uids, enabled: true },
+      { name: name || t('SNI Proxy ({ip})', { ip: target_ip }), target_ip, target_port, domains, uids, enabled: true },
     ];
     try {
-      await savePartialConfig({ sni_proxy_rules: next }, `SNI Proxy saved: ${target_ip}:${target_port}`);
+      await savePartialConfig({ sni_proxy_rules: next }, t('SNI Proxy saved: {addr}', { addr: `${target_ip}:${target_port}` }));
       $('sni-proxy-form').reset();
       state.sniProxySelectedUids.clear();
       setSniProxyScope('all');
     } catch (err) {
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -3680,10 +3699,10 @@
       i === Number(idx) ? { ...r, enabled: e.target.checked } : r
     );
     try {
-      await savePartialConfig({ sni_proxy_rules: next }, 'SNI Proxy rule updated');
+      await savePartialConfig({ sni_proxy_rules: next }, t('SNI Proxy rule updated'));
     } catch (err) {
       e.target.checked = !e.target.checked;
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -3693,9 +3712,9 @@
     const idx = Number(btn.dataset.sniProxyDel);
     const next = (state.sniProxyRules || []).filter((_, i) => i !== idx);
     try {
-      await savePartialConfig({ sni_proxy_rules: next }, 'SNI Proxy rule removed');
+      await savePartialConfig({ sni_proxy_rules: next }, t('SNI Proxy rule removed'));
     } catch (err) {
-      toast(`Delete failed: ${err.message}`);
+      toast(t('Delete failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -3720,23 +3739,23 @@
     const list = $('sni-discover-list');
     btn.disabled = true;
     btn.classList.add('spinning');
-    if (lbl) lbl.textContent = 'Testing live SNI servers…';
+    if (lbl) lbl.textContent = t('Testing live SNI servers…');
     if (list) {
       list.classList.remove('hidden');
-      list.innerHTML = '<p class="empty">Probing live SNI servers…</p>';
+      list.innerHTML = `<p class="empty">${esc(t('Probing live SNI servers…'))}</p>`;
     }
     try {
       const cc = $('sni-discover-country')?.value || 'ADFREE';
       const res = await api(`/api/proxies/discover?mode=sni&country=${encodeURIComponent(cc)}`, { timeout: 15000 });
       discoveredSni = Array.isArray(res.proxies) ? res.proxies : [];
       if (!discoveredSni.length) {
-        list.innerHTML = '<p class="empty">No live servers responded — tap Find Live SNI to retry.</p>';
+        list.innerHTML = `<p class="empty">${esc(t('No live servers responded — tap Find Live SNI to retry.'))}</p>`;
         return;
       }
       list.innerHTML = discoveredSni
         .map((p, idx) => {
           const flag = countryFlag(p.country);
-          const loc = [p.city, p.country].filter(Boolean).join(', ') || 'Public';
+          const loc = [p.city, p.country].filter(Boolean).join(', ') || t('Public');
           const spd = p.speed_kbps ? `${p.speed_kbps} KB/s` : '';
           return `<div class="discover-row">
             <div class="discover-info">
@@ -3747,16 +3766,16 @@
                 ${spd ? `<span>${esc(spd)}</span>` : ''}
               </div>
             </div>
-            <button type="button" class="btn btn-primary btn-xs" data-use-sni="${idx}">Use</button>
+            <button type="button" class="btn btn-primary btn-xs" data-use-sni="${idx}">${esc(t('Use'))}</button>
           </div>`;
         })
         .join('');
     } catch (err) {
-      if (list) list.innerHTML = `<p class="empty">Scan failed: ${esc(err.message)}</p>`;
+      if (list) list.innerHTML = `<p class="empty">${esc(t('Scan failed: {msg}', { msg: err.message }))}</p>`;
     } finally {
       btn.disabled = false;
       btn.classList.remove('spinning');
-      if (lbl) lbl.textContent = 'Find Live SNI';
+      if (lbl) lbl.textContent = t('Find Live SNI');
     }
   });
 
@@ -3767,7 +3786,7 @@
     if (!p) return;
     const addr = `${p.ip}:${p.port || 443}`;
     if ($('sni-proxy-ip')) $('sni-proxy-ip').value = addr;
-    toast(`Selected ${addr} (${p.ping_ms} ms)`);
+    toast(t('Selected {addr} ({ms} ms)', { addr, ms: p.ping_ms }));
   });
 
   $('btn-discover-proxy')?.addEventListener('click', async () => {
@@ -3777,10 +3796,10 @@
     const proto = $('discover-proto')?.value || 'socks5';
     const cc = $('discover-country')?.value || 'ALL';
     btn.disabled = true;
-    if (lbl) lbl.textContent = 'Scanning…';
+    if (lbl) lbl.textContent = t('Scanning…');
     if (list) {
       list.classList.remove('hidden');
-      list.innerHTML = '<p class="empty">Testing live proxies (ping &amp; speed)…</p>';
+      list.innerHTML = `<p class="empty">${esc(t('Testing live proxies (ping & speed)…'))}</p>`;
     }
     try {
       const res = await api(
@@ -3789,7 +3808,7 @@
       );
       discoveredProxies = Array.isArray(res.proxies) ? res.proxies : [];
       if (!discoveredProxies.length) {
-        list.innerHTML = '<p class="empty">No live servers responded — tap Scan to retry.</p>';
+        list.innerHTML = `<p class="empty">${esc(t('No live servers responded — tap Scan to retry.'))}</p>`;
         return;
       }
       list.innerHTML = discoveredProxies
@@ -3805,15 +3824,15 @@
                 ${p.source ? `<span class="badge">${esc(p.source)}</span>` : ''}
               </div>
             </div>
-            <button type="button" class="btn btn-primary btn-xs" data-use-proxy="${idx}">Use</button>
+            <button type="button" class="btn btn-primary btn-xs" data-use-proxy="${idx}">${esc(t('Use'))}</button>
           </div>`;
         })
         .join('');
     } catch (err) {
-      if (list) list.innerHTML = `<p class="empty">Scan failed: ${esc(err.message)}</p>`;
+      if (list) list.innerHTML = `<p class="empty">${esc(t('Scan failed: {msg}', { msg: err.message }))}</p>`;
     } finally {
       btn.disabled = false;
-      if (lbl) lbl.textContent = '🔍 Scan Live';
+      if (lbl) lbl.textContent = `🔍 ${t('Scan Live')}`;
     }
   });
 
@@ -3829,7 +3848,7 @@
       const id = `pub-${proto}-${String(p.ip).replace(/[^a-zA-Z0-9]/g, '_')}-${p.port}`;
       const prof = {
         id,
-        name: `${p.country || 'Public'}${p.city ? ' · ' + p.city : ''} (${proto.toUpperCase()})`,
+        name: `${p.country || t('Public')}${p.city ? ' · ' + p.city : ''} (${proto.toUpperCase()})`,
         country: p.country || '',
         flag,
         provider: p.source || 'Public',
@@ -3854,10 +3873,10 @@
       };
       await savePartialConfig(
         { proxy_profiles: nextProfiles, active_proxy_id: id, proxy: proxyCfg },
-        `Connected to ${flag} ${p.country || 'Public'} proxy (${p.ping_ms}ms)`
+        t('Connected to {name} proxy ({ms} ms)', { name: `${flag} ${p.country || t('Public')}`, ms: p.ping_ms })
       );
     } catch (err) {
-      toast(`Connect failed: ${err.message}`);
+      toast(t('Connect failed: {msg}', { msg: err.message }));
     } finally {
       btn.disabled = false;
     }
@@ -3873,15 +3892,15 @@
       (r) => String(r.domain || '').toLowerCase() === dom && String(r.spoof_sni || '').toLowerCase() === spoof
     );
     if (exists) {
-      toast(`${dom} → ${spoof} already added`);
+      toast(t('{rule} already added', { rule: `${dom} → ${spoof}` }));
       return;
     }
     btn.disabled = true;
     try {
       const next = [...(state.sniSpoofRules || []), { domain: dom, spoof_sni: spoof, enabled: true, uids: [] }];
-      await savePartialConfig({ sni_spoof_rules: next }, `Added ${dom} → ${spoof}`);
+      await savePartialConfig({ sni_spoof_rules: next }, t('Added {rule}', { rule: `${dom} → ${spoof}` }));
     } catch (err) {
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     } finally {
       btn.disabled = false;
     }
@@ -3922,25 +3941,25 @@
       const added = rules.some(
         (r) => String(r.domain || '').toLowerCase() === dom && String(r.spoof_sni || '').toLowerCase() === spoof
       );
-      btn.textContent = added ? '✓ Added' : 'Add';
+      btn.textContent = added ? `✓ ${t('Added')}` : t('Add');
       btn.classList.toggle('btn-added', added);
     });
     updateCombinedSniPill();
     if (!el) return;
     if (!rules.length) {
-      el.innerHTML = '<p class="empty">No SNI spoof rules configured yet.</p>';
+      el.innerHTML = `<p class="empty">${esc(t('No SNI spoof rules configured yet.'))}</p>`;
       return;
     }
     el.innerHTML = rules
       .map((r, idx) => {
         const on = r.enabled !== false;
-        let scopeTxt = 'All MITM Apps';
+        let scopeTxt = t('All MITM Apps');
         if (Array.isArray(r.uids) && r.uids.length) {
           if (state.apps) {
             const names = r.uids.map((u) => state.apps.find((a) => a.uid === u)?.label || `UID ${u}`);
-            scopeTxt = names.length <= 2 ? names.join(', ') : `${names[0]} +${names.length - 1} more`;
+            scopeTxt = names.length <= 2 ? names.join(', ') : t('{first} +{n} more', { first: names[0], n: names.length - 1 });
           } else {
-            scopeTxt = `${r.uids.length} ${r.uids.length === 1 ? 'app' : 'apps'}`;
+            scopeTxt = t('{n} apps', { n: r.uids.length });
           }
         }
         return `<div class="sni-rule-card">
@@ -3958,11 +3977,11 @@
             </div>
           </div>
           <div class="list-controls">
-            <label class="switch switch-sm" aria-label="Toggle SNI rule">
+            <label class="switch switch-sm" aria-label="${esc(t('Toggle SNI rule'))}">
               <input type="checkbox" data-sni-toggle="${idx}" ${on ? 'checked' : ''}>
               <span class="slider"></span>
             </label>
-            <button type="button" class="btn-trash" data-sni-del="${idx}" aria-label="Delete SNI rule">${TRASH_SVG}</button>
+            <button type="button" class="btn-trash" data-sni-del="${idx}" aria-label="${esc(t('Delete SNI rule'))}">${TRASH_SVG}</button>
           </div>
         </div>`;
       })
@@ -3975,16 +3994,16 @@
     const spoof = ($('sni-spoof-input').value || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
     const uids = state.sniScope === 'apps' ? [...state.sniSelectedUids].sort((a, b) => a - b) : [];
     if (!dom || !spoof) {
-      toast('Enter both Target Domain and Spoof SNI');
+      toast(t('Enter both Target Domain and Spoof SNI'));
       return;
     }
     if (state.sniScope === 'apps' && !uids.length) {
-      toast('Select at least one app or switch to All MITM Apps');
+      toast(t('Select at least one app or switch to All MITM Apps'));
       return;
     }
     const next = [...(state.sniSpoofRules || []), { domain: dom, spoof_sni: spoof, enabled: true, uids }];
     try {
-      await savePartialConfig({ sni_spoof_rules: next }, `SNI spoof: ${dom} → ${spoof}`);
+      await savePartialConfig({ sni_spoof_rules: next }, t('SNI spoof: {rule}', { rule: `${dom} → ${spoof}` }));
       $('sni-spoof-form').reset();
       state.sniSelectedUids.clear();
       state.sniScope = 'all';
@@ -3994,7 +4013,7 @@
       $('sni-app-picker')?.classList.add('hidden');
       if ($('sni-app-count')) $('sni-app-count').textContent = '0';
     } catch (err) {
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -4005,10 +4024,10 @@
       i === Number(idx) ? { ...r, enabled: e.target.checked } : r
     );
     try {
-      await savePartialConfig({ sni_spoof_rules: next }, 'SNI rule updated');
+      await savePartialConfig({ sni_spoof_rules: next }, t('SNI rule updated'));
     } catch (err) {
       e.target.checked = !e.target.checked;
-      toast(`Save failed: ${err.message}`);
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -4018,9 +4037,9 @@
     const idx = Number(btn.dataset.sniDel);
     const next = (state.sniSpoofRules || []).filter((_, i) => i !== idx);
     try {
-      await savePartialConfig({ sni_spoof_rules: next }, 'SNI rule removed');
+      await savePartialConfig({ sni_spoof_rules: next }, t('SNI rule removed'));
     } catch (err) {
-      toast(`Delete failed: ${err.message}`);
+      toast(t('Delete failed: {msg}', { msg: err.message }));
     }
   });
 
@@ -4044,9 +4063,9 @@
     btn.classList.add('spinning');
     try {
       await refreshDashboard();
-      toast('Refreshed');
+      toast(t('Refreshed'));
     } catch {
-      toast('Refresh failed');
+      toast(t('Refresh failed'));
     } finally {
       btn.classList.remove('spinning');
     }

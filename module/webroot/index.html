@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#06090f">
   <title>IHateAds</title>
   <link rel="stylesheet" href="style.css?v=1103">
+  <link rel="stylesheet" href="i18n.css?v=1">
 </head>
 <body class="state-on on-dashboard">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -20,13 +21,13 @@
       </div>
       <div class="brand-text">
         <h1>IHateAds</h1>
-        <span id="status-pill" class="pill pill-offline">Connecting…</span>
+        <span id="status-pill" class="pill pill-offline" data-i18n>Connecting…</span>
       </div>
     </div>
     <div class="topbar-badges">
-      <button type="button" id="picker-active-pill" class="badge badge-picker hidden" title="Element Picker active — tap to manage">🎯 Picker ON</button>
+      <button type="button" id="picker-active-pill" class="badge badge-picker hidden" title="Element Picker active — tap to manage" data-i18n-title data-i18n>🎯 Picker ON</button>
       <span id="rules-badge" class="badge badge-glow">0 rules</span>
-      <button type="button" id="btn-topbar-refresh" class="btn btn-icon topbar-refresh-btn" title="Refresh Dashboard" aria-label="Refresh">
+      <button type="button" id="btn-topbar-refresh" class="btn btn-icon topbar-refresh-btn" title="Refresh Dashboard" aria-label="Refresh" data-i18n-title data-i18n-aria>
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
       </button>
     </div>
@@ -35,25 +36,25 @@
   <div id="offline-banner" class="banner hidden" role="alert">
     <svg class="ico banner-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>
     <div class="banner-text">
-      <strong>Daemon Offline</strong>
-      <span id="offline-msg">Cannot reach ihateadsd API. Make sure the module service is running.</span>
+      <strong data-i18n>Daemon Offline</strong>
+      <span id="offline-msg" data-i18n>Cannot reach ihateadsd API. Make sure the module service is running.</span>
     </div>
-    <button id="btn-retry" class="btn btn-sm">Retry</button>
+    <button id="btn-retry" class="btn btn-sm" data-i18n>Retry</button>
   </div>
 
   <div id="update-banner" class="banner update-banner hidden" role="status">
     <svg class="ico update-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14v-4H8l4-4 4 4h-3v4h-2z"/></svg>
     <div class="banner-text">
-      <strong id="update-title">Update Available</strong>
-      <span id="update-sub">A newer IHateAds release is ready.</span>
+      <strong id="update-title" data-i18n>Update Available</strong>
+      <span id="update-sub" data-i18n>A newer IHateAds release is ready.</span>
     </div>
     <div class="update-actions">
       <button id="btn-apply-update" class="btn btn-primary btn-xs">
         <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-        <span id="apply-update-label">Update Now</span>
+        <span id="apply-update-label" data-i18n>Update Now</span>
       </button>
-      <a id="update-download-link" class="btn btn-subtle btn-xs" href="#" target="_blank" rel="noopener">Download ZIP</a>
-      <a id="update-notes-link" class="btn btn-subtle btn-xs" href="#" target="_blank" rel="noopener">Notes</a>
+      <a id="update-download-link" class="btn btn-subtle btn-xs" href="#" target="_blank" rel="noopener" data-i18n>Download ZIP</a>
+      <a id="update-notes-link" class="btn btn-subtle btn-xs" href="#" target="_blank" rel="noopener" data-i18n>Notes</a>
     </div>
     <div id="update-progress" class="update-progress hidden"><div id="update-progress-bar" class="update-progress-bar"></div></div>
     <div id="update-status-text" class="update-status-text hidden"></div>
@@ -64,11 +65,11 @@
     <section id="tab-dashboard" class="tab active">
       <div class="hero-orbital">
         <div class="hero-status-head">
-          <h2 id="status-title" class="status-title">Protected</h2>
-          <p id="status-sub" class="status-sub">Your device is protected from ads</p>
+          <h2 id="status-title" class="status-title" data-i18n>Protected</h2>
+          <p id="status-sub" class="status-sub" data-i18n>Your device is protected from ads</p>
           <button type="button" id="hero-mode-pill" class="hero-mode-pill" data-jump-tab="settings">
-            <span id="hero-status-badge" class="pill pill-offline pill-pulse">Connecting…</span>
-            <span id="hero-mode-line" class="hero-mode-text">DoH · Waiting for daemon</span>
+            <span id="hero-status-badge" class="pill pill-offline pill-pulse" data-i18n>Connecting…</span>
+            <span id="hero-mode-line" class="hero-mode-text" data-i18n>DoH · Waiting for daemon</span>
           </button>
         </div>
 
@@ -78,7 +79,7 @@
             <circle class="ring-track" cx="60" cy="60" r="50"/>
             <circle id="ring-progress" class="ring-fill" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16"/>
           </svg>
-          <button type="button" id="master-power" class="power-btn orbital-power" aria-label="Toggle Protection" aria-pressed="true">
+          <button type="button" id="master-power" class="power-btn orbital-power" aria-label="Toggle Protection" aria-pressed="true" data-i18n-aria>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42A6.92 6.92 0 0119 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17A8.932 8.932 0 003 12a9 9 0 0018 0c0-2.74-1.23-5.18-3.17-6.83z"/></svg>
           </button>
 
@@ -89,7 +90,7 @@
 
           <button type="button" class="orbit-chip orbit-tr" data-jump-apps="firewall">
             <span class="orbit-ico ico-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v6M15 10v5M9 15v5"/></svg></span>
-            <span id="orbit-fw-label">Firewall</span>
+            <span id="orbit-fw-label" data-i18n>Firewall</span>
           </button>
 
           <button type="button" class="orbit-chip orbit-bl" data-jump-sheet="vpn" data-jump-tab="settings">
@@ -108,15 +109,15 @@
       <div class="quick-actions">
         <button type="button" id="qa-update-lists" class="qa-btn">
           <span class="qa-ico ico-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></span>
-          <span id="qa-update-label">Update lists</span>
+          <span id="qa-update-label" data-i18n>Update lists</span>
         </button>
         <button type="button" class="qa-btn" data-jump-tab="logs">
           <span class="qa-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
-          <span>Live logs</span>
+          <span data-i18n>Live logs</span>
         </button>
         <button type="button" class="qa-btn" data-jump-sheet="dns" data-jump-tab="settings">
           <span class="qa-ico ico-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/></svg></span>
-          <span>DNS test</span>
+          <span data-i18n>DNS test</span>
         </button>
       </div>
 
@@ -124,38 +125,38 @@
       <div class="card activity-card" data-jump-tab="logs">
         <div class="activity-head">
           <div class="activity-nums">
-            <span class="stat-label">Last 24 hours</span>
+            <span class="stat-label" data-i18n>Last 24 hours</span>
             <strong id="act-total" class="stat-value">0</strong>
             <span id="act-sub" class="stat-sub">0 blocked</span>
           </div>
           <div class="act-legend">
-            <span><i class="lg lg-allowed"></i>Allowed</span>
-            <span><i class="lg lg-blocked"></i>Blocked</span>
+            <span><i class="lg lg-allowed"></i><span data-i18n>Allowed</span></span>
+            <span><i class="lg lg-blocked"></i><span data-i18n>Blocked</span></span>
           </div>
         </div>
-        <div id="act-chart" class="act-chart" role="img" aria-label="Queries per hour over the last 24 hours"></div>
-        <div class="act-axis"><span>24h ago</span><span>12h</span><span>Now</span></div>
+        <div id="act-chart" class="act-chart" role="img" aria-label="Queries per hour over the last 24 hours" data-i18n-aria></div>
+        <div class="act-axis"><span>24h ago</span><span>12h</span><span data-i18n>Now</span></div>
       </div>
 
       <!-- Lifetime stats -->
       <div class="stat-grid">
         <div class="card stat-tile" data-jump-tab="logs">
-          <span class="tile-head"><span class="bento-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-5"/></svg></span><span class="stat-label">Queries</span></span>
+          <span class="tile-head"><span class="bento-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-5"/></svg></span><span class="stat-label" data-i18n>Queries</span></span>
           <strong id="stat-total" class="stat-value">0</strong>
-          <span id="stat-breakdown" class="stat-sub">0 DNS · 0 HTTPS</span>
+          <span id="stat-breakdown" class="stat-sub" data-i18n>0 DNS · 0 HTTPS</span>
         </div>
         <div class="card stat-tile" data-jump-tab="logs">
-          <span class="tile-head"><span class="bento-ico ico-red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M5.7 5.7l12.6 12.6"/></svg></span><span class="stat-label">Blocked</span></span>
+          <span class="tile-head"><span class="bento-ico ico-red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M5.7 5.7l12.6 12.6"/></svg></span><span class="stat-label" data-i18n>Blocked</span></span>
           <strong id="stat-blocked" class="stat-value tile-red">0</strong>
           <span id="stat-blocked-pct" class="stat-sub">0.0% of queries</span>
         </div>
         <div class="card stat-tile">
-          <span class="tile-head"><span class="bento-ico ico-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span><span class="stat-label">Cache hit</span></span>
+          <span class="tile-head"><span class="bento-ico ico-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span><span class="stat-label" data-i18n>Cache hit</span></span>
           <strong id="stat-cache" class="stat-value">0%</strong>
           <span id="stat-cache-sub" class="stat-sub">0 cached</span>
         </div>
         <div class="card stat-tile">
-          <span class="tile-head"><span class="bento-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg></span><span class="stat-label">Memory</span></span>
+          <span class="tile-head"><span class="bento-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg></span><span class="stat-label" data-i18n>Memory</span></span>
           <strong id="stat-ram" class="stat-value">0 MB</strong>
           <span id="stat-uptime" class="stat-sub">Up 0m</span>
         </div>
@@ -165,16 +166,16 @@
         <summary class="acc-head">
           <div class="card-title">
             <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 0 0 0 18M12 3a14.5 14.5 0 0 1 0 18"/></svg>
-            <h2>Traffic Destinations</h2>
+            <h2 data-i18n>Traffic Destinations</h2>
           </div>
           <div class="acc-right">
-            <span id="top-countries-badge" class="badge">Live</span>
+            <span id="top-countries-badge" class="badge" data-i18n>Live</span>
             <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
           </div>
         </summary>
         <div class="acc-body">
           <div id="top-countries-list" class="bar-list">
-            <p class="empty">No destination country data yet.</p>
+            <p class="empty" data-i18n>No destination country data yet.</p>
           </div>
         </div>
       </details>
@@ -183,16 +184,16 @@
         <summary class="acc-head">
           <div class="card-title">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9.2h3V19H5V9.2zM10.6 5h2.8v14h-2.8V5zm5.6 8H19v6h-2.8v-6z"/></svg>
-            <h2>Top Blocked Domains</h2>
+            <h2 data-i18n>Top Blocked Domains</h2>
           </div>
           <div class="acc-right">
-            <span id="top-blocked-badge" class="badge">Live</span>
+            <span id="top-blocked-badge" class="badge" data-i18n>Live</span>
             <svg class="ico acc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
           </div>
         </summary>
         <div class="acc-body">
           <div id="top-blocked-list" class="bar-list">
-            <p class="empty">No blocked domains yet.</p>
+            <p class="empty" data-i18n>No blocked domains yet.</p>
           </div>
         </div>
       </details>
@@ -201,7 +202,7 @@
         <summary class="acc-head">
           <div class="card-title">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></svg>
-            <h2>Top Apps</h2>
+            <h2 data-i18n>Top Apps</h2>
           </div>
           <div class="acc-right">
             <span id="top-apps-badge" class="badge">0 apps</span>
@@ -210,7 +211,7 @@
         </summary>
         <div class="acc-body">
           <div id="top-apps-list" class="bar-list">
-            <p class="empty">No per-app activity recorded yet.</p>
+            <p class="empty" data-i18n>No per-app activity recorded yet.</p>
           </div>
         </div>
       </details>
@@ -218,28 +219,28 @@
 
     <!-- FILTERS -->
     <section id="tab-filters" class="tab">
-      <div class="cat-section-label">Blocking &amp; Rules</div>
+      <div class="cat-section-label" data-i18n>Blocking &amp; Rules</div>
       <div class="card cat-group-card">
-        <button type="button" class="cat-row" data-open-sheet="filter-lists" data-sheet-title="Filter Lists">
+        <button type="button" class="cat-row" data-open-sheet="filter-lists" data-sheet-title="Filter Lists" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></span>
             <span class="cat-row-text">
-              <strong>Filter Lists</strong>
-              <span class="muted">AdGuard, Hagezi, OISD &amp; regional blocklists</span>
+              <strong data-i18n>Filter Lists</strong>
+              <span class="muted" data-i18n>AdGuard, Hagezi, OISD &amp; regional blocklists</span>
             </span>
           </span>
           <span class="cat-row-right">
-            <span id="filter-lists-pill" class="badge badge-glow">Active</span>
+            <span id="filter-lists-pill" class="badge badge-glow" data-i18n>Active</span>
             <svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
           </span>
         </button>
 
-        <button type="button" class="cat-row" data-open-sheet="shields" data-sheet-title="Browser Shields &amp; Picker">
+        <button type="button" class="cat-row" data-open-sheet="shields" data-sheet-title="Browser Shields &amp; Picker" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.97-3.05 9.18-7 10.93C8.05 20.18 5 15.97 5 11V6l7-3z"/><path d="M9.5 12l1.8 1.8 3.7-3.8"/></svg></span>
             <span class="cat-row-text">
-              <strong>Browser Shields &amp; Element Picker</strong>
-              <span class="muted">Anti-Adblock, empty ad space collapse, URL tracking stripper &amp; in-page picker</span>
+              <strong data-i18n>Browser Shields &amp; Element Picker</strong>
+              <span class="muted" data-i18n>Anti-Adblock, empty ad space collapse, URL tracking stripper &amp; in-page picker</span>
             </span>
           </span>
           <span class="cat-row-right">
@@ -248,12 +249,12 @@
           </span>
         </button>
 
-        <button type="button" class="cat-row" data-open-sheet="userscripts" data-sheet-title="Site Scripts (UserScripts)">
+        <button type="button" class="cat-row" data-open-sheet="userscripts" data-sheet-title="Site Scripts (UserScripts)" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-purple"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></span>
             <span class="cat-row-text">
-              <strong>UserScripts</strong>
-              <span class="muted">Built-in &amp; custom JavaScript site enhancements</span>
+              <strong data-i18n>UserScripts</strong>
+              <span class="muted" data-i18n>Built-in &amp; custom JavaScript site enhancements</span>
             </span>
           </span>
           <span class="cat-row-right">
@@ -262,12 +263,12 @@
           </span>
         </button>
 
-        <button type="button" class="cat-row" data-open-sheet="custom-rules" data-sheet-title="Custom Rules &amp; URLs">
+        <button type="button" class="cat-row" data-open-sheet="custom-rules" data-sheet-title="Custom Rules &amp; URLs" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></span>
             <span class="cat-row-text">
-              <strong>Custom Rules &amp; URLs</strong>
-              <span class="muted">Custom block/allow domains, cosmetic rules &amp; list URLs</span>
+              <strong data-i18n>Custom Rules &amp; URLs</strong>
+              <span class="muted" data-i18n>Custom block/allow domains, cosmetic rules &amp; list URLs</span>
             </span>
           </span>
           <span class="cat-row-right">
@@ -279,16 +280,16 @@
 
     <!-- HTTPS MITM, FIREWALL & BYPASS/VPN APPS -->
     <section id="tab-https" class="tab">
-      <div id="apps-mode-bar" class="segmented apps-mode-bar-3" role="tablist" aria-label="App Management Mode">
+      <div id="apps-mode-bar" class="segmented apps-mode-bar-3" role="tablist" aria-label="App Management Mode" data-i18n-aria>
         <button type="button" class="seg-btn active" data-apps-mode="mitm">HTTPS</button>
-        <button type="button" class="seg-btn" data-apps-mode="firewall">Firewall (<span id="fw-tab-count">0</span>)</button>
-        <button type="button" class="seg-btn" data-apps-mode="exclude">Bypass / VPN (<span id="excluded-tab-count">0</span>)</button>
+        <button type="button" class="seg-btn" data-apps-mode="firewall"><span data-i18n>Firewall</span> (<span id="fw-tab-count">0</span>)</button>
+        <button type="button" class="seg-btn" data-apps-mode="exclude"><span data-i18n>Bypass / VPN</span> (<span id="excluded-tab-count">0</span>)</button>
       </div>
 
-      <div id="app-scope-bar" class="chips app-scope-bar" role="tablist" aria-label="App Scope">
-        <button type="button" class="chip active" data-app-scope="user">User</button>
-        <button type="button" class="chip" data-app-scope="system">System</button>
-        <button type="button" class="chip" data-app-scope="all">All</button>
+      <div id="app-scope-bar" class="chips app-scope-bar" role="tablist" aria-label="App Scope" data-i18n-aria>
+        <button type="button" class="chip active" data-app-scope="user" data-i18n>User</button>
+        <button type="button" class="chip" data-app-scope="system" data-i18n>System</button>
+        <button type="button" class="chip" data-app-scope="all" data-i18n>All</button>
       </div>
 
       <div id="apps-pane-mitm">
@@ -297,18 +298,18 @@
             <div class="card-title-block">
               <div class="card-title">
                 <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/></svg>
-                <h2>HTTPS Filtering (MITM)</h2>
+                <h2 data-i18n>HTTPS Filtering (MITM)</h2>
               </div>
-              <p class="muted">Inspect URL paths &amp; inject cosmetic CSS inside HTTPS traffic for selected apps.</p>
+              <p class="muted" data-i18n>Inspect URL paths &amp; inject cosmetic CSS inside HTTPS traffic for selected apps.</p>
             </div>
-            <label class="switch" aria-label="Toggle HTTPS MITM">
+            <label class="switch" aria-label="Toggle HTTPS MITM" data-i18n-aria>
               <input type="checkbox" id="https-toggle">
               <span class="slider"></span>
             </label>
           </div>
           <div class="ca-status-row">
-            <span class="muted">System Root CA Trust</span>
-            <span id="ca-badge" class="pill pill-warn">Unknown</span>
+            <span class="muted" data-i18n>System Root CA Trust</span>
+            <span id="ca-badge" class="pill pill-warn" data-i18n>Unknown</span>
           </div>
         </div>
 
@@ -316,22 +317,22 @@
           <div class="card-head">
             <div class="card-title">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></svg>
-              <h2>Per-App Selection</h2>
+              <h2 data-i18n>Per-App Selection</h2>
             </div>
-            <button id="btn-save-apps" class="btn btn-primary btn-sm">Save Apps</button>
+            <button id="btn-save-apps" class="btn btn-primary btn-sm" data-i18n>Save Apps</button>
           </div>
           <div class="toolbar">
             <div class="search-wrap">
               <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-              <input type="search" id="app-search" placeholder="Search package or UID…">
+              <input type="search" id="app-search" placeholder="Search package or UID…" data-i18n-placeholder>
             </div>
             <div class="chips">
-              <button type="button" class="chip active" data-app-filter="all">All (<span id="total-app-count">0</span>)</button>
-              <button type="button" class="chip" data-app-filter="selected">Selected (<span id="selected-app-count">0</span>)</button>
+              <button type="button" class="chip active" data-app-filter="all"><span data-i18n>All</span> (<span id="total-app-count">0</span>)</button>
+              <button type="button" class="chip" data-app-filter="selected"><span data-i18n>Selected</span> (<span id="selected-app-count">0</span>)</button>
             </div>
           </div>
           <div id="app-list" class="app-list">
-            <p class="empty">Loading installed apps…</p>
+            <p class="empty" data-i18n>Loading installed apps…</p>
           </div>
         </div>
       </div>
@@ -341,23 +342,23 @@
           <div class="card-head">
             <div class="card-title">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>
-              <h2>Per-App Firewall</h2>
+              <h2 data-i18n>Per-App Firewall</h2>
             </div>
-            <span id="fw-save-badge" class="badge badge-glow"><span id="fw-count-badge">0</span> blocked</span>
+            <span id="fw-save-badge" class="badge badge-glow"><span id="fw-count-badge">0</span> <span data-i18n>blocked</span></span>
           </div>
-          <p class="setting-desc">Block internet access per app over Wi-Fi or 5G/Mobile Data.</p>
+          <p class="setting-desc" data-i18n>Block internet access per app over Wi-Fi or 5G/Mobile Data.</p>
           <div class="toolbar">
             <div class="search-wrap">
               <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-              <input type="search" id="fw-search" placeholder="Search app to block Wi-Fi / 5G…">
+              <input type="search" id="fw-search" placeholder="Search app to block Wi-Fi / 5G…" data-i18n-placeholder>
             </div>
             <div class="chips">
-              <button type="button" class="chip active" data-fw-filter="all">All (<span id="fw-total-count">0</span>)</button>
-              <button type="button" class="chip" data-fw-filter="blocked">Blocked (<span id="fw-blocked-chip">0</span>)</button>
+              <button type="button" class="chip active" data-fw-filter="all"><span data-i18n>All</span> (<span id="fw-total-count">0</span>)</button>
+              <button type="button" class="chip" data-fw-filter="blocked"><span data-i18n>Blocked</span> (<span id="fw-blocked-chip">0</span>)</button>
             </div>
           </div>
           <div id="fw-list" class="app-list">
-            <p class="empty">Loading installed apps…</p>
+            <p class="empty" data-i18n>Loading installed apps…</p>
           </div>
         </div>
       </div>
@@ -367,25 +368,25 @@
           <div class="card-head">
             <div class="card-title">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9A7.902 7.902 0 014 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1A7.902 7.902 0 0120 12c0 4.42-3.58 8-8 8z"/></svg>
-              <h2>Bypass, Gaming &amp; VPN</h2>
+              <h2 data-i18n>Bypass, Gaming &amp; VPN</h2>
             </div>
-            <span id="excl-save-badge" class="badge badge-glow">Auto-Save</span>
+            <span id="excl-save-badge" class="badge badge-glow" data-i18n>Auto-Save</span>
           </div>
-          <p class="setting-desc">Bypass skips IHateAds completely; Gaming skips HTTPS MITM for zero latency.</p>
+          <p class="setting-desc" data-i18n>Bypass skips IHateAds completely; Gaming skips HTTPS MITM for zero latency.</p>
           <div class="toolbar">
             <div class="search-wrap">
               <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-              <input type="search" id="excl-search" placeholder="Search app (e.g. banking, game)…">
+              <input type="search" id="excl-search" placeholder="Search app (e.g. banking, game)…" data-i18n-placeholder>
             </div>
             <div class="chips">
-              <button type="button" class="chip active" data-excl-filter="all">All (<span id="excl-total-count">0</span>)</button>
-              <button type="button" class="chip" data-excl-filter="excluded">Bypass (<span id="excluded-app-count">0</span>)</button>
-              <button type="button" class="chip" data-excl-filter="gaming">Gaming (<span id="gaming-app-count">0</span>)</button>
-              <button type="button" id="chip-vpn-include-filter" class="chip hidden" data-excl-filter="vpn">VPN (<span id="vpn-include-count">0</span>)</button>
+              <button type="button" class="chip active" data-excl-filter="all"><span data-i18n>All</span> (<span id="excl-total-count">0</span>)</button>
+              <button type="button" class="chip" data-excl-filter="excluded"><span data-i18n>Bypass</span> (<span id="excluded-app-count">0</span>)</button>
+              <button type="button" class="chip" data-excl-filter="gaming"><span data-i18n>Gaming</span> (<span id="gaming-app-count">0</span>)</button>
+              <button type="button" id="chip-vpn-include-filter" class="chip hidden" data-excl-filter="vpn"><span data-i18n>VPN</span> (<span id="vpn-include-count">0</span>)</button>
             </div>
           </div>
           <div id="excl-list" class="app-list">
-            <p class="empty">Loading installed apps…</p>
+            <p class="empty" data-i18n>Loading installed apps…</p>
           </div>
         </div>
       </div>
@@ -397,18 +398,18 @@
         <div class="card-head">
           <div class="card-title">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
-            <h2>Live Query Logs</h2>
+            <h2 data-i18n>Live Query Logs</h2>
           </div>
           <div class="list-actions">
-            <button type="button" id="logs-paused-pill" class="badge badge-warn hidden" title="Auto-refresh paused while scrolling — tap to resume">Paused</button>
+            <button type="button" id="logs-paused-pill" class="badge badge-warn hidden" title="Auto-refresh paused while scrolling — tap to resume" data-i18n-title data-i18n>Paused</button>
             <label class="inline-toggle">
-              <span>Live</span>
+              <span data-i18n>Live</span>
               <label class="switch switch-sm">
                 <input type="checkbox" id="logs-autorefresh" checked>
                 <span class="slider"></span>
               </label>
             </label>
-            <button id="btn-clear-logs" class="btn btn-xs" title="Clear Logs">
+            <button id="btn-clear-logs" class="btn btn-xs" title="Clear Logs" data-i18n-title>
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
               Clear
             </button>
@@ -417,32 +418,32 @@
         <div class="toolbar">
           <div class="search-wrap">
             <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-            <input type="search" id="log-search" placeholder="Search domain, URL, or protocol…">
+            <input type="search" id="log-search" placeholder="Search domain, URL, or protocol…" data-i18n-placeholder>
           </div>
-          <div class="log-filters" role="tablist" aria-label="Log filter">
-            <button type="button" class="lf-btn active" data-log-filter="all"><span class="lf-n" id="lc-all">0</span><span class="lf-l">All</span></button>
-            <button type="button" class="lf-btn lf-blocked" data-log-filter="blocked"><span class="lf-n" id="lc-blocked">0</span><span class="lf-l">Blocked</span></button>
-            <button type="button" class="lf-btn lf-allowed" data-log-filter="allowed"><span class="lf-n" id="lc-allowed">0</span><span class="lf-l">Allowed</span></button>
-            <button type="button" class="lf-btn lf-cached" data-log-filter="cached"><span class="lf-n" id="lc-cached">0</span><span class="lf-l">Cached</span></button>
+          <div class="log-filters" role="tablist" aria-label="Log filter" data-i18n-aria>
+            <button type="button" class="lf-btn active" data-log-filter="all"><span class="lf-n" id="lc-all">0</span><span class="lf-l" data-i18n>All</span></button>
+            <button type="button" class="lf-btn lf-blocked" data-log-filter="blocked"><span class="lf-n" id="lc-blocked">0</span><span class="lf-l" data-i18n>Blocked</span></button>
+            <button type="button" class="lf-btn lf-allowed" data-log-filter="allowed"><span class="lf-n" id="lc-allowed">0</span><span class="lf-l" data-i18n>Allowed</span></button>
+            <button type="button" class="lf-btn lf-cached" data-log-filter="cached"><span class="lf-n" id="lc-cached">0</span><span class="lf-l" data-i18n>Cached</span></button>
           </div>
         </div>
         <div id="log-top" class="log-top hidden"></div>
         <div id="log-list" class="log-list">
-          <p class="empty">Waiting for queries…</p>
+          <p class="empty" data-i18n>Waiting for queries…</p>
         </div>
       </div>
     </section>
 
     <!-- SETTINGS -->
     <section id="tab-settings" class="tab">
-      <div class="cat-section-label">Protection</div>
+      <div class="cat-section-label" data-i18n>Protection</div>
       <div class="card cat-group-card">
-        <button type="button" class="cat-row" data-open-sheet="dns" data-sheet-title="DNS Server &amp; Mode">
+        <button type="button" class="cat-row" data-open-sheet="dns" data-sheet-title="DNS Server &amp; Mode" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 0 0 0 18M12 3a14.5 14.5 0 0 1 0 18"/></svg></span>
             <span class="cat-row-text">
-              <strong>DNS Server &amp; Mode</strong>
-              <span class="muted">Upstream DoH/DoT, benchmark, leak test &amp; block mode</span>
+              <strong data-i18n>DNS Server &amp; Mode</strong>
+              <span class="muted" data-i18n>Upstream DoH/DoT, benchmark, leak test &amp; block mode</span>
             </span>
           </span>
           <span class="cat-row-right">
@@ -451,26 +452,26 @@
           </span>
         </button>
 
-        <button type="button" class="cat-row" data-open-sheet="https" data-sheet-title="HTTPS Filtering &amp; Bypass">
+        <button type="button" class="cat-row" data-open-sheet="https" data-sheet-title="HTTPS Filtering &amp; Bypass" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
             <span class="cat-row-text">
-              <strong>HTTPS Filtering &amp; Bypass</strong>
-              <span class="muted">Cosmetic MITM, Root CA &amp; bypassed domains</span>
+              <strong data-i18n>HTTPS Filtering &amp; Bypass</strong>
+              <span class="muted" data-i18n>Cosmetic MITM, Root CA &amp; bypassed domains</span>
             </span>
           </span>
           <span class="cat-row-right">
-            <span id="acc-https-pill" class="badge">Off</span>
+            <span id="acc-https-pill" class="badge" data-i18n>Off</span>
             <svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
           </span>
         </button>
 
-        <button type="button" class="cat-row" data-open-sheet="sni" data-sheet-title="SNI Proxy">
+        <button type="button" class="cat-row" data-open-sheet="sni" data-sheet-title="SNI Proxy" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/><path d="M9 12h6"/></svg></span>
             <span class="cat-row-text">
-              <strong>SNI Proxy</strong>
-              <span class="muted">Route app TLS 443 traffic to a custom SNI Proxy IP</span>
+              <strong data-i18n>SNI Proxy</strong>
+              <span class="muted" data-i18n>Route app TLS 443 traffic to a custom SNI Proxy IP</span>
             </span>
           </span>
           <span class="cat-row-right">
@@ -479,43 +480,43 @@
           </span>
         </button>
 
-        <button type="button" class="cat-row" data-open-sheet="privacy" data-sheet-title="Privacy &amp; Tracking Shield">
+        <button type="button" class="cat-row" data-open-sheet="privacy" data-sheet-title="Privacy &amp; Tracking Shield" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span>
             <span class="cat-row-text">
-              <strong>Privacy &amp; Tracking Shield</strong>
-              <span class="muted">WebRTC leak guard, SafeSearch &amp; DNS rebinding</span>
+              <strong data-i18n>Privacy &amp; Tracking Shield</strong>
+              <span class="muted" data-i18n>WebRTC leak guard, SafeSearch &amp; DNS rebinding</span>
             </span>
           </span>
           <span class="cat-row-right">
-            <span id="privacy-sheet-pill" class="badge badge-glow">On</span>
+            <span id="privacy-sheet-pill" class="badge badge-glow" data-i18n>On</span>
             <svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
           </span>
         </button>
       </div>
 
-      <div class="cat-section-label">Network</div>
+      <div class="cat-section-label" data-i18n>Network</div>
       <div class="card cat-group-card">
-        <button type="button" class="cat-row" data-open-sheet="vpn" data-sheet-title="Proxy &amp; WireGuard VPN">
+        <button type="button" class="cat-row" data-open-sheet="vpn" data-sheet-title="Proxy &amp; WireGuard VPN" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-purple"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></span>
             <span class="cat-row-text">
-              <strong>Proxy &amp; WireGuard VPN</strong>
-              <span class="muted">Zero-slot WireGuard, SOCKS5, HTTP &amp; Kill Switch</span>
+              <strong data-i18n>Proxy &amp; WireGuard VPN</strong>
+              <span class="muted" data-i18n>Zero-slot WireGuard, SOCKS5, HTTP &amp; Kill Switch</span>
             </span>
           </span>
           <span class="cat-row-right">
-            <span id="acc-vpn-pill" class="badge">VPN Off</span>
+            <span id="acc-vpn-pill" class="badge" data-i18n>VPN Off</span>
             <svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
           </span>
         </button>
 
-        <button type="button" class="cat-row" data-open-sheet="tuning" data-sheet-title="5G &amp; Network Tuning">
+        <button type="button" class="cat-row" data-open-sheet="tuning" data-sheet-title="5G &amp; Network Tuning" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
             <span class="cat-row-text">
               <strong>5G &amp; Network Tuning</strong>
-              <span class="muted">BBR, TFO, WireGuard MTU &amp; custom DNS cache</span>
+              <span class="muted" data-i18n>BBR, TFO, WireGuard MTU &amp; custom DNS cache</span>
             </span>
           </span>
           <span class="cat-row-right">
@@ -525,28 +526,41 @@
         </button>
       </div>
 
-      <div class="cat-section-label">System</div>
+      <div class="cat-section-label" data-i18n>System</div>
       <div class="card cat-group-card">
-        <button type="button" class="cat-row" data-open-sheet="appearance" data-sheet-title="Appearance">
+        <!-- i18n: UI language (i18n.js fills the options; Auto = device language) -->
+        <label class="cat-row lang-row" for="set-ui-lang">
+          <span class="cat-row-left">
+            <span class="cat-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h8M8 3v2M5.5 5c.8 3.2 3 5.8 6 7M10.5 5c-.8 3.6-3.3 6.6-6.5 8"/><path d="M12.5 21l4-9 4 9M13.8 18h5.4"/></svg></span>
+            <span class="cat-row-text">
+              <strong data-i18n>Language</strong>
+              <span class="muted" data-i18n>Auto uses your device language</span>
+            </span>
+          </span>
+          <span class="cat-row-right">
+            <select id="set-ui-lang" class="select-sm lang-select" aria-label="Language" data-i18n-aria><option value="auto">Auto</option></select>
+          </span>
+        </label>
+        <button type="button" class="cat-row" data-open-sheet="appearance" data-sheet-title="Appearance" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="8" r="1.2" fill="currentColor"/><circle cx="16" cy="11" r="1.2" fill="currentColor"/><circle cx="8" cy="11" r="1.2" fill="currentColor"/><circle cx="14.5" cy="15" r="1.2" fill="currentColor"/></svg></span>
             <span class="cat-row-text">
-              <strong>Appearance</strong>
-              <span class="muted">7 Liquid Glass accent color presets</span>
+              <strong data-i18n>Appearance</strong>
+              <span class="muted" data-i18n>7 Liquid Glass accent color presets</span>
             </span>
           </span>
           <span class="cat-row-right">
-            <span id="accent-name-pill" class="badge badge-glow">Emerald</span>
+            <span id="accent-name-pill" class="badge badge-glow" data-i18n>Emerald</span>
             <svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
           </span>
         </button>
 
-        <button type="button" class="cat-row" data-open-sheet="backup" data-sheet-title="Backup &amp; Restore">
+        <button type="button" class="cat-row" data-open-sheet="backup" data-sheet-title="Backup &amp; Restore" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>
             <span class="cat-row-text">
-              <strong>Backup &amp; Restore</strong>
-              <span class="muted">Export or import JSON configuration</span>
+              <strong data-i18n>Backup &amp; Restore</strong>
+              <span class="muted" data-i18n>Export or import JSON configuration</span>
             </span>
           </span>
           <span class="cat-row-right">
@@ -554,12 +568,12 @@
           </span>
         </button>
 
-        <button type="button" class="cat-row" data-open-sheet="updates" data-sheet-title="Updates &amp; Diagnostics">
+        <button type="button" class="cat-row" data-open-sheet="updates" data-sheet-title="Updates &amp; Diagnostics" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M12 8v5l3 2"/></svg></span>
             <span class="cat-row-text">
-              <strong>Updates &amp; Diagnostics</strong>
-              <span class="muted">Module updates, logs &amp; factory reset</span>
+              <strong data-i18n>Updates &amp; Diagnostics</strong>
+              <span class="muted" data-i18n>Module updates, logs &amp; factory reset</span>
             </span>
           </span>
           <span class="cat-row-right">
@@ -575,25 +589,25 @@
   <div id="category-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="category-sheet-title">
     <div id="category-sheet-card" class="sheet-card">
       <div class="sheet-header">
-        <button type="button" id="btn-sheet-back" class="btn btn-icon sheet-nav-btn" aria-label="Back">
+        <button type="button" id="btn-sheet-back" class="btn btn-icon sheet-nav-btn" aria-label="Back" data-i18n-aria>
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
         </button>
-        <h2 id="category-sheet-title" class="sheet-title">Settings</h2>
-        <button type="button" id="btn-sheet-close" class="btn btn-icon sheet-nav-btn" aria-label="Close">×</button>
+        <h2 id="category-sheet-title" class="sheet-title" data-i18n>Settings</h2>
+        <button type="button" id="btn-sheet-close" class="btn btn-icon sheet-nav-btn" aria-label="Close" data-i18n-aria>×</button>
       </div>
       <div id="category-sheet-body" class="sheet-body">
         <!-- Sheet: Filter Lists -->
         <div id="sheet-filter-lists" class="sheet-panel" data-sheet-panel="filter-lists">
           <div class="card-head filter-head-row">
-            <span class="muted">Toggle adblock &amp; privacy lists</span>
+            <span class="muted" data-i18n>Toggle adblock &amp; privacy lists</span>
             <button id="btn-update-lists" class="btn btn-primary btn-sm">
               <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-              <span id="update-lists-label">Update Lists</span>
+              <span id="update-lists-label" data-i18n>Update Lists</span>
             </button>
           </div>
-          <div id="filter-cat-bar" class="chips" role="tablist" aria-label="Filter Categories"></div>
+          <div id="filter-cat-bar" class="chips" role="tablist" aria-label="Filter Categories" data-i18n-aria></div>
           <div id="filter-lists" class="filter-groups">
-            <p class="empty">Loading filter lists…</p>
+            <p class="empty" data-i18n>Loading filter lists…</p>
           </div>
         </div>
 
@@ -601,40 +615,40 @@
         <div id="sheet-shields" class="sheet-panel" data-sheet-panel="shields">
           <div class="row-between">
             <div class="card-title-block">
-              <span class="subrow-title">Anti-Adblock Bypass</span>
-              <p class="muted">Defuses 'AdBlock / DNS Blocking detected' popups on websites.</p>
+              <span class="subrow-title" data-i18n>Anti-Adblock Bypass</span>
+              <p class="muted" data-i18n>Defuses 'AdBlock / DNS Blocking detected' popups on websites.</p>
             </div>
-            <label class="switch" aria-label="Toggle Anti-Adblock Bypass">
+            <label class="switch" aria-label="Toggle Anti-Adblock Bypass" data-i18n-aria>
               <input type="checkbox" id="settings-anti-adblock-toggle" checked>
               <span class="slider"></span>
             </label>
           </div>
           <div class="setting-subrow">
             <div class="card-title-block">
-              <span class="subrow-title">Collapse Empty Ad Space</span>
-              <p class="muted">Hides the blank boxes &amp; gaps that blocked ads leave behind on web pages.</p>
+              <span class="subrow-title" data-i18n>Collapse Empty Ad Space</span>
+              <p class="muted" data-i18n>Hides the blank boxes &amp; gaps that blocked ads leave behind on web pages.</p>
             </div>
-            <label class="switch" aria-label="Toggle Collapse Empty Ad Space">
+            <label class="switch" aria-label="Toggle Collapse Empty Ad Space" data-i18n-aria>
               <input type="checkbox" id="settings-collapse-ads-toggle" checked>
               <span class="slider"></span>
             </label>
           </div>
           <div class="setting-subrow">
             <div class="card-title-block">
-              <span class="subrow-title">URL Tracking Stripper</span>
-              <p class="muted">Removes utm_*, fbclid, gclid, igshid &amp; tracking params from links.</p>
+              <span class="subrow-title" data-i18n>URL Tracking Stripper</span>
+              <p class="muted" data-i18n>Removes utm_*, fbclid, gclid, igshid &amp; tracking params from links.</p>
             </div>
-            <label class="switch" aria-label="Toggle URL Tracking Stripper">
+            <label class="switch" aria-label="Toggle URL Tracking Stripper" data-i18n-aria>
               <input type="checkbox" id="settings-tracking-toggle" checked>
               <span class="slider"></span>
             </label>
           </div>
           <div class="setting-subrow">
             <div class="card-title-block">
-              <span class="subrow-title">Element Picker</span>
-              <p class="muted">Shows a floating 🎯 button in Chrome to tap &amp; block any popup forever</p>
+              <span class="subrow-title" data-i18n>Element Picker</span>
+              <p class="muted" data-i18n>Shows a floating 🎯 button in Chrome to tap &amp; block any popup forever</p>
             </div>
-            <label class="switch" aria-label="Toggle Element Picker">
+            <label class="switch" aria-label="Toggle Element Picker" data-i18n-aria>
               <input type="checkbox" id="settings-element-picker-toggle">
               <span class="slider"></span>
             </label>
@@ -645,14 +659,14 @@
         <div id="sheet-userscripts" class="sheet-panel" data-sheet-panel="userscripts">
           <div id="userscripts-list" class="item-list"></div>
           <div class="sheet-subcard">
-            <h3>+ Add Custom Script</h3>
+            <h3 data-i18n>+ Add Custom Script</h3>
             <form id="us-add-form" class="proxy-panel us-add-form">
-              <input type="text" id="us-name" placeholder="Script name (e.g. Clean Reader)" required>
-              <input type="url" id="us-url" placeholder="Script URL (https://…/script.user.js) — optional">
-              <input type="text" id="us-domains" placeholder="Domains (comma-separated, or *)">
-              <textarea id="us-code" rows="4" spellcheck="false" placeholder="// Or paste JS code to inject before &lt;/body&gt;"></textarea>
-              <p class="setting-desc us-hint">A URL script is downloaded by the daemon and refreshed with filter updates. Only add scripts from sources you trust.</p>
-              <button type="submit" class="btn btn-primary btn-sm">+ Add UserScript</button>
+              <input type="text" id="us-name" placeholder="Script name (e.g. Clean Reader)" required data-i18n-placeholder>
+              <input type="url" id="us-url" placeholder="Script URL (https://…/script.user.js) — optional" data-i18n-placeholder>
+              <input type="text" id="us-domains" placeholder="Domains (comma-separated, or *)" data-i18n-placeholder>
+              <textarea id="us-code" rows="4" spellcheck="false" placeholder="// Or paste JS code to inject before &lt;/body&gt;" data-i18n-placeholder></textarea>
+              <p class="setting-desc us-hint" data-i18n>A URL script is downloaded by the daemon and refreshed with filter updates. Only add scripts from sources you trust.</p>
+              <button type="submit" class="btn btn-primary btn-sm" data-i18n>+ Add UserScript</button>
             </form>
           </div>
         </div>
@@ -660,66 +674,66 @@
         <!-- Sheet: Custom Rules & URLs -->
         <div id="sheet-custom-rules" class="sheet-panel" data-sheet-panel="custom-rules">
           <div class="field">
-            <label for="custom-block">Custom Block (one domain, AdGuard rule, or cosmetic rule per line)</label>
-            <textarea id="custom-block" rows="4" spellcheck="false" placeholder="ads.example.com&#10;||tracker.net^&#10;example.com##.ad-banner"></textarea>
+            <label for="custom-block" data-i18n>Custom Block (one domain, AdGuard rule, or cosmetic rule per line)</label>
+            <textarea id="custom-block" rows="4" spellcheck="false" placeholder="ads.example.com&#10;||tracker.net^&#10;example.com##.ad-banner" data-i18n-placeholder></textarea>
           </div>
           <div class="field">
-            <label for="custom-allow">Custom Allow / Whitelist (one domain per line)</label>
+            <label for="custom-allow" data-i18n>Custom Allow / Whitelist (one domain per line)</label>
             <textarea id="custom-allow" rows="3" spellcheck="false" placeholder="safe.example.com"></textarea>
           </div>
-          <button type="button" id="btn-save-rules" class="btn btn-primary btn-block btn-sm">Save Custom Rules</button>
+          <button type="button" id="btn-save-rules" class="btn btn-primary btn-block btn-sm" data-i18n>Save Custom Rules</button>
           <div class="sheet-subcard">
-            <h3>Add Custom Filter URL</h3>
+            <h3 data-i18n>Add Custom Filter URL</h3>
             <form id="add-list-form" class="add-form add-form-clean">
-              <input type="text" id="new-list-name" placeholder="List name (e.g. My Custom Hosts)" required>
+              <input type="text" id="new-list-name" placeholder="List name (e.g. My Custom Hosts)" required data-i18n-placeholder>
               <input type="url" id="new-list-url" placeholder="https://example.com/filter.txt" required>
-              <button type="submit" class="btn btn-primary btn-sm">Add List</button>
+              <button type="submit" class="btn btn-primary btn-sm" data-i18n>Add List</button>
             </form>
           </div>
         </div>
 
         <!-- Sheet: DNS Server & Mode -->
         <div id="sheet-dns" class="sheet-panel" data-sheet-panel="dns">
-          <p class="setting-desc">Tap any provider to switch encrypted DNS immediately.</p>
-          <div id="dns-provider-grid" class="provider-grid" role="radiogroup" aria-label="DNS Provider"></div>
+          <p class="setting-desc" data-i18n>Tap any provider to switch encrypted DNS immediately.</p>
+          <div id="dns-provider-grid" class="provider-grid" role="radiogroup" aria-label="DNS Provider" data-i18n-aria></div>
           <div class="dual-actions">
             <button type="button" id="btn-run-bench" class="btn btn-primary btn-sm">
               <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-              <span id="bench-btn-label">DNS Benchmark</span>
+              <span id="bench-btn-label" data-i18n>DNS Benchmark</span>
             </button>
             <button type="button" id="btn-run-leak" class="btn btn-subtle btn-sm">
               <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
-              <span id="leak-btn-label">DNS Leak Test</span>
+              <span id="leak-btn-label" data-i18n>DNS Leak Test</span>
             </button>
           </div>
           <div id="bench-results" class="diag-list dns-diag-out hidden"></div>
           <div id="leak-results" class="diag-list dns-diag-out hidden"></div>
           <div class="setting-subrow">
             <div class="card-title-block">
-              <span class="subrow-title">DNS Blocking Response Mode</span>
-              <p class="muted">How blocked ad queries are answered.</p>
+              <span class="subrow-title" data-i18n>DNS Blocking Response Mode</span>
+              <p class="muted" data-i18n>How blocked ad queries are answered.</p>
             </div>
           </div>
-          <div id="dns-block-mode-list" class="bmode-list" role="radiogroup" aria-label="DNS Blocking Response Mode"></div>
+          <div id="dns-block-mode-list" class="bmode-list" role="radiogroup" aria-label="DNS Blocking Response Mode" data-i18n-aria></div>
           <form id="settings-form" class="proxy-panel sheet-subcard">
             <div class="field">
-              <label>DNS Protocol</label>
-              <div class="segmented" role="radiogroup" aria-label="Upstream DNS Mode">
+              <label data-i18n>DNS Protocol</label>
+              <div class="segmented" role="radiogroup" aria-label="Upstream DNS Mode" data-i18n-aria>
                 <input type="radio" name="upstream_mode" id="mode-doh" value="doh" checked>
                 <label for="mode-doh">DoH</label>
                 <input type="radio" name="upstream_mode" id="mode-dot" value="dot">
                 <label for="mode-dot">DoT</label>
                 <input type="radio" name="upstream_mode" id="mode-plain" value="plain">
-                <label for="mode-plain">Plain</label>
+                <label for="mode-plain" data-i18n>Plain</label>
               </div>
             </div>
             <div class="field-grid-2">
               <div class="field">
-                <label for="upstream-dns">Custom DNS Endpoint</label>
+                <label for="upstream-dns" data-i18n>Custom DNS Endpoint</label>
                 <input type="text" id="upstream-dns" placeholder="https://dns.google/dns-query" required>
               </div>
               <div class="field">
-                <label for="fallback-dns">Fallback DNS</label>
+                <label for="fallback-dns" data-i18n>Fallback DNS</label>
                 <input type="text" id="fallback-dns" placeholder="1.1.1.1:53">
               </div>
             </div>
@@ -730,16 +744,16 @@
             </div>
             <div class="field">
               <div class="row-between">
-                <label for="cache-size" class="no-margin">DNS Cache Size</label>
+                <label for="cache-size" class="no-margin" data-i18n>DNS Cache Size</label>
                 <span id="cache-size-val" class="badge badge-glow">4,096</span>
               </div>
               <div class="stepper-row">
-                <button type="button" id="btn-cache-dec" class="btn btn-xs" aria-label="Decrease cache size">−</button>
+                <button type="button" id="btn-cache-dec" class="btn btn-xs" aria-label="Decrease cache size" data-i18n-aria>−</button>
                 <input type="range" id="cache-size" min="1024" max="16384" step="512" value="4096">
-                <button type="button" id="btn-cache-inc" class="btn btn-xs" aria-label="Increase cache size">+</button>
+                <button type="button" id="btn-cache-inc" class="btn btn-xs" aria-label="Increase cache size" data-i18n-aria>+</button>
               </div>
             </div>
-            <button type="submit" id="btn-save-settings" class="btn btn-primary btn-block btn-sm">Save Custom DNS</button>
+            <button type="submit" id="btn-save-settings" class="btn btn-primary btn-block btn-sm" data-i18n>Save Custom DNS</button>
           </form>
         </div>
 
@@ -747,33 +761,33 @@
         <div id="sheet-https" class="sheet-panel" data-sheet-panel="https">
           <div class="row-between">
             <div class="card-title-block">
-              <span class="subrow-title">HTTPS Filtering</span>
-              <p class="muted">Cosmetic element hiding &amp; URL-path ad blocking in browsers.</p>
+              <span class="subrow-title" data-i18n>HTTPS Filtering</span>
+              <p class="muted" data-i18n>Cosmetic element hiding &amp; URL-path ad blocking in browsers.</p>
             </div>
-            <label class="switch" aria-label="Quick Toggle HTTPS Filtering">
+            <label class="switch" aria-label="Quick Toggle HTTPS Filtering" data-i18n-aria>
               <input type="checkbox" id="settings-https-toggle">
               <span class="slider"></span>
             </label>
           </div>
           <div class="ca-status-box">
             <div class="row-between">
-              <span class="ca-box-title">Root CA Certificate</span>
-              <span id="settings-ca-badge" class="pill pill-warn">Unknown</span>
+              <span class="ca-box-title" data-i18n>Root CA Certificate</span>
+              <span id="settings-ca-badge" class="pill pill-warn" data-i18n>Unknown</span>
             </div>
-            <p class="muted">Turn OFF <em>Chrome Secure DNS</em> and <em>Android Private DNS</em> for maximum ad blocking.</p>
+            <p class="muted" data-i18n-html>Turn OFF <em data-i18n>Chrome Secure DNS</em> and <em data-i18n>Android Private DNS</em> for maximum ad blocking.</p>
           </div>
           <div class="dual-actions">
-            <button type="button" id="btn-goto-apps" class="btn btn-subtle btn-sm">HTTPS Apps</button>
-            <button type="button" id="btn-goto-excluded" class="btn btn-subtle btn-sm">Excluded (<span id="settings-excluded-pill">0</span>)</button>
+            <button type="button" id="btn-goto-apps" class="btn btn-subtle btn-sm" data-i18n>HTTPS Apps</button>
+            <button type="button" id="btn-goto-excluded" class="btn btn-subtle btn-sm"><span data-i18n>Excluded</span> (<span id="settings-excluded-pill">0</span>)</button>
           </div>
           <div class="setting-subrow skip-domains-box">
             <div class="card-title-block">
-              <span class="subrow-title">Bypassed Domains</span>
-              <p class="muted">Domains routed directly without TLS decryption (video/banking CDNs are already bypassed).</p>
+              <span class="subrow-title" data-i18n>Bypassed Domains</span>
+              <p class="muted" data-i18n>Domains routed directly without TLS decryption (video/banking CDNs are already bypassed).</p>
             </div>
             <div class="add-row">
               <input type="text" id="https-skip-input" placeholder="e.g. mybank.com, cdn.example.net">
-              <button type="button" id="btn-add-skip-domain" class="btn btn-subtle btn-sm nowrap">Add</button>
+              <button type="button" id="btn-add-skip-domain" class="btn btn-subtle btn-sm nowrap" data-i18n>Add</button>
             </div>
             <div id="https-skip-list" class="skip-chips"></div>
           </div>
@@ -781,66 +795,66 @@
 
         <!-- Sheet: SNI Proxy & DPI Bypass -->
         <div id="sheet-sni" class="sheet-panel" data-sheet-panel="sni">
-          <div id="sni-subtab-bar" class="segmented segmented-2" role="tablist" aria-label="SNI Routing Views">
-            <button type="button" class="seg-btn active" data-sni-tab="proxy">SNI Proxy (<span id="sni-proxy-tab-count">0</span>)</button>
-            <button type="button" class="seg-btn" data-sni-tab="spoof">SNI Spoof (<span id="sni-rules-tab-count">0</span>)</button>
+          <div id="sni-subtab-bar" class="segmented segmented-2" role="tablist" aria-label="SNI Routing Views" data-i18n-aria>
+            <button type="button" class="seg-btn active" data-sni-tab="proxy"><span data-i18n>SNI Proxy</span> (<span id="sni-proxy-tab-count">0</span>)</button>
+            <button type="button" class="seg-btn" data-sni-tab="spoof"><span data-i18n>SNI Spoof</span> (<span id="sni-rules-tab-count">0</span>)</button>
           </div>
 
           <!-- Tab 1: SNI Proxy -->
           <div id="sni-panel-proxy" class="sni-subpanel">
-            <p class="muted">Route app TLS 443 directly to a custom SNI Proxy IP.</p>
+            <p class="muted" data-i18n>Route app TLS 443 directly to a custom SNI Proxy IP.</p>
             <div class="dual-actions">
-              <button type="button" id="btn-sni-proxy-yt" class="btn btn-subtle btn-sm">▶ YouTube Preset</button>
-              <button type="button" id="btn-sni-proxy-reddit" class="btn btn-subtle btn-sm">🟠 Reddit Preset</button>
+              <button type="button" id="btn-sni-proxy-yt" class="btn btn-subtle btn-sm" data-i18n>▶ YouTube Preset</button>
+              <button type="button" id="btn-sni-proxy-reddit" class="btn btn-subtle btn-sm" data-i18n>🟠 Reddit Preset</button>
             </div>
             <div class="discover-controls">
-              <select id="sni-discover-country" class="select-sm" aria-label="SNI Proxy Country">
-                <option value="ADFREE" selected>🇦🇱 Ad-Free YT (AL/MD/RU/BY)</option>
-                <option value="AL">🇦🇱 Albania</option>
-                <option value="MD">🇲🇩 Moldova</option>
-                <option value="MM">🇲🇲 Myanmar</option>
-                <option value="ALL">🌐 All Countries</option>
+              <select id="sni-discover-country" class="select-sm" aria-label="SNI Proxy Country" data-i18n-aria>
+                <option value="ADFREE" selected data-i18n>🇦🇱 Ad-Free YT (AL/MD/RU/BY)</option>
+                <option value="AL" data-i18n>🇦🇱 Albania</option>
+                <option value="MD" data-i18n>🇲🇩 Moldova</option>
+                <option value="MM" data-i18n>🇲🇲 Myanmar</option>
+                <option value="ALL" data-i18n>🌐 All Countries</option>
               </select>
               <button type="button" id="btn-discover-sni" class="btn btn-subtle btn-xs nowrap">
                 <svg class="ico spin-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <span id="discover-sni-label">Find Live SNI</span>
+                <span id="discover-sni-label" data-i18n>Find Live SNI</span>
               </button>
             </div>
             <div id="sni-discover-list" class="discover-list hidden"></div>
             <div id="sni-proxy-list" class="sni-rule-list"></div>
             <form id="sni-proxy-form" class="proxy-panel sheet-subcard">
-              <h3>+ Add SNI Proxy Rule</h3>
+              <h3 data-i18n>+ Add SNI Proxy Rule</h3>
               <div class="field-grid-2">
                 <div class="field">
-                  <label for="sni-proxy-name">Rule Name (Optional)</label>
-                  <input type="text" id="sni-proxy-name" placeholder="e.g. YouTube SNI Proxy">
+                  <label for="sni-proxy-name" data-i18n>Rule Name (Optional)</label>
+                  <input type="text" id="sni-proxy-name" placeholder="e.g. YouTube SNI Proxy" data-i18n-placeholder>
                 </div>
                 <div class="field">
-                  <label for="sni-proxy-ip">Target SNI Proxy IP</label>
-                  <input type="text" id="sni-proxy-ip" placeholder="91.239.7.227 or 91.239.7.227:443" required>
+                  <label for="sni-proxy-ip" data-i18n>Target SNI Proxy IP</label>
+                  <input type="text" id="sni-proxy-ip" placeholder="91.239.7.227 or 91.239.7.227:443" required data-i18n-placeholder>
                 </div>
               </div>
               <div class="field">
-                <label>App Scope</label>
-                <div id="sni-proxy-scope-bar" class="segmented segmented-2" role="tablist" aria-label="SNI Proxy App Scope">
-                  <button type="button" class="seg-btn active" data-sni-proxy-scope="all">All Apps</button>
-                  <button type="button" class="seg-btn" data-sni-proxy-scope="apps">Select Apps (<span id="sni-proxy-app-count">0</span>)</button>
+                <label data-i18n>App Scope</label>
+                <div id="sni-proxy-scope-bar" class="segmented segmented-2" role="tablist" aria-label="SNI Proxy App Scope" data-i18n-aria>
+                  <button type="button" class="seg-btn active" data-sni-proxy-scope="all" data-i18n>All Apps</button>
+                  <button type="button" class="seg-btn" data-sni-proxy-scope="apps"><span data-i18n>Select Apps</span> (<span id="sni-proxy-app-count">0</span>)</button>
                 </div>
               </div>
               <div id="sni-proxy-app-picker" class="sni-app-picker hidden">
                 <div class="search-wrap">
                   <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-                  <input type="search" id="sni-proxy-app-search" placeholder="Search apps by name or package…">
+                  <input type="search" id="sni-proxy-app-search" placeholder="Search apps by name or package…" data-i18n-placeholder>
                 </div>
                 <div id="sni-proxy-app-list" class="sni-app-list">
-                  <p class="empty">Loading apps…</p>
+                  <p class="empty" data-i18n>Loading apps…</p>
                 </div>
               </div>
               <div class="field">
-                <label for="sni-proxy-domains">Domains (comma or newline separated, optional)</label>
+                <label for="sni-proxy-domains" data-i18n>Domains (comma or newline separated, optional)</label>
                 <textarea id="sni-proxy-domains" rows="2" spellcheck="false" placeholder="youtubei.googleapis.com, googlevideo.com, www.youtube.com"></textarea>
               </div>
-              <button type="submit" id="btn-add-sni-proxy" class="btn btn-primary btn-block btn-sm">Save SNI Proxy Rule</button>
+              <button type="submit" id="btn-add-sni-proxy" class="btn btn-primary btn-block btn-sm" data-i18n>Save SNI Proxy Rule</button>
             </form>
           </div>
 
@@ -848,83 +862,83 @@
           <div id="sni-panel-spoof" class="sni-subpanel hidden">
             <div id="sni-spoof-list" class="sni-rule-list"></div>
             <form id="sni-spoof-form" class="proxy-panel sheet-subcard">
-              <h3>+ Add Custom SNI Spoof</h3>
+              <h3 data-i18n>+ Add Custom SNI Spoof</h3>
               <div class="field-grid-2">
                 <div class="field">
-                  <label for="sni-domain-input">Target Domain</label>
+                  <label for="sni-domain-input" data-i18n>Target Domain</label>
                   <input type="text" id="sni-domain-input" placeholder="x.com" required>
                 </div>
                 <div class="field">
-                  <label for="sni-spoof-input">Spoof SNI</label>
+                  <label for="sni-spoof-input" data-i18n>Spoof SNI</label>
                   <input type="text" id="sni-spoof-input" placeholder="cloudflare.com" required>
                 </div>
               </div>
               <div class="field">
-                <label>App Scope</label>
-                <div id="sni-scope-bar" class="segmented segmented-2" role="tablist" aria-label="SNI App Scope">
-                  <button type="button" class="seg-btn active" data-sni-scope="all">All MITM Apps</button>
-                  <button type="button" class="seg-btn" data-sni-scope="apps">Specific Apps (<span id="sni-app-count">0</span>)</button>
+                <label data-i18n>App Scope</label>
+                <div id="sni-scope-bar" class="segmented segmented-2" role="tablist" aria-label="SNI App Scope" data-i18n-aria>
+                  <button type="button" class="seg-btn active" data-sni-scope="all" data-i18n>All MITM Apps</button>
+                  <button type="button" class="seg-btn" data-sni-scope="apps"><span data-i18n>Specific Apps</span> (<span id="sni-app-count">0</span>)</button>
                 </div>
               </div>
               <div id="sni-app-picker" class="sni-app-picker hidden">
                 <div class="search-wrap">
                   <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-                  <input type="search" id="sni-app-search" placeholder="Search apps by name or package…">
+                  <input type="search" id="sni-app-search" placeholder="Search apps by name or package…" data-i18n-placeholder>
                 </div>
                 <div id="sni-app-list" class="sni-app-list">
-                  <p class="empty">Loading apps…</p>
+                  <p class="empty" data-i18n>Loading apps…</p>
                 </div>
               </div>
-              <button type="submit" id="btn-add-sni-rule" class="btn btn-primary btn-block btn-sm">Add SNI Spoof Rule</button>
+              <button type="submit" id="btn-add-sni-rule" class="btn btn-primary btn-block btn-sm" data-i18n>Add SNI Spoof Rule</button>
             </form>
             <div id="sni-presets" class="sni-preset-grid">
               <div class="sni-preset-card">
                 <div class="sni-preset-body">
-                  <strong>YouTube Video Throttle Bypass</strong>
+                  <strong data-i18n>YouTube Video Throttle Bypass</strong>
                   <span class="sni-spoof-pill">googlevideo.com → www.google.com</span>
-                  <p class="muted">Stops ISP 4K/HD video throttling on 5G/4G without VPN.</p>
+                  <p class="muted" data-i18n>Stops ISP 4K/HD video throttling on 5G/4G without VPN.</p>
                 </div>
-                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="googlevideo.com" data-sni-add-spoof="www.google.com">Add</button>
+                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="googlevideo.com" data-sni-add-spoof="www.google.com" data-i18n>Add</button>
               </div>
               <div class="sni-preset-card">
                 <div class="sni-preset-body">
-                  <strong>Netflix / Streaming Unthrottle</strong>
+                  <strong data-i18n>Netflix / Streaming Unthrottle</strong>
                   <span class="sni-spoof-pill">nflxvideo.net → www.netflix.com</span>
-                  <p class="muted">Prevents carrier bandwidth limits on streaming video.</p>
+                  <p class="muted" data-i18n>Prevents carrier bandwidth limits on streaming video.</p>
                 </div>
-                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="nflxvideo.net" data-sni-add-spoof="www.netflix.com">Add</button>
+                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="nflxvideo.net" data-sni-add-spoof="www.netflix.com" data-i18n>Add</button>
               </div>
               <div class="sni-preset-card">
                 <div class="sni-preset-body">
-                  <strong>X / Twitter DPI Unblock</strong>
+                  <strong data-i18n>X / Twitter DPI Unblock</strong>
                   <span class="sni-spoof-pill">x.com → cloudflare.com</span>
-                  <p class="muted">Unblocks X/Twitter on DPI-restricted ISPs with zero VPN slowdown.</p>
+                  <p class="muted" data-i18n>Unblocks X/Twitter on DPI-restricted ISPs with zero VPN slowdown.</p>
                 </div>
-                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="x.com" data-sni-add-spoof="cloudflare.com">Add</button>
+                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="x.com" data-sni-add-spoof="cloudflare.com" data-i18n>Add</button>
               </div>
               <div class="sni-preset-card">
                 <div class="sni-preset-body">
-                  <strong>Discord DPI Unblock</strong>
+                  <strong data-i18n>Discord DPI Unblock</strong>
                   <span class="sni-spoof-pill">discord.com → cloudflare.com</span>
-                  <p class="muted">Bypasses ISP SNI blocks on Discord without raising ping.</p>
+                  <p class="muted" data-i18n>Bypasses ISP SNI blocks on Discord without raising ping.</p>
                 </div>
-                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="discord.com" data-sni-add-spoof="cloudflare.com">Add</button>
+                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="discord.com" data-sni-add-spoof="cloudflare.com" data-i18n>Add</button>
               </div>
               <div class="sni-preset-card">
                 <div class="sni-preset-body">
-                  <strong>Reddit DPI Unblock</strong>
+                  <strong data-i18n>Reddit DPI Unblock</strong>
                   <span class="sni-spoof-pill">reddit.com → fastly.net</span>
-                  <p class="muted">Unblocks Reddit directly on SNI-filtered networks.</p>
+                  <p class="muted" data-i18n>Unblocks Reddit directly on SNI-filtered networks.</p>
                 </div>
-                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="reddit.com" data-sni-add-spoof="fastly.net">Add</button>
+                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="reddit.com" data-sni-add-spoof="fastly.net" data-i18n>Add</button>
               </div>
               <div class="sni-preset-card">
                 <div class="sni-preset-body">
-                  <strong>Instagram Media Unthrottle</strong>
+                  <strong data-i18n>Instagram Media Unthrottle</strong>
                   <span class="sni-spoof-pill">cdninstagram.com → www.instagram.com</span>
-                  <p class="muted">Bypasses ISP CDN throttling for faster Reels &amp; Stories.</p>
+                  <p class="muted" data-i18n>Bypasses ISP CDN throttling for faster Reels &amp; Stories.</p>
                 </div>
-                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="cdninstagram.com" data-sni-add-spoof="www.instagram.com">Add</button>
+                <button type="button" class="btn btn-primary btn-xs nowrap" data-sni-add-dom="cdninstagram.com" data-sni-add-spoof="www.instagram.com" data-i18n>Add</button>
               </div>
             </div>
           </div>
@@ -934,30 +948,30 @@
         <div id="sheet-privacy" class="sheet-panel" data-sheet-panel="privacy">
           <div class="row-between">
             <div class="card-title-block">
-              <span class="subrow-title">WebRTC &amp; Privacy Shield</span>
-              <p class="muted">Blocks WebRTC IP leaks, X-Client-Data, Battery fingerprinting &amp; link pings.</p>
+              <span class="subrow-title" data-i18n>WebRTC &amp; Privacy Shield</span>
+              <p class="muted" data-i18n>Blocks WebRTC IP leaks, X-Client-Data, Battery fingerprinting &amp; link pings.</p>
             </div>
-            <label class="switch" aria-label="Toggle WebRTC & Privacy Shield">
+            <label class="switch" aria-label="Toggle WebRTC & Privacy Shield" data-i18n-aria>
               <input type="checkbox" id="settings-privacy-shield-toggle" checked>
               <span class="slider"></span>
             </label>
           </div>
           <div class="setting-subrow">
             <div class="card-title-block">
-              <span class="subrow-title">DNS Rebinding Protection</span>
-              <p class="muted">Blocks public domains resolving to private/LAN IP addresses.</p>
+              <span class="subrow-title" data-i18n>DNS Rebinding Protection</span>
+              <p class="muted" data-i18n>Blocks public domains resolving to private/LAN IP addresses.</p>
             </div>
-            <label class="switch switch-sm" aria-label="Toggle DNS Rebinding Protection">
+            <label class="switch switch-sm" aria-label="Toggle DNS Rebinding Protection" data-i18n-aria>
               <input type="checkbox" id="settings-rebinding-toggle" checked>
               <span class="slider"></span>
             </label>
           </div>
           <div class="setting-subrow">
             <div class="card-title-block">
-              <span class="subrow-title">SafeSearch Enforcement</span>
-              <p class="muted">Forces SafeSearch on Google, Bing, YouTube &amp; DuckDuckGo.</p>
+              <span class="subrow-title" data-i18n>SafeSearch Enforcement</span>
+              <p class="muted" data-i18n>Forces SafeSearch on Google, Bing, YouTube &amp; DuckDuckGo.</p>
             </div>
-            <label class="switch switch-sm" aria-label="Toggle SafeSearch">
+            <label class="switch switch-sm" aria-label="Toggle SafeSearch" data-i18n-aria>
               <input type="checkbox" id="settings-safesearch-toggle">
               <span class="slider"></span>
             </label>
@@ -967,29 +981,29 @@
         <!-- Sheet: Proxy & WireGuard VPN -->
         <div id="sheet-vpn" class="sheet-panel" data-sheet-panel="vpn">
           <div class="row-between vpn-top-row">
-            <span id="proxy-status-pill" class="pill pill-off">Off</span>
-            <label class="switch" aria-label="Master VPN/Proxy Toggle">
+            <span id="proxy-status-pill" class="pill pill-off" data-i18n>Off</span>
+            <label class="switch" aria-label="Master VPN/Proxy Toggle" data-i18n-aria>
               <input type="checkbox" id="proxy-toggle">
               <span class="slider"></span>
             </label>
           </div>
 
-          <div id="vpn-subtab-bar" class="segmented" role="tablist" aria-label="VPN Views">
-            <button type="button" class="seg-btn active" data-vpn-tab="profiles">Profiles</button>
-            <button type="button" class="seg-btn" data-vpn-tab="discover">Free Proxies</button>
-            <button type="button" class="seg-btn" data-vpn-tab="options">Options</button>
+          <div id="vpn-subtab-bar" class="segmented" role="tablist" aria-label="VPN Views" data-i18n-aria>
+            <button type="button" class="seg-btn active" data-vpn-tab="profiles" data-i18n>Profiles</button>
+            <button type="button" class="seg-btn" data-vpn-tab="discover" data-i18n>Free Proxies</button>
+            <button type="button" class="seg-btn" data-vpn-tab="options" data-i18n>Options</button>
           </div>
 
           <!-- VPN Tab 1: Profiles -->
           <div id="vpn-panel-profiles" class="sni-subpanel">
             <div id="proxy-profiles-list" class="profile-list"></div>
-            <button type="button" id="btn-toggle-add-profile" class="btn btn-subtle btn-block btn-sm">+ Add Profile</button>
+            <button type="button" id="btn-toggle-add-profile" class="btn btn-subtle btn-block btn-sm" data-i18n>+ Add Profile</button>
             <div id="vpn-add-form-wrap" class="sheet-subcard proxy-panel hidden">
               <div class="row-between">
-                <h3>New VPN / Proxy Profile</h3>
+                <h3 data-i18n>New VPN / Proxy Profile</h3>
                 <span id="prof-detected-pill" class="badge">🌐 WireGuard</span>
               </div>
-              <div class="segmented" role="radiogroup" aria-label="Proxy Protocol">
+              <div class="segmented" role="radiogroup" aria-label="Proxy Protocol" data-i18n-aria>
                 <input type="radio" name="proxy_protocol" id="pproto-wg" value="wireguard" checked>
                 <label for="pproto-wg">WireGuard</label>
                 <input type="radio" name="proxy_protocol" id="pproto-socks5" value="socks5">
@@ -998,50 +1012,50 @@
                 <label for="pproto-http">HTTP</label>
               </div>
               <div class="field">
-                <label for="prof-name">Profile Name</label>
-                <input type="text" id="prof-name" placeholder="e.g. Albania WireGuard">
+                <label for="prof-name" data-i18n>Profile Name</label>
+                <input type="text" id="prof-name" placeholder="e.g. Albania WireGuard" data-i18n-placeholder>
               </div>
               <div id="panel-wg" class="proxy-panel">
                 <div class="row-between wg-bar">
-                  <span class="muted">Paste or import a `.conf` file</span>
-                  <button type="button" id="btn-import-wg" class="btn btn-xs btn-subtle">Import .conf</button>
+                  <span class="muted" data-i18n>Paste or import a `.conf` file</span>
+                  <button type="button" id="btn-import-wg" class="btn btn-xs btn-subtle" data-i18n>Import .conf</button>
                   <input type="file" id="wg-file-input" accept=".conf,.txt" class="hidden">
                 </div>
-                <textarea id="wg-config" rows="4" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.5.0.2/16&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = al.wg.example.com:51820&#10;AllowedIPs = 0.0.0.0/0"></textarea>
+                <textarea id="wg-config" rows="4" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.5.0.2/16&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = al.wg.example.com:51820&#10;AllowedIPs = 0.0.0.0/0" data-i18n-placeholder></textarea>
                 <div id="wg-preview" class="ip-chips hidden"></div>
               </div>
               <div id="panel-proxy-net" class="proxy-panel hidden">
                 <div class="field-grid-host">
                   <div class="field">
-                    <label for="proxy-host">Host / IP</label>
+                    <label for="proxy-host" data-i18n>Host / IP</label>
                     <input type="text" id="proxy-host" placeholder="proxy.example.com">
                   </div>
                   <div class="field">
-                    <label for="proxy-port">Port</label>
+                    <label for="proxy-port" data-i18n>Port</label>
                     <input type="number" id="proxy-port" min="1" max="65535" placeholder="1080">
                   </div>
                 </div>
                 <div class="field-grid-2">
                   <div class="field">
-                    <label for="proxy-user">Username (Optional)</label>
-                    <input type="text" id="proxy-user" autocomplete="off" placeholder="Optional">
+                    <label for="proxy-user" data-i18n>Username (Optional)</label>
+                    <input type="text" id="proxy-user" autocomplete="off" placeholder="Optional" data-i18n-placeholder>
                   </div>
                   <div class="field">
-                    <label for="proxy-pass">Password (Optional)</label>
-                    <input type="password" id="proxy-pass" autocomplete="off" placeholder="Optional">
+                    <label for="proxy-pass" data-i18n>Password (Optional)</label>
+                    <input type="password" id="proxy-pass" autocomplete="off" placeholder="Optional" data-i18n-placeholder>
                   </div>
                 </div>
                 <div class="setting-subrow">
-                  <span class="subrow-title">Route HTTPS Traffic</span>
-                  <label class="switch switch-sm" aria-label="Route HTTPS Traffic through Proxy">
+                  <span class="subrow-title" data-i18n>Route HTTPS Traffic</span>
+                  <label class="switch switch-sm" aria-label="Route HTTPS Traffic through Proxy" data-i18n-aria>
                     <input type="checkbox" id="proxy-route-https" checked>
                     <span class="slider"></span>
                   </label>
                 </div>
               </div>
               <div class="dual-actions">
-                <button type="button" id="btn-save-profile" class="btn btn-subtle btn-sm">Save Profile</button>
-                <button type="button" id="btn-save-proxy" class="btn btn-primary btn-sm">Save &amp; Connect</button>
+                <button type="button" id="btn-save-profile" class="btn btn-subtle btn-sm" data-i18n>Save Profile</button>
+                <button type="button" id="btn-save-proxy" class="btn btn-primary btn-sm" data-i18n>Save &amp; Connect</button>
               </div>
             </div>
           </div>
@@ -1050,13 +1064,13 @@
           <div id="vpn-panel-discover" class="sni-subpanel hidden">
             <div id="public-proxy-finder" class="discover-card">
               <div class="discover-controls">
-                <select id="discover-proto" class="select-sm" aria-label="Proxy Protocol">
+                <select id="discover-proto" class="select-sm" aria-label="Proxy Protocol" data-i18n-aria>
                   <option value="socks5">SOCKS5</option>
                   <option value="http">HTTP</option>
                 </select>
-                <select id="discover-country" class="select-sm" aria-label="Proxy Country">
-                  <option value="ALL">All</option>
-                  <option value="ADFREE">🇦🇱 Ad-Free YT (AL/MD/RU/BY)</option>
+                <select id="discover-country" class="select-sm" aria-label="Proxy Country" data-i18n-aria>
+                  <option value="ALL" data-i18n>All</option>
+                  <option value="ADFREE" data-i18n>🇦🇱 Ad-Free YT (AL/MD/RU/BY)</option>
                   <option value="AL">🇦🇱 AL</option>
                   <option value="MD">🇲🇩 MD</option>
                   <option value="DE">🇩🇪 DE</option>
@@ -1065,7 +1079,7 @@
                   <option value="SG">🇸🇬 SG</option>
                 </select>
                 <button type="button" id="btn-discover-proxy" class="btn btn-primary btn-xs nowrap">
-                  <span id="discover-proxy-label">Scan</span>
+                  <span id="discover-proxy-label" data-i18n>Scan</span>
                 </button>
               </div>
               <div id="proxy-discover-list" class="discover-list hidden"></div>
@@ -1076,27 +1090,27 @@
           <div id="vpn-panel-options" class="sni-subpanel hidden">
             <div class="row-between">
               <div class="card-title-block">
-                <span class="subrow-title">Kill Switch</span>
-                <p class="muted">Block internet if tunnel drops.</p>
+                <span class="subrow-title" data-i18n>Kill Switch</span>
+                <p class="muted" data-i18n>Block internet if tunnel drops.</p>
               </div>
-              <label class="switch switch-sm" aria-label="Toggle VPN Kill Switch">
+              <label class="switch switch-sm" aria-label="Toggle VPN Kill Switch" data-i18n-aria>
                 <input type="checkbox" id="proxy-killswitch-toggle">
                 <span class="slider"></span>
               </label>
             </div>
             <div class="field">
-              <label>Routing Mode</label>
-              <div class="segmented segmented-2" role="radiogroup" aria-label="VPN Routing Mode">
+              <label data-i18n>Routing Mode</label>
+              <div class="segmented segmented-2" role="radiogroup" aria-label="VPN Routing Mode" data-i18n-aria>
                 <input type="radio" name="proxy_vpn_mode" id="vpn-mode-exclude" value="exclude" checked>
-                <label for="vpn-mode-exclude">Exclude</label>
+                <label for="vpn-mode-exclude" data-i18n>Exclude</label>
                 <input type="radio" name="proxy_vpn_mode" id="vpn-mode-include" value="include">
-                <label for="vpn-mode-include">Include</label>
+                <label for="vpn-mode-include" data-i18n>Include</label>
               </div>
               <div id="vpn-scope-summary" class="vpn-scope-summary"></div>
             </div>
             <button type="button" id="btn-test-proxy" class="btn btn-subtle btn-block btn-sm">
               <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-              <span id="proxy-test-label">Test Connection</span>
+              <span id="proxy-test-label" data-i18n>Test Connection</span>
             </button>
             <div id="proxy-test-result" class="proxy-test-bar hidden"></div>
           </div>
@@ -1105,148 +1119,148 @@
         <!-- Sheet: 5G & Network Tuning -->
         <div id="sheet-tuning" class="sheet-panel" data-sheet-panel="tuning">
           <div class="row-between">
-            <span class="subrow-title">Kernel Congestion Control</span>
+            <span class="subrow-title" data-i18n>Kernel Congestion Control</span>
             <span id="tuning-cc-badge" class="badge badge-glow">TCP</span>
           </div>
           <div class="field">
             <div class="row-between">
-              <label for="tuning-wg-mtu" class="no-margin">WireGuard MTU</label>
+              <label for="tuning-wg-mtu" class="no-margin" data-i18n>WireGuard MTU</label>
               <span id="tuning-mtu-val" class="badge badge-glow">1420</span>
             </div>
             <div class="stepper-row">
-              <button type="button" id="btn-mtu-dec" class="btn btn-xs" aria-label="Decrease MTU">−</button>
+              <button type="button" id="btn-mtu-dec" class="btn btn-xs" aria-label="Decrease MTU" data-i18n-aria>−</button>
               <input type="range" id="tuning-wg-mtu" min="1280" max="1500" step="10" value="1420">
-              <button type="button" id="btn-mtu-inc" class="btn btn-xs" aria-label="Increase MTU">+</button>
+              <button type="button" id="btn-mtu-inc" class="btn btn-xs" aria-label="Increase MTU" data-i18n-aria>+</button>
             </div>
-            <span class="field-hint">1420 avoids 1280 VPN tunnel detection · 1280 for strict cellular.</span>
+            <span class="field-hint" data-i18n>1420 avoids 1280 VPN tunnel detection · 1280 for strict cellular.</span>
           </div>
           <div class="row-between">
             <div class="card-title-block">
-              <span class="subrow-title">TCP BBR Congestion Control</span>
-              <p class="muted">Higher download speeds &amp; lower latency on 5G/VPN.</p>
+              <span class="subrow-title" data-i18n>TCP BBR Congestion Control</span>
+              <p class="muted" data-i18n>Higher download speeds &amp; lower latency on 5G/VPN.</p>
             </div>
-            <label class="switch switch-sm" aria-label="Toggle TCP BBR">
+            <label class="switch switch-sm" aria-label="Toggle TCP BBR" data-i18n-aria>
               <input type="checkbox" id="tuning-tcp-bbr" checked>
               <span class="slider"></span>
             </label>
           </div>
           <div class="row-between">
             <div class="card-title-block">
-              <span class="subrow-title">TCP Fast Open (TFO)</span>
-              <p class="muted">Cuts 1 RTT off HTTPS handshakes.</p>
+              <span class="subrow-title" data-i18n>TCP Fast Open (TFO)</span>
+              <p class="muted" data-i18n>Cuts 1 RTT off HTTPS handshakes.</p>
             </div>
-            <label class="switch switch-sm" aria-label="Toggle TCP Fast Open">
+            <label class="switch switch-sm" aria-label="Toggle TCP Fast Open" data-i18n-aria>
               <input type="checkbox" id="tuning-tcp-fastopen" checked>
               <span class="slider"></span>
             </label>
           </div>
           <div class="row-between">
             <div class="card-title-block">
-              <span class="subrow-title">Low-Latency &amp; Zero Slow-Start</span>
-              <p class="muted">Preserves Android native 5G buffers + zero idle window reset.</p>
+              <span class="subrow-title" data-i18n>Low-Latency &amp; Zero Slow-Start</span>
+              <p class="muted" data-i18n>Preserves Android native 5G buffers + zero idle window reset.</p>
             </div>
-            <label class="switch switch-sm" aria-label="Toggle Low-Latency TCP">
+            <label class="switch switch-sm" aria-label="Toggle Low-Latency TCP" data-i18n-aria>
               <input type="checkbox" id="tuning-tcp-low-latency" checked>
               <span class="slider"></span>
             </label>
           </div>
           <div class="row-between">
             <div class="card-title-block">
-              <span class="subrow-title">Block IPv6 Leak on IPv4 VPN</span>
-              <p class="muted">Prevents carrier IPv6 bypassing IPv4 WireGuard.</p>
+              <span class="subrow-title" data-i18n>Block IPv6 Leak on IPv4 VPN</span>
+              <p class="muted" data-i18n>Prevents carrier IPv6 bypassing IPv4 WireGuard.</p>
             </div>
-            <label class="switch switch-sm" aria-label="Toggle Block IPv6 Leak">
+            <label class="switch switch-sm" aria-label="Toggle Block IPv6 Leak" data-i18n-aria>
               <input type="checkbox" id="tuning-block-ipv6" checked>
               <span class="slider"></span>
             </label>
           </div>
           <div class="field">
-            <label for="tuning-dns-timeout">DNS Upstream Timeout (ms)</label>
+            <label for="tuning-dns-timeout" data-i18n>DNS Upstream Timeout (ms)</label>
             <input type="number" id="tuning-dns-timeout" min="1000" max="8000" step="250" value="2500">
           </div>
-          <button type="button" id="btn-save-tuning" class="btn btn-primary btn-block btn-sm">Save Tuning</button>
+          <button type="button" id="btn-save-tuning" class="btn btn-primary btn-block btn-sm" data-i18n>Save Tuning</button>
         </div>
 
         <!-- Sheet: Appearance -->
         <div id="sheet-appearance" class="sheet-panel" data-sheet-panel="appearance">
-          <p class="muted">Choose your accent color across switches, orbital ring, and active highlights.</p>
-          <div id="accent-grid" class="accent-grid" role="radiogroup" aria-label="Accent Color">
-            <button type="button" class="accent-swatch active" data-accent="emerald" style="--sw:#22c55e" title="Emerald" aria-label="Emerald"></button>
-            <button type="button" class="accent-swatch" data-accent="indigo" style="--sw:#6366f1" title="Indigo" aria-label="Indigo"></button>
-            <button type="button" class="accent-swatch" data-accent="sky" style="--sw:#0ea5e9" title="Sky" aria-label="Sky"></button>
-            <button type="button" class="accent-swatch" data-accent="rose" style="--sw:#f43f5e" title="Rose" aria-label="Rose"></button>
-            <button type="button" class="accent-swatch" data-accent="amber" style="--sw:#f59e0b" title="Amber" aria-label="Amber"></button>
-            <button type="button" class="accent-swatch" data-accent="violet" style="--sw:#8b5cf6" title="Violet" aria-label="Violet"></button>
-            <button type="button" class="accent-swatch" data-accent="teal" style="--sw:#14b8a6" title="Teal" aria-label="Teal"></button>
+          <p class="muted" data-i18n>Choose your accent color across switches, orbital ring, and active highlights.</p>
+          <div id="accent-grid" class="accent-grid" role="radiogroup" aria-label="Accent Color" data-i18n-aria>
+            <button type="button" class="accent-swatch active" data-accent="emerald" style="--sw:#22c55e" title="Emerald" aria-label="Emerald" data-i18n-title data-i18n-aria></button>
+            <button type="button" class="accent-swatch" data-accent="indigo" style="--sw:#6366f1" title="Indigo" aria-label="Indigo" data-i18n-title data-i18n-aria></button>
+            <button type="button" class="accent-swatch" data-accent="sky" style="--sw:#0ea5e9" title="Sky" aria-label="Sky" data-i18n-title data-i18n-aria></button>
+            <button type="button" class="accent-swatch" data-accent="rose" style="--sw:#f43f5e" title="Rose" aria-label="Rose" data-i18n-title data-i18n-aria></button>
+            <button type="button" class="accent-swatch" data-accent="amber" style="--sw:#f59e0b" title="Amber" aria-label="Amber" data-i18n-title data-i18n-aria></button>
+            <button type="button" class="accent-swatch" data-accent="violet" style="--sw:#8b5cf6" title="Violet" aria-label="Violet" data-i18n-title data-i18n-aria></button>
+            <button type="button" class="accent-swatch" data-accent="teal" style="--sw:#14b8a6" title="Teal" aria-label="Teal" data-i18n-title data-i18n-aria></button>
           </div>
         </div>
 
         <!-- Sheet: Backup & Restore -->
         <div id="sheet-backup" class="sheet-panel" data-sheet-panel="backup">
-          <p class="muted">Export your full configuration (custom rules, VPN profiles, SNI spoof rules, DNS &amp; MITM apps) as JSON or restore from a saved backup.</p>
+          <p class="muted" data-i18n>Export your full configuration (custom rules, VPN profiles, SNI spoof rules, DNS &amp; MITM apps) as JSON or restore from a saved backup.</p>
           <div class="dual-actions">
-            <button type="button" id="btn-export-backup" class="btn btn-primary btn-sm">Export Backup (.json)</button>
-            <button type="button" id="btn-import-backup" class="btn btn-subtle btn-sm">Import File (.json)</button>
+            <button type="button" id="btn-export-backup" class="btn btn-primary btn-sm" data-i18n>Export Backup (.json)</button>
+            <button type="button" id="btn-import-backup" class="btn btn-subtle btn-sm" data-i18n>Import File (.json)</button>
             <input type="file" id="backup-file-input" class="hidden" accept=".json,application/json">
           </div>
-          <button type="button" id="btn-import-paste" class="btn btn-subtle btn-block btn-sm">Paste JSON Backup</button>
+          <button type="button" id="btn-import-paste" class="btn btn-subtle btn-block btn-sm" data-i18n>Paste JSON Backup</button>
         </div>
 
         <!-- Sheet: Updates & Diagnostics -->
         <div id="sheet-updates" class="sheet-panel" data-sheet-panel="updates">
           <div class="row-between version-update-row">
             <div class="version-meta">
-              <span class="muted">Status</span>
-              <span id="update-status-pill" class="badge hidden">Up to date</span>
+              <span class="muted" data-i18n>Status</span>
+              <span id="update-status-pill" class="badge hidden" data-i18n>Up to date</span>
             </div>
             <button type="button" id="btn-check-update" class="btn btn-primary btn-xs nowrap">
               <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-              <span id="check-update-label">Check Updates</span>
+              <span id="check-update-label" data-i18n>Check Updates</span>
             </button>
           </div>
           <div class="row-between update-channel-row">
             <div class="version-meta">
-              <span class="muted">Update channel</span>
-              <span id="update-channel-hint" class="muted small">Official releases only</span>
+              <span class="muted" data-i18n>Update channel</span>
+              <span id="update-channel-hint" class="muted small" data-i18n>Official releases only</span>
             </div>
-            <div id="update-channel-bar" class="seg-toggle" role="tablist" aria-label="Update channel">
-              <button type="button" class="seg-opt active" role="tab" data-update-channel="stable">Release</button>
-              <button type="button" class="seg-opt" role="tab" data-update-channel="canary">Canary</button>
+            <div id="update-channel-bar" class="seg-toggle" role="tablist" aria-label="Update channel" data-i18n-aria>
+              <button type="button" class="seg-opt active" role="tab" data-update-channel="stable" data-i18n>Release</button>
+              <button type="button" class="seg-opt" role="tab" data-update-channel="canary" data-i18n>Canary</button>
             </div>
           </div>
           <div class="meta-card">
-            <div class="row-between"><span class="muted">API Endpoint</span><span id="meta-api" class="mono">—</span></div>
-            <div class="row-between"><span class="muted">Ports</span><span id="meta-ports" class="mono">—</span></div>
+            <div class="row-between"><span class="muted" data-i18n>API Endpoint</span><span id="meta-api" class="mono">—</span></div>
+            <div class="row-between"><span class="muted" data-i18n>Ports</span><span id="meta-ports" class="mono">—</span></div>
           </div>
           <div class="dual-actions">
-            <button type="button" id="btn-settings-clear-logs" class="btn btn-danger btn-sm">Clear Logs</button>
-            <button type="button" id="btn-reset-defaults" class="btn btn-danger btn-sm">Reset Defaults</button>
+            <button type="button" id="btn-settings-clear-logs" class="btn btn-danger btn-sm" data-i18n>Clear Logs</button>
+            <button type="button" id="btn-reset-defaults" class="btn btn-danger btn-sm" data-i18n>Reset Defaults</button>
           </div>
         </div>
       </div>
     </div>
   </div>
 
-  <nav class="bottom-nav" aria-label="Main Navigation">
+  <nav class="bottom-nav" aria-label="Main Navigation" data-i18n-aria>
     <button class="nav-btn active" data-tab="dashboard">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
-      <span>Home</span>
+      <span data-i18n>Home</span>
     </button>
     <button class="nav-btn" data-tab="filters">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.97-3.05 9.18-7 10.93C8.05 20.18 5 15.97 5 11V6l7-3z"/><path d="M9.5 12l1.8 1.8 3.7-3.8"/></svg>
-      <span>Filters</span>
+      <span data-i18n>Filters</span>
     </button>
     <button class="nav-btn" data-tab="https">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>
-      <span>Apps</span>
+      <span data-i18n>Apps</span>
     </button>
     <button class="nav-btn" data-tab="logs">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-      <span>Logs</span>
+      <span data-i18n>Logs</span>
     </button>
     <button class="nav-btn" data-tab="settings">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-      <span>Settings</span>
+      <span data-i18n>Settings</span>
     </button>
   </nav>
 
@@ -1255,9 +1269,9 @@
       <div class="modal-head">
         <div class="card-title">
           <svg class="ico update-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14v-4H8l4-4 4 4h-3v4h-2z"/></svg>
-          <h2 id="update-modal-title">Update Available</h2>
+          <h2 id="update-modal-title" data-i18n>Update Available</h2>
         </div>
-        <button type="button" id="btn-update-modal-close" class="btn btn-icon modal-close" aria-label="Close">×</button>
+        <button type="button" id="btn-update-modal-close" class="btn btn-icon modal-close" aria-label="Close" data-i18n-aria>×</button>
       </div>
       <div class="modal-ver-row">
         <span id="update-modal-versions" class="badge badge-glow">v1.0.30 → v1.0.31</span>
@@ -1268,18 +1282,20 @@
       <div class="modal-actions">
         <button type="button" id="btn-modal-apply-update" class="btn btn-primary btn-block">
           <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-          <span id="modal-apply-update-label">Update Now</span>
+          <span id="modal-apply-update-label" data-i18n>Update Now</span>
         </button>
         <div class="modal-sub-actions">
-          <a id="modal-download-link" class="btn btn-subtle btn-xs nowrap" href="#" target="_blank" rel="noopener">Download ZIP</a>
-          <a id="modal-notes-link" class="btn btn-subtle btn-xs nowrap" href="#" target="_blank" rel="noopener">Release Notes</a>
-          <button type="button" id="btn-update-modal-later" class="btn btn-xs nowrap">Later</button>
+          <a id="modal-download-link" class="btn btn-subtle btn-xs nowrap" href="#" target="_blank" rel="noopener" data-i18n>Download ZIP</a>
+          <a id="modal-notes-link" class="btn btn-subtle btn-xs nowrap" href="#" target="_blank" rel="noopener" data-i18n>Release Notes</a>
+          <button type="button" id="btn-update-modal-later" class="btn btn-xs nowrap" data-i18n>Later</button>
         </div>
       </div>
     </div>
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=1104"></script>
+  <script src="i18n.js?v=1"></script>
+  <script>window.I18N && I18N.init();</script>
+  <script src="app.js?v=1105"></script>
 </body>
 </html>
