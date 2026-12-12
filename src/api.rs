@@ -16,6 +16,13 @@ use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio_rustls::TlsConnector;
 
 const MAX_REQUEST_BYTES: usize = 256 * 1024;
+/// Request line + headers. Bodies are capped per route by `max_body_for`.
+const MAX_HEADER_BYTES: usize = 16 * 1024;
+/// Body cap for routes that never take large payloads.
+const MAX_SMALL_BODY_BYTES: usize = 16 * 1024;
+/// Concurrent API connections; excess connections are dropped instead of letting a
+/// local app exhaust the process fd limit shared with the DNS/HTTPS listeners.
+const MAX_API_CONNECTIONS: usize = 48;
 const MAX_CACHED_ICONS: usize = 256;
 const UPDATE_CACHE_TTL_SECS: u64 = 1800;
 
@@ -55,6 +62,12 @@ struct UpdateInfo {
     download_url: String,
     published_at: String,
     notes: String,
+    /// Size GitHub reports for the ZIP asset (0 = unknown).
+    #[serde(skip)]
+    asset_size: u64,
+    /// URL of the release's SHA256SUMS.txt asset ("" = none published).
+    #[serde(skip)]
+    sha256_url: String,
 }
 
 struct ApiStream {
@@ -89,16 +102,63 @@ pub async fn run_api_server(
     let addr = format!("127.0.0.1:{}", port);
     let listener = TcpListener::bind(&addr).await?;
     eprintln!("[api] listening on http://{}", addr);
+    clear_stale_update_status();
 
+    let slots = Arc::new(tokio::sync::Semaphore::new(MAX_API_CONNECTIONS));
     loop {
-        let (stream, _peer) = listener.accept().await?;
+        let (stream, _peer) = match listener.accept().await {
+            Ok(v) => v,
+            Err(e) => {
+                // EMFILE/ENFILE/ECONNABORTED: back off briefly instead of ending the
+                // server (and the supervisor's growing restart delay).
+                eprintln!("[api] accept error: {}", e);
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                continue;
+            }
+        };
+        let Ok(permit) = slots.clone().try_acquire_owned() else {
+            drop(stream);
+            continue;
+        };
         let cfg = config.clone();
         let flt = filter.clone();
         let st = stats.clone();
         tokio::spawn(async move {
+            let _permit = permit;
             let _ = handle_connection(stream, port, cfg, flt, st).await;
         });
     }
+}
+
+/// Body cap per route: only the config/profile endpoints take large payloads.
+fn max_body_for(method: &str, path: &str) -> usize {
+    match (method, path) {
+        ("POST", "/api/config") | ("POST", "/api/proxy/profiles") => MAX_REQUEST_BYTES,
+        _ => MAX_SMALL_BODY_BYTES,
+    }
+}
+
+/// DNS-rebinding guard: the API only answers requests addressed to loopback.
+fn host_header_allowed(host: Option<&str>, api_port: u16) -> bool {
+    let Some(h) = host else { return true }; // HTTP/1.0 clients (curl -0, scripts)
+    let h = h.trim().to_ascii_lowercase();
+    let port = api_port.to_string();
+    let name = match h.rsplit_once(':') {
+        Some((n, p)) if !n.ends_with(':') && (n.starts_with('[') == n.ends_with(']')) => {
+            if p != port {
+                return false;
+            }
+            n.to_string()
+        }
+        _ => h.clone(),
+    };
+    matches!(name.as_str(), "127.0.0.1" | "localhost" | "[::1]")
+}
+
+/// `?t=` is only honoured where a header cannot be sent: the Action-button page load
+/// and `<img>` app icons. Every other API call must use the X-WebUI-Token header.
+fn query_token_route(method: &str, path: &str) -> bool {
+    method == "GET" && (path == "/" || path == "/index.html" || path == "/api/app-icon")
 }
 
 async fn handle_connection(
@@ -109,6 +169,7 @@ async fn handle_connection(
     stats: Arc<Stats>,
 ) -> std::io::Result<()> {
     let peer = raw_stream.peer_addr().ok();
+    let local = raw_stream.local_addr().ok();
     let mut stream = ApiStream {
         inner: raw_stream,
         cors_origin: None,
@@ -126,7 +187,7 @@ async fn handle_connection(
             if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
                 return Ok(Some(pos));
             }
-            if buf.len() > MAX_REQUEST_BYTES {
+            if buf.len() > MAX_HEADER_BYTES {
                 return Ok(Some(usize::MAX));
             }
         }
@@ -151,10 +212,13 @@ async fn handle_connection(
     let mut content_length: usize = 0;
     let mut webui_token_hdr: Option<String> = None;
     let mut origin_hdr: Option<String> = None;
+    let mut host_hdr: Option<String> = None;
     for line in lines {
         if let Some((k, v)) = line.split_once(':') {
             let key = k.trim();
-            if key.eq_ignore_ascii_case("content-length") {
+            if key.eq_ignore_ascii_case("host") {
+                host_hdr = Some(v.trim().to_string());
+            } else if key.eq_ignore_ascii_case("content-length") {
                 content_length = v.trim().parse().unwrap_or(0);
             } else if key.eq_ignore_ascii_case("x-webui-token") {
                 webui_token_hdr = Some(v.trim().to_string());
@@ -165,7 +229,48 @@ async fn handle_connection(
     }
     stream.cors_origin = allowed_cors_origin(origin_hdr.as_deref(), api_port);
 
-    if content_length > MAX_REQUEST_BYTES {
+    if !host_header_allowed(host_hdr.as_deref(), api_port) {
+        write_json(&mut stream, 421, &json!({"ok": false, "error": "misdirected request"})).await?;
+        return Ok(());
+    }
+
+    if method == "OPTIONS" {
+        write_raw(&mut stream, 204, "text/plain", &[]).await?;
+        return Ok(());
+    }
+
+    let (path, query) = match raw_target.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (raw_target, None),
+    };
+
+    // Every API call must present the WebUI token. The check runs right after the
+    // headers, before any body is read, so unauthenticated clients cannot make the
+    // daemon buffer request bodies. Requests from a foreign web origin are refused
+    // even with a token (CSRF with a leaked `?t=`).
+    if path.starts_with("/api/") {
+        let expected = crate::config::webui_token();
+        let provided = webui_token_hdr.clone().or_else(|| {
+            if query_token_route(method, path) {
+                parse_query_str(query, "t")
+            } else {
+                None
+            }
+        });
+        let origin_ok = origin_hdr.is_none() || stream.cors_origin.is_some();
+        let token_ok = provided.map(|t| token_eq(&t, &expected)).unwrap_or(false);
+        if !(origin_ok && token_ok) {
+            write_json(
+                &mut stream,
+                403,
+                &json!({ "ok": false, "error": "unauthorized" }),
+            )
+            .await?;
+            return Ok(());
+        }
+    }
+
+    if content_length > max_body_for(method, path) {
         write_json(&mut stream, 413, &json!({"ok": false, "error": "payload too large"})).await?;
         return Ok(());
     }
@@ -187,36 +292,6 @@ async fn handle_connection(
         return Ok(());
     }
     let body = &buf[body_start..buf.len().min(body_start + content_length)];
-
-    if method == "OPTIONS" {
-        write_raw(&mut stream, 204, "text/plain", &[]).await?;
-        return Ok(());
-    }
-
-    let (path, query) = match raw_target.split_once('?') {
-        Some((p, q)) => (p, Some(q)),
-        None => (raw_target, None),
-    };
-
-    // Every API call must present the WebUI token (header or ?t= query parameter).
-    // The token is injected into index.html by serve_static, so only the bundled
-    // WebUI knows it; other local apps are rejected with 403.
-    if path.starts_with("/api/") {
-        let expected = crate::config::webui_token();
-        let provided = webui_token_hdr.or_else(|| parse_query_str(query, "t"));
-        match provided {
-            Some(t) if t == expected => {}
-            _ => {
-                write_json(
-                    &mut stream,
-                    403,
-                    &json!({ "ok": false, "error": "unauthorized" }),
-                )
-                .await?;
-                return Ok(());
-            }
-        }
-    }
 
     match (method, path) {
         ("GET", "/api/status") => {
@@ -298,7 +373,11 @@ async fn handle_connection(
         }
         ("POST", "/api/config") => {
             match serde_json::from_slice::<serde_json::Value>(body) {
-                Ok(val) => {
+                Ok(mut val) => {
+                    // Incremental edits (rule add/remove, list toggle by URL) are applied
+                    // to the live config under the write lock, so a WebUI holding a stale
+                    // copy no longer overwrites picker rules or list download results.
+                    let ops = take_config_ops(&mut val);
                     let prev_snapshot = {
                         let cfg = config.read().await;
                         (cfg.proxy.clone(), cfg.active_proxy_id.clone())
@@ -306,6 +385,10 @@ async fn handle_connection(
                     let updated = {
                         let mut cfg = config.write().await;
                         if let Err(e) = cfg.merge_json(&val) {
+                            write_json(&mut stream, 400, &json!({ "ok": false, "error": e })).await?;
+                            return Ok(());
+                        }
+                        if let Err(e) = apply_config_ops(&mut cfg, &ops) {
                             write_json(&mut stream, 400, &json!({ "ok": false, "error": e })).await?;
                             return Ok(());
                         }
@@ -324,7 +407,8 @@ async fn handle_connection(
                             let _ = crate::userscripts::update_remote(&us_cfg).await;
                         });
                     }
-                    let needs_filter_reload = val.get("filter_lists").is_some()
+                    let needs_filter_reload = !ops.is_empty()
+                        || val.get("filter_lists").is_some()
                         || val.get("custom_block").is_some()
                         || val.get("custom_allow").is_some();
                     let fstats = if needs_filter_reload {
@@ -778,11 +862,10 @@ async fn handle_connection(
                 } else {
                     // Flush stats to disk before the update restarts the daemon
                     stats.save_to_file(&crate::stats::stats_file());
-                    set_job("downloading", 0, 0, "Starting download", &info.latest_version);
-                    let url = info.download_url.clone();
-                    let ver = info.latest_version.clone();
+                    set_job("downloading", 0, info.asset_size, "Starting download", &info.latest_version);
+                    let job_info = info.clone();
                     tokio::spawn(async move {
-                        run_update_job(&url, &ver).await;
+                        run_update_job(&job_info).await;
                     });
                     write_json(
                         &mut stream,
@@ -798,10 +881,11 @@ async fn handle_connection(
             }
         }
         ("GET", _) => {
-            let query_token_ok = parse_query_str(query, "t")
-                .map(|t| t == crate::config::webui_token())
-                .unwrap_or(false);
-            let may_inject_token = query_token_ok || peer_may_receive_token(peer);
+            let query_token_ok = query_token_route(method, path)
+                && parse_query_str(query, "t")
+                    .map(|t| token_eq(&t, &crate::config::webui_token()))
+                    .unwrap_or(false);
+            let may_inject_token = query_token_ok || peer_may_receive_token(peer, local);
             serve_static(&mut stream, path, may_inject_token).await?;
         }
         _ => {
@@ -809,6 +893,205 @@ async fn handle_connection(
         }
     }
 
+    Ok(())
+}
+
+/// Keys of `POST /api/config` that are incremental operations, not config fields.
+const CONFIG_OP_KEYS: &[&str] = &[
+    "custom_block_add",
+    "custom_block_remove",
+    "custom_allow_add",
+    "custom_allow_remove",
+    "filter_list_set",
+    "filter_list_remove",
+    "filter_list_add",
+];
+
+fn take_config_ops(val: &mut serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
+    let mut ops = serde_json::Map::new();
+    if let Some(obj) = val.as_object_mut() {
+        for k in CONFIG_OP_KEYS {
+            if let Some(v) = obj.remove(*k) {
+                ops.insert(k.to_string(), v);
+            }
+        }
+    }
+    ops
+}
+
+/// Apply incremental edits to the live config:
+/// - `custom_{block,allow}_{add,remove}`: arrays of rule strings;
+/// - `filter_list_set`: `{"url", "enabled"}` toggles the list with that URL;
+/// - `filter_list_remove`: URL string;
+/// - `filter_list_add`: a filter list object (ignored if its URL already exists).
+fn apply_config_ops(
+    cfg: &mut Config,
+    ops: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), String> {
+    fn strings(v: &serde_json::Value, key: &str) -> Result<Vec<String>, String> {
+        v.as_array()
+            .ok_or_else(|| format!("{} must be an array", key))?
+            .iter()
+            .map(|x| {
+                x.as_str()
+                    .map(|s| s.trim().to_string())
+                    .ok_or_else(|| format!("{} must contain strings", key))
+            })
+            .filter(|r| r.as_ref().map(|s| !s.is_empty()).unwrap_or(true))
+            .collect()
+    }
+    for (key, v) in ops {
+        match key.as_str() {
+            "custom_block_remove" | "custom_allow_remove" => {
+                let del = strings(v, key)?;
+                let list = if key == "custom_block_remove" { &mut cfg.custom_block } else { &mut cfg.custom_allow };
+                list.retain(|r| !del.iter().any(|d| d == r.trim()));
+            }
+            _ => {}
+        }
+    }
+    for (key, v) in ops {
+        match key.as_str() {
+            "custom_block_add" | "custom_allow_add" => {
+                let add = strings(v, key)?;
+                let list = if key == "custom_block_add" { &mut cfg.custom_block } else { &mut cfg.custom_allow };
+                for r in add {
+                    if !list.iter().any(|x| x.trim() == r) {
+                        list.push(r);
+                    }
+                }
+            }
+            "filter_list_set" => {
+                let url = v.get("url").and_then(|u| u.as_str()).ok_or("filter_list_set needs url")?;
+                let enabled = v
+                    .get("enabled")
+                    .and_then(|e| e.as_bool())
+                    .ok_or("filter_list_set needs enabled")?;
+                let l = cfg
+                    .filter_lists
+                    .iter_mut()
+                    .find(|l| l.url == url)
+                    .ok_or("filter list not found")?;
+                l.enabled = enabled;
+            }
+            "filter_list_remove" => {
+                let url = v.as_str().ok_or("filter_list_remove must be a URL")?;
+                cfg.filter_lists.retain(|l| l.url != url);
+            }
+            "filter_list_add" => {
+                let l: crate::config::FilterList =
+                    serde_json::from_value(v.clone()).map_err(|e| format!("filter_list_add: {}", e))?;
+                if l.url.trim().is_empty() || l.name.trim().is_empty() {
+                    return Err("filter_list_add needs name and url".to_string());
+                }
+                if !cfg.filter_lists.iter().any(|x| x.url == l.url) {
+                    cfg.filter_lists.push(l);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Most rules the element picker may hold in `custom_block`; further picks are refused.
+pub const PICKER_MAX_CUSTOM_RULES: usize = 5000;
+
+/// Server-side gate for `/__ihateads_picker__/add` (called from https.rs with the
+/// already-parsed `domain##selector` rule). The endpoint lives on every MITM'd
+/// origin, so without this any page could add hiding rules for any site, or for a
+/// whole TLD (`com##body`). Rules:
+/// - exactly one domain, equal to the page's own Host (the picker sends
+///   `location.hostname`), never a bare TLD / single label;
+/// - same-origin only: `Content-Type: application/json` (forces a CORS preflight the
+///   endpoint never grants), `Origin` (if sent) must be this host, and
+///   `Sec-Fetch-Site` (if sent) must be `same-origin`;
+/// - rate limit: one rule per host per second and 20 per minute overall, which also
+///   bounds the full filter reload each rule triggers.
+pub fn picker_admit(
+    rule: &str,
+    host: &str,
+    content_type: Option<&str>,
+    origin: Option<&str>,
+    sec_fetch_site: Option<&str>,
+) -> Result<(), &'static str> {
+    picker_check_request(rule, host, content_type, origin, sec_fetch_site)?;
+    picker_rate_ok(host, Instant::now())
+}
+
+fn picker_check_request(
+    rule: &str,
+    host: &str,
+    content_type: Option<&str>,
+    origin: Option<&str>,
+    sec_fetch_site: Option<&str>,
+) -> Result<(), &'static str> {
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let ct_json = content_type
+        .map(|c| c.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/json"))
+        .unwrap_or(false);
+    if !ct_json {
+        return Err("content type must be application/json");
+    }
+    if let Some(site) = sec_fetch_site {
+        if !site.trim().eq_ignore_ascii_case("same-origin") {
+            return Err("cross-site request refused");
+        }
+    }
+    if let Some(o) = origin {
+        let o = o.trim().to_ascii_lowercase();
+        let o_host = o
+            .split_once("://")
+            .map(|(_, rest)| rest)
+            .unwrap_or("")
+            .split('/')
+            .next()
+            .unwrap_or("");
+        let o_host = if o_host.starts_with('[') {
+            o_host.split_once(']').map(|(h, _)| &h[1..]).unwrap_or("")
+        } else {
+            o_host.rsplit_once(':').map(|(h, _)| h).unwrap_or(o_host)
+        };
+        if o_host.trim_end_matches('.') != host {
+            return Err("cross-origin request refused");
+        }
+    }
+    let dom = rule.split_once("##").map(|(d, _)| d.trim()).unwrap_or("");
+    if dom.contains(',') || dom.contains('~') || dom.contains('*') {
+        return Err("rule must name exactly one domain");
+    }
+    let dom = dom.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() || dom != host {
+        return Err("rule domain must be the page's own host");
+    }
+    if !dom.contains('.') && !dom.contains(':') {
+        return Err("rule domain is too broad");
+    }
+    Ok(())
+}
+
+fn picker_rate_ok(host: &str, now: Instant) -> Result<(), &'static str> {
+    static STATE: OnceLock<Mutex<(HashMap<String, Instant>, Vec<Instant>)>> = OnceLock::new();
+    let mut g = STATE
+        .get_or_init(|| Mutex::new((HashMap::new(), Vec::new())))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let (per_host, recent) = &mut *g;
+    recent.retain(|t| now.saturating_duration_since(*t) < Duration::from_secs(60));
+    if recent.len() >= 20 {
+        return Err("too many picker rules, slow down");
+    }
+    let key = host.to_ascii_lowercase();
+    if let Some(t) = per_host.get(&key) {
+        if now.saturating_duration_since(*t) < Duration::from_secs(1) {
+            return Err("too many picker rules, slow down");
+        }
+    }
+    if per_host.len() > 256 {
+        per_host.retain(|_, t| now.saturating_duration_since(*t) < Duration::from_secs(1));
+    }
+    per_host.insert(key, now);
+    recent.push(now);
     Ok(())
 }
 
@@ -1039,29 +1322,122 @@ fn trusted_manager_uids() -> HashSet<u32> {
 }
 
 /// Decide whether the local client behind `peer` may receive the WebUI token embedded
-/// in index.html. Previously every local app could GET `/` and scrape the token, which
-/// made the API token useless against other apps on the device. Now only root, system,
-/// shell and the root-manager apps get it automatically; a browser opened through the
-/// module's Action button carries the token in `?t=` instead.
-fn peer_may_receive_token(peer: Option<std::net::SocketAddr>) -> bool {
+/// in index.html. Only root, system, shell and the root-manager apps get it
+/// automatically; a browser opened through the module's Action button carries the
+/// token in `?t=` instead, and KernelSU/APatch/MMRL read it through `ksu.exec`.
+///
+/// This decision fails CLOSED: whenever the client cannot be attributed with
+/// certainty (no exact socket row, unreadable `/proc`, unreadable `packages.list`)
+/// the page is served without the token. It only ever withholds the token; it never
+/// blocks the page, DNS or any traffic, so it cannot cut the device's internet.
+fn peer_may_receive_token(
+    peer: Option<std::net::SocketAddr>,
+    local: Option<std::net::SocketAddr>,
+) -> bool {
     // Non-root dev/desktop runs: /proc UID attribution is meaningless, keep old behaviour.
     if unsafe { libc::geteuid() } != 0 {
         return true;
     }
-    let Some(peer) = peer else { return true };
-    match crate::https::lookup_local_tcp_uid(peer) {
-        // Fail open if the kernel hides /proc/net/tcp so the WebUI never bricks.
-        None => true,
-        Some(uid) => {
-            let app_id = uid % 100_000;
-            if matches!(app_id, 0 | 1000 | 2000) {
-                return true;
+    let (Some(peer), Some(local)) = (peer, local) else {
+        return false;
+    };
+    match lookup_client_socket_uid(peer, local) {
+        None => false,
+        Some(uid) => uid_may_receive_token(uid, &trusted_manager_uids()),
+    }
+}
+
+fn uid_may_receive_token(uid: u32, trusted: &HashSet<u32>) -> bool {
+    let app_id = uid % 100_000;
+    if matches!(app_id, 0 | 1000 | 2000) {
+        return true;
+    }
+    // An empty set (packages.list unreadable) trusts nobody.
+    trusted.contains(&uid)
+}
+
+/// Format an address the way `/proc/net/tcp{,6}` prints it: each 32-bit word of the
+/// address in host byte order as `%08X`, then `:%04X` port.
+fn proc_net_addr_hex(addr: std::net::SocketAddr) -> String {
+    match addr.ip() {
+        IpAddr::V4(v4) => format!("{:08X}:{:04X}", u32::from_ne_bytes(v4.octets()), addr.port()),
+        IpAddr::V6(v6) => {
+            let o = v6.octets();
+            let mut s = String::with_capacity(37);
+            for w in o.chunks_exact(4) {
+                s.push_str(&format!("{:08X}", u32::from_ne_bytes([w[0], w[1], w[2], w[3]])));
             }
-            let trusted = trusted_manager_uids();
-            // packages.list unreadable (SELinux / odd ROM): fail open rather than lock the WebUI.
-            trusted.is_empty() || trusted.contains(&uid)
+            s.push_str(&format!(":{:04X}", addr.port()));
+            s
         }
     }
+}
+
+/// UID that owns the *client* end of an accepted API connection. Matches the exact
+/// 4-tuple (row local = client ip:port, row remote = our ip:port), so a client that
+/// binds another 127/8 address to the API port can no longer be confused with the
+/// daemon's own sockets. Any live state counts (a half-closed client sits in
+/// FIN_WAIT1/2), but LISTEN, TIME_WAIT, CLOSE and orphaned rows (inode 0, which the
+/// kernel prints with uid 0) are ignored.
+fn lookup_client_socket_uid(
+    peer: std::net::SocketAddr,
+    local: std::net::SocketAddr,
+) -> Option<u32> {
+    let as_v4 = |a: std::net::SocketAddr| match a.ip() {
+        IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .map(|v4| std::net::SocketAddr::new(IpAddr::V4(v4), a.port())),
+        IpAddr::V4(_) => Some(a),
+    };
+    if let (Some(p4), Some(l4)) = (as_v4(peer), as_v4(local)) {
+        if let Ok(c) = std::fs::read_to_string("/proc/net/tcp") {
+            if let Some(uid) =
+                parse_proc_net_exact_uid(&c, &proc_net_addr_hex(p4), &proc_net_addr_hex(l4))
+            {
+                return Some(uid);
+            }
+        }
+    }
+    if peer.is_ipv6() {
+        let c = std::fs::read_to_string("/proc/net/tcp6").ok()?;
+        return parse_proc_net_exact_uid(&c, &proc_net_addr_hex(peer), &proc_net_addr_hex(local));
+    }
+    None
+}
+
+fn parse_proc_net_exact_uid(content: &str, local_hex: &str, remote_hex: &str) -> Option<u32> {
+    let mut found: Option<u32> = None;
+    for line in content.lines().skip(1) {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 10 {
+            continue;
+        }
+        let (local, rem, st, uid_s, inode) = (cols[1], cols[2], cols[3], cols[7], cols[9]);
+        // 0A LISTEN, 06 TIME_WAIT, 07 CLOSE never belong to a live client socket.
+        if matches!(st, "0A" | "06" | "07") || inode == "0" {
+            continue;
+        }
+        if !local.eq_ignore_ascii_case(local_hex) || !rem.eq_ignore_ascii_case(remote_hex) {
+            continue;
+        }
+        let uid = uid_s.parse::<u32>().ok()?;
+        match found {
+            // Two live sockets cannot share a 4-tuple; if the table says otherwise,
+            // refuse to attribute.
+            Some(prev) if prev != uid => return None,
+            _ => found = Some(uid),
+        }
+    }
+    found
+}
+
+/// Constant-time comparison for the WebUI token.
+fn token_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() || b.is_empty() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 async fn serve_static(
@@ -2081,7 +2457,7 @@ fn extract_apk_icon_scored(apk_path: &Path) -> Option<(u32, Vec<u8>, &'static st
         let name = String::from_utf8_lossy(&cd[name_start..name_end]);
         pos = name_end + extra_len + comment_len;
 
-        if (method != 0 && method != 8) || uncomp_size == 0 || uncomp_size > 512 * 1024 {
+        if (method != 0 && method != 8) || uncomp_size == 0 || uncomp_size as usize > MAX_ICON_ENTRY_BYTES {
             continue;
         }
         if let Some((score, mime)) = score_icon_entry(&name) {
@@ -2153,19 +2529,43 @@ fn read_zip_entry(
     }
     let l_name_len = u16::from_le_bytes([lhdr[26], lhdr[27]]) as u64;
     let l_extra_len = u16::from_le_bytes([lhdr[28], lhdr[29]]) as u64;
-    file.seek(SeekFrom::Start(local_off + 30 + l_name_len + l_extra_len))
-        .ok()?;
+    let data_off = local_off + 30 + l_name_len + l_extra_len;
+    // Bound the compressed read too: never allocate more than the icon limit or
+    // read past the end of the file (crafted central directories lie).
+    if comp_size as usize > MAX_ICON_ENTRY_BYTES || data_off + comp_size as u64 > file_len {
+        return None;
+    }
+    if method == 0 && comp_size != uncomp_size {
+        return None;
+    }
+    file.seek(SeekFrom::Start(data_off)).ok()?;
 
     let mut comp_buf = vec![0u8; comp_size as usize];
     file.read_exact(&mut comp_buf).ok()?;
     if method == 0 {
         Some(comp_buf)
     } else {
-        let mut dec = DeflateDecoder::new(&comp_buf[..]);
-        let mut out = Vec::with_capacity(uncomp_size as usize);
-        dec.read_to_end(&mut out).ok()?;
-        Some(out)
+        inflate_bounded(&comp_buf, uncomp_size as usize)
     }
+}
+
+/// Max bytes an APK icon entry may occupy, compressed or inflated.
+const MAX_ICON_ENTRY_BYTES: usize = 512 * 1024;
+
+/// Inflate a raw DEFLATE stream, refusing anything that inflates past the size the
+/// central directory declared (zip bomb guard). Never allocates more than
+/// `declared + 1` bytes.
+fn inflate_bounded(comp: &[u8], declared: usize) -> Option<Vec<u8>> {
+    if declared > MAX_ICON_ENTRY_BYTES {
+        return None;
+    }
+    let dec = DeflateDecoder::new(comp);
+    let mut out = Vec::with_capacity(declared);
+    dec.take(declared as u64 + 1).read_to_end(&mut out).ok()?;
+    if out.len() > declared {
+        return None;
+    }
+    Some(out)
 }
 
 fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -2327,7 +2727,14 @@ async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
         }
     }
 
-    match fetch_github_release(canary).await {
+    let fetched = fetch_github_release(canary).await.and_then(|val| {
+        match val.get("tag_name").and_then(|v| v.as_str()) {
+            Some(t) if !t.trim().is_empty() => Ok(val),
+            // Never turn an unexpected payload into "Up to date".
+            _ => Err("GitHub reply has no release tag".to_string()),
+        }
+    });
+    match fetched {
         Ok(val) => {
             let latest_version = val
                 .get("tag_name")
@@ -2353,6 +2760,9 @@ async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
                 .collect::<String>();
 
             let mut download_url = String::new();
+            let mut asset_size = 0u64;
+            let mut sha256_url = String::new();
+            let mut have_universal = false;
             if let Some(assets) = val.get("assets").and_then(|a| a.as_array()) {
                 for a in assets {
                     let name = a.get("name").and_then(|n| n.as_str()).unwrap_or("");
@@ -2360,11 +2770,18 @@ async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
                         .get("browser_download_url")
                         .and_then(|u| u.as_str())
                         .unwrap_or("");
-                    if name.ends_with("-universal.zip") {
+                    let size = a.get("size").and_then(|n| n.as_u64()).unwrap_or(0);
+                    if name == "SHA256SUMS.txt" {
+                        sha256_url = url.to_string();
+                    } else if have_universal {
+                        continue;
+                    } else if name.ends_with("-universal.zip") {
                         download_url = url.to_string();
-                        break;
+                        asset_size = size;
+                        have_universal = true;
                     } else if download_url.is_empty() && name.ends_with(".zip") {
                         download_url = url.to_string();
+                        asset_size = size;
                     }
                 }
             }
@@ -2384,6 +2801,8 @@ async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
                 download_url,
                 published_at,
                 notes,
+                asset_size,
+                sha256_url,
             };
             if let Ok(mut guard) = cache.lock() {
                 *guard = Some((Instant::now(), channel.to_string(), info.clone()));
@@ -2400,6 +2819,8 @@ async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
             download_url: String::new(),
             published_at: String::new(),
             notes: e,
+            asset_size: 0,
+            sha256_url: String::new(),
         },
     }
 }
@@ -2424,63 +2845,37 @@ async fn fetch_github_release(canary: bool) -> Result<serde_json::Value, String>
 }
 
 async fn fetch_github_json(api_path: &str) -> Result<serde_json::Value, String> {
-    let host = "api.github.com";
-    let mut addrs: Vec<std::net::SocketAddr> = tokio::time::timeout(
-        Duration::from_secs(3),
-        tokio::net::lookup_host((host, 443)),
+    let url = format!("https://api.github.com{}", api_path);
+    let (status, body) = https_get(
+        &url,
+        "application/vnd.github+json",
+        2 * 1024 * 1024,
+        Duration::from_secs(8),
+        Duration::from_secs(12),
+        |_, _| {},
     )
-    .await
-    .map_err(|_| "DNS timeout resolving api.github.com".to_string())?
-    .map_err(|e| format!("DNS error: {}", e))?
-    .collect();
-    addrs.sort_by_key(|a| if a.is_ipv4() { 0u8 } else { 1u8 });
-    let addr = addrs
-        .into_iter()
-        .next()
-        .ok_or_else(|| "no IP for api.github.com".to_string())?;
+    .await?;
+    github_json_from_reply(status, &body)
+}
 
-    let raw = tokio::time::timeout(Duration::from_secs(4), async {
-        let tcp = TcpStream::connect(addr)
-            .await
-            .map_err(|e| format!("connect api.github.com: {}", e))?;
-        let connector = make_tls_connector();
-        let sni = ServerName::try_from(host.to_string())
-            .map_err(|_| "invalid SNI".to_string())?;
-        let mut tls = connector
-            .connect(sni, tcp)
-            .await
-            .map_err(|e| format!("tls error: {}", e))?;
-        let req = format!(
-            "GET {} HTTP/1.1\r\nHost: api.github.com\r\nUser-Agent: ihateadsd\r\nAccept: application/vnd.github+json\r\nConnection: close\r\n\r\n",
-            api_path
-        );
-        tls.write_all(req.as_bytes())
-            .await
-            .map_err(|e| format!("write error: {}", e))?;
-        let mut buf = Vec::with_capacity(16 * 1024);
-        tls.read_to_end(&mut buf)
-            .await
-            .map_err(|e| format!("read error: {}", e))?;
-        Ok::<Vec<u8>, String>(buf)
-    })
-    .await
-    .map_err(|_| "GitHub API request timed out (4s)".to_string())??;
-
-    let hdr_end = raw
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .ok_or_else(|| "malformed HTTP response".to_string())?;
-    let hdr_str = String::from_utf8_lossy(&raw[..hdr_end]);
-    let is_chunked = hdr_str
-        .lines()
-        .any(|l| l.to_ascii_lowercase().starts_with("transfer-encoding:") && l.to_ascii_lowercase().contains("chunked"));
-    let body_raw = &raw[hdr_end + 4..];
-    let body = if is_chunked {
-        decode_http_chunked(body_raw)
-    } else {
-        body_raw.to_vec()
-    };
-    serde_json::from_slice(&body).map_err(|e| format!("invalid GitHub JSON: {}", e))
+/// Turn a GitHub API reply into JSON, refusing non-200 replies (rate limit 403/429,
+/// 5xx) so they surface as errors instead of "Up to date".
+fn github_json_from_reply(status: u16, body: &[u8]) -> Result<serde_json::Value, String> {
+    if status != 200 {
+        let msg = serde_json::from_slice::<serde_json::Value>(body)
+            .ok()
+            .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(|m| m.to_string()))
+            .unwrap_or_default();
+        let msg: String = msg.chars().take(160).collect();
+        return Err(if msg.to_ascii_lowercase().contains("rate limit") {
+            format!("GitHub rate limit reached (HTTP {}); try again later", status)
+        } else if msg.is_empty() {
+            format!("GitHub API error (HTTP {})", status)
+        } else {
+            format!("GitHub API error (HTTP {}): {}", status, msg)
+        });
+    }
+    serde_json::from_slice(body).map_err(|e| format!("invalid GitHub JSON: {}", e))
 }
 
 fn try_begin_update_check() -> bool {
@@ -2528,41 +2923,88 @@ fn set_job(state: &str, downloaded: u64, total: u64, message: &str, target: &str
     }
     // Persist so the WebUI can still see the last state after the daemon
     // restarts itself mid-install.
-    let data_dir = std::env::var("IHATEADS_DATA_DIR")
-        .unwrap_or_else(|_| "/data/adb/ihateads".to_string());
     if let Ok(bytes) = serde_json::to_vec(&job) {
-        let _ = std::fs::write(format!("{}/update.status", data_dir), bytes);
+        let _ = std::fs::write(update_status_path(), bytes);
     }
 }
 
-async fn read_update_job() -> serde_json::Value {
+fn update_status_path() -> String {
     let data_dir = std::env::var("IHATEADS_DATA_DIR")
         .unwrap_or_else(|_| "/data/adb/ihateads".to_string());
-    if let Ok(bytes) = tokio::fs::read(format!("{}/update.status", data_dir)).await {
-        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-            return v;
+    format!("{}/update.status", data_dir)
+}
+
+/// What a persisted update.status means to a daemon that has just started: no job
+/// can be running yet, so a busy state is either a finished install (the installer
+/// restarted us) or an interrupted one.
+fn reconcile_update_status(job: &serde_json::Value, installed: &str, age_secs: u64) -> serde_json::Value {
+    let state = job.get("state").and_then(|v| v.as_str()).unwrap_or("idle");
+    let target = job.get("target_version").and_then(|v| v.as_str()).unwrap_or("");
+    let norm = |v: &str| v.trim().trim_start_matches(['v', 'V']).to_string();
+    let reached = !target.is_empty() && norm(target) == norm(installed);
+    let mk = |state: &str, msg: &str| {
+        json!({ "state": state, "downloaded": 0, "total": 0, "message": msg, "target_version": target })
+    };
+    match state {
+        "installing" if reached => mk("done", "Module updated"),
+        "installing" => mk("failed", "Install was interrupted; please try again"),
+        "checking" | "downloading" => mk("idle", ""),
+        // Finished states stay visible for a while after the restart, then expire.
+        _ if age_secs > 600 => mk("idle", ""),
+        _ => job.clone(),
+    }
+}
+
+fn clear_stale_update_status() {
+    let path = update_status_path();
+    let Ok(bytes) = std::fs::read(&path) else { return };
+    let age = std::fs::metadata(&path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.elapsed().ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(u64::MAX);
+    let job = serde_json::from_slice::<serde_json::Value>(&bytes).unwrap_or_else(|_| json!({}));
+    let fixed = reconcile_update_status(&job, &read_installed_module_version(), age);
+    if let Ok(mut guard) = update_job().lock() {
+        *guard = fixed.clone();
+    }
+    if fixed.get("state").and_then(|v| v.as_str()) == Some("idle") {
+        let _ = std::fs::remove_file(&path);
+    } else if fixed != job {
+        if let Ok(b) = serde_json::to_vec(&fixed) {
+            let _ = std::fs::write(&path, b);
         }
     }
+}
+
+/// The live in-memory job is authoritative; the file only seeds it at startup
+/// (`clear_stale_update_status`).
+async fn read_update_job() -> serde_json::Value {
     update_job()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone()
 }
 
-async fn run_update_job(url: &str, ver: &str) {
+async fn run_update_job(info: &UpdateInfo) {
+    let ver = info.latest_version.as_str();
     let data_dir = std::env::var("IHATEADS_DATA_DIR")
         .unwrap_or_else(|_| "/data/adb/ihateads".to_string());
     let dest = format!("{}/update.zip", data_dir);
-    match download_zip_with_progress(url, &dest, ver).await {
-        Ok(data) => {
-            if data.len() < 4 || &data[..2] != b"PK" {
-                set_job("failed", 0, 0, "downloaded file is not a valid module ZIP", ver);
+    let part = format!("{}.part", dest);
+    let _ = tokio::fs::remove_file(&dest).await;
+    match download_verified_zip(info, &part).await {
+        Ok(len) => {
+            if let Err(e) = tokio::fs::rename(&part, &dest).await {
+                let _ = tokio::fs::remove_file(&part).await;
+                set_job("failed", 0, 0, &format!("rename {}: {}", part, e), ver);
                 return;
             }
             set_job(
                 "installing",
-                data.len() as u64,
-                data.len() as u64,
+                len,
+                len,
                 "Installing module (daemon restarts automatically)...",
                 ver,
             );
@@ -2585,9 +3027,107 @@ async fn run_update_job(url: &str, ver: &str) {
             }
         }
         Err(e) => {
-            let _ = tokio::fs::remove_file(&dest).await;
+            let _ = tokio::fs::remove_file(&part).await;
             set_job("failed", 0, 0, &e, ver);
         }
+    }
+}
+
+const MAX_UPDATE_ZIP_BYTES: usize = 64 * 1024 * 1024;
+
+/// Download the release ZIP and its SHA256SUMS.txt, and only write the ZIP to
+/// `part` once size and hash match. Returns the ZIP length.
+async fn download_verified_zip(info: &UpdateInfo, part: &str) -> Result<u64, String> {
+    let ver = info.latest_version.as_str();
+    let url = info.download_url.as_str();
+    if info.sha256_url.is_empty() {
+        return Err("release has no SHA256SUMS.txt; refusing to install an unverified ZIP".to_string());
+    }
+    let zip_name = url.rsplit('/').next().unwrap_or("").to_string();
+    let (st, sums) = https_get(
+        &info.sha256_url,
+        "*/*",
+        64 * 1024,
+        Duration::from_secs(20),
+        Duration::from_secs(60),
+        |_, _| {},
+    )
+    .await
+    .map_err(|e| format!("SHA256SUMS.txt: {}", e))?;
+    if st != 200 {
+        return Err(format!("SHA256SUMS.txt: HTTP {}", st));
+    }
+    let expected = expected_sha256_for(&String::from_utf8_lossy(&sums), &zip_name)
+        .ok_or_else(|| format!("SHA256SUMS.txt has no entry for {}", zip_name))?;
+
+    set_job("downloading", 0, info.asset_size, "Downloading module ZIP...", ver);
+    let mut last = Instant::now();
+    let (st, data) = https_get(
+        url,
+        "*/*",
+        MAX_UPDATE_ZIP_BYTES,
+        Duration::from_secs(30),
+        Duration::from_secs(900),
+        |done, total| {
+            if last.elapsed() >= Duration::from_millis(400) {
+                last = Instant::now();
+                set_job_progress(done, total.unwrap_or(info.asset_size), ver);
+            }
+        },
+    )
+    .await?;
+    if st != 200 {
+        return Err(format!("HTTP {} downloading the module ZIP", st));
+    }
+    if info.asset_size > 0 && data.len() as u64 != info.asset_size {
+        return Err(format!(
+            "download incomplete: got {} of {} bytes",
+            data.len(),
+            info.asset_size
+        ));
+    }
+    if data.len() < 4 || &data[..2] != b"PK" {
+        return Err("downloaded file is not a valid module ZIP".to_string());
+    }
+    let got = sha256_hex(&data);
+    if !got.eq_ignore_ascii_case(&expected) {
+        return Err("SHA-256 mismatch: download corrupted or tampered with".to_string());
+    }
+    set_job_progress(data.len() as u64, data.len() as u64, ver);
+    tokio::fs::write(part, &data)
+        .await
+        .map_err(|e| format!("write {}: {}", part, e))?;
+    Ok(data.len() as u64)
+}
+
+/// Find `<64 hex>  <name>` (sha256sum format, optional `*` binary marker) in a
+/// SHA256SUMS file.
+fn expected_sha256_for(sums: &str, file_name: &str) -> Option<String> {
+    if file_name.is_empty() {
+        return None;
+    }
+    for line in sums.lines() {
+        let mut it = line.split_whitespace();
+        let (Some(hash), Some(name)) = (it.next(), it.next()) else { continue };
+        let name = name.trim_start_matches('*');
+        let name = name.rsplit('/').next().unwrap_or(name);
+        if name == file_name && hash.len() == 64 && hash.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+/// Progress update kept in memory only (the file is written on state changes).
+fn set_job_progress(downloaded: u64, total: u64, target: &str) {
+    if let Ok(mut guard) = update_job().lock() {
+        *guard = json!({
+            "state": "downloading",
+            "downloaded": downloaded,
+            "total": total,
+            "message": "Downloading module ZIP...",
+            "target_version": target,
+        });
     }
 }
 
@@ -2678,141 +3218,603 @@ fn parse_https_url(url: &str) -> Result<(String, u16, String), String> {
     Ok((host, port, path.to_string()))
 }
 
-/// Download a module ZIP over HTTPS, following redirects (GitHub release assets
-/// redirect to the CDN), reporting progress into the shared update job state.
-async fn download_zip_with_progress(url: &str, dest: &str, ver: &str) -> Result<Vec<u8>, String> {
+/// HTTPS GET following up to 5 redirects (https only). The body is read in a
+/// streaming loop with an *idle* timeout per read plus an overall deadline, and
+/// `progress(done, content_length)` is called as bytes arrive. A Content-Length
+/// mismatch or a malformed/truncated chunked body is an error. Returns the final
+/// status and the body (bodies of non-200 replies are returned too, for messages).
+async fn https_get<F: FnMut(u64, Option<u64>)>(
+    url: &str,
+    accept: &str,
+    max_bytes: usize,
+    idle: Duration,
+    total: Duration,
+    mut progress: F,
+) -> Result<(u16, Vec<u8>), String> {
+    let deadline = Instant::now() + total;
     let mut current = url.to_string();
     for _redirect in 0..6 {
         let (host, port, path) = parse_https_url(&current)?;
-        let addr = tokio::time::timeout(
-            Duration::from_secs(4),
+        let left = deadline.saturating_duration_since(Instant::now());
+        let mut addrs: Vec<std::net::SocketAddr> = tokio::time::timeout(
+            left.min(Duration::from_secs(8)),
             tokio::net::lookup_host((host.as_str(), port)),
         )
         .await
-        .map_err(|_| "DNS timeout".to_string())?
+        .map_err(|_| format!("DNS timeout resolving {}", host))?
         .map_err(|e| format!("DNS error: {}", e))?
-        .next()
-        .ok_or_else(|| format!("no IP for {}", host))?;
+        .collect();
+        addrs.sort_by_key(|a| if a.is_ipv4() { 0u8 } else { 1u8 });
+        let addr = addrs
+            .into_iter()
+            .next()
+            .ok_or_else(|| format!("no IP for {}", host))?;
 
-        let raw = tokio::time::timeout(Duration::from_secs(90), async {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let mut tls = tokio::time::timeout(left.min(Duration::from_secs(15)), async {
             let tcp = TcpStream::connect(addr)
                 .await
                 .map_err(|e| format!("connect {}: {}", host, e))?;
             let connector = make_tls_connector();
             let sni = ServerName::try_from(host.clone())
                 .map_err(|_| "invalid SNI".to_string())?;
-            let mut tls = connector
+            connector
                 .connect(sni, tcp)
                 .await
-                .map_err(|e| format!("tls error: {}", e))?;
-            let req = format!(
-                "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: ihateadsd\r\nAccept: */*\r\nConnection: close\r\n\r\n",
-                path, host
-            );
-            tls.write_all(req.as_bytes())
-                .await
-                .map_err(|e| format!("write error: {}", e))?;
-            let mut buf = Vec::new();
-            tls.read_to_end(&mut buf)
-                .await
-                .map_err(|e| format!("read error: {}", e))?;
-            Ok::<Vec<u8>, String>(buf)
+                .map_err(|e| format!("tls error: {}", e))
         })
         .await
-        .map_err(|_| "download timed out (90s)")??;
+        .map_err(|_| format!("connect to {} timed out", host))??;
+        let req = format!(
+            "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: ihateadsd\r\nAccept: {}\r\nConnection: close\r\n\r\n",
+            path, host, accept
+        );
+        tls.write_all(req.as_bytes())
+            .await
+            .map_err(|e| format!("write error: {}", e))?;
 
-        let hdr_end = raw
-            .windows(4)
-            .position(|w| w == b"\r\n\r\n")
-            .ok_or_else(|| "malformed HTTP response".to_string())?;
-        let hdr_str = String::from_utf8_lossy(&raw[..hdr_end]);
-        let status: u16 = hdr_str
-            .lines()
-            .next()
-            .and_then(|l| l.split_whitespace().nth(1))
-            .and_then(|c| c.parse().ok())
-            .ok_or_else(|| "bad status line".to_string())?;
-        let mut location: Option<String> = None;
-        let mut chunked = false;
-        let mut content_len: Option<usize> = None;
-        for line in hdr_str.lines().skip(1) {
-            let lower = line.to_ascii_lowercase();
-            if lower.starts_with("location:") {
-                location = Some(line[9..].trim().to_string());
-            } else if lower.starts_with("transfer-encoding:") && lower.contains("chunked") {
-                chunked = true;
-            } else if lower.starts_with("content-length:") {
-                content_len = line[15..].trim().parse().ok();
+        let mut tmp = vec![0u8; 16 * 1024];
+        let mut buf: Vec<u8> = Vec::with_capacity(16 * 1024);
+        let hdr_end = loop {
+            if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                break p;
             }
-        }
-        let body = &raw[hdr_end + 4..];
+            if buf.len() > 64 * 1024 {
+                return Err("HTTP headers too large".to_string());
+            }
+            let n = read_with_idle(&mut tls, &mut tmp, idle, deadline, &host).await?;
+            if n == 0 {
+                return Err(format!("{} closed the connection before replying", host));
+            }
+            buf.extend_from_slice(&tmp[..n]);
+        };
+        let head = parse_http_head(&String::from_utf8_lossy(&buf[..hdr_end]))?;
 
-        if (300..400).contains(&status) {
-            let loc = location.ok_or_else(|| format!("redirect {} without Location", status))?;
-            current = if loc.starts_with("http") {
-                loc
-            } else if let Some(idx) = current.find("://") {
-                let rest = &current[idx + 3..];
-                let origin_end = rest
-                    .find('/')
-                    .map(|p| idx + 3 + p)
-                    .unwrap_or(current.len());
-                format!(
-                    "{}/{}",
-                    &current[..origin_end],
-                    loc.trim_start_matches('/')
-                )
-            } else {
-                return Err("bad redirect location".to_string());
-            };
+        if (300..400).contains(&head.status) {
+            let loc = head
+                .location
+                .ok_or_else(|| format!("redirect {} without Location", head.status))?;
+            current = resolve_redirect(&current, &loc)?;
             continue;
         }
-        if status != 200 {
-            return Err(format!("HTTP {} for {}", status, host));
+        if let Some(cl) = head.content_len {
+            if cl > max_bytes as u64 {
+                return Err(format!("reply too large ({} bytes)", cl));
+            }
         }
-        let data = if chunked { decode_http_chunked(body) } else { body.to_vec() };
-        set_job(
-            "downloading",
-            data.len() as u64,
-            content_len.map(|c| c as u64).unwrap_or(data.len() as u64),
-            "Downloading module ZIP...",
-            ver,
-        );
-        tokio::fs::write(dest, &data)
-            .await
-            .map_err(|e| format!("write {}: {}", dest, e))?;
-        return Ok(data);
+        let mut body = buf.split_off(hdr_end + 4);
+        // Chunk framing adds a little overhead on top of the payload cap.
+        let raw_cap = max_bytes + max_bytes / 8 + 4096;
+        progress(body.len() as u64, head.content_len);
+        loop {
+            if !head.chunked {
+                if let Some(cl) = head.content_len {
+                    if body.len() as u64 >= cl {
+                        break;
+                    }
+                }
+            }
+            if body.len() > raw_cap {
+                return Err("reply too large".to_string());
+            }
+            let n = read_with_idle(&mut tls, &mut tmp, idle, deadline, &host).await?;
+            if n == 0 {
+                break;
+            }
+            body.extend_from_slice(&tmp[..n]);
+            progress(body.len() as u64, head.content_len);
+        }
+        let data = if head.chunked {
+            decode_http_chunked(&body)?
+        } else if let Some(cl) = head.content_len {
+            if (body.len() as u64) < cl {
+                return Err(format!("download truncated: got {} of {} bytes", body.len(), cl));
+            }
+            body.truncate(cl as usize);
+            body
+        } else {
+            body
+        };
+        if data.len() > max_bytes {
+            return Err("reply too large".to_string());
+        }
+        return Ok((head.status, data));
     }
     Err("too many redirects".to_string())
 }
 
-fn decode_http_chunked(data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < data.len() {
-        let Some(rel) = data[i..].windows(2).position(|w| w == b"\r\n") else {
-            break;
-        };
-        let sz_s = String::from_utf8_lossy(&data[i..i + rel]);
-        let Ok(len) = usize::from_str_radix(sz_s.split(';').next().unwrap_or("").trim(), 16) else {
-            break;
-        };
-        i += rel + 2;
-        if len == 0 || i + len > data.len() {
-            break;
-        }
-        out.extend_from_slice(&data[i..i + len]);
-        i += len;
-        if data.get(i..i + 2) == Some(b"\r\n") {
-            i += 2;
+/// One read with an idle timeout, bounded by the overall deadline. A TLS peer that
+/// closes without close_notify is treated as EOF; framing checks catch truncation.
+async fn read_with_idle<S: tokio::io::AsyncRead + Unpin>(
+    s: &mut S,
+    tmp: &mut [u8],
+    idle: Duration,
+    deadline: Instant,
+    host: &str,
+) -> Result<usize, String> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(format!("download from {} took too long", host));
+    }
+    match tokio::time::timeout(idle.min(left), s.read(tmp)).await {
+        Err(_) => Err(format!("no data from {} for {}s", host, idle.min(left).as_secs())),
+        Ok(Ok(n)) => Ok(n),
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(0),
+        Ok(Err(e)) => Err(format!("read error: {}", e)),
+    }
+}
+
+struct HttpHead {
+    status: u16,
+    location: Option<String>,
+    chunked: bool,
+    content_len: Option<u64>,
+}
+
+fn parse_http_head(hdr_str: &str) -> Result<HttpHead, String> {
+    let status: u16 = hdr_str
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|c| c.parse().ok())
+        .ok_or_else(|| "bad status line".to_string())?;
+    let mut head = HttpHead { status, location: None, chunked: false, content_len: None };
+    for line in hdr_str.lines().skip(1) {
+        let Some((k, v)) = line.split_once(':') else { continue };
+        let k = k.trim();
+        if k.eq_ignore_ascii_case("location") {
+            head.location = Some(v.trim().to_string());
+        } else if k.eq_ignore_ascii_case("transfer-encoding") {
+            head.chunked = v.to_ascii_lowercase().contains("chunked");
+        } else if k.eq_ignore_ascii_case("content-length") {
+            head.content_len =
+                Some(v.trim().parse().map_err(|_| "bad Content-Length".to_string())?);
         }
     }
-    out
+    Ok(head)
+}
+
+fn resolve_redirect(current: &str, loc: &str) -> Result<String, String> {
+    if loc.starts_with("http") {
+        return Ok(loc.to_string());
+    }
+    let idx = current.find("://").ok_or_else(|| "bad redirect location".to_string())?;
+    let rest = &current[idx + 3..];
+    let origin_end = rest.find('/').map(|p| idx + 3 + p).unwrap_or(current.len());
+    Ok(format!("{}/{}", &current[..origin_end], loc.trim_start_matches('/')))
+}
+
+/// Strict chunked-transfer decoder: a malformed size line, a short chunk or a
+/// missing terminating 0-size chunk is an error (a truncated body used to decode
+/// silently into a shorter, still PK-prefixed ZIP).
+fn decode_http_chunked(data: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    loop {
+        let rel = data
+            .get(i..)
+            .and_then(|d| d.windows(2).position(|w| w == b"\r\n"))
+            .ok_or_else(|| "chunked body truncated".to_string())?;
+        let sz_s = String::from_utf8_lossy(&data[i..i + rel]);
+        let len = usize::from_str_radix(sz_s.split(';').next().unwrap_or("").trim(), 16)
+            .map_err(|_| "malformed chunk size".to_string())?;
+        i += rel + 2;
+        if len == 0 {
+            return Ok(out);
+        }
+        let end = i.checked_add(len).ok_or_else(|| "malformed chunk size".to_string())?;
+        if end + 2 > data.len() || &data[end..end + 2] != b"\r\n" {
+            return Err("chunked body truncated".to_string());
+        }
+        out.extend_from_slice(&data[i..end]);
+        i = end + 2;
+    }
+}
+
+/// Minimal SHA-256 (FIPS 180-4) so the updater can check SHA256SUMS.txt without a
+/// new crate dependency.
+fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    ];
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut tail = Vec::with_capacity(128);
+    let full = data.len() / 64 * 64;
+    tail.extend_from_slice(&data[full..]);
+    tail.push(0x80);
+    while tail.len() % 64 != 56 {
+        tail.push(0);
+    }
+    tail.extend_from_slice(&bit_len.to_be_bytes());
+    for block in data[..full].chunks_exact(64).chain(tail.chunks_exact(64)) {
+        let mut w = [0u32; 64];
+        for t in 0..16 {
+            w[t] = u32::from_be_bytes([block[4 * t], block[4 * t + 1], block[4 * t + 2], block[4 * t + 3]]);
+        }
+        for t in 16..64 {
+            let s0 = w[t - 15].rotate_right(7) ^ w[t - 15].rotate_right(18) ^ (w[t - 15] >> 3);
+            let s1 = w[t - 2].rotate_right(17) ^ w[t - 2].rotate_right(19) ^ (w[t - 2] >> 10);
+            w[t] = w[t - 16].wrapping_add(s0).wrapping_add(w[t - 7]).wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for t in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ (!e & g);
+            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[t]).wrapping_add(w[t]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        for (x, y) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
+            *x = x.wrapping_add(y);
+        }
+    }
+    h.iter().map(|x| format!("{:08x}", x)).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---- v1.0.103 api fixes ----
+
+    /// Network test (run with --ignored): downloads the real latest release ZIP,
+    /// checks it against SHA256SUMS.txt, and refuses a wrong size.
+    #[tokio::test]
+    #[ignore]
+    async fn fix_net_verified_release_download() {
+        let tmp = std::env::temp_dir().join("ihateads_fix_upd");
+        let _ = std::fs::create_dir_all(&tmp);
+        std::env::set_var("IHATEADS_DATA_DIR", &tmp);
+        let info = check_github_update(true, "release").await;
+        assert!(info.ok, "{}", info.notes);
+        assert!(!info.sha256_url.is_empty() && info.asset_size > 0);
+        let part = tmp.join("u.zip.part");
+        let n = download_verified_zip(&info, part.to_str().unwrap()).await.unwrap();
+        assert_eq!(n, info.asset_size);
+        let mut bad = info.clone();
+        bad.asset_size += 1;
+        assert!(download_verified_zip(&bad, part.to_str().unwrap()).await.is_err());
+        let mut nosum = info.clone();
+        nosum.sha256_url.clear();
+        assert!(download_verified_zip(&nosum, part.to_str().unwrap()).await.is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Live kernel check (Linux only): a half-closed client and a client bound to
+    /// 127.0.0.2:<same port as the server> are both attributed to *this* process's uid,
+    /// never to the server side socket.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fix_token_lookup_live_proc_net() {
+        use std::io::Write;
+        use std::os::unix::io::FromRawFd;
+        if std::fs::read_to_string("/proc/net/tcp").is_err() {
+            return;
+        }
+        let me = unsafe { libc::geteuid() };
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let srv = listener.local_addr().unwrap();
+
+        // 1) half-close
+        let mut c = std::net::TcpStream::connect(srv).unwrap();
+        let (_s, peer) = listener.accept().unwrap();
+        c.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
+        c.shutdown(std::net::Shutdown::Write).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(lookup_client_socket_uid(peer, srv), Some(me));
+
+        // 2) client bound to 127.0.0.2:<srv port>
+        let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) };
+        assert!(fd >= 0);
+        let mk = |ip: [u8; 4], port: u16| libc::sockaddr_in {
+            sin_family: libc::AF_INET as libc::sa_family_t,
+            sin_port: port.to_be(),
+            sin_addr: libc::in_addr { s_addr: u32::from_ne_bytes(ip) },
+            sin_zero: [0; 8],
+        };
+        let one: libc::c_int = 1;
+        let len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+        unsafe {
+            libc::setsockopt(fd, libc::SOL_SOCKET, libc::SO_REUSEADDR, &one as *const _ as *const libc::c_void, 4);
+            let b = mk([127, 0, 0, 2], srv.port());
+            if libc::bind(fd, &b as *const _ as *const libc::sockaddr, len) != 0 {
+                libc::close(fd);
+                return; // 127.0.0.2 not routable here
+            }
+            let d = mk([127, 0, 0, 1], srv.port());
+            assert_eq!(libc::connect(fd, &d as *const _ as *const libc::sockaddr, len), 0);
+        }
+        let _c2 = unsafe { std::net::TcpStream::from_raw_fd(fd) };
+        let (_s2, peer2) = listener.accept().unwrap();
+        assert_eq!(peer2.port(), srv.port());
+        assert_eq!(lookup_client_socket_uid(peer2, srv), Some(me));
+        // The server end of that connection (local = srv) is never the answer for a
+        // tuple nobody owns.
+        let ghost: std::net::SocketAddr = format!("127.0.0.3:{}", srv.port()).parse().unwrap();
+        assert_eq!(lookup_client_socket_uid(ghost, srv), None);
+    }
+
+    const PROC_HDR: &str = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n";
+
+    #[test]
+    fn fix_proc_net_addr_hex_matches_kernel_format() {
+        let a: std::net::SocketAddr = "127.0.0.1:15380".parse().unwrap();
+        if cfg!(target_endian = "little") {
+            assert_eq!(proc_net_addr_hex(a), "0100007F:3C14");
+            let b: std::net::SocketAddr = "127.0.0.2:15380".parse().unwrap();
+            assert_eq!(proc_net_addr_hex(b), "0200007F:3C14");
+            let v6: std::net::SocketAddr = "[::1]:80".parse().unwrap();
+            assert_eq!(proc_net_addr_hex(v6), "00000000000000000000000001000000:0050");
+        }
+    }
+
+    #[test]
+    fn fix_token_lookup_half_closed_client_is_attributed() {
+        // Client sent the request and shutdown(SHUT_WR): client FIN_WAIT2, server CLOSE_WAIT.
+        let t = format!("{}{}{}", PROC_HDR,
+            "   0: 0100007F:3C14 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 100 1\n",
+            "   1: 0100007F:9C40 0100007F:3C14 05 00000000:00000000 00:00000000 00000000 10123        0 201 1\n");
+        let t = format!("{}{}", t,
+            "   2: 0100007F:3C14 0100007F:9C40 08 00000000:00000000 00:00000000 00000000     0        0 202 1\n");
+        assert_eq!(parse_proc_net_exact_uid(&t, "0100007F:9C40", "0100007F:3C14"), Some(10123));
+        assert!(!uid_may_receive_token(10123, &HashSet::new()));
+    }
+
+    #[test]
+    fn fix_token_lookup_ignores_same_port_on_other_address() {
+        // Attacker bound 127.0.0.2:15380 and connected to 127.0.0.1:15380. The daemon's
+        // accepted socket (uid 0, local port 15380) must not be taken for the client.
+        let t = format!("{}{}{}{}", PROC_HDR,
+            "   0: 0100007F:3C14 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 100 1\n",
+            "   1: 0100007F:3C14 0200007F:3C14 01 00000000:00000000 00:00000000 00000000     0        0 301 1\n",
+            "   2: 0200007F:3C14 0100007F:3C14 01 00000000:00000000 00:00000000 00000000 10456        0 302 1\n");
+        assert_eq!(parse_proc_net_exact_uid(&t, "0200007F:3C14", "0100007F:3C14"), Some(10456));
+        // Unknown tuple -> None (token withheld).
+        assert_eq!(parse_proc_net_exact_uid(&t, "0300007F:3C14", "0100007F:3C14"), None);
+    }
+
+    #[test]
+    fn fix_token_lookup_skips_orphan_timewait_and_conflicts() {
+        // Orphaned FIN_WAIT2 / TIME_WAIT minisocks print uid 0 and inode 0.
+        let t = format!("{}{}{}", PROC_HDR,
+            "   0: 0100007F:9C40 0100007F:3C14 05 00000000:00000000 00:00000000 00000000     0        0 0 1\n",
+            "   1: 0100007F:9C40 0100007F:3C14 06 00000000:00000000 00:00000000 00000000     0        0 0 1\n");
+        assert_eq!(parse_proc_net_exact_uid(&t, "0100007F:9C40", "0100007F:3C14"), None);
+        let c = format!("{}{}{}", PROC_HDR,
+            "   0: 0100007F:9C40 0100007F:3C14 01 00000000:00000000 00:00000000 00000000 10001        0 5 1\n",
+            "   1: 0100007F:9C40 0100007F:3C14 01 00000000:00000000 00:00000000 00000000     0        0 6 1\n");
+        assert_eq!(parse_proc_net_exact_uid(&c, "0100007F:9C40", "0100007F:3C14"), None);
+    }
+
+    #[test]
+    fn fix_token_trust_fails_closed() {
+        let empty = HashSet::new();
+        assert!(uid_may_receive_token(0, &empty));
+        assert!(uid_may_receive_token(1000, &empty));
+        assert!(uid_may_receive_token(2000, &empty));
+        assert!(uid_may_receive_token(1_002_000, &empty));
+        assert!(!uid_may_receive_token(10_123, &empty));
+        let mut t = HashSet::new();
+        t.insert(10_200u32);
+        assert!(uid_may_receive_token(10_200, &t));
+        assert!(!uid_may_receive_token(10_201, &t));
+    }
+
+    #[test]
+    fn fix_token_eq_and_query_routes() {
+        assert!(token_eq("abcd", "abcd"));
+        assert!(!token_eq("abce", "abcd"));
+        assert!(!token_eq("abc", "abcd"));
+        assert!(!token_eq("", ""));
+        assert!(query_token_route("GET", "/"));
+        assert!(query_token_route("GET", "/api/app-icon"));
+        assert!(!query_token_route("POST", "/api/toggle"));
+        assert!(!query_token_route("GET", "/api/config"));
+        assert_eq!(max_body_for("POST", "/api/config"), MAX_REQUEST_BYTES);
+        assert_eq!(max_body_for("POST", "/api/toggle"), MAX_SMALL_BODY_BYTES);
+    }
+
+    #[test]
+    fn fix_host_header_rebinding_guard() {
+        assert!(host_header_allowed(None, 15380));
+        assert!(host_header_allowed(Some("127.0.0.1:15380"), 15380));
+        assert!(host_header_allowed(Some("localhost:15380"), 15380));
+        assert!(host_header_allowed(Some("127.0.0.1"), 15380));
+        assert!(host_header_allowed(Some("[::1]:15380"), 15380));
+        assert!(!host_header_allowed(Some("evil.example"), 15380));
+        assert!(!host_header_allowed(Some("evil.example:15380"), 15380));
+        assert!(!host_header_allowed(Some("127.0.0.1:9999"), 15380));
+    }
+
+    #[test]
+    fn fix_icon_inflate_is_bounded() {
+        use flate2::write::DeflateEncoder;
+        use std::io::Write;
+        let mut enc = DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(&vec![0u8; 4 * 1024 * 1024]).unwrap();
+        let comp = enc.finish().unwrap();
+        // Declared 100 KB, really 4 MB -> refused without inflating it all.
+        assert!(inflate_bounded(&comp, 100 * 1024).is_none());
+        let mut enc = DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(b"hello icon").unwrap();
+        let comp = enc.finish().unwrap();
+        assert_eq!(inflate_bounded(&comp, 10).unwrap(), b"hello icon");
+        assert!(inflate_bounded(&comp, MAX_ICON_ENTRY_BYTES + 1).is_none());
+    }
+
+    #[test]
+    fn fix_chunked_decoder_is_strict() {
+        assert_eq!(decode_http_chunked(b"4\r\nPK\x03\x04\r\n0\r\n\r\n").unwrap(), b"PK\x03\x04");
+        assert_eq!(decode_http_chunked(b"2;x=y\r\nab\r\n1\r\nc\r\n0\r\n\r\n").unwrap(), b"abc");
+        // Truncated: no terminating chunk / short chunk / garbage size.
+        assert!(decode_http_chunked(b"4\r\nPK\x03\x04\r\n").is_err());
+        assert!(decode_http_chunked(b"10\r\nPK\x03\x04\r\n0\r\n\r\n").is_err());
+        assert!(decode_http_chunked(b"zz\r\nab\r\n0\r\n\r\n").is_err());
+        assert!(decode_http_chunked(b"").is_err());
+    }
+
+    #[test]
+    fn fix_sha256_known_vectors() {
+        assert_eq!(sha256_hex(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        );
+        assert_eq!(
+            sha256_hex(&vec![b'a'; 1_000_000]),
+            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+        );
+    }
+
+    #[test]
+    fn fix_sha256sums_lookup() {
+        let sums = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789ABCDEF  ihateads-v1.0.103-universal.zip\n\
+                    ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff *other.zip\n";
+        assert_eq!(
+            expected_sha256_for(sums, "ihateads-v1.0.103-universal.zip").as_deref(),
+            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+        );
+        assert!(expected_sha256_for(sums, "other.zip").is_some());
+        assert!(expected_sha256_for(sums, "missing.zip").is_none());
+        assert!(expected_sha256_for("abc  x.zip", "x.zip").is_none());
+    }
+
+    #[test]
+    fn fix_rate_limited_github_is_an_error_not_up_to_date() {
+        let body = br#"{"message":"API rate limit exceeded for 1.2.3.4.","documentation_url":"x"}"#;
+        let e = github_json_from_reply(403, body).unwrap_err();
+        assert!(e.contains("rate limit"), "{}", e);
+        assert!(github_json_from_reply(500, b"oops").is_err());
+        assert!(github_json_from_reply(200, br#"{"tag_name":"v1"}"#).is_ok());
+    }
+
+    #[test]
+    fn fix_http_head_parsing() {
+        let h = parse_http_head("HTTP/1.1 302 Found\r\nLocation: https://x/y\r\nContent-Length: 0").unwrap();
+        assert_eq!(h.status, 302);
+        assert_eq!(h.location.as_deref(), Some("https://x/y"));
+        let h = parse_http_head("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked").unwrap();
+        assert!(h.chunked);
+        assert!(parse_http_head("HTTP/1.1 200 OK\r\nContent-Length: nope").is_err());
+        assert_eq!(resolve_redirect("https://a.b/c/d", "/e").unwrap(), "https://a.b/e");
+    }
+
+    #[test]
+    fn fix_stale_update_status_reconciled() {
+        let job = json!({"state":"installing","target_version":"v1.0.103","downloaded":0,"total":0,"message":""});
+        assert_eq!(reconcile_update_status(&job, "1.0.103", 5)["state"], "done");
+        assert_eq!(reconcile_update_status(&job, "v1.0.102", 5)["state"], "failed");
+        let dl = json!({"state":"downloading","target_version":"v1.0.103"});
+        assert_eq!(reconcile_update_status(&dl, "v1.0.102", 5)["state"], "idle");
+        let done = json!({"state":"done","target_version":"v1.0.103"});
+        assert_eq!(reconcile_update_status(&done, "v1.0.103", 5)["state"], "done");
+        assert_eq!(reconcile_update_status(&done, "v1.0.103", 4000)["state"], "idle");
+    }
+
+    #[test]
+    fn fix_picker_rejects_foreign_tld_and_cross_site() {
+        let j = Some("application/json");
+        assert!(picker_check_request("news.example##.ad", "news.example", j, Some("https://news.example"), Some("same-origin")).is_ok());
+        assert!(picker_check_request("news.example##.ad", "news.example", j, None, None).is_ok());
+        // Foreign domain, TLD, multi-domain, negation
+        assert!(picker_check_request("accounts.google.com##form", "evil.com", j, None, None).is_err());
+        assert!(picker_check_request("com##body", "com", j, None, None).is_err());
+        assert!(picker_check_request("com,net,org##body", "evil.com", j, None, None).is_err());
+        assert!(picker_check_request("evil.com,bank.com##body", "evil.com", j, None, None).is_err());
+        assert!(picker_check_request("~evil.com##body", "evil.com", j, None, None).is_err());
+        assert!(picker_check_request("example.com##body", "www.example.com", j, None, None).is_err());
+        // Cross-site POST to the victim's own origin (text/plain, foreign Origin, Sec-Fetch-Site)
+        assert!(picker_check_request("bank.example##body", "bank.example", Some("text/plain"), None, None).is_err());
+        assert!(picker_check_request("bank.example##body", "bank.example", None, None, None).is_err());
+        assert!(picker_check_request("bank.example##body", "bank.example", j, Some("https://evil.example"), None).is_err());
+        assert!(picker_check_request("bank.example##body", "bank.example", j, None, Some("cross-site")).is_err());
+        assert!(picker_check_request("bank.example##body", "bank.example", j, Some("null"), None).is_err());
+        assert!(picker_check_request("bank.example##body", "bank.example", Some("application/json; charset=utf-8"), Some("http://bank.example:8080"), None).is_ok());
+    }
+
+    #[test]
+    fn fix_picker_rate_limit() {
+        let t0 = Instant::now();
+        assert!(picker_rate_ok("rate-a.example", t0).is_ok());
+        assert!(picker_rate_ok("rate-a.example", t0 + Duration::from_millis(200)).is_err());
+        assert!(picker_rate_ok("rate-a.example", t0 + Duration::from_millis(1500)).is_ok());
+    }
+
+    #[test]
+    fn fix_config_ops_do_not_clobber_concurrent_changes() {
+        let mut cfg = Config::default();
+        cfg.custom_block = vec!["picker.example##.ad".into(), "old.example".into()];
+        cfg.custom_allow = vec![];
+        let n0 = cfg.filter_lists.len();
+        cfg.filter_lists.push(crate::config::FilterList {
+            name: "A".into(), url: "https://a.example/list.txt".into(), enabled: true,
+            category: "custom".into(), last_updated: 7, rule_count: 42,
+        });
+        let mut patch = json!({
+            "custom_block_add": ["new.example"],
+            "custom_block_remove": ["old.example"],
+            "custom_allow_add": ["ok.example"],
+            "filter_list_set": {"url": "https://a.example/list.txt", "enabled": false},
+            "enabled": true
+        });
+        let ops = take_config_ops(&mut patch);
+        assert_eq!(ops.len(), 4);
+        assert!(patch.get("custom_block_add").is_none() && patch.get("enabled").is_some());
+        apply_config_ops(&mut cfg, &ops).unwrap();
+        assert_eq!(cfg.custom_block, vec!["picker.example##.ad".to_string(), "new.example".to_string()]);
+        assert_eq!(cfg.custom_allow, vec!["ok.example".to_string()]);
+        let a = cfg.filter_lists.iter().find(|l| l.url == "https://a.example/list.txt").unwrap();
+        assert!(!a.enabled);
+        assert_eq!(a.rule_count, 42); // download results kept
+        let mut p2 = json!({"filter_list_remove": "https://a.example/list.txt",
+                            "filter_list_add": {"name": "B", "url": "https://b.example/l.txt", "category": "custom"}});
+        let ops2 = take_config_ops(&mut p2);
+        apply_config_ops(&mut cfg, &ops2).unwrap();
+        assert_eq!(cfg.filter_lists.len(), n0 + 1);
+        assert!(cfg.filter_lists.iter().any(|l| l.url == "https://b.example/l.txt" && l.enabled));
+        let mut bad = json!({"filter_list_set": {"url": "https://nope", "enabled": true}});
+        assert!(apply_config_ops(&mut cfg, &take_config_ops(&mut bad)).is_err());
+    }
 
     #[test]
     fn test_app_label_and_semver_compare() {

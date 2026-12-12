@@ -65,6 +65,39 @@ pub fn is_auto_passthrough_host(host: &str) -> bool {
     }
 }
 
+/// Decides whether a failed MITM handshake should put the host on auto-passthrough:
+/// upstream certificate / protocol errors, and the client rejecting our certificate
+/// (`unknown_ca`, `bad_certificate`, `certificate_unknown`, ...). Timeouts and plain network
+/// errors are not marked (they would fail the same way untouched).
+fn should_auto_passthrough_after_tls_error(is_upstream: bool, e: &std::io::Error) -> bool {
+    let Some(tls) = e.get_ref().and_then(|i| i.downcast_ref::<rustls::Error>()) else {
+        return false;
+    };
+    use rustls::AlertDescription as A;
+    if is_upstream {
+        matches!(
+            tls,
+            rustls::Error::InvalidCertificate(_)
+                | rustls::Error::NoApplicationProtocol
+                | rustls::Error::PeerIncompatible(_)
+                | rustls::Error::AlertReceived(_)
+                | rustls::Error::InvalidCertRevocationList(_)
+        )
+    } else {
+        matches!(
+            tls,
+            rustls::Error::AlertReceived(
+                A::UnknownCA
+                    | A::BadCertificate
+                    | A::CertificateUnknown
+                    | A::UnsupportedCertificate
+                    | A::CertificateExpired
+                    | A::AccessDenied
+            )
+        )
+    }
+}
+
 /// Marks `host` for automatic TCP passthrough for 30 minutes (bounded at 256 entries).
 pub fn mark_auto_passthrough_host(host: &str) {
     let norm = host.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -411,8 +444,10 @@ async fn handle_client(
             } else {
                 None
             };
-            let uid_allowed_mitm = cfg.https_uids.is_empty()
-                || client_uid
+            // An empty browser list means "MITM nobody", as in iptables.sh; only SNI-proxy app
+            // UIDs reach us then, and their non-matching hosts must pass through (finding 14).
+            let uid_allowed_mitm = !cfg.https_uids.is_empty()
+                && client_uid
                     .map(|u| cfg.https_uids.contains(&u))
                     .unwrap_or(false);
             let skip = if proxy_target.is_some() {
@@ -507,16 +542,46 @@ async fn passthrough_tcp(
     Ok(())
 }
 
+/// Private, loopback, link-local, CGNAT (100.64/10), ULA (fc00::/7) and link-local v6 addresses.
+fn is_lan_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || (o[0] == 100 && (o[1] & 0xc0) == 64)
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_lan_ip(IpAddr::V4(v4));
+            }
+            let seg0 = v6.segments()[0];
+            v6.is_loopback() || (seg0 & 0xfe00) == 0xfc00 || (seg0 & 0xffc0) == 0xfe80
+        }
+    }
+}
+
 async fn connect_upstream_tcp(
     config: &SharedConfig,
     orig_dst: Option<SocketAddr>,
     fallback_host: Option<&str>,
     default_port: u16,
 ) -> std::io::Result<TcpStream> {
+    // LAN / link-local / ULA / CGNAT destinations are always dialed directly, never through the
+    // remote SOCKS/HTTP proxy (finding 4): the router / NAS / printer is on the phone's network.
+    let local_dst = orig_dst.is_some_and(|d| is_lan_ip(d.ip()))
+        || fallback_host
+            .and_then(|h| h.trim().trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().ok())
+            .is_some_and(is_lan_ip);
     let proxy_cfg = {
         let cfg = config.read().await;
         let proto = cfg.proxy.protocol.to_ascii_lowercase();
-        if cfg.proxy.enabled && cfg.proxy.route_https && (proto == "socks5" || proto == "http") {
+        if !local_dst
+            && cfg.proxy.enabled
+            && cfg.proxy.route_https
+            && (proto == "socks5" || proto == "http")
+        {
             Some(cfg.proxy.clone())
         } else {
             None
@@ -811,21 +876,41 @@ async fn handle_https_mitm(
     let client_fut = async {
         tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(client))
             .await
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "client tls timeout"))?
+            .map_err(|_| (false, std::io::Error::new(std::io::ErrorKind::TimedOut, "client tls timeout")))?
+            .map_err(|e| (false, e))
     };
     let upstream_fut = async {
-        let upstream_tcp = connect_upstream_tcp(&config, orig_dst, Some(&target_host), 443).await?;
+        let upstream_tcp = connect_upstream_tcp(&config, orig_dst, Some(&target_host), 443)
+            .await
+            .map_err(|e| (true, e))?;
         tokio::time::timeout(
             HANDSHAKE_TIMEOUT,
             connector.connect(upstream_server_name, upstream_tcp),
         )
         .await
-        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream tls timeout"))?
+        .map_err(|_| (true, std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream tls timeout")))?
+        .map_err(|e| (true, e))
     };
 
     let (client_tls_stream, upstream_tls_stream) = match tokio::try_join!(client_fut, upstream_fut) {
         Ok(pair) => pair,
-        Err(_) => return Ok(()),
+        Err((is_upstream, e)) => {
+            // A TLS failure we cannot fix by retrying the same way (upstream certificate the
+            // Mozilla roots do not accept: LAN / self-signed / private CA / expired / mTLS /
+            // no shared ALPN; or an app that rejects our CA): tunnel this host raw for a while
+            // so the next attempt reaches the real server and the browser/app shows its own
+            // error or works (finding 4).
+            if should_auto_passthrough_after_tls_error(is_upstream, &e) {
+                eprintln!(
+                    "[https] {} TLS handshake for {} failed ({}); passing the host through untouched for 30 min",
+                    if is_upstream { "upstream" } else { "client" },
+                    target_host,
+                    e
+                );
+                mark_auto_passthrough_host(&target_host);
+            }
+            return Ok(());
+        }
     };
 
     let mut cbuf = ConnBuf::new(client_tls_stream);
@@ -956,7 +1041,7 @@ where
 
 /// Bidirectional tunnel with the lifetime limits `copy_bidirectional` lacks (F7): an error in
 /// either direction ends both; after one direction reaches EOF the other gets at most
-/// `TUNNEL_HALF_CLOSE_GRACE`; and the tunnel closes after `idle` with no bytes either way.
+/// `TUNNEL_HALF_CLOSE_GRACE` of *inactivity*; and the tunnel closes after `idle` with no bytes either way.
 async fn tunnel_bidirectional<A, B>(a: &mut A, b: &mut B, idle: Duration)
 where
     A: AsyncRead + AsyncWrite + Unpin,
@@ -990,7 +1075,18 @@ where
     match remaining_half {
         Err(_) => {}
         Ok(a_done) => {
-            let grace = tokio::time::sleep(TUNNEL_HALF_CLOSE_GRACE);
+            // Half-close grace is an *idle* timer (finding 11): it restarts whenever the
+            // remaining direction moves bytes, so a slow but live response is never cut.
+            let grace_ms = TUNNEL_HALF_CLOSE_GRACE.as_millis().min(u64::MAX as u128) as u64;
+            let grace = async {
+                loop {
+                    let quiet = ms_since(start).saturating_sub(last.load(Ordering::Relaxed));
+                    if quiet >= grace_ms {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_millis(grace_ms - quiet)).await;
+                }
+            };
             tokio::pin!(grace);
             if a_done {
                 tokio::select! {
@@ -1165,11 +1261,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
         loop {
             let size_line = self.read_line().await?;
             dst.write_all(&size_line).await?;
-            let size_str = String::from_utf8_lossy(&size_line);
-            let hex = size_str.split(';').next().unwrap_or("").trim();
-            let chunk_size = usize::from_str_radix(hex, 16).map_err(|_| {
-                std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid chunk size")
-            })?;
+            let chunk_size = parse_chunk_size_line(&size_line)?;
 
             if chunk_size == 0 {
                 // Forward optional trailer headers until empty line `\r\n`
@@ -1183,9 +1275,23 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
                 return Ok(());
             }
 
-            // Copy chunk payload + trailing `\r\n`
-            self.copy_exact_to(chunk_size + 2, dst).await?;
+            // Copy chunk payload, then the trailing `\r\n` (checked, finding 9).
+            self.copy_exact_to(chunk_size, dst).await?;
+            self.expect_crlf().await?;
+            dst.write_all(b"\r\n").await?;
         }
+    }
+
+    /// Consumes the CRLF that must follow a chunk's payload; anything else is a framing error.
+    async fn expect_crlf(&mut self) -> std::io::Result<()> {
+        let crlf = self.read_exact_vec(2).await?;
+        if crlf != b"\r\n" {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "missing CRLF after chunk",
+            ));
+        }
+        Ok(())
     }
 
     /// Result of bounded chunked body buffering for HTML injection.
@@ -1195,11 +1301,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
         let mut out = Vec::new();
         loop {
             let size_line = self.read_line().await?;
-            let size_str = String::from_utf8_lossy(&size_line);
-            let hex = size_str.split(';').next().unwrap_or("").trim();
-            let chunk_size = usize::from_str_radix(hex, 16).map_err(|_| {
-                std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid chunk size")
-            })?;
+            let chunk_size = parse_chunk_size_line(&size_line)?;
 
             if chunk_size == 0 {
                 loop {
@@ -1218,10 +1320,48 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
                 });
             }
             let payload = self.read_exact_vec(chunk_size).await?;
-            let _crlf = self.read_exact_vec(2).await?;
+            self.expect_crlf().await?;
             out.extend_from_slice(&payload);
         }
     }
+}
+
+/// URL as written to the query log / `stats.json`: scheme, host and path only. The query string
+/// and fragment (OAuth codes, reset tokens, searches, session ids) are dropped and very long
+/// paths are cut, so decrypted secrets never reach flash (finding 5).
+fn redact_url_for_log(url: &str) -> String {
+    let end = url.find(['?', '#']).unwrap_or(url.len());
+    let base = &url[..end];
+    const MAX: usize = 200;
+    let mut out = if base.len() > MAX {
+        let mut cut = MAX;
+        while !base.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        format!("{}…", &base[..cut])
+    } else {
+        base.to_string()
+    };
+    if end < url.len() && url.as_bytes()[end] == b'?' {
+        out.push_str("?…");
+    }
+    out
+}
+
+/// Parses a chunk-size line (`1a;ext=1\r\n`): 1..=16 hex digits, no sign or junk, so a huge
+/// size can never wrap (finding 9 / tester1 M2).
+fn parse_chunk_size_line(line: &[u8]) -> std::io::Result<usize> {
+    let bad = || std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid chunk size");
+    let text = std::str::from_utf8(line).map_err(|_| bad())?;
+    let hex = text.split(';').next().unwrap_or("").trim_matches(|c| c == ' ' || c == '\t' || c == '\r' || c == '\n');
+    if hex.is_empty() || hex.len() > 16 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(bad());
+    }
+    let n = u64::from_str_radix(hex, 16).map_err(|_| bad())?;
+    // Leave room for the +2 CRLF arithmetic anywhere downstream.
+    let n = usize::try_from(n).map_err(|_| bad())?;
+    n.checked_add(2).ok_or_else(bad)?;
+    Ok(n)
 }
 
 enum ChunkedReadResult {
@@ -1252,7 +1392,9 @@ where
     }
     let next_hdr = format!("{:x}\r\n", next_chunk_size);
     dst.write_all(next_hdr.as_bytes()).await?;
-    upstream.copy_exact_to(next_chunk_size + 2, dst).await?;
+    upstream.copy_exact_to(next_chunk_size, dst).await?;
+    upstream.expect_crlf().await?;
+    dst.write_all(b"\r\n").await?;
     upstream.copy_chunked_to(dst).await?;
     dst.flush().await?;
     Ok(())
@@ -1290,14 +1432,73 @@ impl ParsedHeaders {
             .map(|(_, v)| v.as_str())
     }
 
+    /// True only when the *final* transfer coding is exactly `chunked` (RFC 9112 6.1);
+    /// `xchunked` or `chunked, gzip` are not chunked framing (finding 10b).
     fn is_chunked(&self) -> bool {
-        self.get("transfer-encoding")
-            .map(|v| v.to_ascii_lowercase().contains("chunked"))
-            .unwrap_or(false)
+        self.final_transfer_coding().as_deref() == Some("chunked")
+    }
+
+    fn has_transfer_encoding(&self) -> bool {
+        self.headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("transfer-encoding"))
+    }
+
+    /// Last coding over all `Transfer-Encoding` headers, lowercased.
+    fn final_transfer_coding(&self) -> Option<String> {
+        self.headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case("transfer-encoding"))
+            .flat_map(|(_, v)| v.split(','))
+            .map(|c| c.trim().to_ascii_lowercase())
+            .filter(|c| !c.is_empty())
+            .last()
     }
 
     fn content_length(&self) -> Option<usize> {
-        self.get("content-length").and_then(|v| v.parse().ok())
+        self.content_length_strict().ok().flatten()
+    }
+
+    /// All `Content-Length` values (several headers or a comma list) must be valid decimal and
+    /// identical; `Err` otherwise (finding 10b: an unparsable CL used to become 0).
+    fn content_length_strict(&self) -> Result<Option<usize>, ()> {
+        let mut val: Option<usize> = None;
+        for (_, v) in self
+            .headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+        {
+            for part in v.split(',') {
+                let p = part.trim();
+                if p.is_empty() || p.len() > 19 || !p.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(());
+                }
+                let n: usize = p.parse().map_err(|_| ())?;
+                if val.is_some_and(|prev| prev != n) {
+                    return Err(());
+                }
+                val = Some(n);
+            }
+        }
+        Ok(val)
+    }
+
+    /// Request framing check (finding 10b / tester1 L2): reject `Transfer-Encoding` together
+    /// with `Content-Length`, a TE whose final coding is not `chunked`, and invalid or
+    /// conflicting `Content-Length`, instead of guessing and desyncing the connection.
+    fn request_framing_error(&self) -> Option<&'static str> {
+        if self.has_transfer_encoding() {
+            if self.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-length")) {
+                return Some("Transfer-Encoding with Content-Length");
+            }
+            if !self.is_chunked() {
+                return Some("unsupported Transfer-Encoding");
+            }
+        }
+        if self.content_length_strict().is_err() {
+            return Some("invalid Content-Length");
+        }
+        None
     }
 
     fn wants_close(&self) -> bool {
@@ -1338,6 +1539,12 @@ where
 {
     loop {
         client.set_timeout(Some(CLIENT_IDLE_TIMEOUT));
+        // Bytes the origin sent beyond the end of the previous response (longer body than its
+        // Content-Length, an unsolicited response) must never be served as the answer to the
+        // next request: close the pair instead (finding 10a).
+        if !upstream.buf.is_empty() {
+            return Ok(());
+        }
         // Between requests on a keep-alive connection, also watch the upstream: if the origin
         // closes its idle connection, close the browser side too so the browser opens a fresh
         // connection instead of sending its next request into a dead one (F8).
@@ -1365,6 +1572,17 @@ where
         let Some(mut req) = ParsedHeaders::parse(&raw_req_hdrs) else {
             return Ok(());
         };
+        if let Some(why) = req.request_framing_error() {
+            let body = format!("bad request framing: {}\n", why);
+            let resp = format!(
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            client.inner.write_all(resp.as_bytes()).await?;
+            client.inner.flush().await?;
+            return Ok(());
+        }
 
         let mut req_parts = req.first_line.split_whitespace();
         let method = req_parts.next().unwrap_or("GET").to_string();
@@ -1509,27 +1727,51 @@ where
                 Vec::new()
             };
 
-            let (status_line, resp_body) = match parse_and_validate_picker_body(&body_bytes) {
+            let get_hdr = |name: &str| req.get(name).map(|v| v.to_string());
+            let checked = validate_picker_request(&get_hdr, &domain)
+                .map_err(|e| ("HTTP/1.1 403 Forbidden", e))
+                .and_then(|()| {
+                    parse_and_validate_picker_body(&body_bytes, &domain)
+                        .map_err(|e| ("HTTP/1.1 400 Bad Request", e))
+                });
+            let (status_line, resp_body) = match checked {
                 Ok(rule) => {
-                    let cfg_clone = {
+                    // None = duplicate (nothing to do), Some(Err) = refused, Some(Ok) = added.
+                    let added = {
                         let mut cfg = config.write().await;
-                        if !cfg.custom_block.iter().any(|r| r == &rule) {
+                        if cfg.custom_block.iter().any(|r| r == &rule) {
+                            None
+                        } else if cfg.custom_block.len() >= PICKER_MAX_CUSTOM_RULES {
+                            Some(Err("too many custom rules"))
+                        } else if !picker_rate_ok() {
+                            Some(Err("too many picker requests, try again in a minute"))
+                        } else {
                             cfg.custom_block.push(rule.clone());
                             let _ = cfg.save();
+                            Some(Ok(cfg.clone()))
                         }
-                        cfg.clone()
                     };
-                    let flt_clone = filter.clone();
-                    let _ = tokio::task::spawn_blocking(move || {
-                        flt_clone.load_from_disk(&cfg_clone);
-                    })
-                    .await;
-                    let json = serde_json::json!({ "ok": true, "rule": rule }).to_string();
-                    ("HTTP/1.1 200 OK", json)
+                    match added {
+                        Some(Err(e)) => {
+                            let json = serde_json::json!({ "ok": false, "error": e }).to_string();
+                            ("HTTP/1.1 429 Too Many Requests", json)
+                        }
+                        other => {
+                            if let Some(Ok(cfg_clone)) = other {
+                                let flt_clone = filter.clone();
+                                let _ = tokio::task::spawn_blocking(move || {
+                                    flt_clone.load_from_disk(&cfg_clone);
+                                })
+                                .await;
+                            }
+                            let json = serde_json::json!({ "ok": true, "rule": rule }).to_string();
+                            ("HTTP/1.1 200 OK", json)
+                        }
+                    }
                 }
-                Err(err) => {
+                Err((status, err)) => {
                     let json = serde_json::json!({ "ok": false, "error": err }).to_string();
-                    ("HTTP/1.1 400 Bad Request", json)
+                    (status, json)
                 }
             };
             let conn_hdr = if req_close { "close" } else { "keep-alive" };
@@ -1552,7 +1794,7 @@ where
                 let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
                 stats.record_https(
                     &domain,
-                    Some(&full_url),
+                    Some(&redact_url_for_log(&full_url)),
                     true,
                     Some("anti-adblock-loader"),
                     latency_ms,
@@ -1581,7 +1823,7 @@ where
                 filter.check_https_url(&domain, &full_url, initiator_host, is_third_party);
             if decision.blocked {
                 let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
-                stats.record_https(&domain, Some(&full_url), true, decision.reason, latency_ms);
+                stats.record_https(&domain, Some(&redact_url_for_log(&full_url)), true, decision.reason, latency_ms);
                 if let Some(uid) = client_uid {
                     if uid > 0 {
                         stats.record_app_hit(uid, true);
@@ -1742,7 +1984,7 @@ where
         }
         let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
         if !domain.is_empty() {
-            stats.record_https(&domain, Some(&full_url), false, None, latency_ms);
+            stats.record_https(&domain, Some(&redact_url_for_log(&full_url)), false, None, latency_ms);
         }
         if let Some(uid) = client_uid {
             if uid > 0 {
@@ -1767,7 +2009,31 @@ where
 
         let resp_close = resp_hdrs.wants_close();
         let resp_chunked = resp_hdrs.is_chunked();
-        let resp_content_len = resp_hdrs.content_length();
+        // A response with Transfer-Encoding that is not chunked is close-delimited and any
+        // Content-Length is ignored (RFC 9112 6.3); conflicting/invalid CL is a broken upstream.
+        let resp_content_len = if resp_hdrs.has_transfer_encoding() {
+            None
+        } else {
+            match resp_hdrs.content_length_strict() {
+                Ok(v) => v,
+                // HEAD / 1xx / 204 / 304 carry no body, so their CL does not frame anything.
+                Err(()) if method.eq_ignore_ascii_case("HEAD")
+                    || status == 204
+                    || status == 304
+                    || (100..200).contains(&status) =>
+                {
+                    None
+                }
+                Err(()) => {
+                    let _ = client
+                        .inner
+                        .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        .await;
+                    let _ = client.inner.flush().await;
+                    return Ok(());
+                }
+            }
+        };
         let no_body = method.eq_ignore_ascii_case("HEAD")
             || status == 204
             || status == 304
@@ -1792,8 +2058,14 @@ where
         let is_gzip = content_enc == "gzip" || content_enc == "x-gzip";
         let is_br = content_enc == "br";
 
+        // Never rewrite a navigation that becomes a download (saved/exported HTML files), finding 12.
+        let is_attachment = resp_hdrs
+            .get("content-disposition")
+            .map(|v| v.trim_start().to_ascii_lowercase().starts_with("attachment"))
+            .unwrap_or(false);
         let can_inject = should_inject_html
             && !no_body
+            && !is_attachment
             && !is_bot_challenge
             && status == 200
             && is_html
@@ -1821,7 +2093,21 @@ where
                     if css_wanted && !css_computed {
                         cosmetic_css = filter.cosmetic_css_cached(&domain);
                     }
-                    let csp_nonce = extract_csp_nonce(&resp_hdrs.headers);
+                    // CSP: inject with a nonce the page's policies accept, adding that nonce to
+                    // the policies when needed. Nothing is ever removed and 'unsafe-inline' is
+                    // never added (findings 3 and 7). A directive that is exactly 'none' turns
+                    // that part of the payload off instead.
+                    let csp_plan = plan_csp_injection(&resp_hdrs.headers);
+                    let scripts_ok = csp_plan.scripts_allowed;
+                    let styles_ok = csp_plan.styles_allowed;
+                    let eff_picker = enabled && element_picker_enabled && scripts_ok;
+                    let pipe_css = if styles_ok { cosmetic_css.clone() } else { None };
+                    let has_scripts = scripts_ok
+                        && ((enabled
+                            && (eff_anti_adblock || privacy_shield_enabled || element_picker_enabled))
+                            || eff_collapse
+                            || has_userscripts);
+                    let has_styles = styles_ok && (pipe_css.is_some() || eff_picker);
                     let out = run_html_pipeline_offloaded(HtmlPipelineInput {
                         raw_body,
                         is_br,
@@ -1830,35 +2116,40 @@ where
                         domain: domain.clone(),
                         filter: filter.clone(),
                         strip_scripts: enabled,
-                        collapse: eff_collapse,
-                        css: cosmetic_css.clone(),
-                        anti_adblock: enabled && eff_anti_adblock,
-                        privacy_shield: enabled && privacy_shield_enabled,
-                        element_picker: enabled && element_picker_enabled,
-                        userscripts: std::mem::take(&mut matched_scripts),
-                        csp_nonce: csp_nonce.clone(),
+                        collapse: eff_collapse && scripts_ok,
+                        css: pipe_css,
+                        anti_adblock: enabled && eff_anti_adblock && scripts_ok,
+                        privacy_shield: enabled && privacy_shield_enabled && scripts_ok,
+                        element_picker: eff_picker,
+                        userscripts: if scripts_ok {
+                            std::mem::take(&mut matched_scripts)
+                        } else {
+                            Vec::new()
+                        },
+                        csp_nonce: Some(csp_plan.nonce.clone()),
+                        meta_csp_scripts: has_scripts,
+                        meta_csp_styles: has_styles,
                     })
                     .await?;
                     match out {
                         HtmlPipelineOutput::Injected(injected) => {
-                            let has_scripts = (enabled
-                                && (eff_anti_adblock
-                                    || privacy_shield_enabled
-                                    || element_picker_enabled))
-                                || eff_collapse
-                                || has_userscripts;
-                            let has_styles =
-                                cosmetic_css.is_some() || (enabled && element_picker_enabled);
-                            relax_csp_for_injected_payload(
+                            apply_csp_injection_plan(
                                 &mut resp_hdrs.headers,
+                                &csp_plan,
                                 has_scripts,
                                 has_styles,
-                                csp_nonce.as_deref(),
                             );
                             resp_hdrs.headers.retain(|(k, _)| {
                                 !k.eq_ignore_ascii_case("content-length")
                                     && !k.eq_ignore_ascii_case("transfer-encoding")
                                     && !k.eq_ignore_ascii_case("content-encoding")
+                                    // The body changed: validators/digests of the original no
+                                    // longer match it (finding 12).
+                                    && !k.eq_ignore_ascii_case("etag")
+                                    && !k.eq_ignore_ascii_case("content-md5")
+                                    && !k.eq_ignore_ascii_case("digest")
+                                    && !k.eq_ignore_ascii_case("repr-digest")
+                                    && !k.eq_ignore_ascii_case("content-digest")
                                     && !(enabled
                                         && element_picker_enabled
                                         && k.eq_ignore_ascii_case("cache-control"))
@@ -2492,7 +2783,7 @@ pub fn build_blocked_response(target: &str, accept: Option<&str>, anti_adblock: 
         .to_vec()
 }
 
-const PRIVACY_SHIELD_SCRIPTLET: &str = r#"<script data-ihateads="privacy-shield">(function(){try{var leakRe=/\btyp\s+(host|srflx)\b/i;function scrubSdp(d){if(d&&typeof d.sdp==='string'){d={type:d.type,sdp:d.sdp.split(/\r?\n/).filter(function(l){return!(l.indexOf('a=candidate:')===0&&leakRe.test(l));}).map(function(l){return l.indexOf('c=IN IP4 ')===0?'c=IN IP4 0.0.0.0':l;}).join('\r\n')};}return d;}function wrapRtc(name){var Orig=window[name];if(typeof Orig!=='function')return;function SafeRTC(cfg,constraints){var c=cfg&&typeof cfg==='object'?Object.assign({},cfg):{};c.iceServers=[];c.iceTransportPolicy='relay';var pc=constraints!==undefined?new Orig(c,constraints):new Orig(c);var origAddEL=pc.addEventListener?pc.addEventListener.bind(pc):null;if(origAddEL){pc.addEventListener=function(t,fn,opts){if(t==='icecandidate'&&typeof fn==='function'){return origAddEL(t,function(e){if(e&&e.candidate&&e.candidate.candidate&&leakRe.test(e.candidate.candidate))return;return fn.call(this,e);},opts);}return origAddEL(t,fn,opts);};}try{var onIce=null;Object.defineProperty(pc,'onicecandidate',{configurable:true,get:function(){return onIce;},set:function(fn){onIce=typeof fn==='function'?fn:null;if(origAddEL&&onIce){origAddEL('icecandidate',function(e){if(e&&e.candidate&&e.candidate.candidate&&leakRe.test(e.candidate.candidate))return;try{onIce.call(pc,e);}catch(err){}});}}});}catch(e){}if(typeof pc.createOffer==='function'){var _co=pc.createOffer.bind(pc);pc.createOffer=function(){return Promise.resolve(_co.apply(pc,arguments)).then(scrubSdp);};}if(typeof pc.createAnswer==='function'){var _ca=pc.createAnswer.bind(pc);pc.createAnswer=function(){return Promise.resolve(_ca.apply(pc,arguments)).then(scrubSdp);};}if(typeof pc.addIceCandidate==='function'){var _aic=pc.addIceCandidate.bind(pc);pc.addIceCandidate=function(cand){var s=cand&&typeof cand==='object'?String(cand.candidate||''):String(cand||'');if(leakRe.test(s))return Promise.resolve();return _aic.apply(pc,arguments);};}return pc;}SafeRTC.prototype=Orig.prototype;window[name]=SafeRTC;}['RTCPeerConnection','webkitRTCPeerConnection','mozRTCPeerConnection'].forEach(wrapRtc);if(typeof navigator==='object'&&navigator&&typeof navigator.getBattery==='function'){navigator.getBattery=function(){return Promise.resolve({charging:true,chargingTime:0,dischargingTime:Infinity,level:1,onchargingchange:null,onchargingtimechange:null,ondischargingtimechange:null,onlevelchange:null,addEventListener:function(){},removeEventListener:function(){}});};}if(typeof document==='object'&&document&&typeof document.addEventListener==='function'){var stripPing=function(e){try{var el=e&&e.target&&e.target.closest?e.target.closest('a[ping]'):null;if(el)el.removeAttribute('ping');}catch(err){}};document.addEventListener('click',stripPing,true);document.addEventListener('auxclick',stripPing,true);}}catch(e){}})();</script>"#;
+const PRIVACY_SHIELD_SCRIPTLET: &str = r#"<script data-ihateads="privacy-shield">(function(){try{var candRe=/^(?:a=)?candidate:\S+\s+\d+\s+\S+\s+\d+\s+(\S+)\s+\d+\s+typ\s+(host|srflx)\b/i;function hasTurn(cfg){try{var l=cfg&&cfg.iceServers;if(!l||typeof l.length!=='number')return false;for(var i=0;i<l.length;i++){var u=l[i]&&l[i].urls;var a=typeof u==='string'?[u]:(u&&typeof u.length==='number'?u:[]);for(var j=0;j<a.length;j++){if(/^turns?:/i.test(String(a[j])))return true;}}}catch(e){}return false;}function isLeak(c,hideSrflx){if(typeof c!=='string')return false;var m=candRe.exec(c.trim());if(!m)return false;if(m[2].toLowerCase()==='srflx')return hideSrflx;return!/\.local\.?$/i.test(m[1]);}function scrubSdp(d,hideSrflx){if(d&&typeof d.sdp==='string'){d={type:d.type,sdp:d.sdp.split(/\r?\n/).filter(function(l){return!isLeak(l,hideSrflx);}).map(function(l){return l.indexOf('c=IN IP4 ')===0?'c=IN IP4 0.0.0.0':l;}).join('\r\n')};}return d;}function wrapRtc(name){var Orig=window[name];if(typeof Orig!=='function')return;function SafeRTC(cfg,constraints){var hideSrflx=hasTurn(cfg);var pc=arguments.length===0?new Orig():(constraints!==undefined?new Orig(cfg,constraints):new Orig(cfg));var origAddEL=pc.addEventListener?pc.addEventListener.bind(pc):null;if(origAddEL){pc.addEventListener=function(t,fn,opts){if(t==='icecandidate'&&typeof fn==='function'){return origAddEL(t,function(e){if(e&&e.candidate&&isLeak(e.candidate.candidate,hideSrflx))return;return fn.call(this,e);},opts);}return origAddEL(t,fn,opts);};}try{var onIce=null;Object.defineProperty(pc,'onicecandidate',{configurable:true,get:function(){return onIce;},set:function(fn){onIce=typeof fn==='function'?fn:null;if(origAddEL&&onIce){origAddEL('icecandidate',function(e){if(e&&e.candidate&&isLeak(e.candidate.candidate,hideSrflx))return;try{onIce.call(pc,e);}catch(err){}});}}});}catch(e){}if(typeof pc.createOffer==='function'){var _co=pc.createOffer.bind(pc);pc.createOffer=function(){return Promise.resolve(_co.apply(pc,arguments)).then(function(d){return scrubSdp(d,hideSrflx);});};}if(typeof pc.createAnswer==='function'){var _ca=pc.createAnswer.bind(pc);pc.createAnswer=function(){return Promise.resolve(_ca.apply(pc,arguments)).then(function(d){return scrubSdp(d,hideSrflx);});};}return pc;}SafeRTC.prototype=Orig.prototype;try{Object.setPrototypeOf(SafeRTC,Orig);}catch(e){}window[name]=SafeRTC;}['RTCPeerConnection','webkitRTCPeerConnection','mozRTCPeerConnection'].forEach(wrapRtc);if(typeof navigator==='object'&&navigator&&typeof navigator.getBattery==='function'){navigator.getBattery=function(){return Promise.resolve({charging:true,chargingTime:0,dischargingTime:Infinity,level:1,onchargingchange:null,onchargingtimechange:null,ondischargingtimechange:null,onlevelchange:null,addEventListener:function(){},removeEventListener:function(){}});};}if(typeof document==='object'&&document&&typeof document.addEventListener==='function'){var stripPing=function(e){try{var el=e&&e.target&&e.target.closest?e.target.closest('a[ping]'):null;if(el)el.removeAttribute('ping');}catch(err){}};document.addEventListener('click',stripPing,true);document.addEventListener('auxclick',stripPing,true);}}catch(e){}})();</script>"#;
 
 const DESKTOP_CHROME_UA: &str =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -2763,181 +3054,427 @@ fn escape_userscript_code(code: &str) -> String {
     out
 }
 
-/// Extracts `'nonce-<VALUE>'` from `Content-Security-Policy` headers (preferring `script-src`,
-/// falling back to `default-src` or any directive). Validates `[A-Za-z0-9+/=_-]+`.
-pub fn extract_csp_nonce(headers: &[(String, String)]) -> Option<String> {
-    let mut fallback: Option<String> = None;
-    for (k, v) in headers {
-        if !k.eq_ignore_ascii_case("content-security-policy") {
-            continue;
-        }
-        for directive in v.split(';') {
-            let trimmed = directive.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let dir_name = trimmed
-                .split_whitespace()
-                .next()
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            if let Some(nonce) = find_nonce_in_directive(trimmed) {
-                if dir_name == "script-src" || dir_name == "script-src-elem" {
-                    return Some(nonce);
-                }
-                if fallback.is_none() {
-                    fallback = Some(nonce);
-                }
-            }
+/// Which kind of inline element a CSP check is about.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CspKind {
+    Script,
+    Style,
+}
+
+impl CspKind {
+    /// Directives that govern an inline `<script>` / `<style>` element, most specific first
+    /// (CSP3 fallback order for `script-src-elem` / `style-src-elem`).
+    fn directive_order(self) -> [&'static str; 3] {
+        match self {
+            CspKind::Script => ["script-src-elem", "script-src", "default-src"],
+            CspKind::Style => ["style-src-elem", "style-src", "default-src"],
         }
     }
-    fallback
+}
+
+/// `Some(true)` for an enforcing CSP header, `Some(false)` for a report-only one.
+fn csp_header_kind(name: &str) -> Option<bool> {
+    if name.eq_ignore_ascii_case("content-security-policy") {
+        Some(true)
+    } else if name.eq_ignore_ascii_case("content-security-policy-report-only") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn csp_directive_name(d: &str) -> String {
+    d.split_whitespace().next().unwrap_or("").to_ascii_lowercase()
+}
+
+/// The directive (full text, name included) that decides whether an inline element of `kind`
+/// may run under `policy`, or `None` when the policy does not restrict it at all.
+fn csp_effective_directive(policy: &str, kind: CspKind) -> Option<&str> {
+    let directives: Vec<&str> = policy
+        .split(';')
+        .map(|d| d.trim())
+        .filter(|d| !d.is_empty())
+        .collect();
+    for name in kind.directive_order() {
+        // CSP: only the first occurrence of a directive name counts.
+        if let Some(d) = directives.iter().find(|d| csp_directive_name(d) == name) {
+            return Some(d);
+        }
+    }
+    None
+}
+
+fn csp_source_is_nonce_or_hash(tok: &str) -> bool {
+    let l = tok.to_ascii_lowercase();
+    l.starts_with("'nonce-")
+        || l.starts_with("'sha256-")
+        || l.starts_with("'sha384-")
+        || l.starts_with("'sha512-")
+        || l == "'strict-dynamic'"
+}
+
+/// True when the directive already lets *any* inline element run: `'unsafe-inline'` with no
+/// nonce, hash or `'strict-dynamic'` (any of which makes browsers ignore `'unsafe-inline'`).
+fn csp_directive_allows_all_inline(d: &str) -> bool {
+    let sources: Vec<&str> = d.split_whitespace().skip(1).collect();
+    sources.iter().any(|t| t.eq_ignore_ascii_case("'unsafe-inline'"))
+        && !sources.iter().any(|t| csp_source_is_nonce_or_hash(t))
+}
+
+/// True when the directive is exactly `'none'` (the site forbids every element of this kind).
+fn csp_directive_is_none(d: &str) -> bool {
+    let sources: Vec<&str> = d.split_whitespace().skip(1).collect();
+    sources.len() == 1 && sources[0].eq_ignore_ascii_case("'none'")
+}
+
+fn csp_directive_has_nonce(d: &str, nonce: &str) -> bool {
+    d.split_whitespace().skip(1).any(|t| {
+        let t = t.trim();
+        t.len() == nonce.len() + 8
+            && t.as_bytes().first() == Some(&b'\'')
+            && t.as_bytes().last() == Some(&b'\'')
+            && t.as_bytes()
+                .get(1..7)
+                .is_some_and(|p| p.eq_ignore_ascii_case(b"nonce-"))
+            && t.get(7..t.len() - 1) == Some(nonce)
+    })
+}
+
+/// Would an inline element of `kind` carrying `nonce` be allowed by `policy`?
+fn csp_policy_allows_nonce(policy: &str, kind: CspKind, nonce: &str) -> bool {
+    match csp_effective_directive(policy, kind) {
+        None => true,
+        Some(d) => csp_directive_allows_all_inline(d) || csp_directive_has_nonce(d, nonce),
+    }
+}
+
+/// Extracts the page's own script nonce (`'nonce-<VALUE>'`) from the enforcing
+/// `Content-Security-Policy` headers. Only the directive that governs inline `<script>` elements
+/// is considered (`script-src-elem`, then `script-src`, then `default-src`), so a `style-src`
+/// nonce is never reused for scripts. Validates `[A-Za-z0-9+/=_-]+`.
+pub fn extract_csp_nonce(headers: &[(String, String)]) -> Option<String> {
+    for (k, v) in headers {
+        if csp_header_kind(k) != Some(true) {
+            continue;
+        }
+        if let Some(n) = csp_effective_directive(v, CspKind::Script).and_then(find_nonce_in_directive) {
+            return Some(n);
+        }
+    }
+    None
 }
 
 fn find_nonce_in_directive(directive: &str) -> Option<String> {
     for tok in directive.split_whitespace().skip(1) {
-        let t = tok.trim();
-        if t.len() > 8 && t.starts_with('\'') && t.ends_with('\'') {
-            let inner = &t[1..t.len() - 1];
-            if inner.len() > 6 && inner[..6].eq_ignore_ascii_case("nonce-") {
-                let val = &inner[6..];
-                if !val.is_empty()
-                    && val
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'_' | b'-'))
-                {
-                    return Some(val.to_string());
-                }
+        let t = tok.trim().as_bytes();
+        // Byte-wise checks: CSP values may hold non-ASCII bytes (tester1 M3 panic).
+        if t.len() > 9
+            && t[0] == b'\''
+            && t[t.len() - 1] == b'\''
+            && t[1..7].eq_ignore_ascii_case(b"nonce-")
+        {
+            let val = &t[7..t.len() - 1];
+            if val
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'_' | b'-'))
+            {
+                // All bytes are ASCII here, so this cannot fail.
+                return std::str::from_utf8(val).ok().map(|s| s.to_string());
             }
         }
     }
     None
 }
 
-/// Relaxes `Content-Security-Policy` headers independently when injecting scripts without a
-/// matching CSP nonce in THAT header (adding `'unsafe-inline'` and stripping `'strict-dynamic'`/hash
-/// locks that would disable it) or when injecting cosmetic `<style>` without `'unsafe-inline'` in `style-src`.
-pub fn relax_csp_for_injected_payload(
-    headers: &mut Vec<(String, String)>,
+/// How the injected payload will satisfy the page's CSP.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CspInjectionPlan {
+    /// Nonce carried by every injected `<script>` / `<style>` tag.
+    pub nonce: String,
+    /// False when an enforcing policy sets the script directive to exactly `'none'`.
+    pub scripts_allowed: bool,
+    /// False when an enforcing policy sets the style directive to exactly `'none'`.
+    pub styles_allowed: bool,
+}
+
+/// Random 128-bit nonce, hex encoded (a valid CSP nonce value).
+fn generate_csp_nonce() -> String {
+    let mut buf = [0u8; 16];
+    let ok = rustls::crypto::ring::default_provider()
+        .secure_random
+        .fill(&mut buf)
+        .is_ok();
+    if !ok {
+        let filled = std::fs::File::open("/dev/urandom")
+            .and_then(|mut f| f.read_exact(&mut buf))
+            .is_ok();
+        if !filled {
+            // Last resort, never expected on Linux/Android: time + counter.
+            static CTR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let t = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let c = CTR.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as u128;
+            buf.copy_from_slice(&(t ^ (c << 64) ^ (std::process::id() as u128)).to_le_bytes());
+        }
+    }
+    buf.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// Decides the nonce for the injected payload (v1.0.103, replaces the old `'unsafe-inline'`
+/// relaxation, review finding 3 / tester1 H1):
+/// - when the page already has a script nonce that every enforcing CSP header accepts, reuse it
+///   (no header change needed for scripts);
+/// - otherwise use a fresh random per-response nonce, which `apply_csp_injection_plan` *adds*
+///   to the policies. `'strict-dynamic'`, hashes and the host allowlist stay untouched, and
+///   `'unsafe-inline'` is never added.
+pub fn plan_csp_injection(headers: &[(String, String)]) -> CspInjectionPlan {
+    let enforcing: Vec<&str> = headers
+        .iter()
+        .filter(|(k, _)| csp_header_kind(k) == Some(true))
+        .map(|(_, v)| v.as_str())
+        .collect();
+    let scripts_allowed = !enforcing.iter().any(|p| {
+        csp_effective_directive(p, CspKind::Script).is_some_and(csp_directive_is_none)
+    });
+    let styles_allowed = !enforcing.iter().any(|p| {
+        csp_effective_directive(p, CspKind::Style).is_some_and(csp_directive_is_none)
+    });
+    let nonce = match extract_csp_nonce(headers) {
+        Some(n) if enforcing
+            .iter()
+            .all(|p| csp_policy_allows_nonce(p, CspKind::Script, &n)) =>
+        {
+            n
+        }
+        _ => generate_csp_nonce(),
+    };
+    CspInjectionPlan {
+        nonce,
+        scripts_allowed,
+        styles_allowed,
+    }
+}
+
+/// Adds `'nonce-<nonce>'` to the directive governing inline scripts and/or styles in one
+/// policy, only where that directive restricts inline elements and does not already accept the
+/// nonce. A `'none'` directive is left alone. Returns `None` when nothing changed.
+fn csp_add_nonce_to_policy(policy: &str, nonce: &str, scripts: bool, styles: bool) -> Option<String> {
+    let mut directives: Vec<String> = policy
+        .split(';')
+        .map(|d| d.trim().to_string())
+        .filter(|d| !d.is_empty())
+        .collect();
+    let mut changed = false;
+    let mut kinds = Vec::new();
+    if scripts {
+        kinds.push(CspKind::Script);
+    }
+    if styles {
+        kinds.push(CspKind::Style);
+    }
+    for kind in kinds {
+        let idx = kind.directive_order().iter().find_map(|name| {
+            directives.iter().position(|d| csp_directive_name(d) == *name)
+        });
+        let Some(i) = idx else { continue };
+        let d = &directives[i];
+        if csp_directive_allows_all_inline(d)
+            || csp_directive_is_none(d)
+            || csp_directive_has_nonce(d, nonce)
+        {
+            continue;
+        }
+        directives[i] = format!("{} 'nonce-{}'", d, nonce);
+        changed = true;
+    }
+    changed.then(|| directives.join("; "))
+}
+
+/// Applies a `CspInjectionPlan` to the response headers: every `Content-Security-Policy` and
+/// `Content-Security-Policy-Report-Only` header gets the injection nonce added where needed, so
+/// the payload is allowed and report-only policies send no violation reports about it
+/// (finding 7d). Nothing is ever removed from a policy.
+pub fn apply_csp_injection_plan(
+    headers: &mut [(String, String)],
+    plan: &CspInjectionPlan,
     has_scripts: bool,
     has_styles: bool,
-    script_nonce: Option<&str>,
 ) {
-    if !has_scripts && !has_styles {
+    let scripts = has_scripts && plan.scripts_allowed;
+    let styles = has_styles && plan.styles_allowed;
+    if !scripts && !styles {
         return;
     }
-
     for (k, v) in headers.iter_mut() {
-        if !k.eq_ignore_ascii_case("content-security-policy") {
+        if csp_header_kind(k).is_none() {
             continue;
         }
-        let header_has_nonce = match script_nonce {
-            Some(n) if !n.is_empty() => extract_csp_nonce_from_value(v).as_deref() == Some(n),
-            _ => false,
+        if let Some(nv) = csp_add_nonce_to_policy(v, &plan.nonce, scripts, styles) {
+            *v = nv;
+        }
+    }
+}
+
+fn html_attr_decode(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    s.replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&apos;", "'")
+        .replace("&quot;", "\"")
+        .replace("&#34;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+fn html_attr_encode(s: &str, quote: u8) -> String {
+    let mut out = s.replace('&', "&amp;");
+    match quote {
+        b'\'' => out = out.replace('\'', "&#39;"),
+        b'"' => out = out.replace('"', "&quot;"),
+        _ => {
+            out = out
+                .replace('\'', "&#39;")
+                .replace('"', "&quot;")
+                .replace(' ', "&#32;")
+                .replace('>', "&gt;")
+        }
+    }
+    out
+}
+
+/// Attribute spans of one start tag: (name lowercased, value start, value end, quote byte or 0).
+fn parse_tag_attrs(tag: &[u8]) -> Vec<(String, usize, usize, u8)> {
+    let mut out = Vec::new();
+    // skip "<name"
+    let mut i = 1;
+    while i < tag.len() && !tag[i].is_ascii_whitespace() && tag[i] != b'>' && tag[i] != b'/' {
+        i += 1;
+    }
+    loop {
+        while i < tag.len() && (tag[i].is_ascii_whitespace() || tag[i] == b'/') {
+            i += 1;
+        }
+        if i >= tag.len() || tag[i] == b'>' {
+            break;
+        }
+        let ns = i;
+        while i < tag.len() && !tag[i].is_ascii_whitespace() && tag[i] != b'=' && tag[i] != b'>' {
+            i += 1;
+        }
+        let name = String::from_utf8_lossy(&tag[ns..i]).to_ascii_lowercase();
+        while i < tag.len() && tag[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i < tag.len() && tag[i] == b'=' {
+            i += 1;
+            while i < tag.len() && tag[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i < tag.len() && (tag[i] == b'"' || tag[i] == b'\'') {
+                let q = tag[i];
+                let vs = i + 1;
+                let ve = tag[vs..].iter().position(|&b| b == q).map(|p| vs + p).unwrap_or(tag.len());
+                out.push((name, vs, ve, q));
+                i = ve + 1;
+            } else {
+                let vs = i;
+                while i < tag.len() && !tag[i].is_ascii_whitespace() && tag[i] != b'>' {
+                    i += 1;
+                }
+                out.push((name, vs, i, 0));
+            }
+        } else {
+            out.push((name, i, i, 0));
+        }
+    }
+    out
+}
+
+/// End (exclusive, after `>`) of the start tag beginning at `start`, honouring quoted values.
+fn find_start_tag_end(html: &[u8], start: usize) -> Option<usize> {
+    let mut q: u8 = 0;
+    let mut i = start + 1;
+    while i < html.len() {
+        let b = html[i];
+        if q != 0 {
+            if b == q {
+                q = 0;
+            }
+        } else if b == b'"' || b == b'\'' {
+            q = b;
+        } else if b == b'>' {
+            return Some(i + 1);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Adds the injection nonce to `<meta http-equiv="Content-Security-Policy">` policies in the
+/// document head (finding 7c), with the same rules as `apply_csp_injection_plan`. Meta tags after
+/// `</head>` / `<body` are ignored by browsers and left alone. Returns the input unchanged when
+/// there is no such meta tag.
+pub fn patch_meta_csp(html: Vec<u8>, nonce: &str, scripts: bool, styles: bool) -> Vec<u8> {
+    if !scripts && !styles {
+        return html;
+    }
+    let head_end = find_outside_raw_text(&html, b"</head>")
+        .or_else(|| find_outside_raw_text(&html, b"<body"))
+        .unwrap_or(html.len());
+    // Cheap pre-check: no `http-equiv` in the head -> nothing to do.
+    if find_ascii_case_insensitive(&html[..head_end], b"http-equiv").is_none() {
+        return html;
+    }
+    let mut edits: Vec<(usize, usize, Vec<u8>)> = Vec::new();
+    let mut offset = 0usize;
+    while offset < head_end {
+        let Some(rel) = find_outside_raw_text(&html[offset..head_end], b"<meta") else {
+            break;
         };
-        let need_script_relax = has_scripts && !header_has_nonce;
-        if !need_script_relax && !has_styles {
-            continue;
-        }
-
-        let mut directives: Vec<String> = v
-            .split(';')
-            .map(|d| d.trim().to_string())
-            .filter(|d| !d.is_empty())
-            .collect();
-
-        if need_script_relax {
-            let mut found_script_src = false;
-            for d in directives.iter_mut() {
-                let name = d.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-                if name == "script-src" || name == "script-src-elem" {
-                    found_script_src = true;
-                    *d = relax_directive_unsafe_inline(d);
-                }
-            }
-            if !found_script_src {
-                for d in directives.iter_mut() {
-                    let name = d.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-                    if name == "default-src" && !directive_has_unsafe_inline(d) {
-                        *d = relax_directive_unsafe_inline(d);
+        let start = offset + rel;
+        let Some(end) = find_start_tag_end(&html, start) else { break };
+        let tag = &html[start..end];
+        let attrs = parse_tag_attrs(tag);
+        let is_csp = attrs.iter().any(|(n, vs, ve, _)| {
+            n == "http-equiv"
+                && html_attr_decode(&String::from_utf8_lossy(&tag[*vs..*ve]))
+                    .trim()
+                    .eq_ignore_ascii_case("content-security-policy")
+        });
+        if is_csp {
+            if let Some((_, vs, ve, q)) = attrs.iter().find(|(n, _, _, _)| n == "content") {
+                let policy = html_attr_decode(&String::from_utf8_lossy(&tag[*vs..*ve]));
+                if let Some(np) = csp_add_nonce_to_policy(&policy, nonce, scripts, styles) {
+                    let enc = html_attr_encode(&np, *q);
+                    if *q == 0 {
+                        // Unquoted value: re-emit it quoted.
+                        let quoted = format!("\"{}\"", html_attr_encode(&np, b'"'));
+                        edits.push((start + vs, start + ve, quoted.into_bytes()));
+                    } else {
+                        edits.push((start + vs, start + ve, enc.into_bytes()));
                     }
                 }
             }
         }
-
-        if has_styles {
-            let mut found_style_src = false;
-            for d in directives.iter_mut() {
-                let name = d.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-                if name == "style-src" || name == "style-src-elem" {
-                    found_style_src = true;
-                    if !directive_has_unsafe_inline(d) {
-                        d.push_str(" 'unsafe-inline'");
-                    }
-                }
-            }
-            if !found_style_src {
-                for d in directives.iter_mut() {
-                    let name = d.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-                    if name == "default-src" && !directive_has_unsafe_inline(d) {
-                        d.push_str(" 'unsafe-inline'");
-                    }
-                }
-            }
-        }
-
-        *v = directives.join("; ");
+        offset = end;
     }
-}
-
-fn extract_csp_nonce_from_value(v: &str) -> Option<String> {
-    let mut fallback: Option<String> = None;
-    for directive in v.split(';') {
-        let trimmed = directive.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let dir_name = trimmed
-            .split_whitespace()
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if let Some(nonce) = find_nonce_in_directive(trimmed) {
-            if dir_name == "script-src" || dir_name == "script-src-elem" {
-                return Some(nonce);
-            }
-            if fallback.is_none() {
-                fallback = Some(nonce);
-            }
-        }
+    if edits.is_empty() {
+        return html;
     }
-    fallback
-}
-
-fn directive_has_unsafe_inline(d: &str) -> bool {
-    d.split_whitespace()
-        .any(|t| t.eq_ignore_ascii_case("'unsafe-inline'"))
-}
-
-fn relax_directive_unsafe_inline(d: &str) -> String {
-    let mut tokens: Vec<&str> = d
-        .split_whitespace()
-        .filter(|t| {
-            let l = t.to_ascii_lowercase();
-            // In CSP2/3, hashes and 'strict-dynamic' cause browsers to ignore 'unsafe-inline'.
-            l != "'strict-dynamic'"
-                && !l.starts_with("'sha256-")
-                && !l.starts_with("'sha384-")
-                && !l.starts_with("'sha512-")
-        })
-        .collect();
-    if !tokens
-        .iter()
-        .any(|t| t.eq_ignore_ascii_case("'unsafe-inline'"))
-    {
-        tokens.push("'unsafe-inline'");
+    let mut out = Vec::with_capacity(html.len() + edits.len() * 48);
+    let mut last = 0usize;
+    for (s, e, rep) in edits {
+        out.extend_from_slice(&html[last..s]);
+        out.extend_from_slice(&rep);
+        last = e;
     }
-    tokens.join(" ")
+    out.extend_from_slice(&html[last..]);
+    out
 }
 
 fn format_script_tag_with_nonce(tag: &str, csp_nonce: Option<&str>) -> String {
@@ -2953,7 +3490,7 @@ fn format_script_tag_with_nonce(tag: &str, csp_nonce: Option<&str>) -> String {
     }
 }
 
-const ELEMENT_PICKER_SCRIPTLET: &str = r#"<script data-ihateads="element-picker">(function(){try{if(window!==window.top||window.__ihaPickerInit)return;window.__ihaPickerInit=true;var host=document.createElement('div');host.setAttribute('data-ihateads','picker-host');host.style.cssText='all:initial;display:block;position:fixed;top:0;left:0;width:0;height:0;overflow:visible;z-index:2147483647;pointer-events:none;';var sr=host.attachShadow({mode:'closed'});var style=document.createElement('style');var nc=document.currentScript&&(document.currentScript.nonce||document.currentScript.getAttribute('nonce'));if(nc)style.setAttribute('nonce',nc);style.textContent='*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif}.fab{pointer-events:auto;position:fixed;right:16px;bottom:84px;width:48px;height:48px;border-radius:9999px;background:#131316;color:#fafafa;border:2px solid #f43f5e;display:flex;align-items:center;justify-content:center;font-size:21px;box-shadow:0 6px 20px rgba(0,0,0,0.55);cursor:pointer;user-select:none}.banner{pointer-events:none;position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.14);border-radius:9999px;padding:7px 14px;font-size:12px;font-weight:600;display:none;white-space:nowrap}.hl{pointer-events:none;position:fixed;border:2px solid #f43f5e;background:rgba(244,63,94,0.18);border-radius:4px;display:none}.bar{pointer-events:auto;position:fixed;left:10px;right:10px;bottom:14px;background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:10px 12px;display:none;flex-direction:column;gap:8px;box-shadow:0 8px 28px rgba(0,0,0,0.6)}.sel{font-family:monospace;font-size:11px;color:#a1a1aa;background:#09090b;padding:6px 8px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.btns{display:flex;gap:6px;flex-wrap:wrap}.btn{flex:1;min-width:74px;padding:8px 10px;border-radius:9999px;border:1px solid rgba(255,255,255,0.12);background:#1c1c21;color:#fafafa;font-size:12px;font-weight:600;cursor:pointer}.btn-danger{background:#f43f5e;border-color:#f43f5e;color:#fff}.toast{pointer-events:none;position:fixed;bottom:72px;left:50%;transform:translateX(-50%);background:#10b981;color:#09090b;font-size:12px;font-weight:700;padding:6px 14px;border-radius:9999px;display:none}';var fab=document.createElement('button');fab.className='fab';fab.type='button';fab.textContent='🎯';fab.style.cssText='position:fixed;right:16px;bottom:84px;width:48px;height:48px;z-index:2147483647;display:flex;align-items:center;justify-content:center;border-radius:9999px;background:#131316;color:#fafafa;border:2px solid #f43f5e;font-size:21px;box-shadow:0 6px 20px rgba(0,0,0,0.55);pointer-events:auto;cursor:pointer;padding:0;margin:0;';var banner=document.createElement('div');banner.className='banner';banner.textContent='Tap any popup or ad to block';var hl=document.createElement('div');hl.className='hl';var bar=document.createElement('div');bar.className='bar';var selEl=document.createElement('div');selEl.className='sel';var btns=document.createElement('div');btns.className='btns';var bParent=document.createElement('button');bParent.className='btn';bParent.type='button';bParent.textContent='⬆️ Parent';var bBlock=document.createElement('button');bBlock.className='btn btn-danger';bBlock.type='button';bBlock.textContent='❌ Block Forever';var bCancel=document.createElement('button');bCancel.className='btn';bCancel.type='button';bCancel.textContent='Cancel';btns.appendChild(bParent);btns.appendChild(bBlock);btns.appendChild(bCancel);bar.appendChild(selEl);bar.appendChild(btns);var toast=document.createElement('div');toast.className='toast';sr.appendChild(style);sr.appendChild(fab);sr.appendChild(banner);sr.appendChild(hl);sr.appendChild(bar);sr.appendChild(toast);var picking=false,curEl=null,curSel='';function mount(){var root=document.documentElement||document.body;if(root&&!host.isConnected)root.appendChild(host);}if(document.documentElement)mount();document.addEventListener('DOMContentLoaded',mount,{once:true});window.addEventListener('load',mount,{once:true});setInterval(mount,1500);function esc(s){return typeof CSS!=='undefined'&&CSS.escape?CSS.escape(s):s.replace(/[^a-zA-Z0-9_-]/g,'\\$&');}function isHash(s){if(!s)return true;if(/^(css|sc|jsx|emotion)-[a-z0-9]+$/i.test(s))return true;if(/^[a-zA-Z0-9]{5,14}$/.test(s)&&((/[A-Z]/.test(s)&&/[a-z]/.test(s))||/\d/.test(s)))return true;return false;}function partSel(el){if(!el||el===document.body||el===document.documentElement)return'';if(el.id&&!isHash(el.id))return'#'+esc(el.id);var tn=(el.tagName||'div').toLowerCase();var attrs=['data-testid','data-ad-slot','data-ad','aria-label','role'];for(var i=0;i<attrs.length;i++){var v=el.getAttribute&&el.getAttribute(attrs[i]);if(v&&v.length<60)return tn+'['+attrs[i]+'="'+v.replace(/"/g,'')+'"]';}var cls=Array.prototype.slice.call(el.classList||[]).filter(function(c){return c&&c.length<40&&!/^[0-9]/.test(c)&&!isHash(c);}).slice(0,2);if(cls.length)return tn+'.'+cls.map(esc).join('.');var p=el.parentElement;if(p){var same=Array.prototype.filter.call(p.children,function(c){return c.tagName===el.tagName;});if(same.length>1){var idx=same.indexOf(el)+1;return tn+':nth-of-type('+idx+')';}}return tn;}function genSel(el){if(!el||el===document.body||el===document.documentElement)return'';var s=partSel(el);if(!s)return'';if(s.charAt(0)==='#'||s.indexOf('[')!==-1||s.indexOf('.')!==-1)return s;var cur=el.parentElement,parts=[s],depth=0;while(cur&&cur!==document.body&&cur!==document.documentElement&&depth<2){var ps=partSel(cur);if(ps){parts.unshift(ps);if(ps.charAt(0)==='#'||ps.indexOf('[')!==-1||ps.indexOf('.')!==-1)break;}cur=cur.parentElement;depth++;}return parts.join(' > ');}function selectEl(el){if(!el||el===host||el===document.body||el===document.documentElement)return;curEl=el;curSel=genSel(el);if(!curSel)return;var r=el.getBoundingClientRect();hl.style.display='block';hl.style.left=r.left+'px';hl.style.top=r.top+'px';hl.style.width=r.width+'px';hl.style.height=r.height+'px';selEl.textContent=curSel;bar.style.display='flex';}function exitPick(){picking=false;curEl=null;curSel='';banner.style.display='none';hl.style.display='none';bar.style.display='none';fab.style.display='flex';}fab.addEventListener('click',function(e){e.stopPropagation();picking=true;fab.style.display='none';banner.style.display='block';});bCancel.addEventListener('click',function(e){e.stopPropagation();exitPick();});bParent.addEventListener('click',function(e){e.stopPropagation();if(curEl&&curEl.parentElement&&curEl.parentElement!==document.body&&curEl.parentElement!==document.documentElement){selectEl(curEl.parentElement);}});bBlock.addEventListener('click',function(e){e.stopPropagation();if(!curEl||!curSel)return;var targetEl=curEl;var rule=location.hostname+'##'+curSel;targetEl.style.setProperty('display','none','important');exitPick();fetch('/__ihateads_picker__/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rule:rule})}).then(function(r){if(r.ok){toast.textContent='Blocked forever!';toast.style.display='block';setTimeout(function(){toast.style.display='none';},2200);}}).catch(function(){});});document.addEventListener('click',function(e){if(!picking)return;if(e.target===host||host.contains(e.target))return;e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();selectEl(e.target);},true);}catch(e){}})();</script>"#;
+const ELEMENT_PICKER_SCRIPTLET: &str = r#"<script data-ihateads="element-picker">(function(){try{if(window!==window.top||window.__ihaPickerInit)return;window.__ihaPickerInit=true;var host=document.createElement('div');host.setAttribute('data-ihateads','picker-host');host.style.cssText='all:initial;display:block;position:fixed;top:0;left:0;width:0;height:0;overflow:visible;z-index:2147483647;pointer-events:none;';var sr=host.attachShadow({mode:'closed'});var style=document.createElement('style');var nc=document.currentScript&&(document.currentScript.nonce||document.currentScript.getAttribute('nonce'));if(nc)style.setAttribute('nonce',nc);style.textContent='*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif}.fab{pointer-events:auto;position:fixed;right:16px;bottom:84px;width:48px;height:48px;border-radius:9999px;background:#131316;color:#fafafa;border:2px solid #f43f5e;display:flex;align-items:center;justify-content:center;font-size:21px;box-shadow:0 6px 20px rgba(0,0,0,0.55);cursor:pointer;user-select:none}.banner{pointer-events:none;position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.14);border-radius:9999px;padding:7px 14px;font-size:12px;font-weight:600;display:none;white-space:nowrap}.hl{pointer-events:none;position:fixed;border:2px solid #f43f5e;background:rgba(244,63,94,0.18);border-radius:4px;display:none}.bar{pointer-events:auto;position:fixed;left:10px;right:10px;bottom:14px;background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:10px 12px;display:none;flex-direction:column;gap:8px;box-shadow:0 8px 28px rgba(0,0,0,0.6)}.sel{font-family:monospace;font-size:11px;color:#a1a1aa;background:#09090b;padding:6px 8px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.btns{display:flex;gap:6px;flex-wrap:wrap}.btn{flex:1;min-width:74px;padding:8px 10px;border-radius:9999px;border:1px solid rgba(255,255,255,0.12);background:#1c1c21;color:#fafafa;font-size:12px;font-weight:600;cursor:pointer}.btn-danger{background:#f43f5e;border-color:#f43f5e;color:#fff}.toast{pointer-events:none;position:fixed;bottom:72px;left:50%;transform:translateX(-50%);background:#10b981;color:#09090b;font-size:12px;font-weight:700;padding:6px 14px;border-radius:9999px;display:none}';var fab=document.createElement('button');fab.className='fab';fab.type='button';fab.textContent='🎯';fab.style.cssText='position:fixed;right:16px;bottom:84px;width:48px;height:48px;z-index:2147483647;display:flex;align-items:center;justify-content:center;border-radius:9999px;background:#131316;color:#fafafa;border:2px solid #f43f5e;font-size:21px;box-shadow:0 6px 20px rgba(0,0,0,0.55);pointer-events:auto;cursor:pointer;padding:0;margin:0;';var banner=document.createElement('div');banner.className='banner';banner.textContent='Tap any popup or ad to block';var hl=document.createElement('div');hl.className='hl';var bar=document.createElement('div');bar.className='bar';var selEl=document.createElement('div');selEl.className='sel';var btns=document.createElement('div');btns.className='btns';var bParent=document.createElement('button');bParent.className='btn';bParent.type='button';bParent.textContent='⬆️ Parent';var bBlock=document.createElement('button');bBlock.className='btn btn-danger';bBlock.type='button';bBlock.textContent='❌ Block Forever';var bCancel=document.createElement('button');bCancel.className='btn';bCancel.type='button';bCancel.textContent='Cancel';btns.appendChild(bParent);btns.appendChild(bBlock);btns.appendChild(bCancel);bar.appendChild(selEl);bar.appendChild(btns);var toast=document.createElement('div');toast.className='toast';sr.appendChild(style);sr.appendChild(fab);sr.appendChild(banner);sr.appendChild(hl);sr.appendChild(bar);sr.appendChild(toast);var picking=false,curEl=null,curSel='';function mount(){var root=document.documentElement||document.body;if(root&&!host.isConnected)root.appendChild(host);}if(document.documentElement)mount();document.addEventListener('DOMContentLoaded',mount,{once:true});window.addEventListener('load',mount,{once:true});setInterval(mount,1500);function esc(s){return typeof CSS!=='undefined'&&CSS.escape?CSS.escape(s):s.replace(/[^a-zA-Z0-9_-]/g,'\\$&');}function isHash(s){if(!s)return true;if(/^(css|sc|jsx|emotion)-[a-z0-9]+$/i.test(s))return true;if(/^[a-zA-Z0-9]{5,14}$/.test(s)&&((/[A-Z]/.test(s)&&/[a-z]/.test(s))||/\d/.test(s)))return true;return false;}function partSel(el){if(!el||el===document.body||el===document.documentElement)return'';if(el.id&&!isHash(el.id))return'#'+esc(el.id);var tn=(el.tagName||'div').toLowerCase();var attrs=['data-testid','data-ad-slot','data-ad','aria-label','role'];for(var i=0;i<attrs.length;i++){var v=el.getAttribute&&el.getAttribute(attrs[i]);if(v&&v.length<60)return tn+'['+attrs[i]+'="'+v.replace(/"/g,'')+'"]';}var cls=Array.prototype.slice.call(el.classList||[]).filter(function(c){return c&&c.length<40&&!/^[0-9]/.test(c)&&!isHash(c);}).slice(0,2);if(cls.length)return tn+'.'+cls.map(esc).join('.');var p=el.parentElement;if(p){var same=Array.prototype.filter.call(p.children,function(c){return c.tagName===el.tagName;});if(same.length>1){var idx=same.indexOf(el)+1;return tn+':nth-of-type('+idx+')';}}return tn;}function genSel(el){if(!el||el===document.body||el===document.documentElement)return'';var s=partSel(el);if(!s)return'';if(s.charAt(0)==='#'||s.indexOf('[')!==-1||s.indexOf('.')!==-1)return s;var cur=el.parentElement,parts=[s],depth=0;while(cur&&cur!==document.body&&cur!==document.documentElement&&depth<2){var ps=partSel(cur);if(ps){parts.unshift(ps);if(ps.charAt(0)==='#'||ps.indexOf('[')!==-1||ps.indexOf('.')!==-1)break;}cur=cur.parentElement;depth++;}return parts.join(' > ');}function selectEl(el){if(!el||el===host||el===document.body||el===document.documentElement)return;curEl=el;curSel=genSel(el);if(!curSel)return;var r=el.getBoundingClientRect();hl.style.display='block';hl.style.left=r.left+'px';hl.style.top=r.top+'px';hl.style.width=r.width+'px';hl.style.height=r.height+'px';selEl.textContent=curSel;bar.style.display='flex';}function exitPick(){picking=false;curEl=null;curSel='';banner.style.display='none';hl.style.display='none';bar.style.display='none';fab.style.display='flex';}fab.addEventListener('click',function(e){e.stopPropagation();picking=true;fab.style.display='none';banner.style.display='block';});bCancel.addEventListener('click',function(e){e.stopPropagation();exitPick();});bParent.addEventListener('click',function(e){e.stopPropagation();if(curEl&&curEl.parentElement&&curEl.parentElement!==document.body&&curEl.parentElement!==document.documentElement){selectEl(curEl.parentElement);}});bBlock.addEventListener('click',function(e){e.stopPropagation();if(!curEl||!curSel)return;var targetEl=curEl;var rule=location.hostname+'##'+curSel;targetEl.style.setProperty('display','none','important');exitPick();fetch('/__ihateads_picker__/add',{method:'POST',headers:{'Content-Type':'application/json','X-IHateAds-Picker':'__IHA_PICKER_TOKEN__'},body:JSON.stringify({rule:rule})}).then(function(r){if(r.ok){toast.textContent='Blocked forever!';toast.style.display='block';setTimeout(function(){toast.style.display='none';},2200);}}).catch(function(){});});document.addEventListener('click',function(e){if(!picking)return;if(e.target===host||host.contains(e.target))return;e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();selectEl(e.target);},true);}catch(e){}})();</script>"#;
 
 /// Decompresses a gzip-encoded HTML payload with a strict upper bound (`max_bytes`)
 /// so gzip bombs or oversized pages never OOM; returns `None` on error or overflow.
@@ -2985,8 +3522,84 @@ pub fn try_decompress_br_bounded(raw: &[u8], max_bytes: usize) -> Option<Vec<u8>
     Some(out)
 }
 
+/// Per-boot secret the element-picker scriptlet sends in `X-IHateAds-Picker` (finding 6).
+pub fn picker_token() -> &'static str {
+    static TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TOKEN.get_or_init(generate_csp_nonce)
+}
+
+/// The element-picker scriptlet with this boot's token filled in.
+fn element_picker_scriptlet() -> String {
+    ELEMENT_PICKER_SCRIPTLET.replace("__IHA_PICKER_TOKEN__", picker_token())
+}
+
+/// Most rules the picker may add per minute, and the custom-rule count above which it stops.
+const PICKER_MAX_PER_MINUTE: usize = 20;
+const PICKER_MAX_CUSTOM_RULES: usize = 2000;
+
+/// Sliding one-minute rate limit for picker writes (global, the picker is a manual tap).
+fn picker_rate_ok() -> bool {
+    static LOG: std::sync::Mutex<std::collections::VecDeque<Instant>> =
+        std::sync::Mutex::new(std::collections::VecDeque::new());
+    let Ok(mut log) = LOG.lock() else { return false };
+    let now = Instant::now();
+    while log.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60)) {
+        log.pop_front();
+    }
+    if log.len() >= PICKER_MAX_PER_MINUTE {
+        return false;
+    }
+    log.push_back(now);
+    true
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Request-level checks for `POST /__ihateads_picker__/add` (finding 6 / tester1 H2):
+/// the per-boot token header, a JSON content type (so a cross-site form / `text/plain` POST
+/// cannot reach it without a CORS preflight, which we never answer), and same-origin
+/// `Sec-Fetch-Site` / `Origin` when the browser sends them.
+fn validate_picker_request(
+    get: &dyn Fn(&str) -> Option<String>,
+    host: &str,
+) -> Result<(), &'static str> {
+    let token = get("x-ihateads-picker").unwrap_or_default();
+    if !ct_eq(token.trim().as_bytes(), picker_token().as_bytes()) {
+        return Err("missing or wrong picker token");
+    }
+    let ct = get("content-type").unwrap_or_default().to_ascii_lowercase();
+    if !ct.trim_start().starts_with("application/json") {
+        return Err("content type must be application/json");
+    }
+    if let Some(site) = get("sec-fetch-site") {
+        if !site.trim().eq_ignore_ascii_case("same-origin") {
+            return Err("cross-site request");
+        }
+    }
+    if let Some(origin) = get("origin") {
+        let o = origin.trim().to_ascii_lowercase();
+        let after_scheme = o
+            .strip_prefix("https://")
+            .or_else(|| o.strip_prefix("http://"))
+            .ok_or("bad origin")?;
+        let o_host = after_scheme.split('/').next().unwrap_or("");
+        let o_host = o_host.rsplit_once(':').map(|(h, p)| {
+            if p.bytes().all(|b| b.is_ascii_digit()) { h } else { o_host }
+        }).unwrap_or(o_host);
+        if o_host.trim_end_matches('.') != host.trim_end_matches('.') {
+            return Err("cross-origin request");
+        }
+    }
+    Ok(())
+}
+
 /// Validates and parses `{ "rule": "example.com##.promo-modal" }` from `/__ihateads_picker__/add`.
-pub fn parse_and_validate_picker_body(body: &[u8]) -> Result<String, &'static str> {
+/// The rule must be a plain element-hiding rule for exactly the page's own host (`host`, from the
+/// request's Host header): no other domain, no TLD, no domain list, no exception or scriptlet /
+/// procedural syntax (finding 6).
+pub fn parse_and_validate_picker_body(body: &[u8], host: &str) -> Result<String, &'static str> {
     let v: serde_json::Value =
         serde_json::from_slice(body).map_err(|_| "invalid JSON body")?;
     let raw = v
@@ -2998,15 +3611,37 @@ pub fn parse_and_validate_picker_body(body: &[u8]) -> Result<String, &'static st
         return Err("rule must be 1..=300 chars");
     }
     let (dom, sel) = raw.split_once("##").ok_or("rule must contain ##")?;
-    let dom = dom.trim();
+    let dom = dom.trim().trim_end_matches('.').to_ascii_lowercase();
     let sel = sel.trim();
     if dom.is_empty() || sel.is_empty() {
         return Err("domain and selector must be non-empty");
     }
-    if sel.contains('<') || sel.contains('>') || sel.contains('\r') || sel.contains('\n') {
+    if !dom
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_')
+    {
+        return Err("domain must be a single host name");
+    }
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() || dom != host {
+        return Err("rule domain must be the page's own host");
+    }
+    if sel.contains(['<', '{', '}', ';', '\r', '\n', '\0']) {
         return Err("selector contains forbidden characters");
     }
-    Ok(format!("{}##{}", dom.to_ascii_lowercase(), sel))
+    // `##+js(...)` scriptlets, `##^` HTML filters and uBO procedural / style operators.
+    let sel_l = sel.to_ascii_lowercase();
+    if sel.starts_with('+')
+        || sel.starts_with('^')
+        || sel.starts_with('#')
+            && (sel.starts_with("#@") || sel.starts_with("#?") || sel.starts_with("#$"))
+        || [":style(", ":remove(", ":remove-attr(", ":remove-class(", ":matches-path(", ":xpath("]
+            .iter()
+            .any(|op| sel_l.contains(op))
+    {
+        return Err("only plain element-hiding selectors are allowed");
+    }
+    Ok(format!("{}##{}", dom, sel))
 }
 
 /// Injects `<style data-ihateads="1">...</style>` before `</head>` (case-insensitive),
@@ -3288,6 +3923,9 @@ struct HtmlPipelineInput {
     element_picker: bool,
     userscripts: Vec<UserScript>,
     csp_nonce: Option<String>,
+    /// Add `csp_nonce` to `<meta http-equiv="Content-Security-Policy">` script / style policies.
+    meta_csp_scripts: bool,
+    meta_csp_styles: bool,
 }
 
 enum HtmlPipelineOutput {
@@ -3318,6 +3956,8 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         element_picker,
         userscripts,
         csp_nonce,
+        meta_csp_scripts,
+        meta_csp_styles,
     } = inp;
     let plain = if is_br {
         try_decompress_br_bounded(&raw_body, MAX_COSMETIC_HTML_BYTES)
@@ -3361,6 +4001,10 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         csp_nonce.as_deref(),
         element_picker,
     );
+    let out = match csp_nonce.as_deref() {
+        Some(n) if !n.is_empty() => patch_meta_csp(out, n, meta_csp_scripts, meta_csp_styles),
+        _ => out,
+    };
     HtmlPipelineOutput::Injected(out)
 }
 
@@ -3553,7 +4197,13 @@ fn inject_html_payload_checked(
                 .or_else(|| find_outside_raw_text(&current, b"<body"))
                 .or_else(|| rfind_ascii_case_insensitive(&current, b"</html>"));
             if let Some(pos) = style_pos {
-                let style_tag = format!("<style data-ihateads=\"1\">{}</style>", c);
+                // Carries the CSP nonce so a `style-src` nonce/hash policy accepts it (finding 7b).
+                let style_tag = match csp_nonce {
+                    Some(n) if !n.is_empty() => {
+                        format!("<style nonce=\"{}\" data-ihateads=\"1\">{}</style>", n, c)
+                    }
+                    _ => format!("<style data-ihateads=\"1\">{}</style>", c),
+                };
                 let mut next = Vec::with_capacity(current.len() + style_tag.len());
                 next.extend_from_slice(&current[..pos]);
                 next.extend_from_slice(style_tag.as_bytes());
@@ -3620,7 +4270,7 @@ fn inject_html_payload_checked(
             }
             if element_picker {
                 bundle.push_str(&format_script_tag_with_nonce(
-                    ELEMENT_PICKER_SCRIPTLET,
+                    &element_picker_scriptlet(),
                     csp_nonce,
                 ));
             }
@@ -4135,18 +4785,25 @@ mod tests {
         assert!(out.contains("<script nonce=\"lP1Si5cB\" data-ihateads=\"anti-adblock\">"));
         assert!(out.contains("<script nonce=\"lP1Si5cB\" data-ihateads=\"userscript\" data-id=\"facebook-web-clean\">"));
 
-        // 3. Nonce-less restrictive CSP header gets 'unsafe-inline' added cleanly (and 'strict-dynamic' stripped)
+        // 3. Nonce-less restrictive CSP header: a fresh nonce is ADDED; 'strict-dynamic' and
+        //    hashes stay, 'unsafe-inline' is never added (v1.0.103, finding 3).
         let mut strict_hdrs = vec![(
             "Content-Security-Policy".to_string(),
             "default-src 'self'; script-src 'self' 'strict-dynamic' 'sha256-abc123=='; style-src 'self'".to_string(),
         )];
         assert_eq!(extract_csp_nonce(&strict_hdrs), None);
-        relax_csp_for_injected_payload(&mut strict_hdrs, true, true, None);
-        let relaxed = &strict_hdrs[0].1;
-        assert!(relaxed.contains("script-src 'self' 'unsafe-inline'"), "got: {}", relaxed);
-        assert!(!relaxed.contains("'strict-dynamic'"));
-        assert!(!relaxed.contains("'sha256-"));
-        assert!(relaxed.contains("style-src 'self' 'unsafe-inline'"));
+        let plan = plan_csp_injection(&strict_hdrs);
+        assert_eq!(plan.nonce.len(), 32);
+        apply_csp_injection_plan(&mut strict_hdrs, &plan, true, true);
+        let patched = &strict_hdrs[0].1;
+        assert_eq!(
+            patched,
+            &format!(
+                "default-src 'self'; script-src 'self' 'strict-dynamic' 'sha256-abc123==' 'nonce-{n}'; style-src 'self' 'nonce-{n}'",
+                n = plan.nonce
+            )
+        );
+        assert!(!patched.contains("'unsafe-inline'"));
     }
 
     #[test]
@@ -4184,7 +4841,7 @@ mod tests {
         assert!(both.find("data-ihateads=\"anti-adblock\"").unwrap() < both.find("data-ihateads=\"collapse-ads\"").unwrap());
         assert!(both.contains("data-ihateads=\"anti-adblock\""));
         assert!(both.contains("data-ihateads=\"privacy-shield\""));
-        assert!(both.contains("<style data-ihateads=\"1\">"));
+        assert!(both.contains("<style nonce=\"n1\" data-ihateads=\"1\">"));
         assert!(both.contains("<script nonce=\"n1\" data-ihateads=\"collapse-ads\">"));
 
         // Fallbacks: no <head> -> before <body>; non-HTML and Cloudflare challenges untouched.
@@ -4222,15 +4879,36 @@ mod tests {
 
     #[test]
     fn test_element_picker_validation_and_injection() {
+        let h = "example.com";
         assert_eq!(
-            parse_and_validate_picker_body(br##"{"rule":"Example.COM##.promo-modal"}"##).unwrap(),
+            parse_and_validate_picker_body(br##"{"rule":"Example.COM##.promo-modal"}"##, h).unwrap(),
             "example.com##.promo-modal"
         );
-        assert!(parse_and_validate_picker_body(br##"{"rule":"no-separator"}"##).is_err());
-        assert!(parse_and_validate_picker_body(br##"{"rule":"example.com##<script>"}"##).is_err());
-        assert!(parse_and_validate_picker_body(br###"{"rule":"##.empty-domain"}"###).is_err());
+        // Child combinators from the picker's generated selectors are fine.
+        assert_eq!(
+            parse_and_validate_picker_body(br##"{"rule":"example.com##div.a > span"}"##, h).unwrap(),
+            "example.com##div.a > span"
+        );
+        assert!(parse_and_validate_picker_body(br##"{"rule":"no-separator"}"##, h).is_err());
+        assert!(parse_and_validate_picker_body(br##"{"rule":"example.com##<script>"}"##, h).is_err());
+        assert!(parse_and_validate_picker_body(br###"{"rule":"##.empty-domain"}"###, h).is_err());
         let too_long = format!("{{\"rule\":\"example.com##{}\"}}", "a".repeat(300));
-        assert!(parse_and_validate_picker_body(too_long.as_bytes()).is_err());
+        assert!(parse_and_validate_picker_body(too_long.as_bytes(), h).is_err());
+        // Finding 6: only the page's own host, never another site, a TLD or a domain list.
+        for bad in [
+            br##"{"rule":"bank.example##body"}"##.as_slice(),
+            br##"{"rule":"com##body"}"##,
+            br##"{"rule":"example.com,bank.example##body"}"##,
+            br##"{"rule":"~example.com##body"}"##,
+            br##"{"rule":"*##body"}"##,
+            br##"{"rule":"example.com##+js(nowebrtc)"}"##,
+            br##"{"rule":"example.com##^script"}"##,
+            br##"{"rule":"example.com##body:style(display:none)"}"##,
+            br##"{"rule":"example.com##a{x}"}"##,
+        ] {
+            assert!(parse_and_validate_picker_body(bad, h).is_err(), "{}", String::from_utf8_lossy(bad));
+        }
+        assert!(parse_and_validate_picker_body(br##"{"rule":"example.com##body"}"##, "com").is_err());
 
         let html = b"<html><head></head><body><div>hi</div></body></html>";
         // Disabled -> not injected
@@ -4249,6 +4927,9 @@ mod tests {
         assert!(on.contains("attachShadow"));
         assert!(on.contains("/__ihateads_picker__/add"));
         assert!(on.contains("</script></body>"));
+        // The per-boot token is filled in (no placeholder left).
+        assert!(!on.contains("__IHA_PICKER_TOKEN__"));
+        assert!(on.contains(&format!("'X-IHateAds-Picker':'{}'", picker_token())));
     }
 
     #[tokio::test]
@@ -4373,11 +5054,26 @@ mod tests {
         ];
         let nonce = extract_csp_nonce(&hdrs);
         assert_eq!(nonce.as_deref(), Some("abc123"));
-        relax_csp_for_injected_payload(&mut hdrs, true, true, nonce.as_deref());
-        // Header 1 has the nonce -> script-src untouched, style-src gets 'unsafe-inline'
-        assert_eq!(hdrs[0].1, "script-src 'self' 'nonce-abc123'; style-src 'self' 'unsafe-inline'");
-        // Header 2 lacks the nonce -> script-src relaxed with 'unsafe-inline' and 'strict-dynamic' stripped
-        assert_eq!(hdrs[1].1, "script-src 'self' 'unsafe-inline'");
+        // Header 2 does not accept the page nonce, so a fresh one is used and added to both.
+        let plan = plan_csp_injection(&hdrs);
+        assert_ne!(plan.nonce, "abc123");
+        apply_csp_injection_plan(&mut hdrs, &plan, true, true);
+        let n = &plan.nonce;
+        assert_eq!(
+            hdrs[0].1,
+            format!("script-src 'self' 'nonce-abc123' 'nonce-{n}'; style-src 'self' 'nonce-{n}'")
+        );
+        assert_eq!(hdrs[1].1, format!("script-src 'self' 'strict-dynamic' 'nonce-{n}'"));
+        // Single header with the page nonce: reused, script-src left untouched.
+        let mut one = vec![(
+            "Content-Security-Policy".to_string(),
+            "script-src 'self' 'nonce-abc123'; style-src 'self' 'unsafe-inline'".to_string(),
+        )];
+        let plan = plan_csp_injection(&one);
+        assert_eq!(plan.nonce, "abc123");
+        let before = one[0].1.clone();
+        apply_csp_injection_plan(&mut one, &plan, true, true);
+        assert_eq!(one[0].1, before);
     }
 
     #[test]
@@ -4930,3 +5626,7 @@ mod net_mitm_bench;
 #[cfg(test)]
 #[path = "https_audit_tests.rs"]
 mod https_audit_tests;
+
+#[cfg(test)]
+#[path = "https_review_fix_tests.rs"]
+mod https_review_fix_tests;

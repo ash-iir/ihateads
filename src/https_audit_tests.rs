@@ -137,6 +137,8 @@ fn pipeline_checks_cloudflare_once_on_the_original_page() {
         element_picker: false,
         userscripts: Vec::new(),
         csp_nonce: None,
+        meta_csp_scripts: false,
+        meta_csp_styles: false,
     };
     let page = b"<html><head><title>t</title></head><body>hi</body></html>";
     match run_html_pipeline(base(page)) {

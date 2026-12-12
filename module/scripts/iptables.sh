@@ -1,8 +1,21 @@
 #!/system/bin/sh
 # IHateAds iptables / ip6tables traffic redirection manager
-# Usage: iptables.sh {start|stop|reload|status}
+# Usage: iptables.sh {start|stop|reload|sync|status}
+#
+# Fail-open design (v1.0.103):
+# - A redirect is only installed for a listener that is verified to be bound by the
+#   running ihateadsd (socket inode in /proc/net/* owned by the daemon's fds). A dead or
+#   missing listener means "leave that traffic untouched", never "send it to nothing".
+# - The DoT/DoQ (853) reject is skipped when Android Private DNS is in strict
+#   (hostname) mode, or when the mode cannot be read: strict mode never falls back to
+#   port 53, so rejecting 853 there would take DNS down for the whole phone.
+# - `start`/`reload` rebuild each chain in place (no full teardown first) and only
+#   insert a hook jump when it is missing, so a reload no longer opens a window with
+#   no rules at all. A partially rebuilt chain always intercepts LESS, never more.
+# - `sync` (run by the daemon every 30 s and by the supervisor) re-checks listeners,
+#   the Private DNS mode, the config and every hook jump, and re-applies on drift.
 
-DATA_DIR="/data/adb/ihateads"
+DATA_DIR="${IHATEADS_DATA_DIR:-/data/adb/ihateads}"
 CONFIG_FILE="${DATA_DIR}/config.json"
 
 DNS_CHAIN="IHATEADS_DNS"
@@ -33,6 +46,17 @@ GAMING_UIDS=""
 FIREWALL_RULES=""
 # Dedicated daemon GID bypassed to prevent redirect loops without bypassing netd (UID 0 / GID 0)
 BYPASS_GID="${IHATEADS_BYPASS_GID:-19999}"
+
+PID_FILE="${DATA_DIR}/ihateadsd.pid"
+# RAM-only runtime files (overridable for off-device tests only).
+RUN_DIR="${IHATEADS_RUN_DIR:-/dev}"
+# Applied-state record used by `sync` to detect drift.
+STATE_FILE="${RUN_DIR}/.ihateads_ipt.state"
+# Cached Private DNS mode: "<settings mtime> <mode> <checked_at>"
+PDNS_CACHE="${RUN_DIR}/.ihateads_pdns.cache"
+SETTINGS_GLOBAL="/data/system/users/0/settings_global.xml"
+# DNS / DoT of VPN apps and tunnels goes to the VPN's own resolver (NET #6): never hijack it.
+VPN_IFACES="tun+ ppp+ ipsec+"
 
 # Detect iptables wait flag support
 IPT_WAIT=""
@@ -247,10 +271,44 @@ load_config() {
 
         HTTPS_UIDS="$(json_get_uint_array https_uids)"
         SNI_PROXY_UIDS="$(json_get_sni_proxy_uids)"
-        EXCLUDED_UIDS="$(json_get_uint_array excluded_uids)"
-        GAMING_UIDS="$(json_get_uint_array gaming_uids)"
+        EXCLUDED_UIDS="$(expand_uids_all_users "$(json_get_uint_array excluded_uids)")"
+        GAMING_UIDS="$(expand_uids_all_users "$(json_get_uint_array gaming_uids)")"
         FIREWALL_RULES="$(json_get_firewall_rules)"
     fi
+}
+
+# Android user ids present on the device (0 always first). Work profile, clone apps,
+# Private Space and secondary users run the same app under <user>*100000 + appid.
+list_user_ids() {
+    echo 0
+    for d in /data/system/users/[0-9]*; do
+        [ -d "$d" ] || continue
+        u="${d##*/}"
+        case "$u" in ''|*[!0-9]*) continue ;; esac
+        [ "$u" = "0" ] && continue
+        echo "$u"
+    done | head -n 16
+}
+
+# Expand user-0 app UIDs to the same app in every user (NET #9). Only used for rules that
+# intercept LESS (exclusions, gaming) or that the user asked for (per-app firewall);
+# HTTPS MITM targets stay user-0 only because other users do not trust the IHateAds CA
+# in their user store, so redirecting them would break their TLS.
+expand_uids_all_users() {
+    _list="$1"
+    [ -n "$(echo "$_list" | tr -d ' ')" ] || return 0
+    _users="$(list_user_ids)"
+    for _uid in $_list; do
+        case "$_uid" in ''|*[!0-9]*) continue ;; esac
+        _app=$((_uid % 100000))
+        if [ "$_app" -lt 10000 ]; then
+            echo "$_uid"
+            continue
+        fi
+        for _u in $_users; do
+            echo $((_u * 100000 + _app))
+        done
+    done | sort -un | tr '\n' ' '
 }
 
 # Helper to add RETURN rules for all excluded_uids in a chain
@@ -289,6 +347,32 @@ cleanup_chain() {
     $cmd -t "$table" -X "$chain" 2>/dev/null || true
 }
 
+# ---------------------------------------------------------------------------
+# Hook jumps: make-before-break. Insert only when missing (no delete+insert window),
+# and drop duplicates left by older versions or races.
+# ---------------------------------------------------------------------------
+count_jumps() {
+    cmd="$1"; table="$2"; hook="$3"; chain="$4"
+    $cmd -t "$table" -S "$hook" 2>/dev/null | grep -c -- " -j ${chain}\$"
+}
+
+ensure_jump() {
+    cmd="$1"; table="$2"; hook="$3"; chain="$4"; pos="${5:-1}"
+    n="$(count_jumps "$cmd" "$table" "$hook" "$chain")"
+    case "$n" in ''|*[!0-9]*) n=0 ;; esac
+    if [ "$n" -eq 0 ]; then
+        $cmd -t "$table" -I "$hook" "$pos" -j "$chain" 2>/dev/null \
+            || $cmd -t "$table" -A "$hook" -j "$chain"
+    else
+        while [ "$n" -gt 1 ]; do
+            $cmd -t "$table" -D "$hook" -j "$chain" 2>/dev/null || break
+            n=$((n - 1))
+        done
+    fi
+    # Remember which hooks must exist so `sync` can restore them (netd flushes, OEM tools).
+    EXPECTED_HOOKS="${EXPECTED_HOOKS}${cmd}:${table}:${hook}:${chain} "
+}
+
 stop_rules() {
     # IPv4 teardown
     cleanup_chain ipt4 nat "$DNS_CHAIN" OUTPUT
@@ -311,12 +395,154 @@ stop_rules() {
     fi
 
     # IPv6 policy routing teardown
+    cleanup_tproxy_route
+    # Clean up legacy route from table 97 (Android local_network) without flushing table 97
+    ip -6 route del local ::/0 dev lo table 97 2>/dev/null || true
+
+    rm -f "$STATE_FILE" 2>/dev/null
+}
+
+cleanup_tproxy_route() {
     if command -v ip >/dev/null 2>&1; then
         while ip -6 rule del pref "$TPROXY_PREF" 2>/dev/null; do :; done
         ip -6 route flush table "$TPROXY_TABLE" 2>/dev/null || true
-        # Clean up legacy route from table 97 (Android local_network) without flushing table 97
-        ip -6 route del local ::/0 dev lo table 97 2>/dev/null || true
     fi
+}
+
+# ---------------------------------------------------------------------------
+# Listener verification (fail open): only redirect to a socket that the running
+# ihateadsd really owns. A port held by another module / an orphaned old daemon, or a
+# listener that failed to bind, must never receive the phone's DNS or web traffic.
+# ---------------------------------------------------------------------------
+DAEMON_ALIVE=0
+SOCK_INODES=" "
+
+is_daemon_pid() {
+    _p="$1"
+    case "$_p" in ''|*[!0-9]*) return 1 ;; esac
+    kill -0 "$_p" 2>/dev/null || return 1
+    tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null | grep -q 'ihateadsd' || return 1
+    # A zombie owns no sockets
+    _st="$(sed -n 's/^[0-9]* (.*) \([A-Za-z]\) .*/\1/p' "/proc/$_p/stat" 2>/dev/null)"
+    [ "$_st" != "Z" ]
+}
+
+collect_daemon_sockets() {
+    DAEMON_ALIVE=0
+    SOCK_INODES=" "
+    _pids=""
+    _pf="$(cat "$PID_FILE" 2>/dev/null)"
+    is_daemon_pid "$_pf" && _pids="$_pf"
+    for _p in $(pidof ihateadsd 2>/dev/null); do
+        case " $_pids " in *" $_p "*) continue ;; esac
+        is_daemon_pid "$_p" && _pids="$_pids $_p"
+    done
+    for _p in $_pids; do
+        DAEMON_ALIVE=1
+        _ino="$(ls -l "/proc/$_p/fd/" 2>/dev/null | sed -n 's/.*socket:\[\([0-9][0-9]*\)\].*/\1/p' | tr '\n' ' ')"
+        SOCK_INODES="${SOCK_INODES}${_ino} "
+    done
+}
+
+# listener_up <proc file> <port> <tcp:1|udp:0>
+listener_up() {
+    _file="$1"; _port="$2"; _tcp="$3"
+    [ "$DAEMON_ALIVE" -eq 1 ] || return 1
+    case "$_port" in ''|*[!0-9]*) return 1 ;; esac
+    [ -r "$_file" ] || return 1
+    _hex="$(printf '%04X' "$_port" 2>/dev/null)"
+    _inos="$(awk -v p="$_hex" -v t="$_tcp" 'NR > 1 {
+        n = split($2, a, ":");
+        if (toupper(a[n]) == p && (t != "1" || $4 == "0A") && $10 != "0") print $10
+    }' "$_file" 2>/dev/null)"
+    [ -n "$_inos" ] || return 1
+    # Could not read the daemon's fd table (should not happen as root): the port is bound
+    # and the daemon is alive, which is the pre-1.0.103 level of checking.
+    [ -n "$(echo "$SOCK_INODES" | tr -d ' ')" ] || return 0
+    for _i in $_inos; do
+        case "$SOCK_INODES" in *" $_i "*) return 0 ;; esac
+    done
+    return 1
+}
+
+# ---------------------------------------------------------------------------
+# Android Private DNS mode (cached by settings_global.xml mtime; `settings` is a JVM
+# process and too slow to spawn every 30 s).
+# Prints: off | opportunistic | hostname | unknown
+# ---------------------------------------------------------------------------
+private_dns_mode() {
+    _now="$(date +%s 2>/dev/null)"
+    _mt="$(stat -c %Y "$SETTINGS_GLOBAL" 2>/dev/null)"
+    if [ -n "$_mt" ] && [ -r "$PDNS_CACHE" ]; then
+        read -r _cmt _cmode _cat < "$PDNS_CACHE" 2>/dev/null
+        case "$_cat" in ''|*[!0-9]*) _cat="" ;; esac
+        case "$_now" in ''|*[!0-9]*) _now="" ;; esac
+        if [ "$_cmt" = "$_mt" ] && [ -n "$_cmode" ] && [ -n "$_cat" ] && [ -n "$_now" ] \
+            && [ "$((_now - _cat))" -lt 600 ]; then
+            echo "$_cmode"
+            return 0
+        fi
+    fi
+    _raw=""
+    if command -v settings >/dev/null 2>&1; then
+        if command -v timeout >/dev/null 2>&1; then
+            _raw="$(timeout 8 settings get global private_dns_mode 2>/dev/null)"
+        else
+            _raw="$(settings get global private_dns_mode 2>/dev/null)"
+        fi
+    fi
+    _raw="$(echo "$_raw" | tr -d '\r\n ' | tr 'A-Z' 'a-z')"
+    case "$_raw" in
+        off) _mode="off" ;;
+        hostname) _mode="hostname" ;;
+        # "null" = never set = Android's default (opportunistic since Android 9)
+        opportunistic|null) _mode="opportunistic" ;;
+        *) _mode="unknown" ;;
+    esac
+    if [ "$_mode" != "unknown" ] && [ -n "$_mt" ] && [ -n "$_now" ]; then
+        echo "$_mt $_mode $_now" > "$PDNS_CACHE" 2>/dev/null
+    fi
+    echo "$_mode"
+}
+
+file_mtime() {
+    stat -c %Y "$1" 2>/dev/null || echo 0
+}
+
+# Decide what may be applied right now. Sets W_* (want) flags and DESIRED_SIG.
+compute_desired() {
+    collect_daemon_sockets
+    W_DNS4_UDP=0; W_DNS4_TCP=0; W_DNS6_UDP=0; W_DNS6_TCP=0
+    W_HTTP4=0; W_HTTP6=0; W_DOT=0; W_FW=0
+    PDNS_MODE="n/a"
+
+    TARGET_UIDS=""
+    [ "$HTTPS_MITM_ENABLED" = "true" ] && TARGET_UIDS="$HTTPS_UIDS"
+    [ -n "$(echo "$SNI_PROXY_UIDS" | tr -d ' ')" ] && TARGET_UIDS="$TARGET_UIDS $SNI_PROXY_UIDS"
+    TARGET_UIDS="$(echo "$TARGET_UIDS" | tr ' ' '\n' | grep -E '^[0-9]+$' | grep -v '^0$' | sort -u | tr '\n' ' ')"
+
+    if [ "$ENABLED" = "true" ]; then
+        listener_up /proc/net/udp "$DNS_PORT" 0 && W_DNS4_UDP=1
+        listener_up /proc/net/tcp "$DNS_PORT" 1 && W_DNS4_TCP=1
+        listener_up /proc/net/udp6 "$DNS6_PORT" 0 && W_DNS6_UDP=1
+        listener_up /proc/net/tcp6 "$DNS6_PORT" 1 && W_DNS6_TCP=1
+        if [ -n "$(echo "$TARGET_UIDS" | tr -d ' ')" ]; then
+            listener_up /proc/net/tcp "$HTTP_PORT" 1 && W_HTTP4=1
+            [ "$W_HTTP4" -eq 1 ] && listener_up /proc/net/tcp6 "$HTTP_PORT" 1 && W_HTTP6=1
+        fi
+        # The 853 reject only makes sense while our port-53 interception is live, and
+        # only when Android can fall back to port 53 (Private DNS off / Automatic).
+        if [ "$W_DNS4_UDP" -eq 1 ]; then
+            PDNS_MODE="$(private_dns_mode)"
+            case "$PDNS_MODE" in
+                off|opportunistic) W_DOT=1 ;;
+            esac
+        fi
+    fi
+    # The per-app firewall is a user block list, independent of the daemon's listeners.
+    [ "$ENABLED" = "true" ] && [ -n "$FIREWALL_RULES" ] && W_FW=1
+
+    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} fw=${W_FW} pdns=${PDNS_MODE} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',')"
 }
 
 start_input_guard_v6() {
@@ -327,80 +553,116 @@ start_input_guard_v6() {
     ipt6 -t filter -A "$DNS6IN_CHAIN" -i lo -j RETURN
     ipt6 -t filter -A "$DNS6IN_CHAIN" -p udp --dport "$DNS6_PORT" -j DROP
     ipt6 -t filter -A "$DNS6IN_CHAIN" -p tcp --dport "$DNS6_PORT" -j DROP
-    while ipt6 -t filter -D INPUT -j "$DNS6IN_CHAIN" 2>/dev/null; do :; done
-    ipt6 -t filter -I INPUT 1 -j "$DNS6IN_CHAIN"
+    ensure_jump ipt6 filter INPUT "$DNS6IN_CHAIN" 1
 }
 
+add_vpn_returns() {
+    cmd="$1"; table="$2"; chain="$3"
+    for ifc in $VPN_IFACES; do
+        $cmd -t "$table" -A "$chain" -o "$ifc" -j RETURN
+    done
+}
+
+# start_dns_v4 <udp 0|1> <tcp 0|1>
 start_dns_v4() {
+    if [ "$1" -ne 1 ] && [ "$2" -ne 1 ]; then
+        cleanup_chain ipt4 nat "$DNS_CHAIN" OUTPUT
+        return 0
+    fi
     ipt4 -t nat -N "$DNS_CHAIN" 2>/dev/null || true
     ipt4 -t nat -F "$DNS_CHAIN"
 
     # Bypass loopback to prevent redirect loops
     ipt4 -t nat -A "$DNS_CHAIN" -o lo -j RETURN
     ipt4 -t nat -A "$DNS_CHAIN" -d 127.0.0.0/8 -j RETURN
+    add_vpn_returns ipt4 nat "$DNS_CHAIN"
 
     # Bypass ihateadsd daemon GID (19999) so netd (UID 0 / GID 0) IS intercepted
     ipt4 -t nat -A "$DNS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_excluded_returns ipt4 nat "$DNS_CHAIN"
 
-    # Redirect UDP & TCP DNS (port 53) to ihateadsd IPv4 DNS port
-    ipt4 -t nat -A "$DNS_CHAIN" -p udp --dport 53 -j REDIRECT --to-ports "$DNS_PORT"
-    ipt4 -t nat -A "$DNS_CHAIN" -p tcp --dport 53 -j REDIRECT --to-ports "$DNS_PORT"
+    # Redirect UDP & TCP DNS (port 53) to ihateadsd IPv4 DNS port, per verified listener
+    [ "$1" -eq 1 ] && ipt4 -t nat -A "$DNS_CHAIN" -p udp --dport 53 -j REDIRECT --to-ports "$DNS_PORT"
+    [ "$2" -eq 1 ] && ipt4 -t nat -A "$DNS_CHAIN" -p tcp --dport 53 -j REDIRECT --to-ports "$DNS_PORT"
 
-    # Attach chain to OUTPUT (ensure no duplicate jumps)
-    while ipt4 -t nat -D OUTPUT -j "$DNS_CHAIN" 2>/dev/null; do :; done
-    ipt4 -t nat -I OUTPUT 1 -j "$DNS_CHAIN"
+    ensure_jump ipt4 nat OUTPUT "$DNS_CHAIN" 1
 }
 
+# start_dns_v6 <udp 0|1> <tcp 0|1>
 start_dns_v6() {
+    if ! command -v ip6tables >/dev/null 2>&1; then
+        return 0
+    fi
+    if [ "$1" -ne 1 ] && [ "$2" -ne 1 ]; then
+        # Stop marking first, then remove the TPROXY delivery path.
+        cleanup_chain ipt6 nat "$DNS_CHAIN" OUTPUT
+        cleanup_chain ipt6 mangle "$DNS6M_CHAIN" OUTPUT
+        cleanup_chain ipt6 mangle "$DNS6T_CHAIN" PREROUTING
+        cleanup_tproxy_route
+        [ "$ENABLED" = "true" ] && echo "[ihateads-iptables] IPv6 DNS listener not verified on :${DNS6_PORT}; IPv6 DNS left untouched (fail open)." >&2
+        return 0
+    fi
     if has_ip6_nat; then
+        cleanup_chain ipt6 mangle "$DNS6M_CHAIN" OUTPUT
+        cleanup_chain ipt6 mangle "$DNS6T_CHAIN" PREROUTING
+        cleanup_tproxy_route
+
         ipt6 -t nat -N "$DNS_CHAIN" 2>/dev/null || true
         ipt6 -t nat -F "$DNS_CHAIN"
 
         # Bypass loopback
         ipt6 -t nat -A "$DNS_CHAIN" -o lo -j RETURN
         ipt6 -t nat -A "$DNS_CHAIN" -d ::1/128 -j RETURN
+        add_vpn_returns ipt6 nat "$DNS_CHAIN"
 
         # Bypass ihateadsd daemon GID (19999)
         ipt6 -t nat -A "$DNS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 nat "$DNS_CHAIN"
 
         # Redirect UDP & TCP DNS (port 53) to ihateadsd IPv6 DNS port
-        ipt6 -t nat -A "$DNS_CHAIN" -p udp --dport 53 -j REDIRECT --to-ports "$DNS6_PORT"
-        ipt6 -t nat -A "$DNS_CHAIN" -p tcp --dport 53 -j REDIRECT --to-ports "$DNS6_PORT"
+        [ "$1" -eq 1 ] && ipt6 -t nat -A "$DNS_CHAIN" -p udp --dport 53 -j REDIRECT --to-ports "$DNS6_PORT"
+        [ "$2" -eq 1 ] && ipt6 -t nat -A "$DNS_CHAIN" -p tcp --dport 53 -j REDIRECT --to-ports "$DNS6_PORT"
 
-        while ipt6 -t nat -D OUTPUT -j "$DNS_CHAIN" 2>/dev/null; do :; done
-        ipt6 -t nat -I OUTPUT 1 -j "$DNS_CHAIN"
+        ensure_jump ipt6 nat OUTPUT "$DNS_CHAIN" 1
     elif has_ip6_mangle; then
         # Kernel lacks ip6table_nat: use ip6tables -t mangle + TPROXY + policy routing
-        # so IPv6-only carrier DNS (e.g. 5G) is transparently intercepted by ihateadsd:[::1]:15355
+        # so IPv6-only carrier DNS (e.g. 5G) is transparently intercepted by ihateadsd:[::]:15355.
+        # Order matters (make-before-break): stop marking while the delivery path is
+        # rebuilt, so a marked packet never reaches lo without a TPROXY rule (= silent drop).
+        cleanup_chain ipt6 nat "$DNS_CHAIN" OUTPUT
         ipt6 -t mangle -N "$DNS6M_CHAIN" 2>/dev/null || true
         ipt6 -t mangle -F "$DNS6M_CHAIN"
-        ipt6 -t mangle -A "$DNS6M_CHAIN" -o lo -j RETURN
-        ipt6 -t mangle -A "$DNS6M_CHAIN" -d ::1/128 -j RETURN
-        ipt6 -t mangle -A "$DNS6M_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
-        add_excluded_returns ipt6 mangle "$DNS6M_CHAIN"
-        ipt6 -t mangle -A "$DNS6M_CHAIN" -p udp --dport 53 -j MARK --set-mark "$TPROXY_MARK"
-        # TCP 53 too: ihateadsd binds its TCP IPv6 listener with IPV6_TRANSPARENT, so TPROXY TCP works
-        ipt6 -t mangle -A "$DNS6M_CHAIN" -p tcp --dport 53 -j MARK --set-mark "$TPROXY_MARK"
 
-        while ipt6 -t mangle -D OUTPUT -j "$DNS6M_CHAIN" 2>/dev/null; do :; done
-        ipt6 -t mangle -I OUTPUT 1 -j "$DNS6M_CHAIN"
+        # 1. Policy routing for marked packets (add only when missing)
+        if command -v ip >/dev/null 2>&1; then
+            n="$(ip -6 rule show 2>/dev/null | grep -c "^${TPROXY_PREF}:")"
+            case "$n" in ''|*[!0-9]*) n=0 ;; esac
+            if [ "$n" -ne 1 ] || ! ip -6 rule show 2>/dev/null | grep "^${TPROXY_PREF}:" | grep -q "lookup ${TPROXY_TABLE}"; then
+                while ip -6 rule del pref "$TPROXY_PREF" 2>/dev/null; do :; done
+                ip -6 rule add fwmark "$TPROXY_MARK" lookup "$TPROXY_TABLE" pref "$TPROXY_PREF"
+            fi
+            ip -6 route replace local ::/0 dev lo table "$TPROXY_TABLE"
+        fi
 
-        # Route marked IPv6 DNS packets to loopback for PREROUTING TPROXY delivery
-        while ip -6 rule del pref "$TPROXY_PREF" 2>/dev/null; do :; done
-        ip -6 rule add fwmark "$TPROXY_MARK" lookup "$TPROXY_TABLE" pref "$TPROXY_PREF"
-        ip -6 route replace local ::/0 dev lo table "$TPROXY_TABLE"
-
+        # 2. TPROXY delivery
         ipt6 -t mangle -N "$DNS6T_CHAIN" 2>/dev/null || true
         ipt6 -t mangle -F "$DNS6T_CHAIN"
-        ipt6 -t mangle -A "$DNS6T_CHAIN" -p udp --dport 53 -m mark --mark "$TPROXY_MARK" \
+        [ "$1" -eq 1 ] && ipt6 -t mangle -A "$DNS6T_CHAIN" -p udp --dport 53 -m mark --mark "$TPROXY_MARK" \
             -j TPROXY --on-port "$DNS6_PORT" --tproxy-mark "$TPROXY_MARK"
-        ipt6 -t mangle -A "$DNS6T_CHAIN" -p tcp --dport 53 -m mark --mark "$TPROXY_MARK" \
+        [ "$2" -eq 1 ] && ipt6 -t mangle -A "$DNS6T_CHAIN" -p tcp --dport 53 -m mark --mark "$TPROXY_MARK" \
             -j TPROXY --on-port "$DNS6_PORT" --tproxy-mark "$TPROXY_MARK"
+        ensure_jump ipt6 mangle PREROUTING "$DNS6T_CHAIN" 1
 
-        while ipt6 -t mangle -D PREROUTING -j "$DNS6T_CHAIN" 2>/dev/null; do :; done
-        ipt6 -t mangle -I PREROUTING 1 -j "$DNS6T_CHAIN"
+        # 3. Marking (only for the protocols whose listener is verified)
+        ipt6 -t mangle -A "$DNS6M_CHAIN" -o lo -j RETURN
+        ipt6 -t mangle -A "$DNS6M_CHAIN" -d ::1/128 -j RETURN
+        add_vpn_returns ipt6 mangle "$DNS6M_CHAIN"
+        ipt6 -t mangle -A "$DNS6M_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        add_excluded_returns ipt6 mangle "$DNS6M_CHAIN"
+        [ "$1" -eq 1 ] && ipt6 -t mangle -A "$DNS6M_CHAIN" -p udp --dport 53 -j MARK --set-mark "$TPROXY_MARK"
+        # TCP 53 too: ihateadsd binds its TCP IPv6 listener with IPV6_TRANSPARENT, so TPROXY TCP works
+        [ "$2" -eq 1 ] && ipt6 -t mangle -A "$DNS6M_CHAIN" -p tcp --dport 53 -j MARK --set-mark "$TPROXY_MARK"
+        ensure_jump ipt6 mangle OUTPUT "$DNS6M_CHAIN" 1
     else
         echo "[ihateads-iptables] WARNING: kernel has neither ip6table_nat nor ip6table_mangle; IPv6 (5G) DNS traffic will NOT be filtered." >&2
     fi
@@ -408,19 +670,25 @@ start_dns_v6() {
 
 # Block TCP & UDP port 853 (DoT / DoQ) so Android opportunistic Private DNS
 # falls back cleanly to port 53 -> ihateadsd DoH/DoT upstream.
+# NEVER applied in strict (hostname) mode: there Android has no fallback, and a reject
+# means "Private DNS server cannot be accessed" = no DNS for the whole phone.
 start_dot_block() {
+    if [ "$1" -ne 1 ]; then
+        cleanup_chain ipt4 filter "$DOT_CHAIN" OUTPUT
+        command -v ip6tables >/dev/null 2>&1 && cleanup_chain ipt6 filter "$DOT_CHAIN" OUTPUT
+        return 0
+    fi
     # IPv4 filter
     ipt4 -t filter -N "$DOT_CHAIN" 2>/dev/null || true
     ipt4 -t filter -F "$DOT_CHAIN"
     ipt4 -t filter -A "$DOT_CHAIN" -o lo -j RETURN
     ipt4 -t filter -A "$DOT_CHAIN" -d 127.0.0.0/8 -j RETURN
+    add_vpn_returns ipt4 filter "$DOT_CHAIN"
     ipt4 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_excluded_returns ipt4 filter "$DOT_CHAIN"
     ipt4 -t filter -A "$DOT_CHAIN" -p tcp --dport 853 -j REJECT --reject-with tcp-reset
     ipt4 -t filter -A "$DOT_CHAIN" -p udp --dport 853 -j REJECT
-
-    while ipt4 -t filter -D OUTPUT -j "$DOT_CHAIN" 2>/dev/null; do :; done
-    ipt4 -t filter -I OUTPUT 1 -j "$DOT_CHAIN"
+    ensure_jump ipt4 filter OUTPUT "$DOT_CHAIN" 1
 
     # IPv6 filter
     if has_ip6_filter; then
@@ -428,22 +696,31 @@ start_dot_block() {
         ipt6 -t filter -F "$DOT_CHAIN"
         ipt6 -t filter -A "$DOT_CHAIN" -o lo -j RETURN
         ipt6 -t filter -A "$DOT_CHAIN" -d ::1/128 -j RETURN
+        add_vpn_returns ipt6 filter "$DOT_CHAIN"
         ipt6 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 filter "$DOT_CHAIN"
         ipt6 -t filter -A "$DOT_CHAIN" -p tcp --dport 853 -j REJECT --reject-with tcp-reset
         ipt6 -t filter -A "$DOT_CHAIN" -p udp --dport 853 -j REJECT
-
-        while ipt6 -t filter -D OUTPUT -j "$DOT_CHAIN" 2>/dev/null; do :; done
-        ipt6 -t filter -I OUTPUT 1 -j "$DOT_CHAIN"
+        ensure_jump ipt6 filter OUTPUT "$DOT_CHAIN" 1
     fi
 }
 
+# start_http_mitm <v4 listener 0|1> <v6 listener 0|1>
 start_http_mitm() {
-    TARGET_UIDS=""
-    [ "$HTTPS_MITM_ENABLED" = "true" ] && TARGET_UIDS="$HTTPS_UIDS"
-    [ -n "$(echo "$SNI_PROXY_UIDS" | tr -d ' ')" ] && TARGET_UIDS="$TARGET_UIDS $SNI_PROXY_UIDS"
-    TARGET_UIDS="$(echo "$TARGET_UIDS" | tr ' ' '\n' | grep -E '^[0-9]+$' | sort -u | tr '\n' ' ')"
-    [ -n "$(echo "$TARGET_UIDS" | tr -d ' ')" ] || return 0
+    if [ "$1" -ne 1 ] || [ -z "$(echo "$TARGET_UIDS" | tr -d ' ')" ]; then
+        # No verified proxy listener (CA init failed, bind failed, proxy restarting) or no
+        # target apps: never redirect browsers to a closed port.
+        cleanup_chain ipt4 nat "$HTTP_CHAIN" OUTPUT
+        cleanup_chain ipt4 filter "$HTTP_CHAIN" OUTPUT
+        if command -v ip6tables >/dev/null 2>&1; then
+            cleanup_chain ipt6 nat "$HTTP_CHAIN" OUTPUT
+            cleanup_chain ipt6 filter "$HTTP_CHAIN" OUTPUT
+        fi
+        if [ "$ENABLED" = "true" ] && [ -n "$(echo "$TARGET_UIDS" | tr -d ' ')" ]; then
+            echo "[ihateads-iptables] HTTPS proxy listener not verified on :${HTTP_PORT}; browser traffic left untouched (fail open)." >&2
+        fi
+        return 0
+    fi
 
     # --- IPv4 HTTP/HTTPS TCP redirect (nat table) ---
     ipt4 -t nat -N "$HTTP_CHAIN" 2>/dev/null || true
@@ -473,14 +750,13 @@ start_http_mitm() {
         ipt4 -t filter -A "$HTTP_CHAIN" -p udp --dport 443 -m owner --uid-owner "$uid" -j REJECT
     done
 
-    while ipt4 -t nat -D OUTPUT -j "$HTTP_CHAIN" 2>/dev/null; do :; done
-    ipt4 -t nat -I OUTPUT 2 -j "$HTTP_CHAIN" 2>/dev/null || ipt4 -t nat -A OUTPUT -j "$HTTP_CHAIN"
+    ensure_jump ipt4 nat OUTPUT "$HTTP_CHAIN" 2
+    ensure_jump ipt4 filter OUTPUT "$HTTP_CHAIN" 1
 
-    while ipt4 -t filter -D OUTPUT -j "$HTTP_CHAIN" 2>/dev/null; do :; done
-    ipt4 -t filter -I OUTPUT 1 -j "$HTTP_CHAIN"
-
-    # --- IPv6 HTTP/HTTPS TCP redirect (nat table) ---
-    if has_ip6_nat; then
+    # --- IPv6 HTTP/HTTPS TCP redirect (nat table), only to a verified [::1] listener ---
+    IP6_REDIRECT=0
+    if [ "$2" -eq 1 ] && has_ip6_nat; then
+        IP6_REDIRECT=1
         ipt6 -t nat -N "$HTTP_CHAIN" 2>/dev/null || true
         ipt6 -t nat -F "$HTTP_CHAIN"
         ipt6 -t nat -A "$HTTP_CHAIN" -o lo -j RETURN
@@ -496,14 +772,14 @@ start_http_mitm() {
             ipt6 -t nat -A "$HTTP_CHAIN" -p tcp --dport 80 -m owner --uid-owner "$uid" -j REDIRECT --to-ports "$HTTP_PORT"
             ipt6 -t nat -A "$HTTP_CHAIN" -p tcp --dport 443 -m owner --uid-owner "$uid" -j REDIRECT --to-ports "$HTTP_PORT"
         done
-        while ipt6 -t nat -D OUTPUT -j "$HTTP_CHAIN" 2>/dev/null; do :; done
-        ipt6 -t nat -I OUTPUT 2 -j "$HTTP_CHAIN" 2>/dev/null || ipt6 -t nat -A OUTPUT -j "$HTTP_CHAIN"
+        ensure_jump ipt6 nat OUTPUT "$HTTP_CHAIN" 2
+    elif command -v ip6tables >/dev/null 2>&1; then
+        cleanup_chain ipt6 nat "$HTTP_CHAIN" OUTPUT
     fi
 
-    # --- IPv6 QUIC UDP/443 reject (+ IPv6 TCP 80/443 Happy Eyeballs fallback when no ip6table_nat) ---
+    # --- IPv6 QUIC UDP/443 reject (+ IPv6 TCP 80/443 Happy Eyeballs fallback to the
+    # verified IPv4 proxy when IPv6 cannot be redirected: no ip6table_nat or no [::1] listener) ---
     if has_ip6_filter; then
-        IP6_HAS_NAT=0
-        has_ip6_nat && IP6_HAS_NAT=1
         ipt6 -t filter -N "$HTTP_CHAIN" 2>/dev/null || true
         ipt6 -t filter -F "$HTTP_CHAIN"
         ipt6 -t filter -A "$HTTP_CHAIN" -o lo -j RETURN
@@ -517,13 +793,12 @@ start_http_mitm() {
             esac
             [ "$uid" = "0" ] && continue
             ipt6 -t filter -A "$HTTP_CHAIN" -p udp --dport 443 -m owner --uid-owner "$uid" -j REJECT
-            if [ "$IP6_HAS_NAT" -eq 0 ]; then
+            if [ "$IP6_REDIRECT" -eq 0 ]; then
                 ipt6 -t filter -A "$HTTP_CHAIN" -p tcp --dport 80 -m owner --uid-owner "$uid" -j REJECT --reject-with tcp-reset
                 ipt6 -t filter -A "$HTTP_CHAIN" -p tcp --dport 443 -m owner --uid-owner "$uid" -j REJECT --reject-with tcp-reset
             fi
         done
-        while ipt6 -t filter -D OUTPUT -j "$HTTP_CHAIN" 2>/dev/null; do :; done
-        ipt6 -t filter -I OUTPUT 1 -j "$HTTP_CHAIN"
+        ensure_jump ipt6 filter OUTPUT "$HTTP_CHAIN" 1
     fi
 }
 
@@ -556,64 +831,146 @@ apply_fw_chain() {
     $cmd -t filter -A "$FW_CHAIN" -d "$lo_net" -j RETURN
     $cmd -t filter -A "$FW_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
 
-    printf '%s\n' "$FIREWALL_RULES" | while IFS=' ' read -r uid bw bm; do
-        case "$uid" in ''|*[!0-9]*) continue ;; esac
-        [ "$uid" = "0" ] && continue
-        if [ "$bw" = "true" ]; then
-            for ifc in wlan+ v4-wlan+ p2p+; do
-                $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
-                $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -j REJECT
-            done
-        fi
-        if [ "$bm" = "true" ]; then
-            # v4-rmnet+/v4-ccmni+ = 464xlat (clat) on IPv6-only carriers; seth_lte+/sipa_eth+ = Unisoc; r_rmnet+ = rev rmnet
-            for ifc in rmnet+ ccmni+ v4-rmnet+ v4-ccmni+ r_rmnet+ seth_lte+ sipa_eth+; do
-                $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
-                $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -j REJECT
-            done
-        fi
-        # Prevent bypassing Per-App Firewall over WireGuard (wg_ihateads)
-        if { [ "$bw" = "true" ] && [ "$bm" = "true" ]; } || \
-           { [ "$bw" = "true" ] && [ "$active_net" = "wifi" ]; } || \
-           { [ "$bm" = "true" ] && [ "$active_net" = "mobile" ]; }; then
-            $cmd -t filter -A "$FW_CHAIN" -o "$WG_IF" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
-            $cmd -t filter -A "$FW_CHAIN" -o "$WG_IF" -m owner --uid-owner "$uid" -j REJECT
-        fi
+    printf '%s\n' "$FIREWALL_RULES" | while IFS=' ' read -r cfg_uid bw bm; do
+        case "$cfg_uid" in ''|*[!0-9]*) continue ;; esac
+        [ "$cfg_uid" = "0" ] && continue
+        # The same app in the work profile / clone / other users is blocked too (NET #9)
+        for uid in $(expand_uids_all_users "$cfg_uid"); do
+            if [ "$bw" = "true" ]; then
+                for ifc in wlan+ v4-wlan+ p2p+; do
+                    $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
+                    $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -j REJECT
+                done
+            fi
+            if [ "$bm" = "true" ]; then
+                # v4-rmnet+/v4-ccmni+ = 464xlat (clat) on IPv6-only carriers; seth_lte+/sipa_eth+ = Unisoc; r_rmnet+ = rev rmnet
+                for ifc in rmnet+ ccmni+ v4-rmnet+ v4-ccmni+ r_rmnet+ seth_lte+ sipa_eth+; do
+                    $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
+                    $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -j REJECT
+                done
+            fi
+            # Prevent bypassing Per-App Firewall over WireGuard (wg_ihateads)
+            if { [ "$bw" = "true" ] && [ "$bm" = "true" ]; } || \
+               { [ "$bw" = "true" ] && [ "$active_net" = "wifi" ]; } || \
+               { [ "$bm" = "true" ] && [ "$active_net" = "mobile" ]; }; then
+                $cmd -t filter -A "$FW_CHAIN" -o "$WG_IF" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
+                $cmd -t filter -A "$FW_CHAIN" -o "$WG_IF" -m owner --uid-owner "$uid" -j REJECT
+            fi
+        done
     done
 
-    while $cmd -t filter -D OUTPUT -j "$FW_CHAIN" 2>/dev/null; do :; done
-    $cmd -t filter -I OUTPUT 1 -j "$FW_CHAIN"
+    ensure_jump "$cmd" filter OUTPUT "$FW_CHAIN" 1
 }
 
 start_firewall() {
-    [ -n "$FIREWALL_RULES" ] || return 0
+    if [ "$1" -ne 1 ]; then
+        cleanup_chain ipt4 filter "$FW_CHAIN" OUTPUT
+        command -v ip6tables >/dev/null 2>&1 && cleanup_chain ipt6 filter "$FW_CHAIN" OUTPUT
+        return 0
+    fi
     apply_fw_chain ipt4 "127.0.0.0/8"
     if has_ip6_filter; then
         apply_fw_chain ipt6 "::1/128"
     fi
 }
 
+write_state() {
+    {
+        echo "SIG=\"$DESIRED_SIG\""
+        echo "HOOKS=\"$EXPECTED_HOOKS\""
+        echo "TPROXY_RULE=\"$NEED_TPROXY_RULE\""
+    } > "$STATE_FILE.tmp" 2>/dev/null && mv -f "$STATE_FILE.tmp" "$STATE_FILE" 2>/dev/null
+}
+
 start_rules() {
     load_config
-    stop_rules
+    compute_desired
+    EXPECTED_HOOKS=""
+    NEED_TPROXY_RULE=0
+
+    # Leftovers of older versions
+    command -v ip6tables >/dev/null 2>&1 && cleanup_chain ipt6 filter "$DNS6_BLK_LEGACY" OUTPUT
+    ip -6 route del local ::/0 dev lo table 97 2>/dev/null || true
 
     # Always guard the IPv6 listener while the daemon runs, even with protection off.
     start_input_guard_v6
 
+    # In-place, per feature. Order: remove/stop what is no longer wanted first, DNS
+    # before DoT (853 is only rejected while port 53 is intercepted).
+    [ "$W_DOT" -eq 1 ] || start_dot_block 0
+    start_dns_v4 "$W_DNS4_UDP" "$W_DNS4_TCP"
+    start_dns_v6 "$W_DNS6_UDP" "$W_DNS6_TCP"
+    if [ "$W_DNS6_UDP" -eq 1 ] || [ "$W_DNS6_TCP" -eq 1 ]; then
+        has_ip6_nat || { has_ip6_mangle && NEED_TPROXY_RULE=1; }
+    fi
+    [ "$W_DOT" -eq 1 ] && start_dot_block 1
+    start_http_mitm "$W_HTTP4" "$W_HTTP6"
+    start_firewall "$W_FW"
+
+    write_state
+
     if [ "$ENABLED" != "true" ]; then
-        echo "[ihateads-iptables] Protection disabled in config.json; rules cleared."
+        echo "[ihateads-iptables] Protection disabled in config.json; redirect rules cleared."
         return 0
     fi
+    [ "$DAEMON_ALIVE" -eq 1 ] || echo "[ihateads-iptables] ihateadsd is not running; no redirects applied (fail open)." >&2
+    if [ "$PDNS_MODE" = "hostname" ]; then
+        echo "[ihateads-iptables] Private DNS is in strict (hostname) mode: port 853 is NOT blocked. Android sends DNS straight to that server, so IHateAds DNS filtering is bypassed. Switch Private DNS to Automatic to filter." >&2
+    elif [ "$PDNS_MODE" = "unknown" ]; then
+        echo "[ihateads-iptables] Could not read the Private DNS mode; port 853 left open (fail open)." >&2
+    fi
+    echo "[ihateads-iptables] Rules applied (${DESIRED_SIG}, dns4=${DNS_PORT}, dns6=${DNS6_PORT}, http=${HTTP_PORT}, mitm=${HTTPS_MITM_ENABLED}, bypass_gid=${BYPASS_GID})."
+}
 
-    start_dns_v4
-    start_dns_v6
-    start_dot_block
-    start_http_mitm
-    start_firewall
-    echo "[ihateads-iptables] Rules applied (dns4=${DNS_PORT}, dns6=${DNS6_PORT}, http=${HTTP_PORT}, mitm=${HTTPS_MITM_ENABLED}, bypass_gid=${BYPASS_GID})."
+# Exit 0 when every recorded hook (and the IPv6 TPROXY ip rule) is present.
+# Exit 1 when one is missing. Exit 4 when iptables could not answer (xtables lock).
+check_hooks() {
+    [ -r "$STATE_FILE" ] || return 1
+    HOOKS=""; TPROXY_RULE=0
+    # shellcheck disable=SC1090
+    . "$STATE_FILE" 2>/dev/null || return 1
+    for h in $HOOKS; do
+        _cmd="${h%%:*}"; _r="${h#*:}"
+        _table="${_r%%:*}"; _r="${_r#*:}"
+        _hook="${_r%%:*}"; _chain="${_r#*:}"
+        case "$_cmd" in ipt4|ipt6) ;; *) continue ;; esac
+        $_cmd -t "$_table" -C "$_hook" -j "$_chain" >/dev/null 2>&1
+        rc=$?
+        [ "$rc" -eq 4 ] && return 4
+        [ "$rc" -ne 0 ] && { echo "[ihateads-iptables] hook missing: $h" >&2; return 1; }
+    done
+    if [ "$TPROXY_RULE" = "1" ] && command -v ip >/dev/null 2>&1; then
+        ip -6 rule show 2>/dev/null | grep "^${TPROXY_PREF}:" | grep -q "lookup ${TPROXY_TABLE}" \
+            || { echo "[ihateads-iptables] ip -6 rule pref ${TPROXY_PREF} missing" >&2; return 1; }
+    fi
+    return 0
+}
+
+# Re-apply when what may be applied changed (listener up/down, Private DNS mode,
+# config, users) or when a hook vanished. Exit: 0 nothing to do, 3 re-applied, 2 busy.
+sync_rules() {
+    load_config
+    compute_desired
+    SIG=""
+    [ -r "$STATE_FILE" ] && SIG="$(sed -n 's/^SIG="\(.*\)"$/\1/p' "$STATE_FILE" 2>/dev/null)"
+    if [ "$SIG" != "$DESIRED_SIG" ]; then
+        echo "[ihateads-iptables] sync: state changed (${SIG:-none} -> ${DESIRED_SIG}); re-applying" >&2
+        start_rules
+        return 3
+    fi
+    check_hooks
+    rc=$?
+    [ "$rc" -eq 4 ] && return 2
+    if [ "$rc" -ne 0 ]; then
+        start_rules
+        return 3
+    fi
+    return 0
 }
 
 show_status() {
+    echo "=== IHateAds applied state ==="
+    cat "$STATE_FILE" 2>/dev/null || echo "(none)"
     echo "=== IHateAds IPv4 NAT (${DNS_CHAIN}) ==="
     ipt4 -t nat -L "$DNS_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
     echo "=== IHateAds IPv4 FILTER (${DOT_CHAIN} DoT/DoQ 853 reject) ==="
@@ -646,7 +1003,7 @@ show_status() {
 # Serialize concurrent runs (watchdog, config reload, service.sh, daemon shutdown,
 # uninstall). Without this, a stop interleaved with a start can leave a chain with no
 # OUTPUT jump (filtering silently off) or a jump to a half-built chain.
-LOCK_DIR="/dev/.ihateads_ipt.lock"
+LOCK_DIR="${RUN_DIR}/.ihateads_ipt.lock"
 acquire_lock() {
     n=0
     while ! mkdir "$LOCK_DIR" 2>/dev/null; do
@@ -656,33 +1013,51 @@ acquire_lock() {
             continue
         fi
         n=$((n + 1))
-        [ "$n" -ge 60 ] && { echo "[ihateads-iptables] WARNING: lock busy for 30s, continuing" >&2; return 0; }
+        [ "$n" -ge 60 ] && return 1
         sleep 0.5 2>/dev/null || sleep 1
     done
     trap 'rmdir "$LOCK_DIR" 2>/dev/null' EXIT
     trap 'rmdir "$LOCK_DIR" 2>/dev/null; exit 1' INT TERM
+    return 0
 }
 
 case "${1:-status}" in
-    start|stop|reload) acquire_lock ;;
+    stop)
+        # Fail-open path (daemon died / shutdown / uninstall): never skip it. After 30 s
+        # of contention, tear down anyway; removing rules can only restore traffic.
+        acquire_lock || echo "[ihateads-iptables] WARNING: lock busy for 30s, stopping anyway (fail open)" >&2
+        ;;
+    start|reload)
+        # Never build rules concurrently with another run (NET #10): skip instead. The
+        # daemon's 30 s sync re-applies once the other run is done.
+        acquire_lock || { echo "[ihateads-iptables] lock busy for 30s; not applying rules now" >&2; exit 2; }
+        ;;
+    sync)
+        acquire_lock || exit 2
+        ;;
 esac
 
 case "${1:-status}" in
-    start)
+    start|reload)
         start_rules
         ;;
     stop)
         stop_rules
         echo "[ihateads-iptables] Rules stopped and flushed."
         ;;
-    reload)
-        start_rules
+    sync)
+        sync_rules
+        exit $?
+        ;;
+    check)
+        check_hooks
+        exit $?
         ;;
     status)
         show_status
         ;;
     *)
-        echo "Usage: $0 {start|stop|reload|status}" >&2
+        echo "Usage: $0 {start|stop|reload|sync|check|status}" >&2
         exit 1
         ;;
 esac

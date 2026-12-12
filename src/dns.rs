@@ -53,6 +53,21 @@ const BOOTSTRAP_TTL: Duration = Duration::from_secs(600);
 const POOL_MAX_IDLE_PER_HOST: usize = 16;
 // Many DoT/DoH servers and carrier CGNATs drop idle TCP flows well before 45 s.
 const POOL_IDLE_TTL: Duration = Duration::from_secs(20);
+/// Max concurrent upstream lookups (cache-miss leaders). Past it a lookup waits for a slot
+/// (no socket held while waiting) instead of opening more sockets (review DNS #4: EMFILE).
+const MAX_INFLIGHT_UPSTREAM: usize = 256;
+/// Max concurrent per-datagram query tasks per UDP listener; extra datagrams are dropped
+/// (the client retransmits) so a flood cannot grow memory without bound.
+const MAX_PENDING_UDP_QUERIES: usize = 4096;
+/// Max concurrent DNS-over-TCP client connections (netd only uses TCP for TC=1 retries).
+const MAX_TCP_CLIENTS: usize = 64;
+/// Cache TTL cap for answers that came from the plaintext UDP/53 fallback while the
+/// configured mode is DoH/DoT, so the encrypted upstream replaces them soon (review DNS #3).
+const PLAIN_FALLBACK_MAX_TTL: u32 = 60;
+/// Total byte budget of the DNS answer cache (review DNS #9).
+const CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
+/// Answers larger than this are served but not cached.
+const CACHE_MAX_ENTRY_BYTES: usize = 8192;
 
 // Common DNS QTYPEs (RFC 1035, 3596, 9460, etc.)
 #[allow(dead_code)]
@@ -93,6 +108,7 @@ const RCODE_NOERROR: u16 = 0;
 const RCODE_SERVFAIL: u16 = 2;
 const RCODE_NXDOMAIN: u16 = 3;
 const RCODE_REFUSED: u16 = 5;
+const QTYPE_DNAME: u16 = 39;
 
 /// Parsed DNS query metadata from an RFC 1035 wire packet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -470,7 +486,11 @@ fn build_synthetic_ip_response(
 
 /// SafeSearch VIP enforcement for Google, YouTube, Bing, and DuckDuckGo (`A`, `AAAA`, and `HTTPS` RR NODATA).
 pub fn build_safesearch_response(query: &[u8], parsed: &DnsQuestion) -> Option<Vec<u8>> {
-    if parsed.qtype != QTYPE_A && parsed.qtype != QTYPE_AAAA && parsed.qtype != QTYPE_HTTPS {
+    if parsed.qtype != QTYPE_A
+        && parsed.qtype != QTYPE_AAAA
+        && parsed.qtype != QTYPE_HTTPS
+        && parsed.qtype != QTYPE_SVCB
+    {
         return None;
     }
     let dom = parsed.qname.as_str();
@@ -485,6 +505,8 @@ pub fn build_safesearch_response(query: &[u8], parsed: &DnsQuestion) -> Option<V
             | "m.youtube.com"
             | "youtubei.googleapis.com"
             | "youtube.googleapis.com"
+            | "www.youtube-nocookie.com"
+            | "youtube-nocookie.com"
     );
     if is_google || is_youtube {
         let v4 = Some(Ipv4Addr::new(216, 239, 38, 120));
@@ -505,27 +527,34 @@ pub fn build_safesearch_response(query: &[u8], parsed: &DnsQuestion) -> Option<V
     None
 }
 
+/// Google search domains (`google.<suffix>`) from https://www.google.com/supported_domains
+/// (fetched 2026-12-12, 187 entries). SafeSearch must cover every one of them.
+const GOOGLE_SEARCH_SUFFIXES: &[&str] = &[
+    "com", "ad", "ae", "com.af", "com.ag", "al", "am", "co.ao", "com.ar", "as", "at", "com.au",
+    "az", "ba", "com.bd", "be", "bf", "bg", "com.bh", "bi", "bj", "com.bn", "com.bo", "com.br",
+    "bs", "bt", "co.bw", "by", "com.bz", "ca", "cd", "cf", "cg", "ch", "ci", "co.ck", "cl", "cm",
+    "cn", "com.co", "co.cr", "com.cu", "cv", "com.cy", "cz", "de", "dj", "dk", "dm", "com.do", "dz",
+    "com.ec", "ee", "com.eg", "es", "com.et", "fi", "com.fj", "fm", "fr", "ga", "ge", "gg",
+    "com.gh", "com.gi", "gl", "gm", "gr", "com.gt", "gy", "com.hk", "hn", "hr", "ht", "hu", "co.id",
+    "ie", "co.il", "im", "co.in", "iq", "is", "it", "je", "com.jm", "jo", "co.jp", "co.ke",
+    "com.kh", "ki", "kg", "co.kr", "com.kw", "kz", "la", "com.lb", "li", "lk", "co.ls", "lt", "lu",
+    "lv", "com.ly", "co.ma", "md", "me", "mg", "mk", "ml", "com.mm", "mn", "com.mt", "mu", "mv",
+    "mw", "com.mx", "com.my", "co.mz", "com.na", "com.ng", "com.ni", "ne", "nl", "no", "com.np",
+    "nr", "nu", "co.nz", "com.om", "com.pa", "com.pe", "com.pg", "com.ph", "com.pk", "pl", "pn",
+    "com.pr", "ps", "pt", "com.py", "com.qa", "ro", "ru", "rw", "com.sa", "com.sb", "sc", "se",
+    "com.sg", "sh", "si", "sk", "com.sl", "sn", "so", "sm", "sr", "st", "com.sv", "td", "tg",
+    "co.th", "com.tj", "tl", "tm", "tn", "to", "com.tr", "tt", "com.tw", "co.tz", "com.ua", "co.ug",
+    "co.uk", "com.uy", "co.uz", "com.vc", "co.ve", "co.vi", "com.vn", "vu", "ws", "rs", "co.za",
+    "co.zm", "co.zw", "cat",
+];
+
+/// `google.<suffix>` or `www.google.<suffix>` for every Google search domain.
 fn is_google_cc_domain(dom: &str) -> bool {
     let rest = dom.strip_prefix("www.").unwrap_or(dom);
     let Some(tld) = rest.strip_prefix("google.") else {
         return false;
     };
-    matches!(
-        tld,
-        "co.uk"
-            | "co.in"
-            | "co.jp"
-            | "ca"
-            | "de"
-            | "fr"
-            | "es"
-            | "it"
-            | "nl"
-            | "com.au"
-            | "com.br"
-            | "com.pk"
-            | "ae"
-    )
+    GOOGLE_SEARCH_SUFFIXES.contains(&tld)
 }
 
 /// Returns `true` if the queried hostname is a local/private name exempt from DNS rebinding checks.
@@ -553,7 +582,8 @@ pub fn is_local_or_private_domain(domain: &str) -> bool {
         ".home",
         ".internal",
         ".arpa",
-        ".box",
+        // `.box` is a real open gTLD (review DNS #6): only AVM's FRITZ!Box names are exempt.
+        ".fritz.box",
         ".plex.direct",
         ".nip.io",
         ".sslip.io",
@@ -566,6 +596,7 @@ pub fn is_local_or_private_domain(domain: &str) -> bool {
         d
     };
     d == "localhost"
+        || d == "fritz.box"
         || CONNECTIVITY_CHECK_NAMES.contains(&d)
         || LAN_SUFFIXES.iter().any(|s| d.ends_with(s))
 }
@@ -583,6 +614,11 @@ fn is_private_or_non_global_v4(ip: Ipv4Addr) -> bool {
         || (o[0] == 169 && o[1] == 254) // 169.254.0.0/16 (link-local)
         || (o[0] == 172 && (16..=31).contains(&o[1])) // 172.16.0.0/12 (RFC 1918)
         || (o[0] == 192 && o[1] == 168) // 192.168.0.0/16 (RFC 1918)
+        || (224..=239).contains(&o[0]) // 224.0.0.0/4 (multicast)
+        || o == [255, 255, 255, 255] // limited broadcast
+    // 100.64.0.0/10 (CGNAT) is deliberately NOT treated as private: carrier-internal services
+    // (MMS/IMS/APN hosts) and Tailscale names legitimately resolve there, and blocking them would
+    // cut those services (owner's fail-open rule). See review DNS #6 notes.
 }
 
 fn is_private_or_non_global_v6(ip: Ipv6Addr) -> bool {
@@ -596,9 +632,192 @@ fn is_private_or_non_global_v6(ip: Ipv6Addr) -> bool {
     if let Some(v4) = ip.to_ipv4_mapped() {
         return is_private_or_non_global_v4(v4);
     }
-    let seg0 = ip.segments()[0];
-    // fc00::/7 (Unique Local) or fe80::/10 (Link-Local)
-    (seg0 & 0xFE00) == 0xFC00 || (seg0 & 0xFFC0) == 0xFE80
+    let seg = ip.segments();
+    // NAT64 well-known prefix 64:ff9b::/96 embedding a private IPv4 (e.g. 64:ff9b::c0a8:101).
+    if seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2..6] == [0, 0, 0, 0] {
+        let o = ip.octets();
+        let v4 = Ipv4Addr::new(o[12], o[13], o[14], o[15]);
+        return !v4.is_unspecified() && is_private_or_non_global_v4(v4);
+    }
+    let seg0 = seg[0];
+    // fc00::/7 (Unique Local), fe80::/10 (Link-Local), fec0::/10 (old site-local), ff00::/8 (multicast)
+    (seg0 & 0xFE00) == 0xFC00
+        || (seg0 & 0xFFC0) == 0xFE80
+        || (seg0 & 0xFFC0) == 0xFEC0
+        || (seg0 & 0xFF00) == 0xFF00
+}
+
+/// Names a response aliases the query to: CNAME / DNAME targets in the Answer section and the
+/// TargetName of HTTPS/SVCB AliasMode (priority 0) records. Used for CNAME-uncloaking
+/// (review DNS #1). Malformed packets yield what was decoded so far (never panics).
+pub fn response_alias_targets(resp: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    if resp.len() < DNS_HEADER_LEN {
+        return out;
+    }
+    let flags = u16::from_be_bytes([resp[2], resp[3]]);
+    if (flags & 0x000F) != RCODE_NOERROR && (flags & 0x000F) != RCODE_NXDOMAIN {
+        return out;
+    }
+    let qdcount = u16::from_be_bytes([resp[4], resp[5]]) as usize;
+    let ancount = u16::from_be_bytes([resp[6], resp[7]]) as usize;
+    let mut pos = DNS_HEADER_LEN;
+    for _ in 0..qdcount {
+        let Some(next) = skip_dns_name(resp, pos) else {
+            return out;
+        };
+        pos = next + 4;
+        if pos > resp.len() {
+            return out;
+        }
+    }
+    for _ in 0..ancount.min(64) {
+        let Some(next) = skip_dns_name(resp, pos) else {
+            return out;
+        };
+        pos = next;
+        if pos + 10 > resp.len() {
+            return out;
+        }
+        let rtype = u16::from_be_bytes([resp[pos], resp[pos + 1]]);
+        let rdlen = u16::from_be_bytes([resp[pos + 8], resp[pos + 9]]) as usize;
+        pos += 10;
+        if pos + rdlen > resp.len() {
+            return out;
+        }
+        let target_at = match rtype {
+            QTYPE_CNAME | QTYPE_DNAME if rdlen > 0 => Some(pos),
+            QTYPE_HTTPS | QTYPE_SVCB
+                if rdlen >= 3 && resp[pos] == 0 && resp[pos + 1] == 0 =>
+            {
+                Some(pos + 2)
+            }
+            _ => None,
+        };
+        if let Some(at) = target_at {
+            if let Ok((name, _)) = decode_dns_name(resp, at) {
+                let name = name.trim_end_matches('.').to_string();
+                if !name.is_empty() && !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+        }
+        pos += rdlen;
+    }
+    out
+}
+
+/// RCODE that means "this resolver could not answer" rather than an authoritative answer:
+/// SERVFAIL, NOTIMP or REFUSED (review DNS #2). Such answers never win a race over a usable one.
+fn is_soft_fail(resp: &[u8]) -> bool {
+    resp.len() < DNS_HEADER_LEN || matches!(resp[3] & 0x0F, 2 | 4 | 5)
+}
+
+/// Byte range of the first question (header end .. after QTYPE/QCLASS) of a DNS message.
+fn question_range(msg: &[u8]) -> Option<std::ops::Range<usize>> {
+    if msg.len() < DNS_HEADER_LEN || u16::from_be_bytes([msg[4], msg[5]]) == 0 {
+        return None;
+    }
+    let end = skip_dns_name(msg, DNS_HEADER_LEN)?.checked_add(4)?;
+    (end <= msg.len()).then_some(DNS_HEADER_LEN..end)
+}
+
+/// A reply really answers `query`: same ID, QR=1 and the same question (case-insensitive).
+/// An error reply without a question section (e.g. FORMERR) is accepted.
+fn response_matches_query(resp: &[u8], query: &[u8]) -> bool {
+    if resp.len() < DNS_HEADER_LEN || query.len() < 2 || resp[..2] != query[..2] {
+        return false;
+    }
+    if resp[2] & 0x80 == 0 {
+        return false; // QR=0: not a response
+    }
+    let Some(qr) = question_range(query) else {
+        return true; // cannot parse our own query: keep old ID-only behaviour
+    };
+    let resp_qd = u16::from_be_bytes([resp[4], resp[5]]);
+    if resp_qd == 0 {
+        return resp[3] & 0x0F != 0;
+    }
+    match question_range(resp) {
+        Some(rr) => resp[rr].eq_ignore_ascii_case(&query[qr]),
+        None => false,
+    }
+}
+
+/// EDNS DO bit of the query's OPT RR (false when there is no OPT).
+fn query_do_bit(packet: &[u8], parsed: &DnsQuestion) -> bool {
+    if parsed.edns_udp_size.is_none() {
+        return false;
+    }
+    match find_opt_rr(packet) {
+        Some((start, _)) => {
+            // OPT RR: name(1) type(2) class(2) ttl(4: ext-rcode, version, flags hi, flags lo)
+            packet.get(start + 1 + 2 + 2 + 2).is_some_and(|b| b & 0x80 != 0)
+        }
+        None => false,
+    }
+}
+
+/// Locate the OPT RR in the Additional section: `(start, end)` byte offsets.
+fn find_opt_rr(msg: &[u8]) -> Option<(usize, usize)> {
+    if msg.len() < DNS_HEADER_LEN {
+        return None;
+    }
+    let qd = u16::from_be_bytes([msg[4], msg[5]]) as usize;
+    let an = u16::from_be_bytes([msg[6], msg[7]]) as usize;
+    let ns = u16::from_be_bytes([msg[8], msg[9]]) as usize;
+    let ar = u16::from_be_bytes([msg[10], msg[11]]) as usize;
+    if ar == 0 {
+        return None;
+    }
+    let mut pos = DNS_HEADER_LEN;
+    for _ in 0..qd {
+        pos = skip_dns_name(msg, pos)?.checked_add(4)?;
+        if pos > msg.len() {
+            return None;
+        }
+    }
+    for i in 0..(an + ns + ar) {
+        let start = pos;
+        pos = skip_dns_name(msg, pos)?;
+        if pos + 10 > msg.len() {
+            return None;
+        }
+        let rtype = u16::from_be_bytes([msg[pos], msg[pos + 1]]);
+        let rdlen = u16::from_be_bytes([msg[pos + 8], msg[pos + 9]]) as usize;
+        pos = pos.checked_add(10 + rdlen)?;
+        if pos > msg.len() {
+            return None;
+        }
+        if i >= an + ns && rtype == QTYPE_OPT {
+            return Some((start, pos));
+        }
+    }
+    None
+}
+
+/// Make a cached/shared response fit the current client (review DNS #7, QA #11):
+/// echo the client's own question bytes (QNAME case) and drop the OPT RR when the client sent
+/// no EDNS (RFC 6891 6.1.1), then apply the UDP size limit.
+fn finalize_for_client(
+    mut resp: Vec<u8>,
+    query: &[u8],
+    parsed: &DnsQuestion,
+    is_tcp: bool,
+) -> Vec<u8> {
+    if let (Some(rr), Some(qr)) = (question_range(&resp), question_range(query)) {
+        if rr.len() == qr.len() && resp[rr.clone()].eq_ignore_ascii_case(&query[qr.clone()]) {
+            resp[rr].copy_from_slice(&query[qr]);
+        }
+    }
+    if parsed.edns_udp_size.is_none() {
+        if let Some((start, end)) = find_opt_rr(&resp) {
+            resp.drain(start..end);
+            let ar = u16::from_be_bytes([resp[10], resp[11]]).saturating_sub(1);
+            resp[10..12].copy_from_slice(&ar.to_be_bytes());
+        }
+    }
+    enforce_udp_limit(resp, query, parsed, is_tcp)
 }
 
 /// Inspect Answer RRs of an upstream `NOERROR` response for private/non-global A or AAAA records
@@ -837,6 +1056,8 @@ pub struct CacheKey {
     pub qname: String,
     pub qtype: u16,
     pub qclass: u16,
+    /// EDNS DO bit of the query: DNSSEC-validating clients get their own (RRSIG) answers.
+    pub do_bit: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -865,6 +1086,9 @@ pub struct DnsCache {
     free_list: Vec<usize>,
     head: Option<usize>, // Most recently used
     tail: Option<usize>, // Least recently used
+    /// Sum of cached response sizes, bounded by `max_bytes` (review DNS #9).
+    bytes: usize,
+    max_bytes: usize,
 }
 
 impl DnsCache {
@@ -876,7 +1100,14 @@ impl DnsCache {
             free_list: Vec::new(),
             head: None,
             tail: None,
+            bytes: 0,
+            max_bytes: CACHE_MAX_BYTES,
         }
+    }
+
+    #[allow(dead_code)]
+    pub fn bytes(&self) -> usize {
+        self.bytes
     }
 
     pub fn set_capacity(&mut self, capacity: usize) {
@@ -981,10 +1212,16 @@ impl DnsCache {
         if self.capacity == 0 || ttl_secs == 0 {
             return;
         }
+        if response.len() > CACHE_MAX_ENTRY_BYTES {
+            // Oversized answers are served but not cached; drop any older copy of the key.
+            self.remove_key(&key);
+            return;
+        }
         let expires_at = now + Duration::from_secs(ttl_secs as u64);
 
         if let Some(&idx) = self.map.get(&key) {
             if let Some(node) = self.nodes[idx].as_mut() {
+                self.bytes = self.bytes - node.response.len() + response.len();
                 node.response = response;
                 node.inserted_at = now;
                 node.expires_at = expires_at;
@@ -992,14 +1229,22 @@ impl DnsCache {
                 node.refreshing = false;
             }
             self.move_to_front(idx);
+            while self.bytes > self.max_bytes && self.tail != Some(idx) {
+                if !self.evict_lru() {
+                    break;
+                }
+            }
             return;
         }
 
-        while self.map.len() >= self.capacity {
+        while self.map.len() >= self.capacity
+            || (self.bytes + response.len() > self.max_bytes && !self.map.is_empty())
+        {
             if !self.evict_lru() {
                 break;
             }
         }
+        self.bytes += response.len();
 
         let node = LruNode {
             key: key.clone(),
@@ -1075,6 +1320,7 @@ impl DnsCache {
         let Some(node) = self.nodes[idx].take() else {
             return;
         };
+        self.bytes = self.bytes.saturating_sub(node.response.len());
         self.map.remove(&node.key);
         if let Some(p) = node.prev {
             if let Some(pn) = self.nodes[p].as_mut() {
@@ -1338,6 +1584,12 @@ pub struct DnsContext {
     upstream_timeout_ms: std::sync::atomic::AtomicU64,
     /// Encrypted attempts still running in the background after the hedge answered.
     detached_primaries: Arc<std::sync::atomic::AtomicUsize>,
+    /// Concurrent upstream lookups (cache-miss leaders + background refreshes), review #4.
+    upstream_slots: Arc<tokio::sync::Semaphore>,
+    /// Concurrent per-datagram query tasks (per process, shared by the UDP listeners).
+    udp_query_slots: Arc<tokio::sync::Semaphore>,
+    /// Concurrent DNS-over-TCP client connections.
+    tcp_client_slots: Arc<tokio::sync::Semaphore>,
 }
 
 /// Slot in `DnsContext::detached_primaries`; released on drop.
@@ -1393,6 +1645,9 @@ impl DnsContext {
             inflight: Mutex::new(HashMap::new()),
             upstream_timeout_ms: std::sync::atomic::AtomicU64::new(timeout_ms),
             detached_primaries: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            upstream_slots: Arc::new(tokio::sync::Semaphore::new(MAX_INFLIGHT_UPSTREAM)),
+            udp_query_slots: Arc::new(tokio::sync::Semaphore::new(MAX_PENDING_UDP_QUERIES)),
+            tcp_client_slots: Arc::new(tokio::sync::Semaphore::new(MAX_TCP_CLIENTS)),
         })
     }
 
@@ -1516,14 +1771,7 @@ impl DnsContext {
             let decision = self.filter.check_domain(&parsed.qname);
             if decision.blocked {
                 let resp = build_blocked_response(query, &parsed, dns_block_mode);
-                let ms = started.elapsed().as_millis() as u32;
-                self.stats
-                    .record_dns(&parsed.qname, true, false, decision.reason, ms);
-                if let Some(uid) = client_uid {
-                    if uid >= 10000 {
-                        self.stats.record_app_hit(uid, true);
-                    }
-                }
+                self.record(&parsed.qname, true, false, decision.reason, started, client_uid);
                 return Some(resp);
             }
             decision_reason = decision.reason;
@@ -1531,14 +1779,7 @@ impl DnsContext {
             // 1b. SafeSearch enforcement (Google, YouTube, Bing, DuckDuckGo)
             if safe_search_enabled {
                 if let Some(ss_resp) = build_safesearch_response(query, &parsed) {
-                    let ms = started.elapsed().as_millis() as u32;
-                    self.stats
-                        .record_dns(&parsed.qname, false, false, Some("safesearch"), ms);
-                    if let Some(uid) = client_uid {
-                        if uid >= 10000 {
-                            self.stats.record_app_hit(uid, false);
-                        }
-                    }
+                    self.record(&parsed.qname, false, false, Some("safesearch"), started, client_uid);
                     return Some(enforce_udp_limit(ss_resp, query, &parsed, is_tcp));
                 }
             }
@@ -1552,11 +1793,24 @@ impl DnsContext {
             }
         }
 
+        // An explicit allow of the queried name wins over CNAME-uncloaking, and the user's own
+        // allowlist also exempts it from rebinding protection (split-DNS home labs, review #6).
+        let name_allowed = matches!(
+            decision_reason,
+            Some("custom_allow") | Some("essential_allow") | Some("allow_rule")
+        );
+        let check_cname = enabled && !name_allowed;
+        let check_rebind = enabled
+            && dns_rebinding_protection
+            && decision_reason != Some("custom_allow")
+            && !is_local_or_private_domain(&parsed.qname);
+
         // 2. Check in-memory LRU cache (lock released immediately, never held across .await).
         let cache_key = CacheKey {
             qname: parsed.qname.clone(),
             qtype: parsed.qtype,
             qclass: parsed.qclass,
+            do_bit: query_do_bit(query, &parsed),
         };
         if cache_size > 0 {
             let hit = {
@@ -1570,23 +1824,16 @@ impl DnsContext {
                 }
             };
             if let Some(hit) = hit {
-                if enabled
-                    && dns_rebinding_protection
-                    && !is_local_or_private_domain(&parsed.qname)
-                    && has_dns_rebinding_answer(&hit.response)
+                if let Some(reason) =
+                    self.answer_block_reason(&hit.response, &parsed.qname, check_cname, check_rebind)
                 {
-                    if let Ok(mut guard) = self.cache.lock() {
-                        guard.remove_key(&cache_key);
-                    }
-                    let blocked_resp = build_blocked_response(query, &parsed, dns_block_mode);
-                    let ms = started.elapsed().as_millis() as u32;
-                    self.stats
-                        .record_dns(&parsed.qname, true, false, Some("rebinding"), ms);
-                    if let Some(uid) = client_uid {
-                        if uid >= 10000 {
-                            self.stats.record_app_hit(uid, true);
+                    if reason == "rebinding" {
+                        if let Ok(mut guard) = self.cache.lock() {
+                            guard.remove_key(&cache_key);
                         }
                     }
+                    let blocked_resp = build_blocked_response(query, &parsed, dns_block_mode);
+                    self.record(&parsed.qname, true, false, Some(reason), started, client_uid);
                     return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
                 }
                 if hit.needs_refresh {
@@ -1614,26 +1861,19 @@ impl DnsContext {
                                 &fb_bg,
                                 &proxy_bg,
                                 enabled,
-                                dns_rebinding_protection,
+                                check_rebind,
                             )
                             .await;
                     });
                 }
-                let resp = enforce_udp_limit(hit.response, query, &parsed, is_tcp);
-                let ms = started.elapsed().as_millis() as u32;
+                let resp = finalize_for_client(hit.response, query, &parsed, is_tcp);
                 let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
-                self.stats
-                    .record_dns(&parsed.qname, false, true, reason, ms);
-                if let Some(uid) = client_uid {
-                    if uid >= 10000 {
-                        self.stats.record_app_hit(uid, false);
-                    }
-                }
+                self.record(&parsed.qname, false, true, reason, started, client_uid);
                 return Some(resp);
             }
         }
 
-        // 3. In-flight singleflight coalescing: only one upstream query per (qname, qtype, qclass).
+        // 3. In-flight singleflight coalescing: only one upstream query per cache key.
         let (inflight_tx, mut inflight_rx) = {
             let mut guard = self.inflight.lock().ok();
             if let Some(ref mut map) = guard {
@@ -1653,38 +1893,22 @@ impl DnsContext {
             if let Ok(shared_res) = rx.recv().await {
                 let resp = match shared_res {
                     Ok(raw_resp) => {
-                        if enabled
-                            && dns_rebinding_protection
-                            && !is_local_or_private_domain(&parsed.qname)
-                            && has_dns_rebinding_answer(&raw_resp)
+                        if let Some(reason) =
+                            self.answer_block_reason(&raw_resp, &parsed.qname, check_cname, check_rebind)
                         {
                             let blocked_resp =
                                 build_blocked_response(query, &parsed, dns_block_mode);
-                            let ms = started.elapsed().as_millis() as u32;
-                            self.stats
-                                .record_dns(&parsed.qname, true, false, Some("rebinding"), ms);
-                            if let Some(uid) = client_uid {
-                                if uid >= 10000 {
-                                    self.stats.record_app_hit(uid, true);
-                                }
-                            }
+                            self.record(&parsed.qname, true, false, Some(reason), started, client_uid);
                             return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
                         }
                         let patched =
                             patch_cached_response(raw_resp, parsed.id, parsed.flags, 0, None);
-                        enforce_udp_limit(patched, query, &parsed, is_tcp)
+                        finalize_for_client(patched, query, &parsed, is_tcp)
                     }
                     Err(_) => build_servfail_response(query, &parsed),
                 };
-                let ms = started.elapsed().as_millis() as u32;
                 let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
-                self.stats
-                    .record_dns(&parsed.qname, false, false, reason, ms);
-                if let Some(uid) = client_uid {
-                    if uid >= 10000 {
-                        self.stats.record_app_hit(uid, false);
-                    }
-                }
+                self.record(&parsed.qname, false, false, reason, started, client_uid);
                 return Some(resp);
             }
         }
@@ -1707,48 +1931,57 @@ impl DnsContext {
         };
 
         // 4. Forward to upstream (persistent DoH / DoT / Plain), with fast fallback.
-        let upstream_res = self
-            .forward_upstream(query, &upstream_mode, &upstream_dns, &fallback_dns, &proxy)
-            .await;
+        // Bounded concurrency (review #4): waiting for a slot holds no socket or fd.
+        let upstream_res: Result<(Vec<u8>, bool), String> = match tokio::time::timeout(
+            self.upstream_timeout(),
+            Arc::clone(&self.upstream_slots).acquire_owned(),
+        )
+        .await
+        {
+            Ok(Ok(_permit)) => {
+                self.forward_upstream_tagged(query, &upstream_mode, &upstream_dns, &fallback_dns, &proxy)
+                    .await
+            }
+            _ => Err("too many concurrent upstream lookups".to_string()),
+        };
 
         if let Some(tx) = inflight_tx {
-            let _ = tx.send(upstream_res.clone());
+            let _ = tx.send(upstream_res.as_ref().map(|(r, _)| r.clone()).map_err(|e| e.clone()));
         }
         drop(_inflight_guard);
 
         let resp = match upstream_res {
-            Ok(mut raw_resp) => {
+            Ok((mut raw_resp, via_plain_fallback)) => {
                 // Ensure response ID and RD/QR/RA flags match client query cleanly
                 if raw_resp.len() >= DNS_HEADER_LEN {
                     let id_b = parsed.id.to_be_bytes();
                     raw_resp[0] = id_b[0];
                     raw_resp[1] = id_b[1];
                 }
-                // 4b. DNS Rebinding Protection: reject private/non-global IPs returned for public domains
-                if enabled
-                    && dns_rebinding_protection
-                    && !is_local_or_private_domain(&parsed.qname)
-                    && has_dns_rebinding_answer(&raw_resp)
-                {
-                    let blocked_resp = build_blocked_response(query, &parsed, dns_block_mode);
-                    let ms = started.elapsed().as_millis() as u32;
-                    self.stats
-                        .record_dns(&parsed.qname, true, false, Some("rebinding"), ms);
-                    if let Some(uid) = client_uid {
-                        if uid >= 10000 {
-                            self.stats.record_app_hit(uid, true);
-                        }
-                    }
-                    return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
+                if via_plain_fallback {
+                    self.stats.record_dns_plain_fallback();
                 }
-                if cache_size > 0 {
-                    if let Some(ttl) = extract_response_ttl(&raw_resp) {
+                // 4b. Rebinding protection + CNAME-uncloaking (review #1) before caching.
+                // The raw answer is still cached: the hit path re-runs both checks cheaply, so a
+                // later allow/block rule change applies to cached answers too.
+                let verdict =
+                    self.answer_block_reason(&raw_resp, &parsed.qname, check_cname, check_rebind);
+                if cache_size > 0 && verdict != Some("rebinding") {
+                    if let Some(mut ttl) = extract_response_ttl(&raw_resp) {
+                        if via_plain_fallback {
+                            ttl = ttl.min(PLAIN_FALLBACK_MAX_TTL);
+                        }
                         if let Ok(mut guard) = self.cache.lock() {
                             guard.insert(cache_key, raw_resp.clone(), ttl, Instant::now());
                         }
                     }
                 }
-                enforce_udp_limit(raw_resp, query, &parsed, is_tcp)
+                if let Some(reason) = verdict {
+                    let blocked_resp = build_blocked_response(query, &parsed, dns_block_mode);
+                    self.record(&parsed.qname, true, false, Some(reason), started, client_uid);
+                    return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
+                }
+                finalize_for_client(raw_resp, query, &parsed, is_tcp)
             }
             Err(e) => {
                 eprintln!("[dns] upstream error for {}: {}", parsed.qname, e);
@@ -1756,16 +1989,51 @@ impl DnsContext {
             }
         };
 
-        let ms = started.elapsed().as_millis() as u32;
         let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
-        self.stats
-            .record_dns(&parsed.qname, false, false, reason, ms);
+        self.record(&parsed.qname, false, false, reason, started, client_uid);
+        Some(resp)
+    }
+
+    /// Record one answered query in stats (and the per-app counter for app UIDs).
+    fn record(
+        &self,
+        qname: &str,
+        blocked: bool,
+        cached: bool,
+        reason: Option<&str>,
+        started: Instant,
+        client_uid: Option<u32>,
+    ) {
+        let ms = started.elapsed().as_millis() as u32;
+        self.stats.record_dns(qname, blocked, cached, reason, ms);
         if let Some(uid) = client_uid {
             if uid >= 10000 {
-                self.stats.record_app_hit(uid, false);
+                self.stats.record_app_hit(uid, blocked);
             }
         }
-        Some(resp)
+    }
+
+    /// Why an upstream/cached answer must be replaced by a block answer, if at all:
+    /// `"cname"` when a CNAME/DNAME/SVCB-alias target is blocked by the filter (CNAME cloaking,
+    /// review #1), `"rebinding"` when it carries a private IP for a public name.
+    fn answer_block_reason(
+        &self,
+        resp: &[u8],
+        qname: &str,
+        check_cname: bool,
+        check_rebind: bool,
+    ) -> Option<&'static str> {
+        if check_cname {
+            for target in response_alias_targets(resp) {
+                if target != qname && self.filter.check_domain(&target).blocked {
+                    return Some("cname");
+                }
+            }
+        }
+        if check_rebind && has_dns_rebinding_answer(resp) {
+            return Some("rebinding");
+        }
+        None
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1778,25 +2046,32 @@ impl DnsContext {
         upstream_dns: &str,
         fallback_dns: &str,
         proxy: &ProxyConfig,
-        enabled: bool,
-        dns_rebinding_protection: bool,
+        _enabled: bool,
+        check_rebind: bool,
     ) {
-        match self
-            .forward_upstream(query, upstream_mode, upstream_dns, fallback_dns, proxy)
-            .await
-        {
-            Ok(raw_resp) => {
-                if enabled
-                    && dns_rebinding_protection
-                    && !is_local_or_private_domain(qname)
-                    && has_dns_rebinding_answer(&raw_resp)
-                {
+        // Background refresh never waits for a slot: under load it is simply skipped.
+        let permit = Arc::clone(&self.upstream_slots).try_acquire_owned().ok();
+        let res = match permit {
+            Some(_permit) => {
+                self.forward_upstream_tagged(query, upstream_mode, upstream_dns, fallback_dns, proxy)
+                    .await
+            }
+            None => Err("busy".to_string()),
+        };
+        match res {
+            Ok((raw_resp, via_plain_fallback)) => {
+                if check_rebind && has_dns_rebinding_answer(&raw_resp) {
                     if let Ok(mut guard) = self.cache.lock() {
                         guard.remove_key(&cache_key);
                     }
+                    let _ = qname;
                     return;
                 }
-                if let Some(ttl) = extract_response_ttl(&raw_resp) {
+                if let Some(mut ttl) = extract_response_ttl(&raw_resp) {
+                    if via_plain_fallback {
+                        self.stats.record_dns_plain_fallback();
+                        ttl = ttl.min(PLAIN_FALLBACK_MAX_TTL);
+                    }
                     if let Ok(mut guard) = self.cache.lock() {
                         guard.insert(cache_key, raw_resp, ttl, Instant::now());
                         return;
@@ -1814,6 +2089,10 @@ impl DnsContext {
         }
     }
 
+    /// Resolve via the configured upstream. `Ok((answer, via_plain_fallback))`, where the flag is
+    /// true when DoH/DoT is configured but the answer came from the plaintext UDP/53 fallback.
+    /// SERVFAIL/NOTIMP/REFUSED never win over a usable answer from the other path (review #2).
+    #[allow(dead_code)] // used by the netqa tests
     async fn forward_upstream(
         self: &Arc<Self>,
         query: &[u8],
@@ -1822,11 +2101,65 @@ impl DnsContext {
         fallback: &str,
         proxy: &ProxyConfig,
     ) -> Result<Vec<u8>, String> {
+        self.forward_upstream_tagged(query, mode, upstream, fallback, proxy)
+            .await
+            .map(|(r, _)| r)
+    }
+
+    async fn forward_upstream_tagged(
+        self: &Arc<Self>,
+        query: &[u8],
+        mode: &str,
+        upstream: &str,
+        fallback: &str,
+        proxy: &ProxyConfig,
+    ) -> Result<(Vec<u8>, bool), String> {
         let tcp_proxy = active_tcp_proxy(proxy);
         let mode_lower = mode.to_ascii_lowercase();
+        let encrypted = mode_lower == "doh" || mode_lower == "dot";
         let fb_owned = effective_fallback(&mode_lower, upstream, fallback);
         let fb_target = fb_owned.as_str();
         let upstream_timeout = self.upstream_timeout();
+
+        let res = self
+            .forward_upstream_inner(query, &mode_lower, upstream, fb_target, tcp_proxy, upstream_timeout)
+            .await;
+        let res = res.map(|(r, via_fb)| (r, via_fb && encrypted));
+
+        // Fail-open last resort: a user fallback on the same private/LAN server as the primary is
+        // kept (their own filtering/logging, review #3), but if that server is down entirely we
+        // still resolve through a public resolver rather than kill the device's DNS.
+        if tcp_proxy.is_none() {
+            if let Some(last) = last_resort_fallback(&mode_lower, upstream, fallback) {
+                let unusable = match &res {
+                    Err(_) => true,
+                    Ok((r, _)) => is_soft_fail(r),
+                };
+                if unusable && last != fb_target {
+                    if let Ok(r) = self.forward_plain(query, &last, FALLBACK_TIMEOUT).await {
+                        if !is_soft_fail(&r) {
+                            return Ok((r, encrypted));
+                        }
+                    }
+                }
+            }
+        }
+        res
+    }
+
+    async fn forward_upstream_inner(
+        self: &Arc<Self>,
+        query: &[u8],
+        mode_lower: &str,
+        upstream: &str,
+        fb_target: &str,
+        tcp_proxy: Option<&ProxyConfig>,
+        upstream_timeout: Duration,
+    ) -> Result<(Vec<u8>, bool), String> {
+        let fb_owned = fb_target.to_string();
+        let pick = |p: Result<Vec<u8>, String>, f: Result<Vec<u8>, String>| {
+            pick_upstream_answer(p, f, upstream, fb_target)
+        };
 
         // 5G tail-latency hedged race: when DoH/DoT is direct (no TCP proxy) and stalls,
         // race fallback_dns UDP/53 in parallel and return whichever succeeds first.
@@ -1885,16 +2218,11 @@ impl DnsContext {
             tokio::select! {
                 res = &mut primary_fut => {
                     return match res {
-                        Ok(resp) => Ok(resp),
-                        Err(primary_err) => self
-                            .forward_plain(query, fb_target, FALLBACK_TIMEOUT)
-                            .await
-                            .map_err(|fb_err| {
-                                format!(
-                                    "primary ({}) failed: {}; fallback ({}) failed: {}",
-                                    upstream, primary_err, fb_target, fb_err
-                                )
-                            }),
+                        Ok(resp) if !is_soft_fail(&resp) => Ok((resp, false)),
+                        other => {
+                            let fb = self.forward_plain(query, fb_target, FALLBACK_TIMEOUT).await;
+                            pick(other, fb)
+                        }
                     };
                 }
                 _ = tokio::time::sleep(hedge_delay) => {
@@ -1903,24 +2231,22 @@ impl DnsContext {
                     tokio::select! {
                         res = &mut primary_fut => {
                             return match res {
-                                Ok(resp) => Ok(resp),
-                                Err(primary_err) => hedge_fut.await.map_err(|fb_err| {
-                                    format!(
-                                        "primary ({}) failed: {}; fallback ({}) failed: {}",
-                                        upstream, primary_err, fb_target, fb_err
-                                    )
-                                }),
+                                Ok(resp) if !is_soft_fail(&resp) => Ok((resp, false)),
+                                other => {
+                                    let fb = hedge_fut.await;
+                                    pick(other, fb)
+                                }
                             };
                         }
                         h_res = &mut hedge_fut => {
                             return match h_res {
-                                Ok(resp) => Ok(resp),
-                                Err(fb_err) => primary_fut.await.map_err(|primary_err| {
-                                    format!(
-                                        "primary ({}) failed: {}; fallback ({}) failed: {}",
-                                        upstream, primary_err, fb_target, fb_err
-                                    )
-                                }),
+                                Ok(resp) if !is_soft_fail(&resp) => Ok((resp, true)),
+                                // Hedge errored or said SERVFAIL/REFUSED: keep waiting for the
+                                // encrypted answer (bounded by its own deadline).
+                                other => {
+                                    let p = primary_fut.await;
+                                    pick(p, other)
+                                }
                             };
                         }
                     }
@@ -1928,31 +2254,22 @@ impl DnsContext {
             }
         }
 
-        let primary_res = match mode_lower.as_str() {
+        let primary_res = match mode_lower {
             "doh" => self.forward_doh(query, upstream, fb_target, tcp_proxy).await,
             "dot" => self.forward_dot(query, upstream, fb_target, tcp_proxy).await,
             _ => self.forward_plain(query, upstream, upstream_timeout).await,
         };
 
         match primary_res {
-            Ok(resp) => Ok(resp),
-            Err(primary_err) => {
+            Ok(resp) if !is_soft_fail(&resp) => Ok((resp, false)),
+            other => {
                 // When DNS is routed through SOCKS5/HTTP proxy, NEVER fall back to
                 // unproxied plaintext UDP/53 (would leak DNS queries outside the proxy).
-                if tcp_proxy.is_some() {
-                    return Err(primary_err);
+                if tcp_proxy.is_some() || fb_target == upstream.trim() {
+                    return other.map(|r| (r, false));
                 }
-                if fb_target != upstream.trim() {
-                    match self.forward_plain(query, fb_target, FALLBACK_TIMEOUT).await {
-                        Ok(resp) => Ok(resp),
-                        Err(fb_err) => Err(format!(
-                            "primary ({}) failed: {}; fallback ({}) failed: {}",
-                            upstream, primary_err, fb_target, fb_err
-                        )),
-                    }
-                } else {
-                    Err(primary_err)
-                }
+                let fb = self.forward_plain(query, fb_target, FALLBACK_TIMEOUT).await;
+                pick(other, fb)
             }
         }
     }
@@ -1988,7 +2305,12 @@ impl DnsContext {
                     // Wait for a reply to *this* query; ignore stray/mismatched datagrams.
                     while let Ok(r) = tokio::time::timeout_at(resend_at, sock.recv(&mut buf)).await {
                         let n = r?;
-                        if n >= DNS_HEADER_LEN && buf.get(..2) == Some(query_id) {
+                        // ID + QR + same question (review #3): a stray or spoofed datagram
+                        // for another question is ignored, not accepted as the answer.
+                        if n >= DNS_HEADER_LEN
+                            && buf.get(..2) == Some(query_id)
+                            && response_matches_query(&buf[..n], query)
+                        {
                             return Ok::<Vec<u8>, std::io::Error>(buf[..n].to_vec());
                         }
                     }
@@ -2041,9 +2363,13 @@ impl DnsContext {
             write_tcp_dns_frame(&mut stream, query)
                 .await
                 .map_err(|e| format!("tcp write: {}", e))?;
-            read_tcp_dns_frame(&mut stream)
+            let resp = read_tcp_dns_frame(&mut stream)
                 .await
-                .map_err(|e| format!("tcp read: {}", e))
+                .map_err(|e| format!("tcp read: {}", e))?;
+            if !response_matches_query(&resp, query) {
+                return Err(format!("plain TCP ({}): reply does not match query", addr));
+            }
+            Ok(resp)
         })
         .await
         .map_err(|_| format!("plain TCP timeout ({})", addr))?
@@ -2345,12 +2671,96 @@ fn effective_fallback(mode_lower: &str, upstream: &str, fallback: &str) -> Strin
             None => true,
             Some(p) => p == fb_addr.port(),
         };
+    // A user's own resolver on a LAN/private IP (e.g. DoT `tls://192.168.1.2` with fallback
+    // `192.168.1.2:53`) is kept so their filtering/logging is not bypassed by Cloudflare
+    // (review #3). `last_resort_fallback` keeps DNS working if that server is down entirely.
+    if same_server && is_lan_resolver_ip(fb_addr.ip()) {
+        return fb.to_string();
+    }
     let same_operator = public_resolver_provider(p_ip).is_some()
         && public_resolver_provider(p_ip) == public_resolver_provider(fb_addr.ip());
     if same_server || same_operator {
         alternative.to_string()
     } else {
         fb.to_string()
+    }
+}
+
+/// Private / loopback / CGNAT / link-local resolver address (a user's own server).
+fn is_lan_resolver_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            is_private_or_non_global_v4(v4) || (o[0] == 100 && (64..=127).contains(&o[1]))
+        }
+        IpAddr::V6(v6) => is_private_or_non_global_v6(v6),
+    }
+}
+
+/// Public resolver tried only when the primary and a kept same-server LAN fallback both failed
+/// (see `effective_fallback`). `None` when the normal fallback already is a different server.
+fn last_resort_fallback(mode_lower: &str, upstream: &str, fallback: &str) -> Option<String> {
+    let fb = fallback.trim();
+    let fb_addr = parse_socket_addr(fb, 53).ok()?;
+    if !is_lan_resolver_ip(fb_addr.ip()) {
+        return None;
+    }
+    let effective = effective_fallback(mode_lower, upstream, fallback);
+    if effective != fb {
+        return None; // fallback was already replaced by a public one
+    }
+    // Same-server check without the LAN exemption: only then is a last resort needed.
+    let primary_ip: Option<IpAddr> = match mode_lower {
+        "doh" => parse_doh_url(upstream).ok().and_then(|(h, _, _)| {
+            h.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().ok()
+        }),
+        "dot" => parse_dot_target(upstream).ok().and_then(|(h, _)| {
+            h.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().ok()
+        }),
+        _ => parse_socket_addr(upstream, 53).ok().and_then(|a| {
+            (a.port() == fb_addr.port()).then_some(a.ip())
+        }),
+    };
+    (primary_ip == Some(fb_addr.ip())).then(|| "1.1.1.1:53".to_string())
+}
+
+/// Choose between the primary's and the fallback's result: a usable answer from the primary,
+/// else a usable fallback answer, else the primary's error answer, else the fallback's, else
+/// both errors. "Usable" = not SERVFAIL/NOTIMP/REFUSED. The bool is "answer came from fallback".
+fn pick_upstream_answer(
+    primary: Result<Vec<u8>, String>,
+    fallback: Result<Vec<u8>, String>,
+    upstream: &str,
+    fb_target: &str,
+) -> Result<(Vec<u8>, bool), String> {
+    match (primary, fallback) {
+        (Ok(p), _) if !is_soft_fail(&p) => Ok((p, false)),
+        (_, Ok(f)) if !is_soft_fail(&f) => Ok((f, true)),
+        (Ok(p), _) => Ok((p, false)),
+        (Err(_), Ok(f)) => Ok((f, true)),
+        (Err(pe), Err(fe)) => Err(format!(
+            "primary ({}) failed: {}; fallback ({}) failed: {}",
+            upstream, pe, fb_target, fe
+        )),
+    }
+}
+
+/// Raise the soft RLIMIT_NOFILE to the hard limit at DNS start (review #4): the HTTPS module
+/// did this only when it started, leaving DNS-only setups at the 1024 default.
+fn raise_nofile_limit() {
+    let mut lim = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: plain libc calls with a valid, initialised struct.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) == 0 && lim.rlim_cur < lim.rlim_max {
+            let want = libc::rlimit {
+                rlim_cur: lim.rlim_max,
+                rlim_max: lim.rlim_max,
+            };
+            let _ = libc::setrlimit(libc::RLIMIT_NOFILE, &want);
+        }
     }
 }
 
@@ -2540,7 +2950,13 @@ fn try_decode_http_chunked_complete(data: &[u8]) -> Option<Vec<u8>> {
         let rel_end = data[i..].windows(2).position(|w| w == b"\r\n")?;
         let size_line = std::str::from_utf8(&data[i..i + rel_end]).ok()?;
         let size_hex = size_line.split(';').next().unwrap_or("").trim();
+        if size_hex.is_empty() || size_hex.len() > 8 {
+            return None; // > 4 GiB chunk or garbage: never a DNS message (review DNS #8)
+        }
         let chunk_len = usize::from_str_radix(size_hex, 16).ok()?;
+        if chunk_len > MAX_TCP_PACKET {
+            return None;
+        }
         i += rel_end + 2;
         if chunk_len == 0 {
             // Wait for final CRLF after 0-length chunk
@@ -2549,11 +2965,18 @@ fn try_decode_http_chunked_complete(data: &[u8]) -> Option<Vec<u8>> {
             }
             return None;
         }
-        if i + chunk_len + 2 > data.len() {
+        let end = i.checked_add(chunk_len)?;
+        if end.checked_add(2)? > data.len() {
             return None;
         }
-        out.extend_from_slice(&data[i..i + chunk_len]);
-        i += chunk_len + 2;
+        if &data[end..end + 2] != b"\r\n" {
+            return None;
+        }
+        out.extend_from_slice(&data[i..end]);
+        if out.len() > MAX_TCP_PACKET {
+            return None;
+        }
+        i = end + 2;
     }
 }
 
@@ -2595,8 +3018,17 @@ async fn read_tcp_dns_frame<R: AsyncReadExt + Unpin>(reader: &mut R) -> std::io:
             "empty TCP DNS frame",
         ));
     }
-    let mut buf = vec![0u8; len];
-    reader.read_exact(&mut buf).await?;
+    // Grow as bytes arrive instead of allocating 64 KiB up front (review DNS #4).
+    let mut buf = Vec::with_capacity(len.min(2048));
+    AsyncReadExt::take(&mut *reader, len as u64)
+        .read_to_end(&mut buf)
+        .await?;
+    if buf.len() != len {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "short TCP DNS frame",
+        ));
+    }
     Ok(buf)
 }
 
@@ -2738,6 +3170,7 @@ pub async fn run_dns_server(
         (cfg.dns_port, cfg.dns6_port, cfg.cache_size)
     };
 
+    raise_nofile_limit();
     let ctx = DnsContext::new(config, filter, stats, cache_size);
 
     // Pre-warm persistent upstream TLS connections in the background so the first query is fast.
@@ -2891,10 +3324,15 @@ async fn run_udp_loop(sock: Arc<UdpSocket>, ctx: Arc<DnsContext>) {
                 if n < DNS_HEADER_LEN {
                     continue;
                 }
+                // Bounded task count: past the cap the datagram is dropped (client retransmits).
+                let Ok(slot) = Arc::clone(&ctx.udp_query_slots).try_acquire_owned() else {
+                    continue;
+                };
                 let packet = buf[..n].to_vec();
                 let sock_c = sock.clone();
                 let ctx_c = ctx.clone();
                 tokio::spawn(async move {
+                    let _slot = slot;
                     let uid = lookup_local_udp_uid(peer);
                     if let Some(resp) = ctx_c.handle_query_with_uid(&packet, false, uid).await {
                         let _ = sock_c.send_to(&resp, peer).await;
@@ -2913,9 +3351,16 @@ async fn run_tcp_loop(listener: TcpListener, ctx: Arc<DnsContext>) {
     loop {
         match listener.accept().await {
             Ok((stream, _peer)) => {
+                // Bounded connection count (review #4); over the cap the connection is closed
+                // at once and the client retries over UDP / later.
+                let Ok(slot) = Arc::clone(&ctx.tcp_client_slots).try_acquire_owned() else {
+                    drop(stream);
+                    continue;
+                };
                 let _ = stream.set_nodelay(true);
                 let ctx_c = ctx.clone();
                 tokio::spawn(async move {
+                    let _slot = slot;
                     handle_tcp_client(stream, ctx_c).await;
                 });
             }
@@ -3321,10 +3766,14 @@ async fn run_udp_tproxy_v6_loop(
                 if n < DNS_HEADER_LEN {
                     continue;
                 }
+                let Ok(slot) = Arc::clone(&ctx.udp_query_slots).try_acquire_owned() else {
+                    continue;
+                };
                 let packet = buf[..n].to_vec();
                 let listener_c = listener.clone();
                 let ctx_c = ctx.clone();
                 tokio::spawn(async move {
+                    let _slot = slot;
                     let uid = lookup_local_udp_uid(SocketAddr::V6(src_addr));
                     if let Some(resp) = ctx_c.handle_query_with_uid(&packet, false, uid).await {
                         let use_tproxy_reply = match orig_dst {
@@ -3534,6 +3983,7 @@ mod tests {
             qname: "one.example.com".to_string(),
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
+            do_bit: false,
         };
 
         let q2 = make_query(0x0002, "two.example.com", QTYPE_A);
@@ -3543,6 +3993,7 @@ mod tests {
             qname: "two.example.com".to_string(),
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
+            do_bit: false,
         };
 
         let q3 = make_query(0x0003, "three.example.com", QTYPE_A);
@@ -3552,6 +4003,7 @@ mod tests {
             qname: "three.example.com".to_string(),
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
+            do_bit: false,
         };
 
         cache.insert(k1.clone(), r1, 30, base);
@@ -3606,6 +4058,7 @@ mod tests {
             qname: "swr.example.com".to_string(),
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
+            do_bit: false,
         };
 
         cache.insert(key.clone(), resp, 60, base);
@@ -3677,6 +4130,7 @@ mod tests {
                     qname: "allowed.example.com".to_string(),
                     qtype: QTYPE_A,
                     qclass: QCLASS_IN,
+                    do_bit: false,
                 },
                 seed_resp,
                 120,
@@ -3998,6 +4452,7 @@ mod tests {
                     qname: "rebind-cached.example.com".to_string(),
                     qtype: QTYPE_A,
                     qclass: QCLASS_IN,
+                    do_bit: false,
                 },
                 r_priv,
                 120,
@@ -4027,6 +4482,7 @@ mod tests {
             qname: "coalesce.example.com".to_string(),
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
+            do_bit: false,
         };
 
         // Simulate an in-flight leader in `ctx.inflight` with a Drop guard
@@ -4092,6 +4548,7 @@ mod tests {
             qname: "hot.example.com".to_string(),
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
+            do_bit: false,
         };
 
         // Insert with 100s TTL (hits=1). Threshold: hits >= 3 and remaining < 15s (15%).
@@ -4174,3 +4631,7 @@ mod tests {
 #[cfg(test)]
 #[path = "dns_netqa_tests.rs"]
 mod netqa_tests;
+
+#[cfg(test)]
+#[path = "dns_review_fix_tests.rs"]
+mod review_fix_tests;

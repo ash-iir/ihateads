@@ -12,42 +12,56 @@ BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo 'unknown')"
 RESTART_MARKER="/dev/.ihateads_restarting"
 SUPERVISOR_PID_FILE="/dev/.ihateads_supervisor.pid"
 
-# ---------------------------------------------------------------------------
-# Supervisor mode (`service.sh --supervise`): the daemon's own watchdog cannot run
-# when the daemon is dead (abort, OEM task killer, kill -9). Then the redirect
-# rules would point DNS at closed ports until reboot. This tiny loop fails open
-# (removes the rules) and respawns the daemon, at most 3 times per 10 minutes.
-# ---------------------------------------------------------------------------
+START_FAILED_MARKER="/dev/.ihateads_start_failed"
+DEACTIVATED_MARKER="/dev/.ihateads_deactivated"
+
+# Supervisor: moved to scripts/supervise.sh in v1.0.103 (a zero-reboot update replaces
+# scripts/ as a new directory, so the long-running loop never reads a rewritten file).
+# `service.sh --supervise` is kept as a shim for anything that still calls it.
 if [ "$1" = "--supervise" ]; then
-    old="$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null)"
-    if [ -n "$old" ] && [ "$old" != "$$" ] && tr '\0' ' ' < "/proc/$old/cmdline" 2>/dev/null | grep -q -- '--supervise'; then
-        exit 0
-    fi
-    echo $$ > "$SUPERVISOR_PID_FILE"
-    respawns=0; window_start=$(date +%s)
-    while true; do
-        sleep 5
-        # The module was disabled/removed: stop supervising.
-        [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] || [ ! -f "$MODDIR/service.sh" ] && break
-        # A deliberate restart is in progress (service.sh re-run, self-update): leave it alone.
-        [ -e "$RESTART_MARKER" ] && continue
-        pid="$(cat "$PID_FILE" 2>/dev/null)"
-        # No pid file = stopped on purpose (uninstall / user stop): nothing to supervise.
-        [ -z "$pid" ] && continue
-        kill -0 "$pid" 2>/dev/null && continue
-        # Daemon died unexpectedly: fail open first so the phone keeps internet.
-        sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
-        rm -f "$PID_FILE" "$BOOT_FILE"
-        now=$(date +%s)
-        if [ $((now - window_start)) -gt 600 ]; then respawns=0; window_start=$now; fi
-        if [ "$respawns" -lt 3 ]; then
-            respawns=$((respawns + 1))
-            IHATEADS_IMMEDIATE=1 IHATEADS_FROM_SUPERVISOR=1 sh "$MODDIR/service.sh" </dev/null >/dev/null 2>&1
-        fi
-    done
-    rm -f "$SUPERVISOR_PID_FILE"
+    [ -f "$MODDIR/scripts/supervise.sh" ] && exec sh "$MODDIR/scripts/supervise.sh"
     exit 0
 fi
+
+set_prop_desc() {
+    prop="$MODDIR/module.prop"
+    [ -f "$prop" ] || return 0
+    awk -v d="$1" '/^description=/ { print "description=" d; next } { print }' "$prop" > "$prop.svc.tmp" 2>/dev/null \
+        && mv -f "$prop.svc.tmp" "$prop" 2>/dev/null
+    rm -f "$prop.svc.tmp" 2>/dev/null
+}
+
+# Stop a running supervisor (old in-file `service.sh --supervise` loop or scripts/supervise.sh)
+# so the one started at the end of this run is always the code of the installed version.
+stop_supervisor() {
+    sup="$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null)"
+    if [ -n "$sup" ] && [ "$sup" != "$$" ] && tr '\0' ' ' < "/proc/$sup/cmdline" 2>/dev/null | grep -q 'supervise'; then
+        kill "$sup" 2>/dev/null || true
+    fi
+    rm -f "$SUPERVISOR_PID_FILE" 2>/dev/null
+}
+
+# Restore config.json + WireGuard profiles from the newest uninstall backup on the first
+# start after a reinstall (finding 14). Lists are re-downloaded, never restored.
+restore_from_backup() {
+    [ -f "${DATA_DIR}/config.json" ] && return 0
+    newest="$(ls -1t /data/adb/ihateads-backup-*.tar.gz 2>/dev/null | head -n 1)"
+    [ -n "$newest" ] && [ -f "$newest" ] || return 0
+    command -v tar >/dev/null 2>&1 || return 0
+    tmp="/data/adb/.ihateads_restore.$$"
+    rm -rf "$tmp"
+    mkdir -p "$tmp" || return 0
+    chmod 0700 "$tmp" 2>/dev/null
+    if tar -xzf "$newest" -C "$tmp" 2>/dev/null && [ -f "$tmp/ihateads/config.json" ]; then
+        (umask 077
+         cp -f "$tmp/ihateads/config.json" "${DATA_DIR}/config.json"
+         for wg in "$tmp"/ihateads/wg*.conf; do
+             [ -f "$wg" ] && cp -f "$wg" "${DATA_DIR}/"
+         done)
+        echo "[ihateads-service] restored config.json / WireGuard profiles from ${newest}" >&2
+    fi
+    rm -rf "$tmp"
+}
 
 # Wait for Android boot completion unless invoked in zero-reboot immediate mode
 if [ "${IHATEADS_IMMEDIATE:-0}" != "1" ]; then
@@ -59,6 +73,12 @@ if [ "${IHATEADS_IMMEDIATE:-0}" != "1" ]; then
 fi
 
 mkdir -p "${DATA_DIR}/cacerts" "${DATA_DIR}/lists"
+
+if [ "${IHATEADS_FROM_SUPERVISOR:-0}" != "1" ]; then
+    stop_supervisor
+fi
+rm -f "$DEACTIVATED_MARKER" 2>/dev/null
+restore_from_backup
 
 # RAM-only logs (zero flash wear): clean up any legacy disk logs or leftover update.zip
 rm -f "${DATA_DIR}/ihateadsd.log" "${DATA_DIR}/ihateadsd.log.old" "${DATA_DIR}/cacert.log" "${DATA_DIR}/update.zip" 2>/dev/null || true
@@ -94,6 +114,7 @@ fi
 
 if [ ! -x "$DAEMON" ]; then
     echo "[ihateads-service] ERROR: Daemon binary not found or not executable: ${DAEMON}" >&2
+    touch "$START_FAILED_MARKER" 2>/dev/null
     # The old daemon was stopped above, so never leave DNS redirected to nothing.
     if [ -f "$MODDIR/scripts/iptables.sh" ]; then
         sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
@@ -126,7 +147,9 @@ done
 
 # Wait (max 30 s) until the DNS listener is bound before redirecting DNS to it.
 # 15353 = 0x3BF9 in /proc/net/udp (port read from config when set).
-DNS_PORT_CFG="$(grep -o '"dns_port"[[:space:]]*:[[:space:]]*[0-9]*' "${DATA_DIR}/config.json" 2>/dev/null | grep -o '[0-9]*$')"
+# iptables.sh itself only redirects to listeners it verifies are owned by the daemon,
+# so this wait is about timing; correctness (fail open) does not depend on it.
+DNS_PORT_CFG="$(grep -o '"dns_port"[[:space:]]*:[[:space:]]*[0-9]*' "${DATA_DIR}/config.json" 2>/dev/null | head -n 1 | grep -o '[0-9]*$')"
 DNS_PORT_HEX="$(printf '%04X' "${DNS_PORT_CFG:-15353}")"
 i=0
 while [ $i -lt 60 ]; do
@@ -135,10 +158,24 @@ while [ $i -lt 60 ]; do
     sleep 0.5
     i=$((i + 1))
 done
+# Then give the IPv6 DNS listener (TPROXY target) up to 10 s more; if it is still not
+# bound, iptables.sh leaves IPv6 DNS untouched and the daemon's 30 s sync adds it later.
+DNS6_PORT_CFG="$(grep -o '"dns6_port"[[:space:]]*:[[:space:]]*[0-9]*' "${DATA_DIR}/config.json" 2>/dev/null | head -n 1 | grep -o '[0-9]*$')"
+DNS6_PORT_HEX="$(printf '%04X' "${DNS6_PORT_CFG:-15355}")"
+i=0
+while [ $i -lt 20 ] && [ -r /proc/net/udp6 ]; do
+    kill -0 "$DAEMON_PID" 2>/dev/null || break
+    grep -qi ":${DNS6_PORT_HEX} " /proc/net/udp6 2>/dev/null && break
+    sleep 0.5
+    i=$((i + 1))
+done
 
 if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
     echo "[ihateads-service] ERROR: ihateadsd exited prematurely (PID ${DAEMON_PID}); removing redirect rules (fail open)" >&2
     rm -f "$PID_FILE" "$BOOT_FILE"
+    # Tell the supervisor this was a failure, not a deliberate stop (it retries within budget).
+    touch "$START_FAILED_MARKER" 2>/dev/null
+    set_prop_desc "[🔴 Stopped] Daemon failed to start, filtering off (fail open, internet OK) | Ultra-lightweight Rust AdBlocker with WebUI"
     # Rules from a previous run may still point DNS at the dead listener ports.
     # Tear them down so the phone keeps working internet without filtering.
     if [ -f "$MODDIR/scripts/iptables.sh" ]; then
@@ -172,12 +209,13 @@ fi
 if [ -f "$MODDIR/scripts/iptables.sh" ]; then
     sh "$MODDIR/scripts/iptables.sh" start </dev/null >/dev/null 2>&1
 fi
+rm -f "$START_FAILED_MARKER" 2>/dev/null
 
-# Start the supervisor once (fails open + respawns if the daemon ever dies).
-if [ "${IHATEADS_FROM_SUPERVISOR:-0}" != "1" ]; then
+# Start the supervisor (fails open + respawns if the daemon dies or stops answering).
+if [ "${IHATEADS_FROM_SUPERVISOR:-0}" != "1" ] && [ -f "$MODDIR/scripts/supervise.sh" ]; then
     if command -v setsid >/dev/null 2>&1; then
-        setsid sh "$MODDIR/service.sh" --supervise </dev/null >/dev/null 2>&1 &
+        setsid sh "$MODDIR/scripts/supervise.sh" </dev/null >/dev/null 2>&1 &
     else
-        nohup sh "$MODDIR/service.sh" --supervise </dev/null >/dev/null 2>&1 &
+        nohup sh "$MODDIR/scripts/supervise.sh" </dev/null >/dev/null 2>&1 &
     fi
 fi
