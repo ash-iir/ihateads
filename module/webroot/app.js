@@ -1221,6 +1221,11 @@
       const p = cfg.proxy;
       $('proxy-toggle').checked = !!p.enabled;
       $('proxy-killswitch-toggle').checked = !!p.kill_switch;
+      // SOCKS5/HTTP only carries browser HTTP(S) (review https #13): the kill switch is a
+      // WireGuard feature, so hide it unless the active protocol is WireGuard.
+      const isWg = !p.protocol || String(p.protocol).toLowerCase() === 'wireguard';
+      if ($('ks-row')) $('ks-row').classList.toggle('hidden', !isWg && !p.kill_switch);
+      if ($('ks-proxy-note')) $('ks-proxy-note').classList.toggle('hidden', isWg);
       state.vpnMode = p.vpn_mode === 'include' ? 'include' : 'exclude';
       state.vpnIncludeUids = new Set((p.vpn_include_uids || []).map(Number));
       const vmRadio = document.querySelector(`input[name="proxy_vpn_mode"][value="${state.vpnMode}"]`);

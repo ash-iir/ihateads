@@ -1047,6 +1047,7 @@
                 <div id="wg-preview" class="ip-chips hidden"></div>
               </div>
               <div id="panel-proxy-net" class="proxy-panel hidden">
+                <p class="muted" data-i18n>Browser HTTP(S) only: the proxy carries traffic of apps in the HTTPS filter and IHateAds' own DNS. Other apps connect directly. Use WireGuard to tunnel the whole device.</p>
                 <div class="field-grid-host">
                   <div class="field">
                     <label for="proxy-host" data-i18n>Host / IP</label>
@@ -1110,7 +1111,8 @@
 
           <!-- VPN Tab 3: Options -->
           <div id="vpn-panel-options" class="sni-subpanel hidden">
-            <div class="row-between">
+            <p id="ks-proxy-note" class="muted hidden" data-i18n>Kill Switch works with WireGuard only. A SOCKS5/HTTP proxy carries browser HTTP(S) only (traffic of apps in the HTTPS filter, plus IHateAds' own DNS); other apps connect directly.</p>
+            <div id="ks-row" class="row-between">
               <div class="card-title-block">
                 <span class="subrow-title" data-i18n>Kill Switch</span>
                 <p class="muted" data-i18n>Block internet if tunnel drops.</p>

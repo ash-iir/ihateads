@@ -596,6 +596,8 @@
  "With DoH/DoT, never fall back to plain DNS. If the encrypted server is unreachable, lookups fail instead of leaking. Off = safer for connectivity.": "使用 DoH/DoT 時絕不回退到明文 DNS。加密伺服器無法連線時，解析會失敗而不是洩漏。關閉 = 連線更穩妥。",
  "Toggle Strict Encrypted DNS": "切換嚴格加密 DNS",
  "Strict encrypted DNS enabled": "已開啟嚴格加密 DNS",
- "Strict encrypted DNS disabled": "已關閉嚴格加密 DNS"
+ "Strict encrypted DNS disabled": "已關閉嚴格加密 DNS",
+ "Kill Switch works with WireGuard only. A SOCKS5/HTTP proxy carries browser HTTP(S) only (traffic of apps in the HTTPS filter, plus IHateAds' own DNS); other apps connect directly.": "終止開關（Kill Switch）僅適用於 WireGuard。SOCKS5/HTTP 代理只承載瀏覽器 HTTP(S)（HTTPS 過濾中的應用程式流量以及 IHateAds 自身的 DNS），其他應用程式直接連線。",
+ "Browser HTTP(S) only: the proxy carries traffic of apps in the HTTPS filter and IHateAds' own DNS. Other apps connect directly. Use WireGuard to tunnel the whole device.": "僅瀏覽器 HTTP(S)：代理承載 HTTPS 過濾中的應用程式流量和 IHateAds 自身的 DNS，其他應用程式直接連線。如需全裝置隧道，請使用 WireGuard。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');
