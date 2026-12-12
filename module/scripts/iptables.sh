@@ -48,10 +48,12 @@ FIREWALL_RULES=""
 BYPASS_GID="${IHATEADS_BYPASS_GID:-19999}"
 
 PID_FILE="${DATA_DIR}/ihateadsd.pid"
-# Applied-state record (RAM only) used by `sync` to detect drift.
-STATE_FILE="/dev/.ihateads_ipt.state"
+# RAM-only runtime files (overridable for off-device tests only).
+RUN_DIR="${IHATEADS_RUN_DIR:-/dev}"
+# Applied-state record used by `sync` to detect drift.
+STATE_FILE="${RUN_DIR}/.ihateads_ipt.state"
 # Cached Private DNS mode: "<settings mtime> <mode> <checked_at>"
-PDNS_CACHE="/dev/.ihateads_pdns.cache"
+PDNS_CACHE="${RUN_DIR}/.ihateads_pdns.cache"
 SETTINGS_GLOBAL="/data/system/users/0/settings_global.xml"
 # DNS / DoT of VPN apps and tunnels goes to the VPN's own resolver (NET #6): never hijack it.
 VPN_IFACES="tun+ ppp+ ipsec+"
@@ -1001,7 +1003,7 @@ show_status() {
 # Serialize concurrent runs (watchdog, config reload, service.sh, daemon shutdown,
 # uninstall). Without this, a stop interleaved with a start can leave a chain with no
 # OUTPUT jump (filtering silently off) or a jump to a half-built chain.
-LOCK_DIR="/dev/.ihateads_ipt.lock"
+LOCK_DIR="${RUN_DIR}/.ihateads_ipt.lock"
 acquire_lock() {
     n=0
     while ! mkdir "$LOCK_DIR" 2>/dev/null; do

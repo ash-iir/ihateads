@@ -620,6 +620,36 @@ show_status() {
     fi
 }
 
+# Serialize runs (finding 9 / NET #10): `reload-exclude` from the daemon's network watcher
+# used to tear down and rebuild the kill switch concurrently with `up` from the API.
+WG_LOCK_DIR="/dev/.ihateads_wg.lock"
+wg_acquire_lock() {
+    n=0
+    while ! mkdir "$WG_LOCK_DIR" 2>/dev/null; do
+        # Break a lock left by a killed run (older than 60 s)
+        if [ -n "$(find "$WG_LOCK_DIR" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+            rmdir "$WG_LOCK_DIR" 2>/dev/null
+            continue
+        fi
+        n=$((n + 1))
+        [ "$n" -ge 60 ] && return 1
+        sleep 0.5 2>/dev/null || sleep 1
+    done
+    trap 'rmdir "$WG_LOCK_DIR" 2>/dev/null' EXIT
+    trap 'rmdir "$WG_LOCK_DIR" 2>/dev/null; exit 1' INT TERM
+    return 0
+}
+
+case "${1:-status}" in
+    stop)
+        # Fail-open path: never skip a stop because of lock contention.
+        wg_acquire_lock || echo "[ihateads-wg] WARNING: lock busy for 30s, stopping anyway" >&2
+        ;;
+    up|start|reload-exclude)
+        wg_acquire_lock || { echo "[ihateads-wg] lock busy for 30s; skipped $1" >&2; exit 2; }
+        ;;
+esac
+
 case "${1:-status}" in
     up|start)
         up_wg "${2:-}"

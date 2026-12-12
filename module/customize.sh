@@ -99,7 +99,10 @@ if [ "${BOOTMODE:-false}" = "true" ] && [ "$(getprop sys.boot_completed 2>/dev/n
     # so KSU/APatch WebUI, action.sh, bin/ihateadsd, and scripts are live immediately.
     if [ "$MODPATH" != "$LIVE_MOD" ]; then
         mkdir -p "$LIVE_MOD"
+        # Remove (not overwrite) every file a running shell may be reading: cp onto an
+        # existing *.sh rewrites the same inode under a live mksh (finding 15).
         rm -rf "${LIVE_MOD}/bin" "${LIVE_MOD}/scripts" "${LIVE_MOD}/webroot"
+        rm -f "${LIVE_MOD}"/*.sh
         cp -af "$MODPATH"/. "$LIVE_MOD"/ 2>/dev/null || cp -rf "$MODPATH"/* "$LIVE_MOD"/
         rm -f "${LIVE_MOD}/disable" "${LIVE_MOD}/remove"
         apply_module_perms "$LIVE_MOD"
