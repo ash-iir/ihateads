@@ -247,18 +247,32 @@ cleanup_chain() {
     $cmd -t "$table" -X "$chain" 2>/dev/null || true
 }
 
+# Kill switch chains alternate between two names, so a reconfigure builds the new one and
+# hooks it before the old one is removed (no unprotected gap, review https #2).
+WG_KS_CHAIN2="${WG_KS_CHAIN}2"
+
+cleanup_killswitch() {
+    for ks in "$WG_KS_CHAIN" "$WG_KS_CHAIN2"; do
+        cleanup_chain ipt4 filter "$ks" OUTPUT
+        command -v ip6tables >/dev/null 2>&1 && cleanup_chain ipt6 filter "$ks" OUTPUT
+    done
+    return 0
+}
+
+# cleanup_firewall [keep_ks]: with keep_ks=1 the kill switch chains stay hooked.
 cleanup_firewall() {
+    if [ "${1:-0}" != "1" ]; then
+        cleanup_killswitch
+    fi
     cleanup_chain ipt4 mangle "$WG_CHAIN" OUTPUT
     cleanup_chain ipt4 mangle "$WG_MSS_CHAIN" POSTROUTING
     cleanup_chain ipt4 nat "$WG_NAT_CHAIN" POSTROUTING
-    cleanup_chain ipt4 filter "$WG_KS_CHAIN" OUTPUT
 
     if command -v ip6tables >/dev/null 2>&1; then
         cleanup_chain ipt6 mangle "$WG_CHAIN" OUTPUT
         cleanup_chain ipt6 mangle "$WG_MSS_CHAIN" POSTROUTING
         cleanup_chain ipt6 nat "$WG_NAT_CHAIN" POSTROUTING
         cleanup_chain ipt6 filter "$WG_V6BLK_CHAIN" OUTPUT
-        cleanup_chain ipt6 filter "$WG_KS_CHAIN" OUTPUT
     fi
 }
 
@@ -271,8 +285,10 @@ cleanup_policy_rules() {
     fi
 }
 
+# stop_wg [keep-ks]: keep-ks leaves the kill switch hooked for an immediate re-up by the
+# daemon (which runs a full stop if that re-up fails).
 stop_wg() {
-    cleanup_firewall
+    if [ "${1:-}" = "keep-ks" ]; then cleanup_firewall 1; else cleanup_firewall; fi
     cleanup_policy_rules
 
     if command -v ip >/dev/null 2>&1; then
@@ -335,7 +351,8 @@ apply_firewall_rules() {
     vpn_mode="$(json_get_vpn_mode)"
     vpn_include_uids="$(json_get_vpn_include_uids)"
 
-    cleanup_firewall
+    # Keep the current kill switch hooked while everything else is rebuilt.
+    cleanup_firewall 1
 
     if [ "$has_v4" -eq 1 ]; then
         # 1. SNAT / MASQUERADE so packets leaving wg_ihateads carry the WireGuard interface IP
@@ -464,72 +481,84 @@ apply_firewall_rules() {
     # Rejects any non-tunnel traffic if wg_ihateads drops, while preserving lo, LAN,
     # WG's own outer fwmark 0x1ae, endpoint IP, daemon GID, and excluded_uids.
     if [ "$kill_switch" = "true" ]; then
-        ipt4 -t filter -N "$WG_KS_CHAIN" 2>/dev/null || true
-        ipt4 -t filter -F "$WG_KS_CHAIN"
-        ipt4 -t filter -A "$WG_KS_CHAIN" -o lo -j RETURN
-        ipt4 -t filter -A "$WG_KS_CHAIN" -o "$WG_IF" -j RETURN
-        ipt4 -t filter -A "$WG_KS_CHAIN" -d 127.0.0.0/8 -j RETURN
-        ipt4 -t filter -A "$WG_KS_CHAIN" -d 10.0.0.0/8 -j RETURN
-        ipt4 -t filter -A "$WG_KS_CHAIN" -d 172.16.0.0/12 -j RETURN
-        ipt4 -t filter -A "$WG_KS_CHAIN" -d 192.168.0.0/16 -j RETURN
-        ipt4 -t filter -A "$WG_KS_CHAIN" -d 169.254.0.0/16 -j RETURN
-        ipt4 -t filter -A "$WG_KS_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
-        ipt4 -t filter -A "$WG_KS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        if ipt4 -t filter -C OUTPUT -j "$WG_KS_CHAIN" 2>/dev/null; then
+            ks_new="$WG_KS_CHAIN2"; ks_old="$WG_KS_CHAIN"
+        else
+            ks_new="$WG_KS_CHAIN"; ks_old="$WG_KS_CHAIN2"
+        fi
+        cleanup_chain ipt4 filter "$ks_new" OUTPUT
+        command -v ip6tables >/dev/null 2>&1 && cleanup_chain ipt6 filter "$ks_new" OUTPUT
+        ipt4 -t filter -N "$ks_new" 2>/dev/null || true
+        ipt4 -t filter -F "$ks_new"
+        ipt4 -t filter -A "$ks_new" -o lo -j RETURN
+        ipt4 -t filter -A "$ks_new" -o "$WG_IF" -j RETURN
+        ipt4 -t filter -A "$ks_new" -d 127.0.0.0/8 -j RETURN
+        ipt4 -t filter -A "$ks_new" -d 10.0.0.0/8 -j RETURN
+        ipt4 -t filter -A "$ks_new" -d 172.16.0.0/12 -j RETURN
+        ipt4 -t filter -A "$ks_new" -d 192.168.0.0/16 -j RETURN
+        ipt4 -t filter -A "$ks_new" -d 169.254.0.0/16 -j RETURN
+        ipt4 -t filter -A "$ks_new" -m mark --mark "$WG_SELF_MARK" -j RETURN
+        ipt4 -t filter -A "$ks_new" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         case "$ep_host" in
             [0-9]*.[0-9]*.[0-9]*.[0-9]*)
-                ipt4 -t filter -A "$WG_KS_CHAIN" -d "${ep_host}/32" -j RETURN
+                ipt4 -t filter -A "$ks_new" -d "${ep_host}/32" -j RETURN
                 ;;
         esac
         for uid in $excluded_uids; do
             case "$uid" in ''|*[!0-9]*) continue ;; esac
-            ipt4 -t filter -A "$WG_KS_CHAIN" -m owner --uid-owner "$uid" -j RETURN
+            ipt4 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -j RETURN
         done
         if [ "$vpn_mode" = "include" ]; then
             for uid in $vpn_include_uids; do
                 case "$uid" in ''|*[!0-9]*) continue ;; esac
-                ipt4 -t filter -A "$WG_KS_CHAIN" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
-                ipt4 -t filter -A "$WG_KS_CHAIN" -m owner --uid-owner "$uid" -j REJECT
+                ipt4 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
+                ipt4 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -j REJECT
             done
         else
-            ipt4 -t filter -A "$WG_KS_CHAIN" -p tcp -j REJECT --reject-with tcp-reset
-            ipt4 -t filter -A "$WG_KS_CHAIN" -j REJECT
+            ipt4 -t filter -A "$ks_new" -p tcp -j REJECT --reject-with tcp-reset
+            ipt4 -t filter -A "$ks_new" -j REJECT
         fi
-        ipt4 -t filter -I OUTPUT 1 -j "$WG_KS_CHAIN"
+        ipt4 -t filter -I OUTPUT 1 -j "$ks_new"
 
         if has_ip6_filter || command -v ip6tables >/dev/null 2>&1; then
-            ipt6 -t filter -N "$WG_KS_CHAIN" 2>/dev/null || true
-            ipt6 -t filter -F "$WG_KS_CHAIN"
-            ipt6 -t filter -A "$WG_KS_CHAIN" -o lo -j RETURN
-            ipt6 -t filter -A "$WG_KS_CHAIN" -o "$WG_IF" -j RETURN
-            ipt6 -t filter -A "$WG_KS_CHAIN" -d ::1/128 -j RETURN
-            ipt6 -t filter -A "$WG_KS_CHAIN" -d fe80::/10 -j RETURN
-            ipt6 -t filter -A "$WG_KS_CHAIN" -d fc00::/7 -j RETURN
-            ipt6 -t filter -A "$WG_KS_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
-            ipt6 -t filter -A "$WG_KS_CHAIN" -m mark --mark 0x1ad -j RETURN
-            ipt6 -t filter -A "$WG_KS_CHAIN" -p udp --dport 53 -j RETURN
-            ipt6 -t filter -A "$WG_KS_CHAIN" -p tcp --dport 53 -j RETURN
-            ipt6 -t filter -A "$WG_KS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+            ipt6 -t filter -N "$ks_new" 2>/dev/null || true
+            ipt6 -t filter -F "$ks_new"
+            ipt6 -t filter -A "$ks_new" -o lo -j RETURN
+            ipt6 -t filter -A "$ks_new" -o "$WG_IF" -j RETURN
+            ipt6 -t filter -A "$ks_new" -d ::1/128 -j RETURN
+            ipt6 -t filter -A "$ks_new" -d fe80::/10 -j RETURN
+            ipt6 -t filter -A "$ks_new" -d fc00::/7 -j RETURN
+            ipt6 -t filter -A "$ks_new" -m mark --mark "$WG_SELF_MARK" -j RETURN
+            ipt6 -t filter -A "$ks_new" -m mark --mark 0x1ad -j RETURN
+            ipt6 -t filter -A "$ks_new" -p udp --dport 53 -j RETURN
+            ipt6 -t filter -A "$ks_new" -p tcp --dport 53 -j RETURN
+            ipt6 -t filter -A "$ks_new" -m owner --gid-owner "$BYPASS_GID" -j RETURN
             case "$ep_host" in
                 *:*)
-                    ipt6 -t filter -A "$WG_KS_CHAIN" -d "${ep_host}/128" -j RETURN
+                    ipt6 -t filter -A "$ks_new" -d "${ep_host}/128" -j RETURN
                     ;;
             esac
             for uid in $excluded_uids; do
                 case "$uid" in ''|*[!0-9]*) continue ;; esac
-                ipt6 -t filter -A "$WG_KS_CHAIN" -m owner --uid-owner "$uid" -j RETURN
+                ipt6 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -j RETURN
             done
             if [ "$vpn_mode" = "include" ]; then
                 for uid in $vpn_include_uids; do
                     case "$uid" in ''|*[!0-9]*) continue ;; esac
-                    ipt6 -t filter -A "$WG_KS_CHAIN" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
-                    ipt6 -t filter -A "$WG_KS_CHAIN" -m owner --uid-owner "$uid" -j REJECT
+                    ipt6 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
+                    ipt6 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -j REJECT
                 done
             else
-                ipt6 -t filter -A "$WG_KS_CHAIN" -p tcp -j REJECT --reject-with tcp-reset
-                ipt6 -t filter -A "$WG_KS_CHAIN" -j REJECT
+                ipt6 -t filter -A "$ks_new" -p tcp -j REJECT --reject-with tcp-reset
+                ipt6 -t filter -A "$ks_new" -j REJECT
             fi
-            ipt6 -t filter -I OUTPUT 1 -j "$WG_KS_CHAIN"
+            ipt6 -t filter -I OUTPUT 1 -j "$ks_new"
         fi
+        # New chain is hooked at OUTPUT 1 (v4 + v6); now remove the old one.
+        cleanup_chain ipt4 filter "$ks_old" OUTPUT
+        command -v ip6tables >/dev/null 2>&1 && cleanup_chain ipt6 filter "$ks_old" OUTPUT
+    else
+        cleanup_killswitch
     fi
 }
 
@@ -694,7 +723,7 @@ case "${1:-status}" in
         reload_exclude "${2:-}"
         ;;
     stop)
-        stop_wg
+        stop_wg "${2:-}"
         ;;
     status)
         show_status

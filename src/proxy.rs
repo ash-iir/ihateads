@@ -752,11 +752,16 @@ async fn sync_wireguard_locked(cfg: &ProxyConfig) -> Result<(), String> {
     };
 
     // 3. Tear down any previous wg_ihateads (and its rules) before creating the new one.
+    // With the endpoint already known, the kill switch stays hooked through the rebuild
+    // (`stop keep-ks`, review https #2); every failure below removes it (fail open).
+    let keep_ks = pre_resolved.is_some();
     if script.exists() {
-        let _ = tokio::process::Command::new("sh")
-            .args([WIREGUARD_SCRIPT, "stop"])
-            .output()
-            .await;
+        let stop_args: &[&str] = if keep_ks {
+            &[WIREGUARD_SCRIPT, "stop", "keep-ks"]
+        } else {
+            &[WIREGUARD_SCRIPT, "stop"]
+        };
+        let _ = tokio::process::Command::new("sh").args(stop_args).output().await;
     }
     let _ = tokio::process::Command::new("ip")
         .args(["link", "del", WIREGUARD_IFACE])
@@ -767,9 +772,26 @@ async fn sync_wireguard_locked(cfg: &ProxyConfig) -> Result<(), String> {
     // matched by WireGuard PublicKey so handshakes never hit a mismatched server. If the
     // pre-resolve failed, resolve now over the bare network. On failure the phone stays online
     // without the tunnel (fail open) and the watchdog retries.
+    let res = bring_up_wg(cfg, &parsed, pre_resolved, script).await;
+    if res.is_err() && keep_ks && script.exists() {
+        // Never leave a kill switch hooked without a tunnel.
+        let _ = tokio::process::Command::new("sh")
+            .args([WIREGUARD_SCRIPT, "stop"])
+            .output()
+            .await;
+    }
+    res
+}
+
+async fn bring_up_wg(
+    cfg: &ProxyConfig,
+    parsed: &ParsedWgConfig,
+    pre_resolved: Option<std::net::SocketAddr>,
+    script: &Path,
+) -> Result<(), String> {
     let endpoint_addr = match pre_resolved {
         Some(addr) => addr,
-        None => resolve_wg_endpoint(&parsed).await?,
+        None => resolve_wg_endpoint(parsed).await?,
     };
 
     let add_out = tokio::process::Command::new("ip")
@@ -786,7 +808,7 @@ async fn sync_wireguard_locked(cfg: &ProxyConfig) -> Result<(), String> {
     }
 
     // 5. Configure WireGuard interface directly in kernel via Generic Netlink (NO `wg` binary needed!)
-    if let Err(e) = configure_wg_netlink(WIREGUARD_IFACE, &parsed, endpoint_addr) {
+    if let Err(e) = configure_wg_netlink(WIREGUARD_IFACE, parsed, endpoint_addr) {
         let _ = tokio::process::Command::new("ip")
             .args(["link", "del", WIREGUARD_IFACE])
             .output()
