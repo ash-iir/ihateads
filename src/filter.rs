@@ -409,6 +409,10 @@ pub struct FilterEngine {
     state: RwLock<FilterState>,
     /// Per-host cosmetic CSS cache (net-mitm audit F9). Cleared on every reload.
     cosmetic_cache: Mutex<HashMap<String, CosmeticCacheEntry>>,
+    /// Serializes `update_lists` (review filter #10).
+    update_lock: tokio::sync::Mutex<()>,
+    /// Start time and result of the last completed update, for coalescing waiters.
+    last_update: Mutex<Option<(Instant, UpdateSummary)>>,
 }
 
 /// When a host's stylesheet was built, and the stylesheet (`None`: nothing to inject).
@@ -424,6 +428,8 @@ impl FilterEngine {
         Arc::new(Self {
             state: RwLock::new(FilterState::default()),
             cosmetic_cache: Mutex::new(HashMap::new()),
+            update_lock: tokio::sync::Mutex::new(()),
+            last_update: Mutex::new(None),
         })
     }
 
@@ -439,7 +445,7 @@ impl FilterEngine {
             if !list.enabled {
                 continue;
             }
-            let path = dir.join(sanitize_filename(&list.name));
+            let path = list_cache_path(&dir, &list.name);
             if let Ok(content) = std::fs::read_to_string(&path) {
                 let cosmetic_only = is_cosmetic_only_list(&list.name, &list.url);
                 next.in_annoyances_list = is_annoyances_list(&list.name, &list.url);
@@ -523,12 +529,16 @@ impl FilterEngine {
         };
 
         let stats = next.stats.clone();
-        if let Ok(mut guard) = self.state.write() {
-            *guard = next;
-        }
+        // Swap under the lock, drop the old engine after releasing it, so DNS / HTTPS
+        // checks never wait for the old state's deallocation (review filter #12).
+        let old = match self.state.write() {
+            Ok(mut guard) => Some(std::mem::replace(&mut *guard, next)),
+            Err(_) => None,
+        };
         if let Ok(mut c) = self.cosmetic_cache.lock() {
             c.clear();
         }
+        drop(old);
         stats
     }
 
@@ -575,7 +585,7 @@ impl FilterEngine {
         }
         let dir = Self::lists_dir();
         for list in enabled_lists {
-            if list.last_updated == 0 || !dir.join(sanitize_filename(&list.name)).is_file() {
+            if list.last_updated == 0 || !list_cache_path(&dir, &list.name).is_file() {
                 return true;
             }
         }
@@ -902,30 +912,81 @@ impl FilterEngine {
         }
     }
 
-    /// Downloads enabled filter lists concurrently, saves them to disk, updates config metadata, and reloads rules.
+    /// Downloads enabled filter lists (at most `LIST_DOWNLOAD_CONCURRENCY` at a time), saves
+    /// them atomically, updates config metadata (by URL) and reloads rules.
+    ///
+    /// Concurrent callers (auto-refresh loop, Action button, WebUI) are serialized; a caller
+    /// that had to wait for an update which *started after its own request* gets that
+    /// update's result instead of downloading everything again.
     pub async fn update_lists(self: &Arc<Self>, config: &SharedConfig) -> Result<UpdateSummary, String> {
+        let requested_at = Instant::now();
+        let _guard = self.update_lock.lock().await;
+        if let Ok(last) = self.last_update.lock() {
+            if let Some((started, summary)) = last.as_ref() {
+                if *started >= requested_at {
+                    return Ok(summary.clone());
+                }
+            }
+        }
+        let started = Instant::now();
+        let res = self.update_lists_inner(config).await;
+        if let Ok(summary) = &res {
+            if let Ok(mut last) = self.last_update.lock() {
+                *last = Some((started, summary.clone()));
+            }
+        }
+        res
+    }
+
+    async fn update_lists_inner(self: &Arc<Self>, config: &SharedConfig) -> Result<UpdateSummary, String> {
         let lists_snapshot = {
             let cfg = config.read().await;
             cfg.filter_lists.clone()
         };
+        let all_names: Vec<String> = lists_snapshot.iter().map(|l| l.name.clone()).collect();
 
         let dir = Self::lists_dir();
         if let Err(e) = tokio::fs::create_dir_all(&dir).await {
             return Err(format!("failed to create lists dir {}: {}", dir.display(), e));
         }
 
+        let slots = Arc::new(tokio::sync::Semaphore::new(LIST_DOWNLOAD_CONCURRENCY));
         let mut handles = Vec::new();
-        for (idx, list) in lists_snapshot.into_iter().enumerate() {
+        for list in lists_snapshot.into_iter() {
             if !list.enabled {
                 continue;
             }
             let dir_c = dir.clone();
-            handles.push(tokio::spawn(async move {
+            let slots = slots.clone();
+            let all_names = all_names.clone();
+            let name = list.name.clone();
+            let url = list.url.clone();
+            let h = tokio::spawn(async move {
+                let _permit = slots.acquire_owned().await.ok();
                 match fetch_url(&list.url, 5).await.and_then(validate_list_body) {
                     Ok(body) => {
                         let count = count_non_comment_lines(&body);
                         let path = dir_c.join(sanitize_filename(&list.name));
-                        if let Err(e) = tokio::fs::write(&path, body.as_bytes()).await {
+                        let legacy = dir_c.join(legacy_sanitize_filename(&list.name));
+                        let write = tokio::task::spawn_blocking(move || {
+                            let r = write_file_atomic(&path, body.as_bytes());
+                            drop(body);
+                            if r.is_ok() && legacy != path && legacy.is_file() {
+                                // Old (collision-prone) cache name: remove it unless another
+                                // list still maps to that exact file.
+                                let shared = all_names.iter().any(|n| {
+                                    let f = std::path::Path::new(&sanitize_filename(n)).to_path_buf();
+                                    legacy.file_name() == f.file_name()
+                                });
+                                if !shared {
+                                    let _ = std::fs::remove_file(&legacy);
+                                }
+                            }
+                            r
+                        })
+                        .await
+                        .unwrap_or_else(|e| Err(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())));
+                        if let Err(e) = write {
                             (
                                 None,
                                 ListUpdateResult {
@@ -939,7 +1000,7 @@ impl FilterEngine {
                         } else {
                             let now = unix_now();
                             (
-                                Some((idx, now, count)),
+                                Some((list.url.clone(), now, count)),
                                 ListUpdateResult {
                                     name: list.name,
                                     url: list.url,
@@ -961,24 +1022,36 @@ impl FilterEngine {
                         },
                     ),
                 }
-            }));
+            });
+            handles.push((name, url, h));
         }
 
         let mut results = Vec::with_capacity(handles.len());
-        let mut updates: Vec<(usize, u64, usize)> = Vec::new();
-        for h in handles {
-            if let Ok((upd, res)) = h.await {
-                if let Some(u) = upd {
-                    updates.push(u);
+        let mut updates: Vec<(String, u64, usize)> = Vec::new();
+        for (name, url, h) in handles {
+            match h.await {
+                Ok((upd, res)) => {
+                    if let Some(u) = upd {
+                        updates.push(u);
+                    }
+                    results.push(res);
                 }
-                results.push(res);
+                // A panicked download task is reported, not silently dropped.
+                Err(e) => results.push(ListUpdateResult {
+                    name,
+                    url,
+                    ok: false,
+                    rule_count: 0,
+                    error: Some(format!("download task failed: {}", e)),
+                }),
             }
         }
 
         let cfg_clone = {
             let mut cfg = config.write().await;
-            for (idx, ts, cnt) in updates {
-                if let Some(item) = cfg.filter_lists.get_mut(idx) {
+            // Metadata is matched by URL: lists may have been removed / reordered meanwhile.
+            for (url, ts, cnt) in updates {
+                for item in cfg.filter_lists.iter_mut().filter(|l| l.url == url) {
                     item.last_updated = ts;
                     item.rule_count = cnt;
                 }
@@ -998,9 +1071,133 @@ impl FilterEngine {
             userscripts,
         })
     }
+
+    /// True when an enabled list's last successful download is older than `max_age_secs`
+    /// (wall clock, so it survives restarts and deep sleep), or was never downloaded.
+    pub fn lists_due(config: &Config, now: u64, max_age_secs: u64) -> bool {
+        config
+            .filter_lists
+            .iter()
+            .filter(|l| l.enabled)
+            .any(|l| l.last_updated == 0 || now.saturating_sub(l.last_updated) >= max_age_secs || l.last_updated > now + 86_400)
+    }
+
+    /// Background refresh: downloads missing lists at start, then checks every 30 min
+    /// (plus jitter) whether any enabled list is older than 24 h by the wall clock and
+    /// updates when it is due, backing off after failures. Replaces the old monotonic
+    /// 24 h sleep, which restarted on every daemon start and paused in deep sleep.
+    pub async fn auto_update_loop(self: Arc<Self>, config: SharedConfig) {
+        const CHECK_EVERY: u64 = 30 * 60;
+        const MAX_AGE: u64 = 24 * 60 * 60;
+        let mut backoff: u64 = 0;
+        let mut first = true;
+        loop {
+            let wait = if first {
+                2
+            } else {
+                CHECK_EVERY + (std::process::id() as u64 * 7919 + unix_now()) % 300 + backoff
+            };
+            first = false;
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            let due = {
+                let c = config.read().await;
+                self.needs_initial_download(&c) || Self::lists_due(&c, unix_now(), MAX_AGE)
+            };
+            if !due {
+                continue;
+            }
+            eprintln!("[filter] filter lists due for refresh, updating...");
+            match self.update_lists(&config).await {
+                Ok(summary) => {
+                    let failed = summary.lists.iter().filter(|r| !r.ok).count();
+                    backoff = if failed > 0 && failed == summary.lists.len() {
+                        (backoff * 2).clamp(15 * 60, 6 * 60 * 60)
+                    } else {
+                        0
+                    };
+                    let (enabled, https_mitm) = {
+                        let c = config.read().await;
+                        (c.enabled, c.https_mitm_enabled)
+                    };
+                    crate::config::update_module_prop_status(
+                        true,
+                        enabled,
+                        https_mitm,
+                        summary.stats.total_rules,
+                        crate::stats::process_rss_kb(),
+                    );
+                    eprintln!(
+                        "[filter] list refresh done: {} rules loaded, {} list(s) failed",
+                        summary.stats.total_rules, failed
+                    );
+                }
+                Err(e) => {
+                    backoff = (backoff * 2).clamp(15 * 60, 6 * 60 * 60);
+                    eprintln!("[filter] list refresh failed: {}", e);
+                }
+            }
+        }
+    }
 }
 
+/// How many lists are downloaded at the same time (memory bound, review filter #12).
+const LIST_DOWNLOAD_CONCURRENCY: usize = 3;
+
+/// Write `data` to `path` atomically: unique temp file, fsync, rename, fsync dir.
+fn write_file_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    let mut os = path.as_os_str().to_os_string();
+    os.push(format!(".tmp.{}.{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+    let tmp = PathBuf::from(os);
+    let res = (|| -> std::io::Result<()> {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    } else {
+        crate::config::fsync_parent_dir(path);
+    }
+    res
+}
+
+/// Cache file name for a list. Lossless names keep the historical form
+/// (`AdGuard DNS Filter` -> `adguard_dns_filter.txt`); names that lose characters
+/// (punctuation, non-ASCII) get a short hash of the full name so they never collide.
 fn sanitize_filename(name: &str) -> String {
+    let base = legacy_sanitize_stem(name);
+    let lossy = base.is_empty()
+        || name
+            .chars()
+            .any(|ch| !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == ' '));
+    let stem = if base.is_empty() { "list".to_string() } else { base };
+    if lossy {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in name.as_bytes() {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        format!("{}-{:08x}.txt", stem, (h ^ (h >> 32)) as u32)
+    } else {
+        format!("{}.txt", stem)
+    }
+}
+
+/// Pre-v1.0.103 cache file name (collision-prone), still read as a fallback.
+fn legacy_sanitize_filename(name: &str) -> String {
+    let stem = legacy_sanitize_stem(name);
+    if stem.is_empty() {
+        "list.txt".to_string()
+    } else {
+        format!("{}.txt", stem)
+    }
+}
+
+fn legacy_sanitize_stem(name: &str) -> String {
     let mut out = String::with_capacity(name.len() + 4);
     for ch in name.chars() {
         if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
@@ -1009,11 +1206,20 @@ fn sanitize_filename(name: &str) -> String {
             out.push('_');
         }
     }
-    if out.is_empty() {
-        out.push_str("list");
-    }
-    out.push_str(".txt");
     out
+}
+
+/// The cached file of a list: the current name, or the legacy name until the next update.
+fn list_cache_path(dir: &std::path::Path, name: &str) -> PathBuf {
+    let p = dir.join(sanitize_filename(name));
+    if p.is_file() {
+        return p;
+    }
+    let legacy = dir.join(legacy_sanitize_filename(name));
+    if legacy.is_file() {
+        return legacy;
+    }
+    p
 }
 
 /// Curated anti-breakage allowlist for essential platform, push/auth, link-redirect,
@@ -1873,18 +2079,40 @@ async fn connect_prefer_ipv4(host: &str, port: u16) -> Result<TcpStream, String>
     })
 }
 
+/// Largest filter list accepted (decoded). The biggest default list is ~6 MB.
+pub(crate) const MAX_LIST_BYTES: usize = 32 * 1024 * 1024;
+
 /// Minimal pure-Rust async HTTP/HTTPS GET client for filter list updates.
 pub(crate) async fn fetch_url(url: &str, max_redirects: usize) -> Result<String, String> {
+    fetch_url_limited(url, max_redirects, MAX_LIST_BYTES).await
+}
+
+/// `fetch_url` with an explicit cap on the body size (raw, dechunked and gunzipped).
+/// Truncated bodies (short `Content-Length`, missing last chunk) are errors, redirects keep
+/// the port of relative `Location`s, and an https -> http downgrade is refused.
+pub(crate) async fn fetch_url_limited(
+    url: &str,
+    max_redirects: usize,
+    max_bytes: usize,
+) -> Result<String, String> {
+    // Headers + chunk framing on top of the body cap.
+    let read_cap = (max_bytes as u64).saturating_add(256 * 1024);
     let mut current = url.to_string();
     for _ in 0..=max_redirects {
         let (is_https, host, port, path) = parse_http_url(&current)?;
+        let host_hdr = if (is_https && port == 443) || (!is_https && port == 80) {
+            host.clone()
+        } else {
+            format!("{}:{}", host, port)
+        };
         let req = format!(
             "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: ihateadsd/0.1\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
-            path, host
+            path, host_hdr
         );
 
         let raw = tokio::time::timeout(Duration::from_secs(25), async {
             let tcp = connect_prefer_ipv4(&host, port).await?;
+            let mut buf = Vec::with_capacity(64 * 1024);
             if is_https {
                 let mut root_store = rustls::RootCertStore::empty();
                 root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -1902,25 +2130,27 @@ pub(crate) async fn fetch_url(url: &str, max_redirects: usize) -> Result<String,
                     .write_all(req.as_bytes())
                     .await
                     .map_err(|e| format!("tls write: {}", e))?;
-                let mut buf = Vec::with_capacity(64 * 1024);
-                stream
+                (&mut stream)
+                    .take(read_cap + 1)
                     .read_to_end(&mut buf)
                     .await
                     .map_err(|e| format!("tls read: {}", e))?;
-                Ok::<Vec<u8>, String>(buf)
             } else {
                 let mut stream = tcp;
                 stream
                     .write_all(req.as_bytes())
                     .await
                     .map_err(|e| format!("tcp write: {}", e))?;
-                let mut buf = Vec::with_capacity(64 * 1024);
-                stream
+                (&mut stream)
+                    .take(read_cap + 1)
                     .read_to_end(&mut buf)
                     .await
                     .map_err(|e| format!("tcp read: {}", e))?;
-                Ok::<Vec<u8>, String>(buf)
             }
+            if buf.len() as u64 > read_cap {
+                return Err(format!("response larger than {} bytes", max_bytes));
+            }
+            Ok::<Vec<u8>, String>(buf)
         })
         .await
         .map_err(|_| format!("timeout fetching {}", current))??;
@@ -1939,6 +2169,7 @@ pub(crate) async fn fetch_url(url: &str, max_redirects: usize) -> Result<String,
         let mut location: Option<String> = None;
         let mut is_chunked = false;
         let mut is_gzip = false;
+        let mut content_length: Option<usize> = None;
         for line in lines {
             if let Some((k, v)) = line.split_once(':') {
                 let k = k.trim().to_ascii_lowercase();
@@ -1949,18 +2180,19 @@ pub(crate) async fn fetch_url(url: &str, max_redirects: usize) -> Result<String,
                     is_chunked = true;
                 } else if k == "content-encoding" && v.to_ascii_lowercase().contains("gzip") {
                     is_gzip = true;
+                } else if k == "content-length" {
+                    content_length = v.parse::<usize>().ok();
                 }
             }
         }
 
         if (300..400).contains(&status_code) {
             if let Some(loc) = location {
-                current = if loc.starts_with("http://") || loc.starts_with("https://") {
-                    loc
-                } else {
-                    let scheme = if is_https { "https" } else { "http" };
-                    format!("{}://{}{}", scheme, host, loc)
-                };
+                let next = resolve_redirect(is_https, &host, port, &path, &loc)?;
+                if is_https && next.starts_with("http://") {
+                    return Err(format!("refusing https -> http redirect to {}", next));
+                }
+                current = next;
                 continue;
             }
         }
@@ -1971,16 +2203,33 @@ pub(crate) async fn fetch_url(url: &str, max_redirects: usize) -> Result<String,
 
         let body_slice = &raw[header_end + 4..];
         let decoded_body = if is_chunked {
-            decode_chunked(body_slice)
+            decode_chunked(body_slice)?
+        } else if let Some(cl) = content_length {
+            if body_slice.len() < cl {
+                return Err(format!(
+                    "truncated download: got {} of {} bytes",
+                    body_slice.len(),
+                    cl
+                ));
+            }
+            body_slice[..cl].to_vec()
         } else {
             body_slice.to_vec()
         };
+        drop(raw);
+        if decoded_body.len() > max_bytes {
+            return Err(format!("response larger than {} bytes", max_bytes));
+        }
 
         let final_bytes = if is_gzip {
-            let mut gz = GzDecoder::new(&decoded_body[..]);
+            let gz = GzDecoder::new(&decoded_body[..]);
             let mut out = Vec::new();
-            gz.read_to_end(&mut out)
+            gz.take(max_bytes as u64 + 1)
+                .read_to_end(&mut out)
                 .map_err(|e| format!("gzip decode error: {}", e))?;
+            if out.len() > max_bytes {
+                return Err(format!("decompressed response larger than {} bytes", max_bytes));
+            }
             out
         } else {
             decoded_body
@@ -1989,6 +2238,40 @@ pub(crate) async fn fetch_url(url: &str, max_redirects: usize) -> Result<String,
         return Ok(String::from_utf8_lossy(&final_bytes).into_owned());
     }
     Err("too many redirects".to_string())
+}
+
+/// Resolve a `Location` header against the current request URL, keeping the port.
+fn resolve_redirect(is_https: bool, host: &str, port: u16, path: &str, loc: &str) -> Result<String, String> {
+    let loc = loc.trim();
+    if loc.is_empty() {
+        return Err("empty redirect Location".to_string());
+    }
+    let lower = loc.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return Ok(loc.to_string());
+    }
+    let scheme = if is_https { "https" } else { "http" };
+    if let Some(rest) = loc.strip_prefix("//") {
+        return Ok(format!("{}://{}", scheme, rest));
+    }
+    if lower.contains("://") || lower.starts_with("javascript:") || lower.starts_with("data:") {
+        return Err(format!("unsupported redirect Location: {}", loc));
+    }
+    let authority = if (is_https && port == 443) || (!is_https && port == 80) {
+        host.to_string()
+    } else {
+        format!("{}:{}", host, port)
+    };
+    if loc.starts_with('/') {
+        return Ok(format!("{}://{}{}", scheme, authority, loc));
+    }
+    // Relative path: resolve against the directory of the current path.
+    let base_path = path.split(['?', '#']).next().unwrap_or("/");
+    let dir = match base_path.rfind('/') {
+        Some(i) => &base_path[..=i],
+        None => "/",
+    };
+    Ok(format!("{}://{}{}{}", scheme, authority, dir, loc))
 }
 
 fn parse_http_url(url: &str) -> Result<(bool, String, u16, String), String> {
@@ -2000,14 +2283,18 @@ fn parse_http_url(url: &str) -> Result<(bool, String, u16, String), String> {
         return Err(format!("unsupported URL scheme: {}", url));
     };
 
-    let (authority, path) = match rest.find('/') {
-        Some(idx) => (&rest[..idx], rest[idx..].to_string()),
+    let (authority, path) = match rest.find(['/', '?', '#']) {
+        Some(idx) if rest.as_bytes()[idx] == b'/' => (&rest[..idx], rest[idx..].to_string()),
+        Some(idx) => (&rest[..idx], format!("/{}", &rest[idx..])),
         None => (rest, "/".to_string()),
     };
+    let path = path.split('#').next().unwrap_or("/").to_string();
 
     let (host, port) = match authority.rsplit_once(':') {
         Some((h, p)) if !h.contains(']') => {
-            let parsed = p.parse::<u16>().unwrap_or(default_port);
+            let parsed = p
+                .parse::<u16>()
+                .map_err(|_| format!("invalid port in URL: {}", url))?;
             (h.to_string(), parsed)
         }
         _ => (authority.to_string(), default_port),
@@ -2016,6 +2303,9 @@ fn parse_http_url(url: &str) -> Result<(bool, String, u16, String), String> {
     if host.is_empty() {
         return Err(format!("empty host in URL: {}", url));
     }
+    if host.contains('@') || host.bytes().any(|b| b.is_ascii_whitespace() || b.is_ascii_control()) {
+        return Err(format!("invalid host in URL: {}", url));
+    }
     Ok((is_https, host, port, path))
 }
 
@@ -2023,29 +2313,35 @@ fn find_header_end(buf: &[u8]) -> Option<usize> {
     buf.windows(4).position(|w| w == b"\r\n\r\n")
 }
 
-fn decode_chunked(data: &[u8]) -> Vec<u8> {
+/// Decode a chunked body. A missing terminal `0` chunk or a short chunk is an error
+/// (truncated download), and chunk sizes are bounds-checked (no overflow panic).
+fn decode_chunked(data: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
-    let mut i = 0;
-    while i < data.len() {
-        let Some(rel_end) = data[i..].windows(2).position(|w| w == b"\r\n") else {
-            break;
+    let mut i = 0usize;
+    loop {
+        let Some(rel_end) = data.get(i..).and_then(|d| d.windows(2).position(|w| w == b"\r\n")) else {
+            return Err("truncated chunked download (missing final chunk)".to_string());
         };
         let size_line = String::from_utf8_lossy(&data[i..i + rel_end]);
         let size_hex = size_line.split(';').next().unwrap_or("").trim();
-        let Ok(chunk_len) = usize::from_str_radix(size_hex, 16) else {
-            break;
-        };
+        let chunk_len = usize::from_str_radix(size_hex, 16)
+            .map_err(|_| format!("bad chunk size line {:?}", size_hex))?;
         i += rel_end + 2;
-        if chunk_len == 0 || i + chunk_len > data.len() {
-            break;
+        if chunk_len == 0 {
+            return Ok(out);
         }
-        out.extend_from_slice(&data[i..i + chunk_len]);
-        i += chunk_len;
+        let end = i
+            .checked_add(chunk_len)
+            .filter(|e| *e <= data.len())
+            .ok_or_else(|| "truncated chunked download (short chunk)".to_string())?;
+        out.extend_from_slice(&data[i..end]);
+        i = end;
         if data.get(i..i + 2) == Some(b"\r\n") {
             i += 2;
+        } else {
+            return Err("malformed chunked encoding (missing CRLF after chunk)".to_string());
         }
     }
-    out
 }
 
 #[cfg(test)]
@@ -2527,6 +2823,117 @@ nyteknik.se##html:style(overflow: visible !important)
         assert!(css.contains("body { overflow: auto !important; }"));
         assert!(css.contains("html { overflow: visible !important; }"));
     }
+
+    // ---- v1.0.103 review fixes (code-review-2026-12-12/filter.md) ----
+
+    async fn serve_once(l: &tokio::net::TcpListener, resp: Vec<u8>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut s, _) = l.accept().await.unwrap();
+        let mut buf = [0u8; 2048];
+        let _ = s.read(&mut buf).await;
+        let _ = s.write_all(&resp).await;
+        let _ = s.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn fetch_url_rejects_truncation_and_keeps_redirect_port() {
+        let l = Arc::new(tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
+        let port = l.local_addr().unwrap().port();
+        let url = format!("http://127.0.0.1:{}/list.txt", port);
+        // Relative redirect keeps the port (#10).
+        let l1 = l.clone();
+        let h = tokio::spawn(async move {
+            serve_once(&l1, b"HTTP/1.1 302 Found\r\nLocation: /list2.txt\r\nContent-Length: 0\r\n\r\n".to_vec()).await;
+            serve_once(&l1, b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\n||a.example^\n".to_vec()).await;
+        });
+        let r = fetch_url(&url, 5).await;
+        h.await.unwrap();
+        assert_eq!(r.unwrap(), "||a.example^\n");
+        // Truncated chunked body (#10).
+        let l2 = l.clone();
+        let h = tokio::spawn(async move {
+            serve_once(&l2, b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10\r\n||a.example^\n||b.\r\n400\r\nexample^\n||c.example^\n".to_vec()).await;
+        });
+        assert!(fetch_url(&url, 5).await.is_err());
+        h.await.unwrap();
+        // Short Content-Length body (#10).
+        let l3 = l.clone();
+        let h = tokio::spawn(async move {
+            serve_once(&l3, b"HTTP/1.1 200 OK\r\nContent-Length: 500000\r\n\r\n||a.example^\n||b.exa".to_vec()).await;
+        });
+        assert!(fetch_url(&url, 5).await.is_err());
+        h.await.unwrap();
+        // Complete chunked body still works.
+        let l4 = l.clone();
+        let h = tokio::spawn(async move {
+            serve_once(&l4, b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nd\r\n||a.example^\n\r\n0\r\n\r\n".to_vec()).await;
+        });
+        assert_eq!(fetch_url(&url, 5).await.unwrap(), "||a.example^\n");
+        h.await.unwrap();
+        // Size cap (#9).
+        let l5 = l.clone();
+        let h = tokio::spawn(async move {
+            let mut resp = b"HTTP/1.1 200 OK\r\nContent-Length: 4096\r\n\r\n".to_vec();
+            resp.extend(std::iter::repeat(b'a').take(4096));
+            serve_once(&l5, resp).await;
+        });
+        assert!(fetch_url_limited(&url, 5, 1024).await.is_err());
+        h.await.unwrap();
+    }
+
+    #[test]
+    fn decode_chunked_overflow_and_redirect_rules() {
+        // T1-M1: huge chunk size must not panic (#9).
+        assert!(decode_chunked(b"ffffffffffffffff\r\nabc\r\n").is_err());
+        assert!(decode_chunked(b"3\r\nabc\r\n").is_err()); // no terminal chunk
+        assert_eq!(decode_chunked(b"3\r\nabc\r\n0\r\n\r\n").unwrap(), b"abc");
+        // Relative Location keeps scheme + port; https -> http is refused in fetch_url.
+        assert_eq!(
+            resolve_redirect(true, "h.example", 8443, "/a/b.txt", "/c.txt").unwrap(),
+            "https://h.example:8443/c.txt"
+        );
+        assert_eq!(
+            resolve_redirect(false, "h.example", 80, "/a/b.txt?x=1", "c.txt").unwrap(),
+            "http://h.example/a/c.txt"
+        );
+        assert_eq!(
+            resolve_redirect(true, "h.example", 443, "/", "//cdn.example/x").unwrap(),
+            "https://cdn.example/x"
+        );
+        assert!(parse_http_url("http://h.example:99999/").is_err());
+    }
+
+    #[test]
+    fn sanitize_filename_no_collisions_and_legacy_names_kept() {
+        // Lossless names keep their historical cache file (no re-download on upgrade).
+        assert_eq!(sanitize_filename("AdGuard DNS Filter"), "adguard_dns_filter.txt");
+        assert_eq!(sanitize_filename("EasyList"), "easylist.txt");
+        // Punctuation / non-ASCII variants no longer collide (#15).
+        assert_ne!(sanitize_filename("Ad-List (v2)"), sanitize_filename("Ad-List v2"));
+        assert_ne!(sanitize_filename("Список рекламы"), sanitize_filename("中文广告"));
+        assert!(sanitize_filename("中文广告").starts_with("list-"));
+        assert_eq!(legacy_sanitize_filename("中文广告"), "list.txt");
+        // Every preset still gets a unique file.
+        let names: HashSet<String> = crate::config::Config::default()
+            .filter_lists
+            .iter()
+            .map(|l| sanitize_filename(&l.name))
+            .collect();
+        assert_eq!(names.len(), crate::config::Config::default().filter_lists.len());
+    }
+
+    #[test]
+    fn lists_due_uses_wall_clock_age() {
+        let mut cfg = crate::config::Config::default();
+        for l in &mut cfg.filter_lists {
+            l.last_updated = 1_000_000;
+        }
+        assert!(!FilterEngine::lists_due(&cfg, 1_000_000 + 3600, 86_400));
+        assert!(FilterEngine::lists_due(&cfg, 1_000_000 + 86_400, 86_400));
+        // Clock far in the past relative to a stamp (wrong RTC at boot) also refreshes.
+        assert!(FilterEngine::lists_due(&cfg, 1_000, 86_400));
+    }
+
 }
 
 

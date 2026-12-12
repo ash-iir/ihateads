@@ -293,7 +293,7 @@ pub async fn update_remote(config: &SharedConfig) -> Vec<ScriptUpdateResult> {
             });
             continue;
         }
-        match crate::filter::fetch_url(&url, 5).await {
+        match crate::filter::fetch_url_limited(&url, 5, MAX_SCRIPT_BYTES).await {
             Ok(src) if src.len() > MAX_SCRIPT_BYTES => results.push(ScriptUpdateResult {
                 id,
                 name: us.name.clone(),
