@@ -15,6 +15,8 @@
   try {
     const qt = new URLSearchParams(location.search).get('t');
     if (qt && /^[0-9a-f]{32}$/i.test(qt)) window.__WEBUI_TOKEN = qt;
+    // Drop ?t= from the address bar and history so the token is not kept in history or screenshots.
+    if (qt !== null) history.replaceState(history.state, '', location.pathname + location.hash);
     if (window.__WEBUI_TOKEN) sessionStorage.setItem('ihateads_token', window.__WEBUI_TOKEN);
     else window.__WEBUI_TOKEN = sessionStorage.getItem('ihateads_token') || window.__WEBUI_TOKEN;
   } catch (e) { /* storage unavailable */ }
@@ -1788,6 +1790,16 @@
     refreshDashboard().catch(() => {});
   }
 
+  // Rule edits go out as add/remove operations so a stale copy of the config never
+  // overwrites rules added elsewhere (element picker, another tab).
+  function ruleOps(prevBlock, prevAllow, block, allow) {
+    const diff = (a, b) => { const s = new Set(a || []); return [...b].filter((x) => !s.has(x)); };
+    return {
+      custom_block_add: diff(prevBlock, block), custom_block_remove: diff(block, prevBlock || []),
+      custom_allow_add: diff(prevAllow, allow), custom_allow_remove: diff(allow, prevAllow || []),
+    };
+  }
+
   async function quickRule(domain, action) {
     if (!state.config) await loadConfig();
     const block = new Set(state.config.custom_block || []);
@@ -1817,7 +1829,7 @@
     lastLogsSig = '';
     renderLogs();
     try {
-      await savePartialConfig({ custom_block: [...block], custom_allow: [...allow] }, msg);
+      await savePartialConfig(ruleOps(prevBlock, prevAllow, block, allow), msg);
     } catch (err) {
       state.config.custom_block = prevBlock;
       state.config.custom_allow = prevAllow;
@@ -1897,9 +1909,10 @@
   $('filter-lists').addEventListener('change', async (e) => {
     const idx = e.target.dataset.listToggle;
     if (idx === undefined || !state.config) return;
-    const lists = state.config.filter_lists.map((l, i) => (i === Number(idx) ? { ...l, enabled: e.target.checked } : l));
+    const list = state.config.filter_lists[Number(idx)];
+    if (!list) return;
     try {
-      await savePartialConfig({ filter_lists: lists }, 'Filter list updated');
+      await savePartialConfig({ filter_list_set: { url: list.url, enabled: e.target.checked } }, 'Filter list updated');
     } catch (err) {
       e.target.checked = !e.target.checked;
       toast(`Save failed: ${err.message}`);
@@ -1910,9 +1923,10 @@
     const btn = e.target.closest('[data-list-del]');
     if (!btn || !state.config) return;
     const idx = Number(btn.dataset.listDel);
-    const lists = state.config.filter_lists.filter((_, i) => i !== idx);
+    const list = state.config.filter_lists[idx];
+    if (!list) return;
     try {
-      await savePartialConfig({ filter_lists: lists }, 'Filter list removed');
+      await savePartialConfig({ filter_list_remove: list.url }, 'Filter list removed');
     } catch (err) {
       toast(`Remove failed: ${err.message}`);
     }
@@ -1921,6 +1935,13 @@
   $('filter-cat-bar').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-fcat]');
     if (!btn) return;
+    // Shields / Scripts content lives in bottom sheets, not in the list area.
+    const sheetId = { shields: 'shields', scripts: 'userscripts' }[btn.dataset.fcat];
+    if (sheetId) {
+      const row = document.querySelector(`[data-open-sheet="${sheetId}"]`);
+      openSheet(sheetId, row ? row.dataset.sheetTitle : '');
+      return;
+    }
     state.filterCat = btn.dataset.fcat;
     renderFilterLists();
   });
@@ -1931,12 +1952,9 @@
     const name = $('new-list-name').value.trim();
     const url = $('new-list-url').value.trim();
     if (!name || !url) return;
-    const lists = [
-      ...(state.config.filter_lists || []),
-      { name, url, category: 'custom', enabled: true, last_updated: 0, rule_count: 0 },
-    ];
+    const list = { name, url, category: 'custom', enabled: true, last_updated: 0, rule_count: 0 };
     try {
-      await savePartialConfig({ filter_lists: lists }, `Added "${name}"`);
+      await savePartialConfig({ filter_list_add: list }, `Added "${name}"`);
       $('new-list-name').value = '';
       $('new-list-url').value = '';
     } catch (err) {
@@ -1996,7 +2014,8 @@
   $('btn-save-rules').addEventListener('click', async () => {
     const parse = (id) => $(id).value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     try {
-      await savePartialConfig({ custom_block: parse('custom-block'), custom_allow: parse('custom-allow') }, 'Custom rules saved');
+      const cfg = state.config || {};
+      await savePartialConfig(ruleOps(cfg.custom_block, cfg.custom_allow, parse('custom-block'), parse('custom-allow')), 'Custom rules saved');
     } catch (err) {
       toast(`Save failed: ${err.message}`);
     }

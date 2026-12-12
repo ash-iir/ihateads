@@ -1509,11 +1509,23 @@ where
                 Vec::new()
             };
 
-            let (status_line, resp_body) = match parse_and_validate_picker_body(&body_bytes) {
+            let picker_rule = parse_and_validate_picker_body(&body_bytes).and_then(|rule| {
+                crate::api::picker_admit(
+                    &rule,
+                    &domain,
+                    req.get("content-type"),
+                    req.get("origin"),
+                    req.get("sec-fetch-site"),
+                )
+                .map(|_| rule)
+            });
+            let (status_line, resp_body) = match picker_rule {
                 Ok(rule) => {
                     let cfg_clone = {
                         let mut cfg = config.write().await;
-                        if !cfg.custom_block.iter().any(|r| r == &rule) {
+                        if !cfg.custom_block.iter().any(|r| r == &rule)
+                            && cfg.custom_block.len() < crate::api::PICKER_MAX_CUSTOM_RULES
+                        {
                             cfg.custom_block.push(rule.clone());
                             let _ = cfg.save();
                         }
