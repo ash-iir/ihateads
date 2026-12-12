@@ -236,18 +236,14 @@ async fn async_main() {
         crate::stats::process_rss_kb(),
     );
 
-    // Start WireGuard tunnel on boot if enabled (Zero Android VPN Slot)
-    if cfg.proxy.enabled && cfg.proxy.protocol.eq_ignore_ascii_case("wireguard") {
-        let wg_cfg = cfg.proxy.clone();
-        tokio::spawn(async move {
-            if let Err(e) = proxy::sync_wireguard(&wg_cfg).await {
-                eprintln!("[proxy] boot WireGuard start skipped: {}", e);
-            }
-        });
-    }
-
     let query_logging_enabled = cfg.query_logging_enabled;
     let shared_config = Arc::new(RwLock::new(cfg));
+
+    // Start the WireGuard tunnel on boot if enabled (Zero Android VPN Slot) and keep it up:
+    // the watchdog tries at once and then retries with backoff (boot before the network is up,
+    // failed reconnects), so tunnel + kill switch come back instead of staying off for the
+    // whole session. While it is down the phone stays online (fail open, owner rule).
+    proxy::spawn_wireguard_watchdog(shared_config.clone());
     // Load persisted stats so query counts / blocked domains survive module updates
     let stats = Stats::load_from_file(&crate::stats::stats_file());
     stats.set_logging_enabled(query_logging_enabled);

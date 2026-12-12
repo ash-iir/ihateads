@@ -603,7 +603,108 @@ pub async fn is_wg_supported() -> bool {
     supported
 }
 
+/// Serializes every WireGuard (re)configuration: the WebUI/API, the boot start and the
+/// watchdog must never run `wireguard.sh stop/up` concurrently.
+fn wg_sync_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+/// Bumped by every `sync_wireguard` call, so the watchdog can tell that the API changed the
+/// tunnel while it was waiting and must not act on its older config snapshot.
+static WG_SYNC_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Brings the WireGuard tunnel in line with `cfg` (up, reconfigured or down).
+///
+/// Kill-switch behaviour (v1.0.103, review finding 2) — owner rule: the phone's internet must
+/// never stop:
+/// - **Make-before-break:** the endpoint (and the NordVPN server match) is resolved *before*
+///   the old tunnel and its kill switch are torn down, so the unprotected window on a
+///   reconfigure is only the few hundred ms of `wireguard.sh stop` + `up`, not a DNS lookup.
+/// - **Fail open, then heal:** if bringing the tunnel up fails (typically at boot before
+///   Wi-Fi/mobile data is up), no kill switch is left behind without a tunnel (that would cut
+///   the phone's internet until the user notices), but `spawn_wireguard_watchdog` retries with
+///   backoff until the tunnel and its kill switch are back.
 pub async fn sync_wireguard(cfg: &ProxyConfig) -> Result<(), String> {
+    WG_SYNC_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let _guard = wg_sync_lock().lock().await;
+    sync_wireguard_locked(cfg).await
+}
+
+/// Resolves the WireGuard endpoint: NordVPN round-robin hostnames are matched to the exact
+/// server by public key first, everything else through DNS.
+async fn resolve_wg_endpoint(parsed: &ParsedWgConfig) -> Result<std::net::SocketAddr, String> {
+    let host_lower = parsed.endpoint_host.to_ascii_lowercase();
+    if host_lower.ends_with(".nordhold.net") || host_lower.ends_with(".nordvpn.com") {
+        let pubkey_b64 = base64_encode(&parsed.public_key);
+        if let Some(addr) =
+            resolve_nordvpn_endpoint_by_pubkey(&parsed.endpoint_host, parsed.endpoint_port, &pubkey_b64).await
+        {
+            return Ok(addr);
+        }
+    }
+    resolve_endpoint_addr(&parsed.endpoint_host, parsed.endpoint_port).await
+}
+
+/// How long the make-before-break pre-resolve may take before we fall back to resolving after
+/// the teardown (an old tunnel that is already dead can swallow DNS).
+const WG_PRE_RESOLVE_TIMEOUT: Duration = Duration::from_secs(6);
+
+/// Keeps a wanted WireGuard tunnel up: retries `sync_wireguard` with backoff whenever the
+/// config wants WireGuard but `wg_ihateads` is missing (boot before the network is up, a failed
+/// reconnect, an interface removed behind our back). Replaces the single boot attempt, which
+/// left the phone without tunnel *and* kill switch for the whole session (finding 2).
+pub fn spawn_wireguard_watchdog(config: crate::config::SharedConfig) {
+    tokio::spawn(async move {
+        const MIN_BACKOFF: Duration = Duration::from_secs(10);
+        const MAX_BACKOFF: Duration = Duration::from_secs(300);
+        const HEALTHY_POLL: Duration = Duration::from_secs(30);
+        let mut backoff = MIN_BACKOFF;
+        let mut first = true;
+        loop {
+            let delay = if first { Duration::ZERO } else { backoff };
+            first = false;
+            tokio::time::sleep(delay).await;
+            if unsafe { libc::geteuid() } != 0 {
+                return;
+            }
+            let gen_before = WG_SYNC_GEN.load(std::sync::atomic::Ordering::SeqCst);
+            let snapshot = config.read().await.proxy.clone();
+            let want = snapshot.enabled && snapshot.protocol.eq_ignore_ascii_case("wireguard");
+            if !want || is_wg_active() {
+                backoff = MIN_BACKOFF;
+                tokio::time::sleep(HEALTHY_POLL.saturating_sub(MIN_BACKOFF)).await;
+                continue;
+            }
+            let result = {
+                let _guard = wg_sync_lock().lock().await;
+                // The API reconfigured (or stopped) the tunnel while we waited: our snapshot
+                // is stale, look again next round instead of undoing the user's change.
+                if WG_SYNC_GEN.load(std::sync::atomic::Ordering::SeqCst) != gen_before || is_wg_active() {
+                    None
+                } else {
+                    Some(sync_wireguard_locked(&snapshot).await)
+                }
+            };
+            match result {
+                None => backoff = MIN_BACKOFF,
+                Some(Ok(())) => {
+                    eprintln!("[proxy] WireGuard watchdog: tunnel (and kill switch, if enabled) is up");
+                    backoff = MIN_BACKOFF;
+                }
+                Some(Err(e)) => {
+                    eprintln!(
+                        "[proxy] WireGuard watchdog: start failed ({}); internet stays on without the tunnel, retrying in {:?}",
+                        e, backoff
+                    );
+                    backoff = (backoff * 2).min(MAX_BACKOFF);
+                }
+            }
+        }
+    });
+}
+
+async fn sync_wireguard_locked(cfg: &ProxyConfig) -> Result<(), String> {
     if unsafe { libc::geteuid() } != 0 {
         return Err("WireGuard requires root (uid 0)".to_string());
     }
@@ -627,8 +728,23 @@ pub async fn sync_wireguard(cfg: &ProxyConfig) -> Result<(), String> {
     // 1. Validate & parse WireGuard .conf BEFORE touching any interface or route!
     let parsed = parse_wg_config(&cfg.wg_config)?;
 
-    // 2. ALWAYS tear down any previous wg_ihateads cleanly BEFORE resolving hostname endpoints!
-    // Otherwise switching from a stale/dead tunnel to a hostname endpoint deadlocks DNS into the dead tunnel.
+    // 2. Make-before-break: resolve the endpoint while the old tunnel and its kill switch are
+    // still in place, so reconfiguring does not leak traffic for the length of a DNS lookup /
+    // NordVPN API call. Bounded, because an old tunnel that is already dead can swallow DNS;
+    // in that case we fall back to resolving after the teardown (old behaviour).
+    let pre_resolved = match tokio::time::timeout(WG_PRE_RESOLVE_TIMEOUT, resolve_wg_endpoint(&parsed)).await {
+        Ok(Ok(addr)) => Some(addr),
+        Ok(Err(e)) => {
+            eprintln!("[proxy] WireGuard endpoint pre-resolve failed ({}); retrying after teardown", e);
+            None
+        }
+        Err(_) => {
+            eprintln!("[proxy] WireGuard endpoint pre-resolve timed out; retrying after teardown");
+            None
+        }
+    };
+
+    // 3. Tear down any previous wg_ihateads (and its rules) before creating the new one.
     if script.exists() {
         let _ = tokio::process::Command::new("sh")
             .args([WIREGUARD_SCRIPT, "stop"])
@@ -640,18 +756,13 @@ pub async fn sync_wireguard(cfg: &ProxyConfig) -> Result<(), String> {
         .output()
         .await;
 
-    // 3. Resolve Endpoint IP (prefer IPv4) over real carrier/Wi-Fi now that old tunnel is down.
-    // For NordVPN round-robin hostnames (*.nordhold.net / *.nordvpn.com), match the exact
-    // server IP by WireGuard PublicKey first so handshakes never hit a mismatched server!
-    let host_lower = parsed.endpoint_host.to_ascii_lowercase();
-    let endpoint_addr = if host_lower.ends_with(".nordhold.net") || host_lower.ends_with(".nordvpn.com") {
-        let pubkey_b64 = base64_encode(&parsed.public_key);
-        match resolve_nordvpn_endpoint_by_pubkey(&parsed.endpoint_host, parsed.endpoint_port, &pubkey_b64).await {
-            Some(addr) => addr,
-            None => resolve_endpoint_addr(&parsed.endpoint_host, parsed.endpoint_port).await?,
-        }
-    } else {
-        resolve_endpoint_addr(&parsed.endpoint_host, parsed.endpoint_port).await?
+    // 4. Endpoint IP (prefer IPv4). For NordVPN round-robin hostnames the exact server IP is
+    // matched by WireGuard PublicKey so handshakes never hit a mismatched server. If the
+    // pre-resolve failed, resolve now over the bare network. On failure the phone stays online
+    // without the tunnel (fail open) and the watchdog retries.
+    let endpoint_addr = match pre_resolved {
+        Some(addr) => addr,
+        None => resolve_wg_endpoint(&parsed).await?,
     };
 
     let add_out = tokio::process::Command::new("ip")
@@ -667,7 +778,7 @@ pub async fn sync_wireguard(cfg: &ProxyConfig) -> Result<(), String> {
         ));
     }
 
-    // 4. Configure WireGuard interface directly in kernel via Generic Netlink (NO `wg` binary needed!)
+    // 5. Configure WireGuard interface directly in kernel via Generic Netlink (NO `wg` binary needed!)
     if let Err(e) = configure_wg_netlink(WIREGUARD_IFACE, &parsed, endpoint_addr) {
         let _ = tokio::process::Command::new("ip")
             .args(["link", "del", WIREGUARD_IFACE])
@@ -676,7 +787,7 @@ pub async fn sync_wireguard(cfg: &ProxyConfig) -> Result<(), String> {
         return Err(format!("WireGuard netlink configuration failed: {}", e));
     }
 
-    // 5. Persist wg0.conf (0600) and invoke wireguard.sh up (assigns IP/MTU + policy routing)
+    // 6. Persist wg0.conf (0600) and invoke wireguard.sh up (assigns IP/MTU + policy routing)
     write_wg_config(&cfg.wg_config).map_err(|e| format!("failed to write wg0.conf: {}", e))?;
     if script.exists() {
         let up_out = tokio::process::Command::new("sh")
