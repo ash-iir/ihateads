@@ -1611,6 +1611,17 @@ impl Drop for InflightGuard<'_> {
     }
 }
 
+/// Names IHateAds never filters (review module #7): carrier service names
+/// (`*.3gppnetwork.org`, used for IMS/VoLTE, Wi-Fi calling, MMS), the NAT64 prefix
+/// discovery name `ipv4only.arpa` and every reverse lookup under `.arpa`.
+pub(crate) fn is_never_filtered_name(qname: &str) -> bool {
+    let n = qname.trim_end_matches('.').to_ascii_lowercase();
+    n == "3gppnetwork.org"
+        || n.ends_with(".3gppnetwork.org")
+        || n == "arpa"
+        || n.ends_with(".arpa")
+}
+
 /// Firefox's DoH canary domain (`use-application-dns.net`). Answering it with NXDOMAIN
 /// keeps Firefox's default ("automatic") DNS-over-HTTPS off, so the filter still sees it.
 pub(crate) fn is_doh_canary(qname: &str) -> bool {
@@ -1852,6 +1863,9 @@ impl DnsContext {
             Ok(q) => q,
             Err(_) => return None,
         };
+        // Carrier (IMS / MMS / NAT64) and reverse-lookup names are never filtered (review module #7):
+        // blocking them can break VoLTE, Wi-Fi calling or 464XLAT, and they carry no ads.
+        let bypass = bypass || is_never_filtered_name(&parsed.qname);
 
         // Zero-clone config hot path: read only Copy/static fields for filter & cache hits.
         let (
@@ -4687,6 +4701,17 @@ mod tests {
         // Hit #5 at +89s (already refreshing) -> deduplicated, needs_refresh == false
         let h5 = cache.get(&key, 0x8805, FLAG_RD, base + Duration::from_secs(89)).unwrap();
         assert!(!h5.needs_refresh);
+    }
+
+    #[test]
+    fn test_never_filtered_carrier_and_arpa_names() {
+        assert!(is_never_filtered_name("epdg.epc.mnc001.mcc240.pub.3gppnetwork.org"));
+        assert!(is_never_filtered_name("ims.mnc001.mcc240.3GPPNETWORK.org."));
+        assert!(is_never_filtered_name("ipv4only.arpa"));
+        assert!(is_never_filtered_name("1.0.168.192.in-addr.arpa"));
+        assert!(!is_never_filtered_name("3gppnetwork.org.evil.com"));
+        assert!(!is_never_filtered_name("ads.example.com"));
+        assert!(!is_never_filtered_name("myarpa"));
     }
 
     #[test]
