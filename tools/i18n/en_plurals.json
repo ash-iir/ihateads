@@ -8,5 +8,7 @@
   "Firewall updated ({n} apps)": { "one": "Firewall updated ({n} app)", "other": "Firewall updated ({n} apps)" },
   "Excluded {n} apps": { "one": "Excluded {n} app", "other": "Excluded {n} apps" },
   "Gaming bypass: {n} apps": { "one": "Gaming bypass: {n} app", "other": "Gaming bypass: {n} apps" },
-  "{n} apps routed via VPN": { "one": "{n} app routed via VPN", "other": "{n} apps routed via VPN" }
+  "{n} apps routed via VPN": { "one": "{n} app routed via VPN", "other": "{n} apps routed via VPN" },
+  "Statistics kept for {n} days": { "one": "Statistics kept for {n} day", "other": "Statistics kept for {n} days" },
+  "Remove all {n} rules for this domain": { "one": "Remove the {n} rule for this domain", "other": "Remove all {n} rules for this domain" }
 }
