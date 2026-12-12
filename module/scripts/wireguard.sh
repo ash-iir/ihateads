@@ -237,6 +237,23 @@ apply_daemon_gid_rules() {
     fi
 }
 
+# Kill switch exemption for the daemon's own traffic (review https #13): when the user routes
+# the daemon's DNS or HTTPS outside the tunnel on purpose, the whole GID stays exempt (old
+# behaviour). Otherwise only its DNS ports (53/853) are exempt, so MITM'd HTTPS that the daemon
+# fetches for apps cannot leak around a dropped tunnel. DNS keeps working (fail-open).
+ks_daemon_exempt() {
+    cmd="$1"
+    chain="$2"
+    if [ "$route_dns" = "false" ] || [ "$route_https" = "false" ]; then
+        $cmd -t filter -A "$chain" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        return 0
+    fi
+    for p in udp tcp; do
+        $cmd -t filter -A "$chain" -m owner --gid-owner "$BYPASS_GID" -p "$p" --dport 53 -j RETURN
+        $cmd -t filter -A "$chain" -m owner --gid-owner "$BYPASS_GID" -p "$p" --dport 853 -j RETURN
+    done
+}
+
 cleanup_chain() {
     cmd="$1"
     table="$2"
@@ -498,7 +515,7 @@ apply_firewall_rules() {
         ipt4 -t filter -A "$ks_new" -d 192.168.0.0/16 -j RETURN
         ipt4 -t filter -A "$ks_new" -d 169.254.0.0/16 -j RETURN
         ipt4 -t filter -A "$ks_new" -m mark --mark "$WG_SELF_MARK" -j RETURN
-        ipt4 -t filter -A "$ks_new" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        ks_daemon_exempt ipt4 "$ks_new"
         case "$ep_host" in
             [0-9]*.[0-9]*.[0-9]*.[0-9]*)
                 ipt4 -t filter -A "$ks_new" -d "${ep_host}/32" -j RETURN
@@ -532,7 +549,7 @@ apply_firewall_rules() {
             ipt6 -t filter -A "$ks_new" -m mark --mark 0x1ad -j RETURN
             ipt6 -t filter -A "$ks_new" -p udp --dport 53 -j RETURN
             ipt6 -t filter -A "$ks_new" -p tcp --dport 53 -j RETURN
-            ipt6 -t filter -A "$ks_new" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+            ks_daemon_exempt ipt6 "$ks_new"
             case "$ep_host" in
                 *:*)
                     ipt6 -t filter -A "$ks_new" -d "${ep_host}/128" -j RETURN
