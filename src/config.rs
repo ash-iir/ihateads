@@ -835,33 +835,76 @@ pub fn data_dir() -> PathBuf {
 
 impl Config {
     pub fn load() -> Self {
-        let path = config_path();
-        match Self::load_from(&path) {
-            Ok(mut cfg) => {
-                let norm_mode = normalize_dns_block_mode(&cfg.dns_block_mode);
-                let changed_mode = cfg.dns_block_mode != norm_mode;
-                cfg.dns_block_mode = norm_mode;
-                let changed_lists = cfg.merge_default_lists();
-                let changed_scripts = cfg.merge_default_userscripts();
-                if changed_lists || changed_scripts || changed_mode {
-                    if let Err(e) = cfg.save_to(&path) {
-                        eprintln!(
-                            "[config] could not persist merged defaults to {}: {}",
-                            path.display(),
-                            e
-                        );
+        Self::load_or_recover(&config_path())
+    }
+
+    /// Load `path`, never losing the user's settings (code review 2026-12-12 filter #1).
+    ///
+    /// * Missing file: restore `<path>.bak` when it is valid, otherwise start from defaults.
+    /// * Unparsable file: keep a copy as `<path>.corrupt-<unix_ts>`, then recover every
+    ///   key / list entry that still deserializes (dropping only the broken ones), or the
+    ///   last good `.bak`, or defaults. If the copy cannot be written, saves to `path`
+    ///   are refused for the rest of this run so the only copy is never overwritten.
+    /// * Any other read error (EIO, EACCES ...): retried, then run with `.bak` / defaults in
+    ///   memory with saves refused, so a transient error never overwrites the real file.
+    pub fn load_or_recover(path: &Path) -> Self {
+        let (mut cfg, mut persist) = match read_config_with_retry(path) {
+            Ok(raw) => match serde_json::from_str::<Config>(&raw) {
+                Ok(c) => (c, false),
+                Err(e) => {
+                    eprintln!(
+                        "[config] !!! {} is not a valid config ({}); NOT overwriting it with defaults",
+                        path.display(),
+                        e
+                    );
+                    let kept = preserve_corrupt_config(path, &raw);
+                    if !kept {
+                        block_config_saves(path, "could not keep a copy of the unparsable config");
                     }
+                    let (c, how) = recover_config(path, &raw);
+                    eprintln!("[config] recovered settings from {}", how);
+                    (c, kept)
                 }
-                cfg
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => match Self::load_from(&backup_path(path)) {
+                Ok(c) => {
+                    eprintln!(
+                        "[config] {} missing; restored settings from {}",
+                        path.display(),
+                        backup_path(path).display()
+                    );
+                    (c, true)
+                }
+                Err(_) => (Self::default(), true),
+            },
+            Err(e) => {
+                eprintln!(
+                    "[config] !!! cannot read {} ({}); running with backup/default settings and NOT saving over it",
+                    path.display(),
+                    e
+                );
+                block_config_saves(path, "config file could not be read");
+                let c = Self::load_from(&backup_path(path)).unwrap_or_default();
+                (c, false)
             }
-            Err(_) => {
-                let cfg = Self::default();
-                if let Err(e) = cfg.save_to(&path) {
-                    eprintln!("[config] could not write default config to {}: {}", path.display(), e);
-                }
-                cfg
+        };
+        let norm_mode = normalize_dns_block_mode(&cfg.dns_block_mode);
+        if cfg.dns_block_mode != norm_mode {
+            cfg.dns_block_mode = norm_mode;
+            persist = true;
+        }
+        if cfg.merge_default_lists() {
+            persist = true;
+        }
+        if cfg.merge_default_userscripts() {
+            persist = true;
+        }
+        if persist {
+            if let Err(e) = cfg.save_to(path) {
+                eprintln!("[config] could not persist config to {}: {}", path.display(), e);
             }
         }
+        cfg
     }
 
     /// Merge any new built-in default filter lists (matched by URL) into this config
@@ -966,6 +1009,12 @@ impl Config {
         use std::sync::atomic::{AtomicU64, Ordering};
         static SAVE_SEQ: AtomicU64 = AtomicU64::new(1);
 
+        if let Some(reason) = config_save_blocked(path) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("saving {} is disabled for this run: {}", path.display(), reason),
+            ));
+        }
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent)?;
@@ -976,7 +1025,13 @@ impl Config {
         let seq = SAVE_SEQ.fetch_add(1, Ordering::Relaxed);
         let tmp = path.with_extension(format!("json.tmp.{}.{}", std::process::id(), seq));
         let write_res = (|| -> io::Result<()> {
-            let mut f = std::fs::File::create(&tmp)?;
+            // 0600: the config holds WireGuard private keys and proxy passwords.
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&tmp)?;
             f.write_all(json.as_bytes())?;
             f.sync_all()?;
             Ok(())
@@ -985,10 +1040,13 @@ impl Config {
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
         }
+        // Keep the previous good config as `<path>.bak` (only if it still parses).
+        backup_current_config(path);
         if let Err(e) = std::fs::rename(&tmp, path) {
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
         }
+        fsync_parent_dir(path);
         Ok(())
     }
 
@@ -1408,9 +1466,293 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
     read_tuning_status()
 }
 
+
+// ---------------------------------------------------------------------------------------
+// Config durability helpers (code review 2026-12-12 filter #1)
+// ---------------------------------------------------------------------------------------
+
+/// Paths whose saves are refused for this run (with the reason), because the file on disk
+/// could not be read or preserved and overwriting it could lose the user's settings.
+static CONFIG_SAVE_BLOCKS: std::sync::Mutex<Vec<(PathBuf, String)>> = std::sync::Mutex::new(Vec::new());
+
+fn block_config_saves(path: &Path, reason: &str) {
+    eprintln!("[config] saves to {} disabled for this run: {}", path.display(), reason);
+    if let Ok(mut v) = CONFIG_SAVE_BLOCKS.lock() {
+        v.push((path.to_path_buf(), reason.to_string()));
+    }
+}
+
+fn config_save_blocked(path: &Path) -> Option<String> {
+    CONFIG_SAVE_BLOCKS
+        .lock()
+        .ok()?
+        .iter()
+        .find(|(p, _)| p == path)
+        .map(|(_, r)| r.clone())
+}
+
+/// `<path>.bak`, e.g. `config.json.bak`.
+pub fn backup_path(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".bak");
+    PathBuf::from(os)
+}
+
+fn read_config_with_retry(path: &Path) -> io::Result<String> {
+    let mut last = None;
+    for attempt in 0..3 {
+        match std::fs::read_to_string(path) {
+            Ok(s) => return Ok(s),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(e),
+            Err(e) => {
+                last = Some(e);
+                if attempt < 2 {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+            }
+        }
+    }
+    Err(last.unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "read failed")))
+}
+
+/// Write a private copy of an unparsable config next to it. Returns true when the copy
+/// is safely on disk (only then may the original be replaced by the recovered config).
+fn preserve_corrupt_config(path: &Path, raw: &str) -> bool {
+    use std::io::Write;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut os = path.as_os_str().to_os_string();
+    os.push(format!(".corrupt-{}", ts));
+    let dest = PathBuf::from(os);
+    let res = (|| -> io::Result<()> {
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&dest)?;
+        f.write_all(raw.as_bytes())?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    match res {
+        Ok(()) => {
+            fsync_parent_dir(&dest);
+            eprintln!("[config] kept a copy of the unparsable config at {}", dest.display());
+            true
+        }
+        Err(e) => {
+            eprintln!("[config] could not keep a copy at {}: {}", dest.display(), e);
+            false
+        }
+    }
+}
+
+/// Best recovery for an unparsable config: the user's own file with only the broken
+/// keys / list entries dropped, else the last good `.bak`, else defaults.
+fn recover_config(path: &Path, raw: &str) -> (Config, String) {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) {
+        if let Some((cfg, dropped)) = lenient_config_from_value(&value) {
+            return (
+                cfg,
+                if dropped.is_empty() {
+                    "the original file".to_string()
+                } else {
+                    format!("the original file (dropped invalid: {})", dropped.join(", "))
+                },
+            );
+        }
+    }
+    if let Ok(cfg) = Config::load_from(&backup_path(path)) {
+        return (cfg, backup_path(path).display().to_string());
+    }
+    (Config::default(), "built-in defaults (no usable original or backup)".to_string())
+}
+
+/// Deserialize `value` key by key on top of the defaults, keeping every top-level key,
+/// array element and nested object field that is valid and dropping only the bad ones.
+/// Returns the config and the names of what was dropped.
+pub fn lenient_config_from_value(value: &serde_json::Value) -> Option<(Config, Vec<String>)> {
+    use serde_json::Value;
+    let obj = value.as_object()?;
+    let mut base = serde_json::to_value(Config::default()).ok()?;
+    let ok = |v: &Value| serde_json::from_value::<Config>(v.clone()).is_ok();
+    let mut dropped = Vec::new();
+    for (k, v) in obj {
+        let mut trial = base.clone();
+        trial[k.as_str()] = v.clone();
+        if ok(&trial) {
+            base = trial;
+            continue;
+        }
+        if let Some(arr) = v.as_array() {
+            let mut kept = Vec::new();
+            for (i, el) in arr.iter().enumerate() {
+                let mut t = base.clone();
+                t[k.as_str()] = Value::Array(vec![el.clone()]);
+                if ok(&t) {
+                    kept.push(el.clone());
+                } else {
+                    dropped.push(format!("{}[{}]", k, i));
+                }
+            }
+            base[k.as_str()] = Value::Array(kept);
+            continue;
+        }
+        if let (Some(sub), Some(base_sub)) = (v.as_object(), base.get(k.as_str()).and_then(|b| b.as_object()).cloned()) {
+            let mut merged = base_sub;
+            for (sk, sv) in sub {
+                let mut t = base.clone();
+                let mut m = merged.clone();
+                m.insert(sk.clone(), sv.clone());
+                t[k.as_str()] = Value::Object(m.clone());
+                if ok(&t) {
+                    merged = m;
+                } else {
+                    dropped.push(format!("{}.{}", k, sk));
+                }
+            }
+            base[k.as_str()] = Value::Object(merged);
+            continue;
+        }
+        dropped.push(k.clone());
+    }
+    let cfg = serde_json::from_value::<Config>(base).ok()?;
+    Some((cfg, dropped))
+}
+
+/// Copy the current config (if it is a valid config) to `<path>.bak` before it is replaced.
+fn backup_current_config(path: &Path) {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return;
+    };
+    if serde_json::from_str::<Config>(&raw).is_err() {
+        return;
+    }
+    let bak = backup_path(path);
+    let mut os = bak.as_os_str().to_os_string();
+    os.push(format!(".tmp.{}", std::process::id()));
+    let tmp = PathBuf::from(os);
+    let res = (|| -> io::Result<()> {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        f.write_all(raw.as_bytes())?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, &bak)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// fsync the directory holding `path` so a completed rename survives a power loss.
+pub fn fsync_parent_dir(path: &Path) {
+    if let Some(parent) = path.parent() {
+        let dir = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+        if let Ok(d) = std::fs::File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tmp_cfg_dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "iha-cfg-{}-{}-{}",
+            tag,
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn test_config_parse_error_never_loses_user_settings() {
+        // Review filter #1: one out-of-range field used to replace the config with defaults.
+        let dir = tmp_cfg_dir("corrupt");
+        let path = dir.join("config.json");
+        let mut cfg = Config::default();
+        cfg.custom_block = vec!["||mine.example^".to_string()];
+        cfg.custom_allow = vec!["keep.example".to_string()];
+        cfg.save_to(&path).unwrap();
+        let mut v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        v["dns_port"] = serde_json::json!(70000);
+        v["filter_lists"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"name": 5, "url": "x"}));
+        let bad = serde_json::to_string(&v).unwrap();
+        std::fs::write(&path, &bad).unwrap();
+
+        let loaded = Config::load_or_recover(&path);
+        assert_eq!(loaded.custom_block, vec!["||mine.example^".to_string()]);
+        assert_eq!(loaded.custom_allow, vec!["keep.example".to_string()]);
+        assert_eq!(loaded.dns_port, default_dns_port());
+        assert_eq!(loaded.filter_lists.len(), cfg.filter_lists.len());
+        // The broken original is kept verbatim.
+        let corrupt: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with("config.json.corrupt-"))
+            .collect();
+        assert_eq!(corrupt.len(), 1);
+        assert_eq!(std::fs::read_to_string(corrupt[0].path()).unwrap(), bad);
+        // The repaired file on disk still has the user's rules.
+        let disk = Config::load_from(&path).unwrap();
+        assert_eq!(disk.custom_block, vec!["||mine.example^".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_config_truncated_json_restores_backup() {
+        let dir = tmp_cfg_dir("trunc");
+        let path = dir.join("config.json");
+        let mut cfg = Config::default();
+        cfg.custom_block = vec!["first.example".to_string()];
+        cfg.save_to(&path).unwrap();
+        cfg.custom_block.push("second.example".to_string());
+        cfg.save_to(&path).unwrap(); // .bak now holds the first save
+        assert!(backup_path(&path).is_file());
+        let raw = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, &raw[..raw.len() / 2]).unwrap();
+        let loaded = Config::load_or_recover(&path);
+        assert_eq!(loaded.custom_block, vec!["first.example".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_config_missing_file_restores_backup_and_save_blocking() {
+        let dir = tmp_cfg_dir("missing");
+        let path = dir.join("config.json");
+        let mut cfg = Config::default();
+        cfg.custom_allow = vec!["a.example".to_string()];
+        cfg.save_to(&path).unwrap();
+        cfg.save_to(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let loaded = Config::load_or_recover(&path);
+        assert_eq!(loaded.custom_allow, vec!["a.example".to_string()]);
+        assert!(path.is_file());
+        // A blocked path is never written.
+        let other = dir.join("blocked.json");
+        block_config_saves(&other, "test");
+        assert!(Config::default().save_to(&other).is_err());
+        assert!(!other.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn test_merge_default_lists_preserves_user_entries_without_duplicates() {
