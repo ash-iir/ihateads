@@ -6,6 +6,33 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_LOG_ENTRIES: usize = 500;
 const MAX_TRACKED_DOMAINS: usize = 4096;
+/// Max characters of a logged HTTPS URL (scheme + host + path, never the query).
+const MAX_LOGGED_URL_CHARS: usize = 200;
+
+/// Reduce a decrypted URL to `scheme://host/path` before it is kept in the log ring or written to
+/// `stats.json`: the query string and fragment (OAuth codes, reset tokens, searches, session ids)
+/// and any `user:pass@` are dropped, and the result is capped at `MAX_LOGGED_URL_CHARS`
+/// (review HTTPS #5). Non-URL input is returned capped.
+pub fn sanitize_logged_url(url: &str) -> String {
+    let cut = url.find(['?', '#']).unwrap_or(url.len());
+    let mut u = &url[..cut];
+    let owned;
+    if let Some(scheme_end) = u.find("://") {
+        let after = &u[scheme_end + 3..];
+        let auth_end = after.find('/').unwrap_or(after.len());
+        if let Some(at) = after[..auth_end].rfind('@') {
+            owned = format!("{}{}", &u[..scheme_end + 3], &after[at + 1..]);
+            u = owned.as_str();
+        }
+    }
+    if u.chars().count() > MAX_LOGGED_URL_CHARS {
+        let mut out: String = u.chars().take(MAX_LOGGED_URL_CHARS).collect();
+        out.push('…');
+        out
+    } else {
+        u.to_string()
+    }
+}
 
 /// Total live blocked-query counter shared with module.prop status rendering.
 pub static LIVE_BLOCKED: AtomicU64 = AtomicU64::new(0);
@@ -96,6 +123,9 @@ pub struct StatsSnapshot {
     /// Last 24 hours, oldest first, zero-filled (always 24 entries).
     #[serde(default)]
     pub hourly: Vec<HourBucket>,
+    /// Answers served from the plaintext UDP/53 fallback while DoH/DoT is set (since start).
+    #[serde(default)]
+    pub dns_plain_fallbacks: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -137,6 +167,9 @@ pub struct Stats {
     pub dns_cached: AtomicU64,
     pub https_total: AtomicU64,
     pub https_blocked: AtomicU64,
+    /// Answers that came from the plaintext UDP/53 fallback while DoH/DoT is configured
+    /// (since daemon start; review DNS #3). Shown in the stats snapshot.
+    pub dns_plain_fallbacks: AtomicU64,
     dirty: AtomicBool,
     logging_enabled: AtomicBool,
     started_at: Instant,
@@ -155,6 +188,7 @@ impl Stats {
             dns_cached: AtomicU64::new(0),
             https_total: AtomicU64::new(0),
             https_blocked: AtomicU64::new(0),
+            dns_plain_fallbacks: AtomicU64::new(0),
             dirty: AtomicBool::new(false),
             logging_enabled: AtomicBool::new(true),
             started_at: Instant::now(),
@@ -178,6 +212,9 @@ impl Stats {
                 s.https_blocked.store(p.https_blocked, Ordering::Relaxed);
                 if let Ok(mut map) = s.blocked_domains.lock() {
                     *map = p.blocked_domains;
+                    if map.len() > MAX_TRACKED_DOMAINS {
+                        prune_low_counts(&mut map, MAX_TRACKED_DOMAINS);
+                    }
                 }
                 if let Ok(mut amap) = s.app_stats.lock() {
                     *amap = p.app_stats;
@@ -186,7 +223,24 @@ impl Stats {
                     *cmap = p.country_stats;
                 }
                 if let Ok(mut logs) = s.logs.lock() {
-                    *logs = p.logs.into();
+                    // Older builds persisted full URLs with query strings: scrub them on load.
+                    let mut v = p.logs;
+                    let keep = v.len().saturating_sub(MAX_LOG_ENTRIES);
+                    v.drain(..keep);
+                    let mut scrubbed = false;
+                    for e in v.iter_mut() {
+                        if let Some(u) = e.url.as_mut() {
+                            let clean = sanitize_logged_url(u);
+                            if clean != *u {
+                                *u = clean;
+                                scrubbed = true;
+                            }
+                        }
+                    }
+                    *logs = v.into();
+                    if scrubbed {
+                        s.dirty.store(true, Ordering::Relaxed); // rewrite the scrubbed file soon
+                    }
                 }
                 if let Ok(mut h) = s.hourly.lock() {
                     let mut v = p.hourly;
@@ -349,7 +403,7 @@ impl Stats {
                 timestamp: unix_now(),
                 kind: "https".to_string(),
                 domain: domain.to_string(),
-                url: url.map(|s| s.to_string()),
+                url: url.map(sanitize_logged_url),
                 blocked,
                 cached: false,
                 reason: reason.map(|s| s.to_string()),
@@ -435,11 +489,21 @@ impl Stats {
         }
     }
 
+    /// Count of plaintext-fallback answers since daemon start.
+    pub fn record_dns_plain_fallback(&self) {
+        self.dns_plain_fallbacks.fetch_add(1, Ordering::Relaxed);
+    }
+
     fn bump_blocked_domain(&self, domain: &str) {
         if let Ok(mut map) = self.blocked_domains.lock() {
             if let Some(cnt) = map.get_mut(domain) {
                 *cnt += 1;
-            } else if map.len() < MAX_TRACKED_DOMAINS {
+            } else {
+                if map.len() >= MAX_TRACKED_DOMAINS {
+                    // Full: drop the lowest-count quarter (amortised O(1) per insert) instead of
+                    // freezing "Top blocked" forever (review DNS #10).
+                    prune_low_counts(&mut map, MAX_TRACKED_DOMAINS * 3 / 4);
+                }
                 map.insert(domain.to_string(), 1);
             }
         }
@@ -528,6 +592,7 @@ impl Stats {
             top_apps: self.top_apps(top_n),
             top_countries: self.top_countries(8),
             hourly: self.hourly_series(),
+            dns_plain_fallbacks: self.dns_plain_fallbacks.load(Ordering::Relaxed),
         }
     }
 
@@ -766,6 +831,17 @@ pub fn process_rss_kb() -> u64 {
     (pages * page_bytes) / 1024
 }
 
+/// Keep the `keep` highest-count entries (ties: lexicographically smallest name kept).
+fn prune_low_counts(map: &mut HashMap<String, u64>, keep: usize) {
+    if map.len() <= keep {
+        return;
+    }
+    let mut items: Vec<(String, u64)> = map.drain().collect();
+    items.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    items.truncate(keep);
+    map.extend(items);
+}
+
 pub fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -858,4 +934,64 @@ mod hourly_tests {
         assert_eq!(last.blocked, 1);
         assert!(h[..23].iter().all(|b| b.total == 0));
     }
+
+    #[test]
+    fn https_urls_are_scrubbed_before_log_and_persist() {
+        assert_eq!(
+            sanitize_logged_url("https://accounts.example.com/oauth/cb?code=SECRET&state=x#frag"),
+            "https://accounts.example.com/oauth/cb"
+        );
+        assert_eq!(
+            sanitize_logged_url("https://user:pw@host.test/p?q=1"),
+            "https://host.test/p"
+        );
+        assert_eq!(sanitize_logged_url("https://h.test/#access_token=abc"), "https://h.test/");
+        let long = format!("https://h.test/{}", "a".repeat(500));
+        assert!(sanitize_logged_url(&long).chars().count() <= MAX_LOGGED_URL_CHARS + 1);
+
+        let s = Stats::new();
+        s.record_https("h.test", Some("https://h.test/reset?token=TOPSECRET"), false, None, 1);
+        let dir = std::env::temp_dir().join(format!("ihastats-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stats.json");
+        s.save_to_file(&path);
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("TOPSECRET"));
+        assert!(raw.contains("https://h.test/reset"));
+
+        // An old stats.json with a full URL is scrubbed on load.
+        let old = raw.replace("https://h.test/reset", "https://h.test/reset?token=OLDSECRET");
+        std::fs::write(&path, old).unwrap();
+        let s2 = Stats::load_from_file(&path);
+        let logs = s2.recent_logs(10);
+        assert_eq!(logs[0].url.as_deref(), Some("https://h.test/reset"));
+        assert!(s2.save_if_dirty(&path));
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("OLDSECRET"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn top_blocked_keeps_tracking_new_domains_when_full() {
+        let s = Stats::new();
+        for _ in 0..5 {
+            s.record_dns("hot.ads.test", true, false, None, 1);
+        }
+        for i in 0..(MAX_TRACKED_DOMAINS + 10) {
+            s.record_dns(&format!("r{}.cdn{}.test", i, i), true, false, None, 1);
+        }
+        s.record_dns("brand-new.tracker.test", true, false, None, 1);
+        s.record_dns("brand-new.tracker.test", true, false, None, 1);
+        let map = s.blocked_domains.lock().unwrap();
+        assert!(map.len() <= MAX_TRACKED_DOMAINS);
+        assert_eq!(map.get("hot.ads.test"), Some(&5), "high counts survive pruning");
+        assert_eq!(map.get("brand-new.tracker.test"), Some(&2), "new names still tracked");
+    }
+
+    #[test]
+    fn plain_fallback_counter_in_snapshot() {
+        let s = Stats::new();
+        s.record_dns_plain_fallback();
+        assert_eq!(s.snapshot(5).dns_plain_fallbacks, 1);
+    }
 }
+
