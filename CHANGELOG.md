@@ -1,6 +1,6 @@
 ## [Unreleased]
 - **Public proxies**: updated proxy sources to well-maintained lists that refresh daily or more often; removed outdated ones. Proxies found by Scan Live are now checked with a real encrypted connection.
-- **Public proxy auto-switch**: when the active public SOCKS5/HTTP proxy stops working, IHateAds picks a fresh working one automatically. Your own proxy profiles are never changed.
+- **Public proxy auto-switch**: when the active public SOCKS5/HTTP proxy stops working, IHateAds picks a fresh working one automatically (same country first). Your own proxy profiles are never changed.
 
 ## [1.0.109] - 2026-12-12 — Per-app DNS log
 - **Per-app DNS log (#15)**: Dashboard → Active apps → tap an app to open its own log page with all its DNS requests, allowed and blocked. Same domains are merged with a request count. App actions (Bypass, firewall, reset its stats) are under **⋯**.

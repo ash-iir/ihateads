@@ -2468,13 +2468,20 @@ pub async fn refresh_public_proxy(config: &crate::config::SharedConfig) -> Publi
             error: Some("no public SOCKS5/HTTP proxy is selected".to_string()),
         };
     };
-    let country = if old.country.is_empty() { "ALL" } else { old.country.as_str() };
-    let found = discover_public_proxies(&old.protocol, country).await;
-    for cand in found
-        .into_iter()
-        .filter(|p| !(p.ip == old.host && p.port == old.port))
-        .take(5)
-    {
+    // Same country first (if the profile has one), then any country: a working proxy
+    // elsewhere is better than a dead one (the new profile's name shows its country).
+    let mut found = Vec::new();
+    for country in refresh_country_order(&old.country) {
+        found = discover_public_proxies(&old.protocol, country)
+            .await
+            .into_iter()
+            .filter(|p| !(p.ip == old.host && p.port == old.port))
+            .collect();
+        if !found.is_empty() {
+            break;
+        }
+    }
+    for cand in found.into_iter().take(5) {
         let pcfg = ProxyConfig {
             enabled: true,
             protocol: cand.protocol.clone(),
@@ -2525,6 +2532,14 @@ pub async fn refresh_public_proxy(config: &crate::config::SharedConfig) -> Publi
         active_proxy_id: old.id,
         latency_ms: None,
         error: Some(err),
+    }
+}
+
+fn refresh_country_order(country: &str) -> Vec<&str> {
+    if country.is_empty() {
+        vec!["ALL"]
+    } else {
+        vec![country, "ALL"]
     }
 }
 
@@ -2750,6 +2765,12 @@ mod public_proxy_tests {
         assert!(!apply_public_switch(&mut cfg, &old, &found("9.9.9.10", 1081)));
         assert_eq!(cfg.active_proxy_id, "my-own");
         assert_eq!(cfg.proxy_profiles.len(), 2);
+    }
+
+    #[test]
+    fn refresh_prefers_same_country_then_any() {
+        assert_eq!(refresh_country_order("NL"), vec!["NL", "ALL"]);
+        assert_eq!(refresh_country_order(""), vec!["ALL"]);
     }
 
     #[test]
