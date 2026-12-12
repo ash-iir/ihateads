@@ -15,7 +15,7 @@ No VPN app. No reboot. Light on battery.
   <img src="https://img.shields.io/badge/⬇%20%20Download-10b981?style=for-the-badge&logoColor=white" alt="Download the latest release" height="40">
 </a>
 
-<sub>Current version: <b>IHateAds</b> `v1.0.106` · one ZIP for all phones · KernelSU, APatch and Magisk</sub>
+<sub>Current version: <b>IHateAds</b> `v1.0.107` · one ZIP for all phones · KernelSU, APatch and Magisk</sub>
 
 [Install](#-install) · [What it does](#-what-it-does) · [FAQ](#-faq) · [Changelog](CHANGELOG.md)
 

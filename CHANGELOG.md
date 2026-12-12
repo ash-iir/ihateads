@@ -1,4 +1,5 @@
-## [Unreleased]
+## [1.0.107] - 2026-12-12 — faster WireGuard settings read
+Installed and checked on the owner's OnePlus 13 (v1.0.107-canary.1): internet stable, ads blocked again ~10 s after the update.
 - **WireGuard: faster config reads (`module/scripts/wireguard.sh`)**: the 8 settings reads used the same slow toybox `sed 's/.*"key"...'` pattern fixed in `iptables.sh` for v1.0.106. Now a linear awk read. Same values on the owner's real config (checked on the phone with toybox); all 8 reads together 738 ms -> 269 ms on an idle phone. WireGuard tunnel itself not re-tested on a device.
 
 ## [1.0.106] - 2026-12-12 — strict Private DNS fixed, faster start
