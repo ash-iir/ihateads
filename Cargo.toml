@@ -13,6 +13,7 @@ rustls-pemfile = "2"
 webpki-roots = "0.26"
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
 libc = "0.2"
+ring = { version = "0.17", default-features = false }
 time = "0.3"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 brotli-decompressor = "4"
