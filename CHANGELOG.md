@@ -1,5 +1,6 @@
 ## [Unreleased]
 - **Fix: switching Private DNS to strict no longer cuts the internet (`src/main.rs`)**: found in a watched device test on 2026-12-12 (v1.0.105, OnePlus 13): with strict mode turned on, the DoT (853) reject stayed for up to ~50 s (30 s sync + 20 s mode cache) and Android showed "Private DNS server cannot be accessed". The daemon now reads the mode every 3 s (`cmd settings`, binder, no JVM) and re-syncs the rules at once on a change. Not yet device-tested.
+- **Rules come back much faster (`module/scripts/iptables.sh`)**: device profiling (2026-12-12) showed one rules run took ~35-45 s, mostly three config reads (`https_uids`, `excluded_uids`, `gaming_uids`) through toybox `sed 's/.*"key"...'` on the one-line config (~1-2 s each, ~10 s when runs overlap). Replaced with a linear `awk index()` read (same result, ~40 ms on the phone). This also cuts the CPU use of the 30 s background check.
 - **Faster start after install / restart (`src/main.rs`)**: the daemon re-syncs the redirect rules at 1, 3, 6, 11, 21 and 41 s after it starts, so blocking comes back as soon as the listeners are bound instead of on the next 30 s tick (owner saw ~2 min without blocking after an update). Fail open as before: a rule is only added for a listener that is up. Not yet device-tested.
 
 ## [1.0.105] - 2026-12-12 — small fixes
