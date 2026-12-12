@@ -671,7 +671,10 @@ pub fn spawn_wireguard_watchdog(config: crate::config::SharedConfig) {
             let gen_before = WG_SYNC_GEN.load(std::sync::atomic::Ordering::SeqCst);
             let snapshot = config.read().await.proxy.clone();
             let want = snapshot.enabled && snapshot.protocol.eq_ignore_ascii_case("wireguard");
-            if !want || is_wg_active() {
+            // The boot attempt always (re)applies the config, as before, even if a tunnel from
+            // the previous daemon run is still up; later rounds only act when it is missing.
+            let boot_round = delay.is_zero();
+            if !want || (!boot_round && is_wg_active()) {
                 backoff = MIN_BACKOFF;
                 tokio::time::sleep(HEALTHY_POLL.saturating_sub(MIN_BACKOFF)).await;
                 continue;
@@ -680,7 +683,9 @@ pub fn spawn_wireguard_watchdog(config: crate::config::SharedConfig) {
                 let _guard = wg_sync_lock().lock().await;
                 // The API reconfigured (or stopped) the tunnel while we waited: our snapshot
                 // is stale, look again next round instead of undoing the user's change.
-                if WG_SYNC_GEN.load(std::sync::atomic::Ordering::SeqCst) != gen_before || is_wg_active() {
+                if WG_SYNC_GEN.load(std::sync::atomic::Ordering::SeqCst) != gen_before
+                    || (!boot_round && is_wg_active())
+                {
                     None
                 } else {
                     Some(sync_wireguard_locked(&snapshot).await)
@@ -693,11 +698,13 @@ pub fn spawn_wireguard_watchdog(config: crate::config::SharedConfig) {
                     backoff = MIN_BACKOFF;
                 }
                 Some(Err(e)) => {
+                    if !boot_round {
+                        backoff = (backoff * 2).min(MAX_BACKOFF);
+                    }
                     eprintln!(
                         "[proxy] WireGuard watchdog: start failed ({}); internet stays on without the tunnel, retrying in {:?}",
                         e, backoff
                     );
-                    backoff = (backoff * 2).min(MAX_BACKOFF);
                 }
             }
         }
