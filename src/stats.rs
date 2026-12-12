@@ -4,7 +4,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-const MAX_LOG_ENTRIES: usize = 500;
+const MAX_LOG_ENTRIES: usize = 1000;
+/// Per-app domain table (issue #15): apps tracked and distinct domains kept per app.
+const MAX_APPS_WITH_DOMAINS: usize = 64;
+const MAX_DOMAINS_PER_APP: usize = 300;
 const MAX_TRACKED_DOMAINS: usize = 4096;
 /// Max characters of a logged HTTPS URL (scheme + host + path, never the query).
 const MAX_LOGGED_URL_CHARS: usize = 200;
@@ -77,6 +80,28 @@ pub struct QueryLog {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     pub latency_ms: u32,
+    /// App (Android UID) the request is attributed to, when known (issue #15).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uid: Option<u32>,
+}
+
+/// One domain as seen from one app (issue #15): merged counts, newest state.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AppDomainStat {
+    pub total: u64,
+    pub blocked: u64,
+    pub last: u64,
+    #[serde(default)]
+    pub last_blocked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppDomainRow {
+    pub domain: String,
+    #[serde(flatten)]
+    pub stat: AppDomainStat,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -126,6 +151,9 @@ pub struct StatsSnapshot {
     /// Answers served from the plaintext UDP/53 fallback while DoH/DoT is set (since start).
     #[serde(default)]
     pub dns_plain_fallbacks: u64,
+    /// Unix time the current stats period started (last reset / retention roll-over).
+    #[serde(default)]
+    pub stats_since: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -153,6 +181,10 @@ pub struct StatsPersist {
     pub logs: Vec<QueryLog>,
     #[serde(default)]
     pub hourly: Vec<HourBucket>,
+    #[serde(default)]
+    pub app_domains: HashMap<u32, HashMap<String, AppDomainStat>>,
+    #[serde(default)]
+    pub stats_since: u64,
     pub saved_at: u64,
 }
 
@@ -178,6 +210,8 @@ pub struct Stats {
     app_stats: Mutex<HashMap<u32, (u64, u64)>>,
     country_stats: Mutex<HashMap<String, u64>>,
     hourly: Mutex<VecDeque<HourBucket>>,
+    app_domains: Mutex<HashMap<u32, HashMap<String, AppDomainStat>>>,
+    stats_since: AtomicU64,
 }
 
 impl Stats {
@@ -197,6 +231,8 @@ impl Stats {
             app_stats: Mutex::new(HashMap::new()),
             country_stats: Mutex::new(HashMap::new()),
             hourly: Mutex::new(VecDeque::with_capacity(HOURLY_BUCKETS)),
+            app_domains: Mutex::new(HashMap::new()),
+            stats_since: AtomicU64::new(unix_now()),
         })
     }
 
@@ -241,6 +277,12 @@ impl Stats {
                     if scrubbed {
                         s.dirty.store(true, Ordering::Relaxed); // rewrite the scrubbed file soon
                     }
+                }
+                if let Ok(mut ad) = s.app_domains.lock() {
+                    *ad = p.app_domains;
+                }
+                if p.stats_since > 0 {
+                    s.stats_since.store(p.stats_since, Ordering::Relaxed);
                 }
                 if let Ok(mut h) = s.hourly.lock() {
                     let mut v = p.hourly;
@@ -295,6 +337,12 @@ impl Stats {
                 .lock()
                 .map(|h| h.iter().copied().collect())
                 .unwrap_or_default(),
+            app_domains: self
+                .app_domains
+                .lock()
+                .map(|m| m.clone())
+                .unwrap_or_default(),
+            stats_since: self.stats_since.load(Ordering::Relaxed),
             saved_at: unix_now(),
         };
         if let Ok(bytes) = serde_json::to_vec(&persist) {
@@ -359,6 +407,23 @@ impl Stats {
         reason: Option<&str>,
         latency_ms: u32,
     ) {
+        self.record_dns_for(domain, blocked, cached, reason, latency_ms, None);
+    }
+
+    /// `record_dns` with the app the lookup is attributed to (issue #15).
+    pub fn record_dns_for(
+        &self,
+        domain: &str,
+        blocked: bool,
+        cached: bool,
+        reason: Option<&str>,
+        latency_ms: u32,
+        uid: Option<u32>,
+    ) {
+        let uid = uid.filter(|u| *u >= 10_000);
+        if let Some(u) = uid {
+            self.bump_app_domain(u, domain, blocked, reason);
+        }
         self.dirty.store(true, Ordering::Relaxed);
         self.dns_total.fetch_add(1, Ordering::Relaxed);
         self.bump_hourly(blocked);
@@ -379,6 +444,7 @@ impl Stats {
                 cached,
                 reason: reason.map(|s| s.to_string()),
                 latency_ms,
+                uid,
             });
         }
     }
@@ -391,6 +457,20 @@ impl Stats {
         reason: Option<&str>,
         latency_ms: u32,
     ) {
+        self.record_https_for(domain, url, blocked, reason, latency_ms, None);
+    }
+
+    /// `record_https` with the app the request came from (issue #15).
+    pub fn record_https_for(
+        &self,
+        domain: &str,
+        url: Option<&str>,
+        blocked: bool,
+        reason: Option<&str>,
+        latency_ms: u32,
+        uid: Option<u32>,
+    ) {
+        let uid = uid.filter(|u| *u >= 10_000);
         self.dirty.store(true, Ordering::Relaxed);
         self.https_total.fetch_add(1, Ordering::Relaxed);
         self.bump_hourly(blocked);
@@ -408,6 +488,7 @@ impl Stats {
                 cached: false,
                 reason: reason.map(|s| s.to_string()),
                 latency_ms,
+                uid,
             });
         }
     }
@@ -518,6 +599,175 @@ impl Stats {
         }
     }
 
+    fn bump_app_domain(&self, uid: u32, domain: &str, blocked: bool, reason: Option<&str>) {
+        if domain.is_empty() {
+            return;
+        }
+        let now = unix_now();
+        let Ok(mut all) = self.app_domains.lock() else { return };
+        if !all.contains_key(&uid) && all.len() >= MAX_APPS_WITH_DOMAINS {
+            // Drop the app that was seen least recently.
+            let oldest = all
+                .iter()
+                .map(|(u, m)| (*u, m.values().map(|d| d.last).max().unwrap_or(0)))
+                .min_by_key(|(_, last)| *last)
+                .map(|(u, _)| u);
+            if let Some(o) = oldest {
+                all.remove(&o);
+            }
+        }
+        let map = all.entry(uid).or_default();
+        if let Some(d) = map.get_mut(domain) {
+            d.total += 1;
+            if blocked {
+                d.blocked += 1;
+            }
+            d.last = now;
+            d.last_blocked = blocked;
+            d.reason = reason.map(|r| r.to_string());
+            return;
+        }
+        if map.len() >= MAX_DOMAINS_PER_APP {
+            // Keep the busiest / newest three quarters.
+            let mut items: Vec<(String, AppDomainStat)> = map.drain().collect();
+            items.sort_by(|a, b| b.1.total.cmp(&a.1.total).then_with(|| b.1.last.cmp(&a.1.last)));
+            items.truncate(MAX_DOMAINS_PER_APP * 3 / 4);
+            map.extend(items);
+        }
+        map.insert(
+            domain.to_string(),
+            AppDomainStat {
+                total: 1,
+                blocked: blocked as u64,
+                last: now,
+                last_blocked: blocked,
+                reason: reason.map(|r| r.to_string()),
+            },
+        );
+    }
+
+    /// Every domain one app looked up (merged, newest first), for the per-app log (issue #15).
+    pub fn app_domains(&self, uid: u32) -> Vec<AppDomainRow> {
+        let Ok(all) = self.app_domains.lock() else { return Vec::new() };
+        let mut rows: Vec<AppDomainRow> = all
+            .get(&uid)
+            .map(|m| {
+                m.iter()
+                    .map(|(d, st)| AppDomainRow { domain: d.clone(), stat: st.clone() })
+                    .collect()
+            })
+            .unwrap_or_default();
+        rows.sort_by(|a, b| b.stat.last.cmp(&a.stat.last).then_with(|| b.stat.total.cmp(&a.stat.total)));
+        rows
+    }
+
+    /// Apps that looked up `domain` (uid, total, blocked), busiest first.
+    pub fn domain_apps(&self, domain: &str) -> Vec<(u32, u64, u64)> {
+        let Ok(all) = self.app_domains.lock() else { return Vec::new() };
+        let mut v: Vec<(u32, u64, u64)> = all
+            .iter()
+            .filter_map(|(u, m)| m.get(domain).map(|d| (*u, d.total, d.blocked)))
+            .collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        v
+    }
+
+    /// Unix time the current stats period started.
+    pub fn stats_since(&self) -> u64 {
+        self.stats_since.load(Ordering::Relaxed)
+    }
+
+    /// Reset the dashboard statistics (issue #15): totals, 24 h chart, top blocked domains,
+    /// active apps ranking, countries and the per-app domain tables. The query log is kept
+    /// (it has its own Clear button).
+    pub fn reset_stats(&self) {
+        self.dns_total.store(0, Ordering::Relaxed);
+        self.dns_blocked.store(0, Ordering::Relaxed);
+        self.dns_cached.store(0, Ordering::Relaxed);
+        self.https_total.store(0, Ordering::Relaxed);
+        self.https_blocked.store(0, Ordering::Relaxed);
+        self.dns_plain_fallbacks.store(0, Ordering::Relaxed);
+        if let Ok(mut m) = self.blocked_domains.lock() {
+            m.clear();
+        }
+        if let Ok(mut m) = self.app_stats.lock() {
+            m.clear();
+        }
+        if let Ok(mut m) = self.country_stats.lock() {
+            m.clear();
+        }
+        if let Ok(mut m) = self.hourly.lock() {
+            m.clear();
+        }
+        if let Ok(mut m) = self.app_domains.lock() {
+            m.clear();
+        }
+        self.stats_since.store(unix_now(), Ordering::Relaxed);
+        self.sync_live_counters();
+        LAST_PROP_STATE.store(u64::MAX, Ordering::Relaxed);
+        self.dirty.store(true, Ordering::Relaxed);
+    }
+
+    /// Forget one app: its ranking entry, its domain table and its log entries.
+    pub fn reset_app(&self, uid: u32) {
+        if let Ok(mut m) = self.app_stats.lock() {
+            m.remove(&uid);
+        }
+        if let Ok(mut m) = self.app_domains.lock() {
+            m.remove(&uid);
+        }
+        if let Ok(mut l) = self.logs.lock() {
+            l.retain(|e| e.uid != Some(uid));
+        }
+        self.dirty.store(true, Ordering::Relaxed);
+    }
+
+    /// Stats retention (issue #15). `days == 0` keeps everything. Otherwise log entries and
+    /// per-app domains older than `days` are dropped, and the aggregated dashboard numbers
+    /// (totals, rankings, countries) restart once the current period is older than `days`.
+    /// Returns true when something was removed.
+    pub fn apply_retention(&self, days: u32) -> bool {
+        self.apply_retention_at(days, unix_now())
+    }
+
+    pub fn apply_retention_at(&self, days: u32, now: u64) -> bool {
+        if days == 0 {
+            return false;
+        }
+        let horizon = now.saturating_sub(days as u64 * 86_400);
+        let mut changed = false;
+        if let Ok(mut l) = self.logs.lock() {
+            let before = l.len();
+            l.retain(|e| e.timestamp >= horizon);
+            changed |= l.len() != before;
+        }
+        if let Ok(mut all) = self.app_domains.lock() {
+            for m in all.values_mut() {
+                let before = m.len();
+                m.retain(|_, d| d.last >= horizon);
+                changed |= m.len() != before;
+            }
+            all.retain(|_, m| !m.is_empty());
+        }
+        if self.stats_since.load(Ordering::Relaxed) < horizon {
+            let logs_kept = self.logs.lock().map(|l| l.clone()).ok();
+            let domains_kept = self.app_domains.lock().map(|m| m.clone()).ok();
+            self.reset_stats();
+            if let (Some(l), Ok(mut cur)) = (logs_kept, self.logs.lock()) {
+                *cur = l;
+            }
+            if let (Some(d), Ok(mut cur)) = (domains_kept, self.app_domains.lock()) {
+                *cur = d;
+            }
+            self.stats_since.store(now, Ordering::Relaxed);
+            changed = true;
+        }
+        if changed {
+            self.dirty.store(true, Ordering::Relaxed);
+        }
+        changed
+    }
+
     pub fn uptime_secs(&self) -> u64 {
         self.started_at.elapsed().as_secs()
     }
@@ -593,6 +843,7 @@ impl Stats {
             top_countries: self.top_countries(8),
             hourly: self.hourly_series(),
             dns_plain_fallbacks: self.dns_plain_fallbacks.load(Ordering::Relaxed),
+            stats_since: self.stats_since.load(Ordering::Relaxed),
         }
     }
 
@@ -985,6 +1236,56 @@ mod hourly_tests {
         assert!(map.len() <= MAX_TRACKED_DOMAINS);
         assert_eq!(map.get("hot.ads.test"), Some(&5), "high counts survive pruning");
         assert_eq!(map.get("brand-new.tracker.test"), Some(&2), "new names still tracked");
+    }
+
+    #[test]
+    fn issue15_per_app_domains_reset_and_retention() {
+        let s = Stats::new();
+        s.record_dns_for("a.example", false, false, None, 1, Some(10123));
+        s.record_dns_for("a.example", true, false, Some("domain_rule"), 1, Some(10123));
+        s.record_dns_for("b.example", false, false, None, 1, Some(10123));
+        s.record_dns_for("a.example", false, false, None, 1, Some(10456));
+        s.record_dns_for("sys.example", false, false, None, 1, Some(0)); // root: no app table
+        s.record_app_hit(10123, true);
+        let rows = s.app_domains(10123);
+        assert_eq!(rows.len(), 2);
+        let a = rows.iter().find(|r| r.domain == "a.example").unwrap();
+        assert_eq!((a.stat.total, a.stat.blocked, a.stat.last_blocked), (2, 1, true));
+        assert_eq!(s.domain_apps("a.example").len(), 2);
+        assert!(s.app_domains(0).is_empty());
+        let logs = s.recent_logs(10);
+        assert_eq!(logs.iter().filter(|l| l.uid == Some(10123)).count(), 3);
+        assert_eq!(logs.iter().filter(|l| l.uid.is_none()).count(), 1);
+        // JSON: uid only when known
+        let j = serde_json::to_string(&logs).unwrap();
+        assert!(j.contains("\"uid\":10123"));
+        // reset one app
+        s.reset_app(10456);
+        assert!(s.app_domains(10456).is_empty());
+        assert_eq!(s.domain_apps("a.example").len(), 1);
+        // persist + reload keeps the per-app table and the period start
+        let path = std::env::temp_dir().join(format!("iha_stats15_{}.json", std::process::id()));
+        s.save_to_file(&path);
+        let s2 = Stats::load_from_file(&path);
+        assert_eq!(s2.app_domains(10123).len(), 2);
+        assert_eq!(s2.stats_since(), s.stats_since());
+        let _ = std::fs::remove_file(&path);
+        // retention: entries older than N days go, totals restart when the period is older
+        let now = unix_now();
+        assert!(!s.apply_retention_at(0, now + 400 * 86_400), "0 = keep forever");
+        assert!(s.apply_retention_at(7, now + 8 * 86_400));
+        assert!(s.app_domains(10123).is_empty());
+        assert!(s.recent_logs(10).is_empty());
+        assert_eq!(s.snapshot(5).dns_total, 0);
+        assert!(s.top_apps(5).is_empty());
+        assert_eq!(s.stats_since(), now + 8 * 86_400);
+        // full reset
+        s.record_dns_for("c.example", true, false, None, 1, Some(10123));
+        s.reset_stats();
+        let snap = s.snapshot(5);
+        assert_eq!((snap.dns_total, snap.dns_blocked), (0, 0));
+        assert!(snap.top_blocked.is_empty() && snap.top_apps.is_empty());
+        assert_eq!(s.recent_logs(10).len(), 1, "query log kept on stats reset");
     }
 
     #[test]

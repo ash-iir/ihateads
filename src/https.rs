@@ -1792,12 +1792,13 @@ where
         if enabled && !domain.is_empty() {
             if eff_anti_adblock && is_anti_adblock_loader_domain(&domain) {
                 let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
-                stats.record_https(
+                stats.record_https_for(
                     &domain,
                     Some(&redact_url_for_log(&full_url)),
                     true,
                     Some("anti-adblock-loader"),
                     latency_ms,
+                    client_uid,
                 );
                 if let Some(uid) = client_uid {
                     if uid > 0 {
@@ -1823,7 +1824,7 @@ where
                 filter.check_https_url(&domain, &full_url, initiator_host, is_third_party);
             if decision.blocked {
                 let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
-                stats.record_https(&domain, Some(&redact_url_for_log(&full_url)), true, decision.reason, latency_ms);
+                stats.record_https_for(&domain, Some(&redact_url_for_log(&full_url)), true, decision.reason, latency_ms, client_uid);
                 if let Some(uid) = client_uid {
                     if uid > 0 {
                         stats.record_app_hit(uid, true);
@@ -1984,7 +1985,7 @@ where
         }
         let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
         if !domain.is_empty() {
-            stats.record_https(&domain, Some(&redact_url_for_log(&full_url)), false, None, latency_ms);
+            stats.record_https_for(&domain, Some(&redact_url_for_log(&full_url)), false, None, latency_ms, client_uid);
         }
         if let Some(uid) = client_uid {
             if uid > 0 {
