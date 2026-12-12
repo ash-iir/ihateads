@@ -327,6 +327,12 @@ pub struct Config {
     pub dns_rebinding_protection: bool,
     #[serde(default)]
     pub safe_search_enabled: bool,
+    /// Opt-in (review module #6b): answer NXDOMAIN for well-known public DoH/DoT resolver
+    /// hostnames so apps with built-in encrypted DNS fall back to the system resolver.
+    /// Default off: with Android Private DNS set to one of these hosts in strict mode it would
+    /// break DNS, so the WebUI warns about that.
+    #[serde(default)]
+    pub block_doh_bypass: bool,
     /// DNS blocking response mode: "null_ip" | "nxdomain" | "refused" | "nodata"
     #[serde(default = "default_dns_block_mode")]
     pub dns_block_mode: String,
@@ -740,6 +746,7 @@ impl Default for Config {
             update_channel: default_update_channel(),
             dns_rebinding_protection: default_true(),
             safe_search_enabled: false,
+            block_doh_bypass: false,
             dns_block_mode: default_dns_block_mode(),
             https_uids: Vec::new(),
             excluded_uids: Vec::new(),
@@ -2031,6 +2038,7 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(cfg.strip_tracking_params);
         assert!(cfg.dns_rebinding_protection);
         assert!(!cfg.safe_search_enabled);
+        assert!(!cfg.block_doh_bypass);
         assert_eq!(cfg.userscripts.len(), default_userscripts().len());
     }
 

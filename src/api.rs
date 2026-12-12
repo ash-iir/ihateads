@@ -321,6 +321,7 @@ async fn handle_connection(
                 "query_logging_enabled": cfg.query_logging_enabled,
                 "dns_rebinding_protection": cfg.dns_rebinding_protection,
                 "safe_search_enabled": cfg.safe_search_enabled,
+                "block_doh_bypass": cfg.block_doh_bypass,
                 "dns_block_mode": cfg.dns_block_mode,
                 "ca_installed": ca_installed,
                 "version": version_clean,
