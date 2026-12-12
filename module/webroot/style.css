@@ -1649,7 +1649,7 @@ body.on-dashboard #status-pill { display: none; }
 .us-hint { margin: 0; font-size: 11px; }
 
 /* ==========================================================================
-   v1.0.108 "alive" layer (owner feedback 2026-12-12: UI felt static, all green).
+   v1.0.108 "alive" layer (default theme) (owner feedback 2026-12-12: UI felt static, all green).
    Pure CSS on top of the existing theme: multi-colour accents, slow aurora
    background, breathing power button, animated chart/bars, card entrance.
    Respects the user's accent colour (--accent) and prefers-reduced-motion.
@@ -1823,7 +1823,29 @@ body.state-on .power-btn.orbital-power { animation: breathe 3.6s ease-in-out inf
 }
 .nav-btn.active svg { color: var(--accent); filter: drop-shadow(0 0 6px var(--accent-glow)); }
 
+/* Inside the power button: a soft colour swirl that turns, plus a glow that swells and fades */
+.power-btn.orbital-power { overflow: hidden; isolation: isolate; }
+.power-btn.orbital-power::before {
+  content: ""; position: absolute; inset: -30%; z-index: -1; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0deg, color-mix(in srgb, var(--accent) 55%, transparent) 70deg,
+    transparent 140deg, rgba(34, 211, 238, 0.45) 210deg, transparent 260deg, rgba(167, 139, 250, 0.5) 320deg, transparent 360deg);
+  filter: blur(12px);
+  animation: spin 5s linear infinite;
+}
+.power-btn.orbital-power::after {
+  content: ""; position: absolute; inset: 18%; z-index: -1; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 45%, transparent), transparent 70%);
+  animation: corePulse 2.8s ease-in-out infinite;
+}
+@keyframes corePulse { 0%, 100% { opacity: 0.35; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.15); } }
+.power-btn.orbital-power svg { filter: drop-shadow(0 0 8px var(--accent-glow)); }
+body.state-off .power-btn.orbital-power::before,
+body.state-offline .power-btn.orbital-power::before { animation-duration: 18s; opacity: 0.35; filter: blur(12px) grayscale(0.6); }
+body.state-off .power-btn.orbital-power::after,
+body.state-offline .power-btn.orbital-power::after { animation: none; opacity: 0.15; }
+
 @media (prefers-reduced-motion: reduce) {
   .ambient-glow, .orbit-stage::before, .orbit-ring-outer, .power-btn.orbital-power, .orbit-chip,
-  body.state-on .status-title, .act-col, .bar-fill, .bar-fill::after, .tab.active > * { animation: none !important; }
+  body.state-on .status-title, .act-col, .bar-fill, .bar-fill::after, .tab.active > *,
+  .power-btn.orbital-power::before, .power-btn.orbital-power::after { animation: none !important; }
 }
