@@ -1,3 +1,6 @@
+## [Unreleased]
+- **Fix: switching Private DNS to strict no longer cuts the internet (`src/main.rs`)**: found in a watched device test on 2026-12-12 (v1.0.105, OnePlus 13): with strict mode turned on, the DoT (853) reject stayed for up to ~50 s (30 s sync + 20 s mode cache) and Android showed "Private DNS server cannot be accessed". The daemon now reads the mode every 3 s (`cmd settings`, binder, no JVM) and re-syncs the rules at once on a change. Not yet device-tested.
+
 ## [1.0.105] - 2026-12-12 — small fixes
 - **WebUI**: the "24h ago" label on the dashboard chart is now translated in all 16 languages (found by rendering every language after v1.0.104).
 - **Code clean-up (`src/api.rs`)**: removed an unused, duplicate element-picker check (`picker_admit`). The real check in `src/https.rs` (picker token, JSON only, same-origin, own-host rule, rate limit) is unchanged and now has its own test.
