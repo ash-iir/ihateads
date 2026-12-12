@@ -1,3 +1,6 @@
+## [Unreleased]
+- **WireGuard: faster config reads (`module/scripts/wireguard.sh`)**: the 8 settings reads used the same slow toybox `sed 's/.*"key"...'` pattern fixed in `iptables.sh` for v1.0.106. Now a linear awk read. Same values on the owner's real config (checked on the phone with toybox); all 8 reads together 738 ms -> 269 ms on an idle phone. WireGuard tunnel itself not re-tested on a device.
+
 ## [1.0.106] - 2026-12-12 — strict Private DNS fixed, faster start
 Device-tested on the owner's OnePlus 13 (v1.0.106-canary.3): ads blocked again ~7 s after an update (v1.0.105: ~2 min); switching Private DNS to a hostname (`one.one.one.one`) and back kept the internet up the whole time.
 - **Fix: switching Private DNS to strict no longer cuts the internet (`src/main.rs`)**: found in a watched device test on 2026-12-12 (v1.0.105, OnePlus 13): with strict mode turned on, the DoT (853) reject stayed for up to ~50 s (30 s sync + 20 s mode cache) and Android showed "Private DNS server cannot be accessed". The daemon now reads the mode every 3 s (`cmd settings`, binder, no JVM) and re-syncs the rules at once on a change.

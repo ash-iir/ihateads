@@ -123,56 +123,92 @@ json_strip_userscripts() {
     }'
 }
 
+# Linear config reads (device test 2026-12-12: toybox `sed 's/.*"key"...'` on the one-line
+# 15 KB config took 1-10 s per call; this file did 7+ of them per run). Same result as the
+# old greedy sed: the LAST "key": value occurrence.
+# json_get_token KEY  -> value after the colon: a bare word/number, or a "string" without quotes
+json_get_token() {
+    json_strip_userscripts | awk -v k="\"$1\"" '
+    {
+        s = $0; pos = 1; out = ""; found = 0
+        while ((j = index(substr(s, pos), k)) > 0) {
+            at = pos + j - 1 + length(k)
+            r = substr(s, at)
+            if (match(r, /^[[:space:]]*:[[:space:]]*/)) {
+                r = substr(r, RLENGTH + 1)
+                if (substr(r, 1, 1) == "\"") {
+                    if (match(r, /^"[a-z]*"/)) { out = substr(r, 2, RLENGTH - 2); found = 1 }
+                } else if (match(r, /^[a-z0-9]+/)) { out = substr(r, 1, RLENGTH); found = 1 }
+            }
+            pos = at
+        }
+        if (found) print out
+    }'
+}
+
+# json_get_uint_list KEY -> numbers of the LAST "key": [ ... ] array, space separated
+json_get_uint_list() {
+    json_strip_userscripts | awk -v k="\"$1\"" '
+    {
+        s = $0; pos = 1; out = ""; found = 0
+        while ((j = index(substr(s, pos), k)) > 0) {
+            at = pos + j - 1 + length(k)
+            r = substr(s, at)
+            if (match(r, /^[[:space:]]*:[[:space:]]*\[/)) {
+                r = substr(r, RLENGTH + 1)
+                e = index(r, "]")
+                if (e > 0) { out = substr(r, 1, e - 1); found = 1 }
+            }
+            pos = at
+        }
+        if (found) print out
+    }' | tr ',' ' ' | tr -cd '0-9 '
+}
+
 json_get_excluded_uids() {
     [ -f "$CONFIG_FILE" ] || return 0
-    json_strip_userscripts \
-        | sed -n 's/.*"excluded_uids"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' \
-        | tr ',' ' ' \
-        | tr -cd '0-9 '
+    json_get_uint_list excluded_uids
 }
 
 json_get_route_https() {
     [ -f "$CONFIG_FILE" ] || { echo "true"; return 0; }
-    val="$(json_strip_userscripts | sed -n 's/.*"route_https"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
+    val="$(json_get_token route_https | tr -cd 'a-z')"
     echo "${val:-true}"
 }
 
 json_get_route_dns() {
     [ -f "$CONFIG_FILE" ] || { echo "true"; return 0; }
-    val="$(json_strip_userscripts | sed -n 's/.*"route_dns"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
+    val="$(json_get_token route_dns | tr -cd 'a-z')"
     echo "${val:-true}"
 }
 
 json_get_wg_mtu() {
     [ -f "$CONFIG_FILE" ] || { echo "1420"; return 0; }
-    val="$(json_strip_userscripts | sed -n 's/.*"wg_mtu"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')"
+    val="$(json_get_token wg_mtu | tr -cd '0-9')"
     echo "${val:-1420}"
 }
 
 json_get_block_ipv6_on_v4_vpn() {
     [ -f "$CONFIG_FILE" ] || { echo "true"; return 0; }
-    val="$(json_strip_userscripts | sed -n 's/.*"block_ipv6_on_v4_vpn"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
+    val="$(json_get_token block_ipv6_on_v4_vpn | tr -cd 'a-z')"
     echo "${val:-true}"
 }
 
 json_get_kill_switch() {
     [ -f "$CONFIG_FILE" ] || { echo "false"; return 0; }
-    val="$(json_strip_userscripts | sed -n 's/.*"kill_switch"[[:space:]]*:[[:space:]]*\([a-z][a-z]*\).*/\1/p')"
+    val="$(json_get_token kill_switch | tr -cd 'a-z')"
     echo "${val:-false}"
 }
 
 json_get_vpn_mode() {
     [ -f "$CONFIG_FILE" ] || { echo "exclude"; return 0; }
-    val="$(json_strip_userscripts | sed -n 's/.*"vpn_mode"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p')"
+    val="$(json_get_token vpn_mode | tr -cd 'a-z')"
     echo "${val:-exclude}"
 }
 
 json_get_vpn_include_uids() {
     [ -f "$CONFIG_FILE" ] || return 0
-    json_strip_userscripts \
-        | sed -n 's/.*"vpn_include_uids"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' \
-        | tr ',' ' ' \
-        | tr -cd '0-9 '
+    json_get_uint_list vpn_include_uids
 }
 
 # Apply GID 19999 (ihateadsd) routing policy respecting both route_dns and route_https
