@@ -1,3 +1,8 @@
+## [1.0.105] - 2026-12-12 — small fixes
+- **WebUI**: the "24h ago" label on the dashboard chart is now translated in all 16 languages (found by rendering every language after v1.0.104).
+- **Code clean-up (`src/api.rs`)**: removed an unused, duplicate element-picker check (`picker_admit`). The real check in `src/https.rs` (picker token, JSON only, same-origin, own-host rule, rate limit) is unchanged and now has its own test.
+- README rewritten to be simpler on phone and desktop; hotspot ad blocking explained.
+
 ## [1.0.104] - 2026-12-12 — WebUI in 16 languages
 - **WebUI in 16 languages (GitHub issue #10)**: English, 简体中文, 繁體中文, हिन्दी, اردو, العربية, Español, Português (Brasil), Русский, Bahasa Indonesia, Türkçe, Français, Deutsch, 日本語, 한국어, Tiếng Việt. New `module/webroot/i18n.js` (engine) + `module/webroot/locales/<code>.js` (one file per language, only the active one is loaded); static text in `index.html` is marked with `data-i18n*` attributes and `app.js` strings go through `t('English text {var}', {var})`. A missing translation always falls back to English.
 - **Default = device language**: `module/customize.sh` (via new `module/scripts/ui_lang.sh`) saves the device locale (`persist.sys.locale` → `ro.product.locale` → `persist.sys.language`+`persist.sys.country`) to `/data/adb/ihateads/ui_lang_device` at install/update, and never touches a language the user picked (`/data/adb/ihateads/ui_lang`). Order in the WebUI: user choice > install-time device locale > browser language > English.
