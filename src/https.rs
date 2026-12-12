@@ -4219,10 +4219,20 @@ fn inject_html_payload_checked(
         let us_pos = rfind_ascii_case_insensitive(&current, b"</body>")
             .or_else(|| find_outside_raw_text(&current, b"</head>"))
             .or_else(|| rfind_ascii_case_insensitive(&current, b"</html>"));
+        // `@run-at document-start` scripts go right after `<head>` (review filter #13).
+        let head_pos = find_head_open_end(&current);
         if let Some(pos) = us_pos {
             let mut bundle = String::new();
+            let mut start_bundle = String::new();
             for us in userscripts {
                 let safe_id = us.id.replace('"', "");
+                let run_at_start = head_pos.is_some()
+                    && if crate::userscripts::is_remote(us) {
+                        crate::userscripts::cached_run_at_start(&us.id)
+                    } else {
+                        crate::userscripts::parse_meta(&us.code).run_at == "document-start"
+                    };
+                let bundle = if run_at_start { &mut start_bundle } else { &mut bundle };
                 if crate::userscripts::is_remote(us) {
                     // Remote scripts load from a same-origin virtual path (cached by the browser).
                     let (Some(id), Some(ver)) = (
@@ -4274,8 +4284,18 @@ fn inject_html_payload_checked(
                     csp_nonce,
                 ));
             }
-            let mut next = Vec::with_capacity(current.len() + bundle.len());
-            next.extend_from_slice(&current[..pos]);
+            let mut next = Vec::with_capacity(current.len() + bundle.len() + start_bundle.len());
+            match head_pos {
+                Some(hp) if !start_bundle.is_empty() && hp <= pos => {
+                    next.extend_from_slice(&current[..hp]);
+                    next.extend_from_slice(start_bundle.as_bytes());
+                    next.extend_from_slice(&current[hp..pos]);
+                }
+                _ => {
+                    next.extend_from_slice(&current[..pos]);
+                    next.extend_from_slice(start_bundle.as_bytes());
+                }
+            }
             next.extend_from_slice(bundle.as_bytes());
             next.extend_from_slice(&current[pos..]);
             current = next;
@@ -4661,6 +4681,37 @@ mod tests {
             strip_tracking_params_from_target("/search?q=rust+async&page=2"),
             "/search?q=rust+async&page=2"
         );
+    }
+
+    #[test]
+    fn test_userscript_run_at_document_start_goes_after_head() {
+        let early = UserScript {
+            id: "early".to_string(),
+            name: "Early".to_string(),
+            enabled: true,
+            domains: vec!["*".to_string()],
+            code: "// ==UserScript==\n// @run-at document-start\n// ==/UserScript==\nwindow.__e=1;".to_string(),
+            ..Default::default()
+        };
+        let late = UserScript {
+            id: "late".to_string(),
+            name: "Late".to_string(),
+            enabled: true,
+            domains: vec!["*".to_string()],
+            code: "window.__l=1;".to_string(),
+            ..Default::default()
+        };
+        let refs = vec![&early, &late];
+        let html = b"<html><head><title>t</title></head><body><p>x</p></body></html>";
+        let out = String::from_utf8(inject_html_payload(html, None, false, false, &refs, None, false)).unwrap();
+        assert!(out.starts_with("<html><head><script data-ihateads=\"userscript\" data-id=\"early\">"), "{}", out);
+        assert!(out.contains("window.__l=1;}catch(e){}})();</script></body>"), "{}", out);
+        // No <head>: both fall back to the end position, early first.
+        let html2 = b"<p>x</p></body>";
+        let out2 = String::from_utf8(inject_html_payload(html2, None, false, false, &refs, None, false)).unwrap();
+        let e = out2.find("data-id=\"early\"").unwrap();
+        let l = out2.find("data-id=\"late\"").unwrap();
+        assert!(e < l && out2.ends_with("</script></body>"), "{}", out2);
     }
 
     #[test]
