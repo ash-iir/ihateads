@@ -25,6 +25,9 @@ HTTP_CHAIN="IHATEADS_HTTP"
 LAN_V4="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10"
 LAN_V6="fc00::/7 fe80::/10"
 DOT_CHAIN="IHATEADS_DOT"
+# Opt-in "Block DoH bypass" (review module #6b): QUIC / DoH3 (UDP 443) from apps rejected so
+# browsers and apps fall back to TCP; never applied to root/netd (Android Private DNS).
+QUIC_CHAIN="IHATEADS_QUIC"
 FW_CHAIN="IHATEADS_FW"
 WG_IF="wg_ihateads"
 DNS6M_CHAIN="IHATEADS_DNS6M"
@@ -44,6 +47,7 @@ DNS_PORT="15353"
 DNS6_PORT="15355"
 HTTP_PORT="15354"
 HTTPS_MITM_ENABLED="false"
+BLOCK_DOH_BYPASS="false"
 HTTPS_UIDS=""
 EXCLUDED_UIDS=""
 GAMING_UIDS=""
@@ -290,6 +294,9 @@ load_config() {
         val="$(json_get_top_scalar https_mitm_enabled)"
         [ -n "$val" ] && HTTPS_MITM_ENABLED="$val"
 
+        val="$(json_get_top_scalar block_doh_bypass)"
+        [ -n "$val" ] && BLOCK_DOH_BYPASS="$val"
+
         HTTPS_UIDS="$(json_get_uint_array https_uids)"
         SNI_PROXY_UIDS="$(json_get_sni_proxy_uids)"
         EXCLUDED_UIDS="$(expand_uids_all_users "$(json_get_uint_array excluded_uids)")"
@@ -447,6 +454,7 @@ stop_rules() {
     cleanup_chain ipt4 nat "$HTTP_CHAIN" OUTPUT
     cleanup_chain ipt4 filter "$HTTP_CHAIN" OUTPUT
     cleanup_chain ipt4 filter "$DOT_CHAIN" OUTPUT
+    cleanup_chain ipt4 filter "$QUIC_CHAIN" OUTPUT
     cleanup_chain ipt4 filter "$FW_CHAIN" OUTPUT
 
     # IPv6 teardown (including mangle TPROXY + legacy DNS6_BLK cleanup)
@@ -455,6 +463,7 @@ stop_rules() {
         cleanup_chain ipt6 nat "$HTTP_CHAIN" OUTPUT
         cleanup_chain ipt6 filter "$HTTP_CHAIN" OUTPUT
         cleanup_chain ipt6 filter "$DOT_CHAIN" OUTPUT
+        cleanup_chain ipt6 filter "$QUIC_CHAIN" OUTPUT
         cleanup_chain ipt6 filter "$FW_CHAIN" OUTPUT
         cleanup_chain ipt6 filter "$DNS6_BLK_LEGACY" OUTPUT
         cleanup_chain ipt6 mangle "$DNS6M_CHAIN" OUTPUT
@@ -648,7 +657,7 @@ file_mtime() {
 compute_desired() {
     collect_daemon_sockets
     W_DNS4_UDP=0; W_DNS4_TCP=0; W_DNS6_UDP=0; W_DNS6_TCP=0
-    W_HTTP4=0; W_HTTP6=0; W_DOT=0; W_FW=0
+    W_HTTP4=0; W_HTTP6=0; W_DOT=0; W_FW=0; W_QUIC=0
     PDNS_MODE="n/a"
 
     TARGET_UIDS=""
@@ -675,10 +684,12 @@ compute_desired() {
             [ "$W_DOT" -eq 1 ] && private_dns_server_ips
         fi
     fi
+    # QUIC reject only while our DNS interception is live (it is part of keeping DNS filtered).
+    [ "$BLOCK_DOH_BYPASS" = "true" ] && [ "$W_DNS4_UDP" -eq 1 ] && W_QUIC=1
     # The per-app firewall is a user block list, independent of the daemon's listeners.
     [ "$ENABLED" = "true" ] && [ -n "$FIREWALL_RULES" ] && W_FW=1
 
-    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} fw=${W_FW} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',')"
+    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} fw=${W_FW} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',')"
 }
 
 start_input_guard_v6() {
@@ -797,6 +808,30 @@ start_dns_v6() {
     else
         echo "[ihateads-iptables] WARNING: kernel has neither ip6table_nat nor ip6table_mangle; IPv6 (5G) DNS traffic will NOT be filtered." >&2
     fi
+}
+
+# Opt-in QUIC / DoH3 reject for app UIDs (block_doh_bypass, review module #6b). Apps and
+# browsers fall back to TCP 443 at once (ICMP port unreachable). root / netd / system UIDs
+# (< 10000) are never touched, so Android Private DNS keeps working in every mode.
+start_quic_block() {
+    if [ "$1" -ne 1 ]; then
+        cleanup_chain ipt4 filter "$QUIC_CHAIN" OUTPUT
+        command -v ip6tables >/dev/null 2>&1 && cleanup_chain ipt6 filter "$QUIC_CHAIN" OUTPUT
+        return 0
+    fi
+    for _q in ipt4 ipt6; do
+        if [ "$_q" = ipt6 ]; then
+            has_ip6_filter || continue
+        fi
+        prep_chain "$_q" filter "$QUIC_CHAIN" OUTPUT
+        $_q -t filter -A "$QUIC_CHAIN" -o lo -j RETURN
+        add_vpn_returns "$_q" filter "$QUIC_CHAIN"
+        $_q -t filter -A "$QUIC_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+        add_excluded_returns "$_q" filter "$QUIC_CHAIN"
+        add_gaming_returns "$_q" filter "$QUIC_CHAIN"
+        $_q -t filter -A "$QUIC_CHAIN" -p udp --dport 443 -m owner --uid-owner 10000-2147483646 -j REJECT
+        ensure_jump "$_q" filter OUTPUT "$QUIC_CHAIN" 1
+    done
 }
 
 # Block TCP & UDP port 853 (DoT / DoQ) so Android opportunistic Private DNS
@@ -1038,6 +1073,7 @@ start_rules() {
         has_ip6_nat || { has_ip6_mangle && NEED_TPROXY_RULE=1; }
     fi
     [ "$W_DOT" -eq 1 ] && start_dot_block 1
+    start_quic_block "$W_QUIC"
     start_http_mitm "$W_HTTP4" "$W_HTTP6"
     start_firewall "$W_FW"
 
@@ -1109,6 +1145,8 @@ show_status() {
     ipt4 -t nat -L "$DNS_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
     echo "=== IHateAds IPv4 FILTER (${DOT_CHAIN} DoT/DoQ 853 reject) ==="
     ipt4 -t filter -L "$DOT_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
+    echo "=== IHateAds IPv4 FILTER (${QUIC_CHAIN} opt-in QUIC/DoH3 reject) ==="
+    ipt4 -t filter -L "$QUIC_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
     echo "=== IHateAds IPv4 FILTER (${FW_CHAIN} Per-App Firewall) ==="
     ipt4 -t filter -L "$FW_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
     echo "=== IHateAds IPv4 NAT (${HTTP_CHAIN}) ==="

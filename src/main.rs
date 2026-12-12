@@ -405,6 +405,7 @@ async fn async_main() {
                 return;
             }
             let mut last: Option<&'static str> = None;
+            let mut spec_tick: u32 = 0;
             loop {
                 tokio::time::sleep(std::time::Duration::from_secs(3)).await;
                 let enabled = pdns_cfg.read().await.enabled;
@@ -425,6 +426,25 @@ async fn async_main() {
                     _ => continue,
                 };
                 let Some(mode) = normalize_pdns_mode(&raw) else { continue };
+                // Private DNS hostname, so the opt-in DoH bypass block never NXDOMAINs it.
+                spec_tick = spec_tick.wrapping_add(1);
+                if pdns_cfg.read().await.block_doh_bypass
+                    && (spec_tick % 10 == 1 || pdns_mode_needs_sync(last, mode))
+                {
+                    if let Ok(Ok(o)) = tokio::time::timeout(
+                        std::time::Duration::from_secs(3),
+                        tokio::process::Command::new("cmd")
+                            .args(["settings", "get", "global", "private_dns_specifier"])
+                            .stdin(std::process::Stdio::null())
+                            .output(),
+                    )
+                    .await
+                    {
+                        if o.status.success() {
+                            crate::dns::set_private_dns_specifier(&String::from_utf8_lossy(&o.stdout));
+                        }
+                    }
+                }
                 if pdns_mode_needs_sync(last, mode) {
                     let now = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)

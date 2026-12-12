@@ -190,7 +190,7 @@
  "DNS Rebinding Protection": "DNS Rebinding Protection",
  "Blocks public domains resolving to private/LAN IP addresses.": "Blocks public domains resolving to private/LAN IP addresses.",
  "Block DoH Bypass": "Block DoH Bypass",
- "Stops apps from using public encrypted DNS (Google, Cloudflare, Quad9…) so filtering still applies. Leave off if Android Private DNS is set to one of these.": "Stops apps from using public encrypted DNS (Google, Cloudflare, Quad9…) so filtering still applies. Leave off if Android Private DNS is set to one of these.",
+ "Stops apps from using their own encrypted DNS (public DoH/DoT servers and QUIC / HTTP/3, which falls back to normal HTTPS) so filtering still applies. Your Android Private DNS server is never blocked.": "Stops apps from using their own encrypted DNS (public DoH/DoT servers and QUIC / HTTP/3, which falls back to normal HTTPS) so filtering still applies. Your Android Private DNS server is never blocked.",
  "SafeSearch Enforcement": "SafeSearch Enforcement",
  "Forces SafeSearch on Google, Bing, YouTube & DuckDuckGo.": "Forces SafeSearch on Google, Bing, YouTube & DuckDuckGo.",
  "Profiles": "Profiles",
