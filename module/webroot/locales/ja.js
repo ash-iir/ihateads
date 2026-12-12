@@ -22,6 +22,7 @@
  "Allowed": "許可",
  "Blocked": "ブロック",
  "Now": "現在",
+ "24h ago": "24時間前",
  "Queries": "クエリ",
  "Cache hit": "キャッシュヒット",
  "Memory": "メモリ",

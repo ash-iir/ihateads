@@ -22,6 +22,7 @@
  "Allowed": "허용됨",
  "Blocked": "차단됨",
  "Now": "지금",
+ "24h ago": "24시간 전",
  "Queries": "쿼리",
  "Cache hit": "캐시 적중",
  "Memory": "메모리",

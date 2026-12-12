@@ -22,6 +22,7 @@
  "Allowed": "Cho phép",
  "Blocked": "Đã chặn",
  "Now": "Bây giờ",
+ "24h ago": "24 giờ trước",
  "Queries": "Truy vấn",
  "Cache hit": "Trúng bộ nhớ đệm",
  "Memory": "Bộ nhớ",

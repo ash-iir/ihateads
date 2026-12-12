@@ -115,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "ihateadsd"
-version = "1.0.104"
+version = "1.0.105"
 dependencies = [
  "brotli-decompressor",
  "flate2",
