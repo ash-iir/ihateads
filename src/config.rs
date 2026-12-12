@@ -373,6 +373,13 @@ pub struct Config {
     pub active_proxy_id: String,
     #[serde(default)]
     pub tuning: TuningConfig,
+    /// Preset filter-list URLs this config has already been offered. A preset missing from
+    /// `filter_lists` but listed here was removed by the user and is not re-added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub known_preset_lists: Vec<String>,
+    /// Same for preset userscript ids.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub known_preset_scripts: Vec<String>,
 }
 
 fn default_update_channel() -> String {
@@ -751,6 +758,8 @@ impl Default for Config {
             proxy_profiles: Vec::new(),
             active_proxy_id: String::new(),
             tuning: TuningConfig::default(),
+            known_preset_lists: Vec::new(),
+            known_preset_scripts: Vec::new(),
         }
     }
 }
@@ -936,12 +945,31 @@ impl Config {
                 changed = true;
             }
         }
+        // Tombstones (review filter #14): an empty list means a config from before
+        // v1.0.103, which gets the old behaviour once (re-add missing presets).
+        let first_run = self.known_preset_lists.is_empty();
+        for (old, new) in MOVED {
+            if self.known_preset_lists.iter().any(|k| k.eq_ignore_ascii_case(old))
+                && !self.known_preset_lists.iter().any(|k| k.eq_ignore_ascii_case(new))
+            {
+                self.known_preset_lists.push((*new).to_string());
+                changed = true;
+            }
+        }
         for preset in default_filter_lists() {
             let exists = self
                 .filter_lists
                 .iter()
                 .any(|existing| existing.url.trim().eq_ignore_ascii_case(preset.url.trim()));
-            if !exists {
+            let known = self
+                .known_preset_lists
+                .iter()
+                .any(|k| k.trim().eq_ignore_ascii_case(preset.url.trim()));
+            if !known {
+                self.known_preset_lists.push(preset.url.clone());
+                changed = true;
+            }
+            if !exists && (first_run || !known) {
                 self.filter_lists.push(preset);
                 changed = true;
             }
@@ -972,22 +1000,33 @@ impl Config {
             .retain(|u| !LEGACY_IDS.contains(&u.id.as_str()));
         let mut changed = self.userscripts.len() != before_len;
 
+        let first_run = self.known_preset_scripts.is_empty();
         for preset in default_userscripts() {
+            let known = self.known_preset_scripts.iter().any(|k| k == &preset.id);
+            if !known {
+                self.known_preset_scripts.push(preset.id.clone());
+                changed = true;
+            }
             if let Some(existing) = self.userscripts.iter_mut().find(|u| u.id == preset.id) {
+                // The user's `enabled` toggle and site list (`domains`) are kept; only an
+                // empty site list is reset to the preset's.
+                let reset_domains = existing.domains.is_empty() && !preset.domains.is_empty();
                 if existing.name != preset.name
-                    || existing.domains != preset.domains
+                    || reset_domains
                     || existing.code != preset.code
                     || existing.source_url != preset.source_url
                     || existing.source != preset.source
                 {
                     existing.name = preset.name;
-                    existing.domains = preset.domains;
+                    if reset_domains {
+                        existing.domains = preset.domains;
+                    }
                     existing.code = preset.code;
                     existing.source_url = preset.source_url;
                     existing.source = preset.source;
                     changed = true;
                 }
-            } else {
+            } else if first_run || !known {
                 self.userscripts.push(preset);
                 changed = true;
             }
@@ -1752,6 +1791,34 @@ mod tests {
         assert!(Config::default().save_to(&other).is_err());
         assert!(!other.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_removed_presets_stay_removed() {
+        // Review filter #14.
+        let mut cfg = Config::default();
+        assert!(cfg.merge_default_lists());
+        assert!(cfg.merge_default_userscripts());
+        let n = cfg.filter_lists.len();
+        cfg.filter_lists.retain(|l| l.name != "AdGuard DNS Filter");
+        cfg.userscripts.retain(|u| u.id != "adguard-popup-blocker");
+        if let Some(u) = cfg.userscripts.iter_mut().find(|u| u.id == "adguard-extra") {
+            u.domains = vec!["news.example".to_string()];
+        }
+        assert!(!cfg.merge_default_lists());
+        assert!(!cfg.merge_default_userscripts());
+        assert_eq!(cfg.filter_lists.len(), n - 1);
+        assert!(!cfg.userscripts.iter().any(|u| u.id == "adguard-popup-blocker"));
+        assert_eq!(
+            cfg.userscripts.iter().find(|u| u.id == "adguard-extra").unwrap().domains,
+            vec!["news.example".to_string()]
+        );
+        // A config from before the tombstones still gets missing presets once.
+        let mut old = Config::default();
+        old.known_preset_lists.clear();
+        old.filter_lists.retain(|l| l.name != "AdGuard DNS Filter");
+        assert!(old.merge_default_lists());
+        assert_eq!(old.filter_lists.len(), n);
     }
 
     #[test]
