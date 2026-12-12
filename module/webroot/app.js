@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  // i18n (module/webroot/i18n.js, loaded first): t('English source text {var}', { var }).
+  // i18n (module/webroot/i18n.js, loaded first): t(<English source text with {vars}>, { vars }).
   // Falls back to the English key if i18n.js did not load.
   const t = (window.I18N && window.I18N.t) || ((k, v) => String(k).replace(/\{(\w+)\}/g, (m, x) => (v && x in v ? v[x] : m)));
   const LOCALE = (window.I18N && window.I18N.lang) || undefined;

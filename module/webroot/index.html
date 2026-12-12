@@ -143,7 +143,7 @@
         <div class="card stat-tile" data-jump-tab="logs">
           <span class="tile-head"><span class="bento-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-5"/></svg></span><span class="stat-label" data-i18n>Queries</span></span>
           <strong id="stat-total" class="stat-value">0</strong>
-          <span id="stat-breakdown" class="stat-sub" data-i18n>0 DNS · 0 HTTPS</span>
+          <span id="stat-breakdown" class="stat-sub">0 DNS · 0 HTTPS</span>
         </div>
         <div class="card stat-tile" data-jump-tab="logs">
           <span class="tile-head"><span class="bento-ico ico-red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M5.7 5.7l12.6 12.6"/></svg></span><span class="stat-label" data-i18n>Blocked</span></span>
@@ -675,7 +675,7 @@
         <div id="sheet-custom-rules" class="sheet-panel" data-sheet-panel="custom-rules">
           <div class="field">
             <label for="custom-block" data-i18n>Custom Block (one domain, AdGuard rule, or cosmetic rule per line)</label>
-            <textarea id="custom-block" rows="4" spellcheck="false" placeholder="ads.example.com&#10;||tracker.net^&#10;example.com##.ad-banner" data-i18n-placeholder></textarea>
+            <textarea id="custom-block" rows="4" spellcheck="false" placeholder="ads.example.com&#10;||tracker.net^&#10;example.com##.ad-banner"></textarea>
           </div>
           <div class="field">
             <label for="custom-allow" data-i18n>Custom Allow / Whitelist (one domain per line)</label>
@@ -774,7 +774,7 @@
               <span class="ca-box-title" data-i18n>Root CA Certificate</span>
               <span id="settings-ca-badge" class="pill pill-warn" data-i18n>Unknown</span>
             </div>
-            <p class="muted" data-i18n-html>Turn OFF <em data-i18n>Chrome Secure DNS</em> and <em data-i18n>Android Private DNS</em> for maximum ad blocking.</p>
+            <p class="muted" data-i18n-html>Turn OFF <em>Chrome Secure DNS</em> and <em>Android Private DNS</em> for maximum ad blocking.</p>
           </div>
           <div class="dual-actions">
             <button type="button" id="btn-goto-apps" class="btn btn-subtle btn-sm" data-i18n>HTTPS Apps</button>
@@ -831,7 +831,7 @@
                 </div>
                 <div class="field">
                   <label for="sni-proxy-ip" data-i18n>Target SNI Proxy IP</label>
-                  <input type="text" id="sni-proxy-ip" placeholder="91.239.7.227 or 91.239.7.227:443" required data-i18n-placeholder>
+                  <input type="text" id="sni-proxy-ip" placeholder="91.239.7.227 or 91.239.7.227:443" required>
                 </div>
               </div>
               <div class="field">
@@ -1021,7 +1021,7 @@
                   <button type="button" id="btn-import-wg" class="btn btn-xs btn-subtle" data-i18n>Import .conf</button>
                   <input type="file" id="wg-file-input" accept=".conf,.txt" class="hidden">
                 </div>
-                <textarea id="wg-config" rows="4" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.5.0.2/16&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = al.wg.example.com:51820&#10;AllowedIPs = 0.0.0.0/0" data-i18n-placeholder></textarea>
+                <textarea id="wg-config" rows="4" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.5.0.2/16&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = al.wg.example.com:51820&#10;AllowedIPs = 0.0.0.0/0"></textarea>
                 <div id="wg-preview" class="ip-chips hidden"></div>
               </div>
               <div id="panel-proxy-net" class="proxy-panel hidden">
