@@ -584,14 +584,11 @@
  "SNI Proxy saved: {addr}": "SNI प्रॉक्सी सेव हुआ: {addr}",
  "SNI Proxy rule updated": "SNI प्रॉक्सी नियम अपडेट हुआ",
  "SNI Proxy rule removed": "SNI प्रॉक्सी नियम हटाया",
- "Testing live SNI servers…": "लाइव SNI सर्वर टेस्ट हो रहे हैं…",
  "Probing live SNI servers…": "लाइव SNI सर्वर खोजे जा रहे हैं…",
- "No live servers responded — tap Find Live SNI to retry.": "किसी सर्वर ने जवाब नहीं दिया — फिर से कोशिश के लिए \"लाइव SNI खोजें\" पर टैप करें।",
  "Public": "पब्लिक",
  "Use": "इस्तेमाल करें",
  "Scan failed: {msg}": "स्कैन विफल: {msg}",
  "Selected {addr} ({ms} ms)": "{addr} चुना ({ms} ms)",
- "Scanning…": "स्कैन हो रहा है…",
  "Testing live proxies (ping & speed)…": "लाइव प्रॉक्सी टेस्ट हो रहे हैं (पिंग और स्पीड)…",
  "No live servers responded — tap Scan to retry.": "किसी सर्वर ने जवाब नहीं दिया — फिर से कोशिश के लिए \"स्कैन\" पर टैप करें।",
  "Scan Live": "लाइव स्कैन",
@@ -688,6 +685,12 @@
  "Statistics kept for {n} days": {"one": "आँकड़े {n} दिन रखे जाएँगे", "other": "आँकड़े {n} दिन रखे जाएँगे"},
  "Statistics kept until you reset them": "आँकड़े तब तक रखे जाएँगे जब तक आप रीसेट न करें",
  "Tap an app to open its DNS log.": "किसी ऐप का DNS लॉग खोलने के लिए उस पर टैप करें।",
- "Unknown app": "अज्ञात ऐप"
+ "Unknown app": "अज्ञात ऐप",
+ "Downloading proxy lists…": "प्रॉक्सी सूचियाँ डाउनलोड हो रही हैं…",
+ "Stopped: {found} found, {checked} checked": "रोका गया: {found} मिले, {checked} जाँचे",
+ "Done: {found} found, {checked} checked": "पूरा: {found} मिले, {checked} जाँचे",
+ "Testing… {found} found, {checked}/{total} checked": "जाँच जारी… {found} मिले, {checked}/{total} जाँचे",
+ "Stop": "रोकें",
+ "No working SNI server found ({checked} checked). Public lists rarely include real SNI servers; enter your own SNI server address above.": "कोई काम करने वाला SNI सर्वर नहीं मिला ({checked} जाँचे)। सार्वजनिक सूचियों में असली SNI सर्वर कम ही होते हैं; ऊपर अपना SNI सर्वर पता डालें।"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

@@ -610,14 +610,11 @@
  "SNI Proxy saved: {addr}": "SNI-прокси сохранён: {addr}",
  "SNI Proxy rule updated": "Правило SNI-прокси обновлено",
  "SNI Proxy rule removed": "Правило SNI-прокси удалено",
- "Testing live SNI servers…": "Проверка живых SNI-серверов…",
  "Probing live SNI servers…": "Опрос живых SNI-серверов…",
- "No live servers responded — tap Find Live SNI to retry.": "Ни один сервер не ответил — нажмите «Найти живые SNI», чтобы повторить.",
  "Public": "Публичный",
  "Use": "Выбрать",
  "Scan failed: {msg}": "Ошибка поиска: {msg}",
  "Selected {addr} ({ms} ms)": "Выбран {addr} ({ms} мс)",
- "Scanning…": "Поиск…",
  "Testing live proxies (ping & speed)…": "Проверка живых прокси (пинг и скорость)…",
  "No live servers responded — tap Scan to retry.": "Ни один сервер не ответил — нажмите «Поиск», чтобы повторить.",
  "Scan Live": "Найти живые",
@@ -714,6 +711,12 @@
  "Statistics kept for {n} days": {"one": "Статистика хранится {n} день", "few": "Статистика хранится {n} дня", "many": "Статистика хранится {n} дней", "other": "Статистика хранится {n} дня"},
  "Statistics kept until you reset them": "Статистика хранится до ручного сброса",
  "Tap an app to open its DNS log.": "Нажмите на приложение, чтобы открыть его журнал DNS.",
- "Unknown app": "Неизвестное приложение"
+ "Unknown app": "Неизвестное приложение",
+ "Downloading proxy lists…": "Загрузка списков прокси…",
+ "Stopped: {found} found, {checked} checked": "Остановлено: найдено {found}, проверено {checked}",
+ "Done: {found} found, {checked} checked": "Готово: найдено {found}, проверено {checked}",
+ "Testing… {found} found, {checked}/{total} checked": "Проверка… найдено {found}, проверено {checked}/{total}",
+ "Stop": "Стоп",
+ "No working SNI server found ({checked} checked). Public lists rarely include real SNI servers; enter your own SNI server address above.": "Рабочий SNI-сервер не найден (проверено {checked}). В публичных списках почти нет настоящих SNI-серверов; укажите адрес своего SNI-сервера выше."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

@@ -560,14 +560,11 @@
  "SNI Proxy saved: {addr}": "SNI プロキシを保存しました：{addr}",
  "SNI Proxy rule updated": "SNI プロキシルールを更新しました",
  "SNI Proxy rule removed": "SNI プロキシルールを削除しました",
- "Testing live SNI servers…": "稼働中の SNI サーバーをテスト中…",
  "Probing live SNI servers…": "稼働中の SNI サーバーを調査中…",
- "No live servers responded — tap Find Live SNI to retry.": "応答したサーバーはありません — 「稼働中の SNI を探す」をタップして再試行してください。",
  "Public": "公開",
  "Use": "使用",
  "Scan failed: {msg}": "スキャンに失敗しました：{msg}",
  "Selected {addr} ({ms} ms)": "{addr} を選択しました（{ms} ms）",
- "Scanning…": "スキャン中…",
  "Testing live proxies (ping & speed)…": "稼働中のプロキシをテスト中（Ping と速度）…",
  "No live servers responded — tap Scan to retry.": "応答したサーバーはありません — 「スキャン」をタップして再試行してください。",
  "Scan Live": "稼働中をスキャン",
@@ -664,6 +661,12 @@
  "Statistics kept for {n} days": "統計を {n} 日間保存します",
  "Statistics kept until you reset them": "統計はリセットするまで保存されます",
  "Tap an app to open its DNS log.": "アプリをタップすると DNS ログを開きます。",
- "Unknown app": "不明なアプリ"
+ "Unknown app": "不明なアプリ",
+ "Downloading proxy lists…": "プロキシリストをダウンロード中…",
+ "Stopped: {found} found, {checked} checked": "停止: {found} 件発見、{checked} 件確認",
+ "Done: {found} found, {checked} checked": "完了: {found} 件発見、{checked} 件確認",
+ "Testing… {found} found, {checked}/{total} checked": "テスト中… {found} 件発見、{checked}/{total} 件確認",
+ "Stop": "停止",
+ "No working SNI server found ({checked} checked). Public lists rarely include real SNI servers; enter your own SNI server address above.": "動作する SNI サーバーが見つかりません（{checked} 件確認）。公開リストに本物の SNI サーバーはほとんどありません。上に自分の SNI サーバーのアドレスを入力してください。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

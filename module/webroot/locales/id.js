@@ -560,14 +560,11 @@
  "SNI Proxy saved: {addr}": "Proxy SNI disimpan: {addr}",
  "SNI Proxy rule updated": "Aturan Proxy SNI diperbarui",
  "SNI Proxy rule removed": "Aturan Proxy SNI dihapus",
- "Testing live SNI servers…": "Menguji server SNI aktif…",
  "Probing live SNI servers…": "Memeriksa server SNI aktif…",
- "No live servers responded — tap Find Live SNI to retry.": "Tidak ada server yang merespons — ketuk Cari SNI Aktif untuk mencoba lagi.",
  "Public": "Publik",
  "Use": "Pakai",
  "Scan failed: {msg}": "Pemindaian gagal: {msg}",
  "Selected {addr} ({ms} ms)": "{addr} dipilih ({ms} ms)",
- "Scanning…": "Memindai…",
  "Testing live proxies (ping & speed)…": "Menguji proxy aktif (ping & kecepatan)…",
  "No live servers responded — tap Scan to retry.": "Tidak ada server yang merespons — ketuk Pindai untuk mencoba lagi.",
  "Scan Live": "Pindai Aktif",
@@ -664,6 +661,12 @@
  "Statistics kept for {n} days": "Statistik disimpan selama {n} hari",
  "Statistics kept until you reset them": "Statistik disimpan sampai Anda meresetnya",
  "Tap an app to open its DNS log.": "Ketuk aplikasi untuk membuka log DNS-nya.",
- "Unknown app": "Aplikasi tidak dikenal"
+ "Unknown app": "Aplikasi tidak dikenal",
+ "Downloading proxy lists…": "Mengunduh daftar proxy…",
+ "Stopped: {found} found, {checked} checked": "Dihentikan: {found} ditemukan, {checked} diperiksa",
+ "Done: {found} found, {checked} checked": "Selesai: {found} ditemukan, {checked} diperiksa",
+ "Testing… {found} found, {checked}/{total} checked": "Menguji… {found} ditemukan, {checked}/{total} diperiksa",
+ "Stop": "Hentikan",
+ "No working SNI server found ({checked} checked). Public lists rarely include real SNI servers; enter your own SNI server address above.": "Tidak ada server SNI yang berfungsi ({checked} diperiksa). Daftar publik jarang berisi server SNI asli; masukkan alamat server SNI Anda sendiri di atas."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

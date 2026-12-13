@@ -560,14 +560,11 @@
  "SNI Proxy saved: {addr}": "SNI 代理已儲存：{addr}",
  "SNI Proxy rule updated": "SNI 代理規則已更新",
  "SNI Proxy rule removed": "SNI 代理規則已刪除",
- "Testing live SNI servers…": "正在測試可用 SNI 伺服器…",
  "Probing live SNI servers…": "正在探測可用 SNI 伺服器…",
- "No live servers responded — tap Find Live SNI to retry.": "沒有伺服器回應 — 點按「尋找可用 SNI」重試。",
  "Public": "公共",
  "Use": "使用",
  "Scan failed: {msg}": "掃描失敗：{msg}",
  "Selected {addr} ({ms} ms)": "已選擇 {addr}（{ms} 毫秒）",
- "Scanning…": "掃描中…",
  "Testing live proxies (ping & speed)…": "正在測試可用代理（延遲與速度）…",
  "No live servers responded — tap Scan to retry.": "沒有伺服器回應 — 點按「掃描」重試。",
  "Scan Live": "掃描可用代理",
@@ -664,6 +661,12 @@
  "Statistics kept for {n} days": "統計保留 {n} 天",
  "Statistics kept until you reset them": "統計保留到你手動重設",
  "Tap an app to open its DNS log.": "點按應用程式即可開啟其 DNS 記錄。",
- "Unknown app": "未知應用程式"
+ "Unknown app": "未知應用程式",
+ "Downloading proxy lists…": "正在下載代理清單…",
+ "Stopped: {found} found, {checked} checked": "已停止：找到 {found} 個，已檢測 {checked} 個",
+ "Done: {found} found, {checked} checked": "完成：找到 {found} 個，已檢測 {checked} 個",
+ "Testing… {found} found, {checked}/{total} checked": "測試中… 找到 {found} 個，已檢測 {checked}/{total} 個",
+ "Stop": "停止",
+ "No working SNI server found ({checked} checked). Public lists rarely include real SNI servers; enter your own SNI server address above.": "找不到可用的 SNI 伺服器（已檢測 {checked} 個）。公開清單中很少有真正的 SNI 伺服器；請在上方填寫你自己的 SNI 伺服器位址。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

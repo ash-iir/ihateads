@@ -590,14 +590,11 @@
  "SNI Proxy saved: {addr}": "Proxy SNI salvo: {addr}",
  "SNI Proxy rule updated": "Regra de proxy SNI atualizada",
  "SNI Proxy rule removed": "Regra de proxy SNI removida",
- "Testing live SNI servers…": "Testando servidores SNI ativos…",
  "Probing live SNI servers…": "Sondando servidores SNI ativos…",
- "No live servers responded — tap Find Live SNI to retry.": "Nenhum servidor respondeu — toque em Buscar SNI ativos para tentar de novo.",
  "Public": "Público",
  "Use": "Usar",
  "Scan failed: {msg}": "Falha na busca: {msg}",
  "Selected {addr} ({ms} ms)": "{addr} selecionado ({ms} ms)",
- "Scanning…": "Buscando…",
  "Testing live proxies (ping & speed)…": "Testando proxies ativos (ping e velocidade)…",
  "No live servers responded — tap Scan to retry.": "Nenhum servidor respondeu — toque em Buscar para tentar de novo.",
  "Scan Live": "Buscar ativos",
@@ -694,6 +691,12 @@
  "Statistics kept for {n} days": {"one": "Estatísticas mantidas por {n} dia", "other": "Estatísticas mantidas por {n} dias"},
  "Statistics kept until you reset them": "Estatísticas mantidas até você redefinir",
  "Tap an app to open its DNS log.": "Toque em um app para abrir o registro DNS dele.",
- "Unknown app": "App desconhecido"
+ "Unknown app": "App desconhecido",
+ "Downloading proxy lists…": "Baixando listas de proxies…",
+ "Stopped: {found} found, {checked} checked": "Parado: {found} encontrados, {checked} verificados",
+ "Done: {found} found, {checked} checked": "Concluído: {found} encontrados, {checked} verificados",
+ "Testing… {found} found, {checked}/{total} checked": "Testando… {found} encontrados, {checked}/{total} verificados",
+ "Stop": "Parar",
+ "No working SNI server found ({checked} checked). Public lists rarely include real SNI servers; enter your own SNI server address above.": "Nenhum servidor SNI funcionando encontrado ({checked} verificados). Listas públicas raramente têm servidores SNI reais; digite acima o endereço do seu próprio servidor SNI."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('pt-BR');

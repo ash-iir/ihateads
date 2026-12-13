@@ -590,14 +590,11 @@
  "SNI Proxy saved: {addr}": "SNI-Proxy gespeichert: {addr}",
  "SNI Proxy rule updated": "SNI-Proxy-Regel aktualisiert",
  "SNI Proxy rule removed": "SNI-Proxy-Regel entfernt",
- "Testing live SNI servers…": "Teste Live-SNI-Server…",
  "Probing live SNI servers…": "Prüfe Live-SNI-Server…",
- "No live servers responded — tap Find Live SNI to retry.": "Kein Server hat geantwortet – tippe auf Live-SNI finden, um es erneut zu versuchen.",
  "Public": "Öffentlich",
  "Use": "Nutzen",
  "Scan failed: {msg}": "Suche fehlgeschlagen: {msg}",
  "Selected {addr} ({ms} ms)": "{addr} ausgewählt ({ms} ms)",
- "Scanning…": "Suche…",
  "Testing live proxies (ping & speed)…": "Teste Live-Proxys (Ping & Tempo)…",
  "No live servers responded — tap Scan to retry.": "Kein Server hat geantwortet – tippe auf Suchen, um es erneut zu versuchen.",
  "Scan Live": "Live suchen",
@@ -694,6 +691,12 @@
  "Statistics kept for {n} days": {"one": "Statistik wird {n} Tag behalten", "other": "Statistik wird {n} Tage behalten"},
  "Statistics kept until you reset them": "Statistik wird behalten, bis du sie zurücksetzt",
  "Tap an app to open its DNS log.": "Tippe auf eine App, um ihr DNS-Protokoll zu öffnen.",
- "Unknown app": "Unbekannte App"
+ "Unknown app": "Unbekannte App",
+ "Downloading proxy lists…": "Proxy-Listen werden geladen…",
+ "Stopped: {found} found, {checked} checked": "Gestoppt: {found} gefunden, {checked} geprüft",
+ "Done: {found} found, {checked} checked": "Fertig: {found} gefunden, {checked} geprüft",
+ "Testing… {found} found, {checked}/{total} checked": "Teste… {found} gefunden, {checked}/{total} geprüft",
+ "Stop": "Stopp",
+ "No working SNI server found ({checked} checked). Public lists rarely include real SNI servers; enter your own SNI server address above.": "Kein funktionierender SNI-Server gefunden ({checked} geprüft). Öffentliche Listen enthalten selten echte SNI-Server; gib oben deinen eigenen SNI-Server ein."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

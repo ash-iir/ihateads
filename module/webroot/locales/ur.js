@@ -584,14 +584,11 @@
  "SNI Proxy saved: {addr}": "SNI پراکسی محفوظ ہوئی: {addr}",
  "SNI Proxy rule updated": "SNI پراکسی قاعدہ اپ ڈیٹ ہوا",
  "SNI Proxy rule removed": "SNI پراکسی قاعدہ ہٹایا",
- "Testing live SNI servers…": "لائیو SNI سرورز ٹیسٹ ہو رہے ہیں…",
  "Probing live SNI servers…": "لائیو SNI سرورز تلاش ہو رہے ہیں…",
- "No live servers responded — tap Find Live SNI to retry.": "کسی سرور نے جواب نہیں دیا — دوبارہ کوشش کے لیے \"لائیو SNI تلاش کریں\" پر ٹیپ کریں۔",
  "Public": "پبلک",
  "Use": "استعمال کریں",
  "Scan failed: {msg}": "اسکین ناکام: {msg}",
  "Selected {addr} ({ms} ms)": "{addr} منتخب کیا ({ms} ms)",
- "Scanning…": "اسکین ہو رہا ہے…",
  "Testing live proxies (ping & speed)…": "لائیو پراکسیز ٹیسٹ ہو رہی ہیں (پنگ اور رفتار)…",
  "No live servers responded — tap Scan to retry.": "کسی سرور نے جواب نہیں دیا — دوبارہ کوشش کے لیے \"اسکین\" پر ٹیپ کریں۔",
  "Scan Live": "لائیو اسکین",
@@ -688,6 +685,12 @@
  "Statistics kept for {n} days": {"one": "اعداد و شمار {n} دن رکھے جائیں گے", "other": "اعداد و شمار {n} دن رکھے جائیں گے"},
  "Statistics kept until you reset them": "اعداد و شمار آپ کے ری سیٹ کرنے تک رکھے جائیں گے",
  "Tap an app to open its DNS log.": "کسی ایپ کا DNS لاگ کھولنے کے لیے اس پر ٹیپ کریں۔",
- "Unknown app": "نامعلوم ایپ"
+ "Unknown app": "نامعلوم ایپ",
+ "Downloading proxy lists…": "پراکسی فہرستیں ڈاؤن لوڈ ہو رہی ہیں…",
+ "Stopped: {found} found, {checked} checked": "روک دیا گیا: {found} ملے، {checked} جانچے گئے",
+ "Done: {found} found, {checked} checked": "مکمل: {found} ملے، {checked} جانچے گئے",
+ "Testing… {found} found, {checked}/{total} checked": "جانچ جاری… {found} ملے، {checked}/{total} جانچے گئے",
+ "Stop": "روکیں",
+ "No working SNI server found ({checked} checked). Public lists rarely include real SNI servers; enter your own SNI server address above.": "کوئی کام کرنے والا SNI سرور نہیں ملا ({checked} جانچے گئے)۔ عوامی فہرستوں میں اصلی SNI سرور کم ہی ہوتے ہیں؛ اوپر اپنا SNI سرور پتہ درج کریں۔"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');
