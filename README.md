@@ -15,7 +15,7 @@ No VPN app. No reboot. Light on battery.
   <img src="https://img.shields.io/badge/⬇%20%20Download-10b981?style=for-the-badge&logoColor=white" alt="Download the latest release" height="40">
 </a>
 
-<sub>Current version: <b>IHateAds</b> `v1.0.109` · one ZIP for all phones · KernelSU, APatch and Magisk</sub>
+<sub>Current version: <b>IHateAds</b> `v1.0.110` · one ZIP for all phones · KernelSU, APatch and Magisk</sub>
 
 [Install](#-install) · [What it does](#-what-it-does) · [FAQ](#-faq) · [Changelog](CHANGELOG.md)
 
@@ -161,6 +161,7 @@ In <code>/data/adb/ihateads/</code>. Logs stay in memory and are never written t
 <br>
 
 - Kernel WireGuard, SOCKS5 and HTTP proxy profiles with Kill Switch.
+- Scan Live finds working public SOCKS5/HTTP proxies (fastest first, results appear as they are found); an active public proxy is replaced automatically when it stops working.
 - Include / exclude apps from the VPN.
 - Per‑app Wi‑Fi / mobile data firewall.
 - Gaming bypass for zero added lag.
