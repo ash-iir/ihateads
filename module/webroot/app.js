@@ -3851,7 +3851,7 @@
     }
     try {
       const cc = $('sni-discover-country')?.value || 'ADFREE';
-      const res = await api(`/api/proxies/discover?mode=sni&country=${encodeURIComponent(cc)}`, { timeout: 15000 });
+      const res = await api(`/api/proxies/discover?mode=sni&country=${encodeURIComponent(cc)}`, { timeout: 25000 });
       discoveredSni = Array.isArray(res.proxies) ? res.proxies : [];
       if (!discoveredSni.length) {
         list.innerHTML = `<p class="empty">${esc(t('No live servers responded — tap Find Live SNI to retry.'))}</p>`;
@@ -3909,7 +3909,7 @@
     try {
       const res = await api(
         `/api/proxies/discover?mode=${encodeURIComponent(proto)}&country=${encodeURIComponent(cc)}`,
-        { timeout: 15000 }
+        { timeout: 25000 }
       );
       discoveredProxies = Array.isArray(res.proxies) ? res.proxies : [];
       if (!discoveredProxies.length) {

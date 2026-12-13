@@ -2044,18 +2044,102 @@ fn matches_country_filter(cand_cc: &str, filter_cc: &str) -> bool {
     }
 }
 
-/// Live-discover and parallel-benchmark working public SNI, SOCKS5, or HTTP proxies
-/// with a strict 10-second overall hard cap so WebUI never hangs.
+/// Overall time budget of one discovery run (list download + probing). Results found by then
+/// are returned; probes still running are dropped.
+const DISCOVERY_BUDGET: Duration = Duration::from_secs(14);
+/// Probes running at the same time (each SOCKS5/HTTP probe opens two connections).
+const PROBE_CONCURRENCY: usize = 96;
+/// Stop probing once this many working proxies are found.
+const MAX_LISTED_PROXIES: usize = 60;
+/// At most this many SNI candidates (entries on port 443) are probed per run.
+const MAX_SNI_PROBED: usize = 400;
+
+/// Live-discover and parallel-benchmark working public SNI, SOCKS5, or HTTP proxies.
+/// Bounded by `DISCOVERY_BUDGET` (plus a small safety margin) so the WebUI never hangs;
+/// whatever was verified before the budget ends is returned, best (fastest) first.
 pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<DiscoveredProxy> {
+    let deadline = Instant::now() + DISCOVERY_BUDGET;
     tokio::time::timeout(
-        Duration::from_secs(10),
-        discover_public_proxies_inner(mode, country),
+        DISCOVERY_BUDGET + Duration::from_secs(3),
+        discover_public_proxies_inner(mode, country, deadline),
     )
     .await
     .unwrap_or_default()
 }
 
-async fn discover_public_proxies_inner(mode: &str, country: &str) -> Vec<DiscoveredProxy> {
+/// Run `probe` over `cands` with at most `concurrency` probes in flight, keep every hit and
+/// stop at `max_ok` hits, when the candidates run out, or at `deadline` (hits found so far
+/// are kept). Sorted by ping, fastest first.
+async fn probe_progressively<F, Fut>(
+    cands: Vec<ProxyCandidate>,
+    concurrency: usize,
+    max_ok: usize,
+    deadline: Instant,
+    probe: F,
+) -> Vec<DiscoveredProxy>
+where
+    F: Fn(ProxyCandidate) -> Fut,
+    Fut: std::future::Future<Output = Option<DiscoveredProxy>> + Send + 'static,
+{
+    let mut set = tokio::task::JoinSet::new();
+    let mut pending = cands.into_iter();
+    let mut ok = Vec::new();
+    loop {
+        while set.len() < concurrency.max(1) {
+            match pending.next() {
+                Some(c) => {
+                    set.spawn(probe(c));
+                }
+                None => break,
+            }
+        }
+        if set.is_empty() {
+            break;
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        match tokio::time::timeout(left, set.join_next()).await {
+            Ok(Some(Ok(Some(p)))) => {
+                ok.push(p);
+                if ok.len() >= max_ok {
+                    break;
+                }
+            }
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => break,
+        }
+    }
+    set.abort_all();
+    ok.sort_by_key(|p: &DiscoveredProxy| p.ping_ms);
+    ok
+}
+
+/// Lists searched for SNI candidates (entries on port 443). An SNI proxy is only listed after
+/// a verified TLS handshake for `www.youtube.com` straight to it, so plain HTTP proxies that
+/// happen to use port 443 are filtered out by the probe.
+const SNI_CANDIDATE_LISTS: &[(&str, &str)] = &[
+    ("proxifly", "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/https/data.txt"),
+    ("dpangestuw", "https://raw.githubusercontent.com/dpangestuw/Free-Proxy/main/http_proxies.txt"),
+    ("proxifly", "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/http/data.txt"),
+    ("kangproxy", "https://raw.githubusercontent.com/officialputuid/KangProxy/main/http/http.txt"),
+    ("monosans", "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt"),
+    ("aliilapro", "https://raw.githubusercontent.com/ALIILAPRO/Proxy/main/http.txt"),
+    ("iplocate", "https://raw.githubusercontent.com/iplocate/free-proxy-list/main/protocols/http.txt"),
+];
+
+/// Country codes whose proxifly per-country list is fetched for a country filter.
+fn filter_country_codes(norm_cc: &str) -> Vec<String> {
+    match norm_cc {
+        "ALL" => Vec::new(),
+        "ADFREE" => ADFREE_COUNTRIES.iter().map(|s| (*s).to_string()).collect(),
+        cc => vec![cc.to_string()],
+    }
+}
+
+async fn discover_public_proxies_inner(
+    mode: &str,
+    country: &str,
+    deadline: Instant,
+) -> Vec<DiscoveredProxy> {
     let norm_mode = match mode.trim().to_ascii_lowercase().as_str() {
         "socks5" => "socks5",
         "http" => "http",
@@ -2071,24 +2155,15 @@ async fn discover_public_proxies_inner(mode: &str, country: &str) -> Vec<Discove
     };
 
     if norm_mode == "sni" {
-        let mut candidates = Vec::new();
-        if norm_cc == "ALL" || norm_cc == "ADFREE" || norm_cc == "AL" {
-            candidates.push(ProxyCandidate {
-                ip: "91.239.7.227".to_string(),
-                port: 443,
-                country: "AL".to_string(),
-                city: "Tirana".to_string(),
-                source: "albania-sni".to_string(),
+        let mut fetch_set = tokio::task::JoinSet::new();
+        for (rank, (name, url)) in SNI_CANDIDATE_LISTS.iter().enumerate() {
+            fetch_set.spawn(async move {
+                let body = fetch_raw_list(url).await.ok()?;
+                let text = String::from_utf8_lossy(&body);
+                Some((rank + 1, parse_text_proxy_list(&text, "", name, Some(443), None)))
             });
         }
-        let cc_list: Vec<String> = if norm_cc == "ADFREE" || norm_cc == "ALL" {
-            ADFREE_COUNTRIES.iter().map(|s| (*s).to_string()).collect()
-        } else {
-            vec![norm_cc.clone()]
-        };
-
-        let mut fetch_set = tokio::task::JoinSet::new();
-        for cc in cc_list {
+        for cc in filter_country_codes(&norm_cc) {
             fetch_set.spawn(async move {
                 let url = format!(
                     "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/countries/{}/data.txt",
@@ -2096,46 +2171,35 @@ async fn discover_public_proxies_inner(mode: &str, country: &str) -> Vec<Discove
                 );
                 let body = fetch_raw_list(&url).await.ok()?;
                 let text = String::from_utf8_lossy(&body);
-                Some(parse_text_proxy_list(&text, &cc, "proxifly", Some(443), None))
+                Some((0, parse_text_proxy_list(&text, &cc, "proxifly", Some(443), None)))
             });
         }
-        if norm_cc == "ADFREE" || norm_cc == "ALL" {
-            fetch_set.spawn(async move {
-                let url = "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=5000&country=AL,MD,MM,RU,BY";
-                let body = fetch_raw_list(url).await.ok()?;
-                let text = String::from_utf8_lossy(&body);
-                Some(parse_text_proxy_list(&text, "AL", "proxyscrape", Some(443), None))
-            });
-        }
+        let mut per_source: Vec<(usize, Vec<ProxyCandidate>)> = vec![(
+            0,
+            vec![ProxyCandidate {
+                ip: "91.239.7.227".to_string(),
+                port: 443,
+                country: "AL".to_string(),
+                city: "Tirana".to_string(),
+                source: "albania-sni".to_string(),
+            }],
+        )];
         while let Some(res) = fetch_set.join_next().await {
-            if let Ok(Some(list)) = res {
-                candidates.extend(list);
+            if let Ok(Some(entry)) = res {
+                per_source.push(entry);
             }
         }
-
-        let mut unique = dedup_candidates(candidates);
+        per_source.sort_by_key(|(rank, _)| *rank);
+        let mut unique =
+            dedup_candidates(interleave_sources(per_source.into_iter().map(|(_, l)| l).collect()));
         unique.retain(|c| matches_country_filter(&c.country, &norm_cc));
-        unique.truncate(60);
+        unique.truncate(MAX_SNI_PROBED);
 
         let connector = build_sni_tls_connector();
-        let mut probe_set = tokio::task::JoinSet::new();
-        for cand in unique {
-            let conn = connector.clone();
-            probe_set.spawn(probe_sni_candidate(cand, conn));
-        }
-        let mut verified = Vec::new();
-        while let Some(res) = probe_set.join_next().await {
-            if let Ok(Some(p)) = res {
-                verified.push(p);
-                if verified.len() >= 12 {
-                    probe_set.abort_all();
-                    break;
-                }
-            }
-        }
-        verified.sort_by_key(|p| p.ping_ms);
-        verified.truncate(15);
-        return verified;
+        return probe_progressively(unique, PROBE_CONCURRENCY, MAX_LISTED_PROXIES, deadline, move |c| {
+            probe_sni_candidate(c, connector.clone())
+        })
+        .await;
     }
 
     // SOCKS5 or HTTP mode: fetch the maintained GitHub lists in parallel (4 s timeout and
@@ -2157,14 +2221,7 @@ async fn discover_public_proxies_inner(mode: &str, country: &str) -> Vec<Discove
         });
     }
     // proxifly per-country lists carry the country code, needed for a country filter.
-    let country_codes: Vec<String> = if norm_cc == "ADFREE" {
-        ["AL", "MD", "MM", "RU", "BY"].iter().map(|s| s.to_string()).collect()
-    } else if norm_cc != "ALL" {
-        vec![norm_cc.clone()]
-    } else {
-        Vec::new()
-    };
-    for cc in country_codes {
+    for cc in filter_country_codes(&norm_cc) {
         let p = proto_owned.clone();
         fetch_set.spawn(async move {
             let url = format!(
@@ -2192,24 +2249,11 @@ async fn discover_public_proxies_inner(mode: &str, country: &str) -> Vec<Discove
     unique.retain(|c| matches_country_filter(&c.country, &norm_cc));
     unique.truncate(MAX_PROBED_CANDIDATES);
 
-    let mut probe_set = tokio::task::JoinSet::new();
-    for cand in unique {
+    probe_progressively(unique, PROBE_CONCURRENCY, MAX_LISTED_PROXIES, deadline, move |c| {
         let p = proto_owned.clone();
-        probe_set.spawn(async move { probe_tcp_proxy_candidate(cand, &p).await });
-    }
-    let mut verified = Vec::new();
-    while let Some(res) = probe_set.join_next().await {
-        if let Ok(Some(p)) = res {
-            verified.push(p);
-            if verified.len() >= 12 {
-                probe_set.abort_all();
-                break;
-            }
-        }
-    }
-    verified.sort_by_key(|p| p.ping_ms);
-    verified.truncate(15);
-    verified
+        async move { probe_tcp_proxy_candidate(c, &p).await }
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -2251,7 +2295,7 @@ const MAX_LIST_DOWNLOAD_BYTES: usize = 1024 * 1024;
 /// At most this many entries are kept from one list.
 const MAX_CANDIDATES_PER_SOURCE: usize = 300;
 /// At most this many candidates are probed per discovery run.
-const MAX_PROBED_CANDIDATES: usize = 100;
+const MAX_PROBED_CANDIDATES: usize = 400;
 
 /// `ip:port`, `[v6]:port`, and `ip:port:anything` (some lists append the country).
 fn split_list_host_port(s: &str) -> Option<(String, u16)> {
@@ -2781,17 +2825,111 @@ mod public_proxy_tests {
         assert_eq!(watch_step(false, 3), WatchStep::Replace);
     }
 
+    fn cand(i: u16) -> ProxyCandidate {
+        ProxyCandidate {
+            ip: format!("192.0.2.{}", i % 250 + 1),
+            port: 1000 + i,
+            country: String::new(),
+            city: String::new(),
+            source: "t".to_string(),
+        }
+    }
+
+    fn hit(c: &ProxyCandidate, ms: u32) -> DiscoveredProxy {
+        DiscoveredProxy {
+            ip: c.ip.clone(),
+            port: c.port,
+            protocol: "socks5".to_string(),
+            country: String::new(),
+            city: String::new(),
+            source: c.source.clone(),
+            ping_ms: ms,
+            speed_kbps: 1,
+        }
+    }
+
+    #[tokio::test]
+    async fn progressive_probe_keeps_hits_when_budget_ends() {
+        // Even candidates answer quickly, odd ones hang forever: the hits found before the
+        // deadline must be returned (an overall timeout used to discard all of them).
+        let cands: Vec<_> = (0..40).map(cand).collect();
+        let t0 = Instant::now();
+        let found = probe_progressively(cands, 64, 60, Instant::now() + Duration::from_millis(400), |c| async move {
+            if c.port % 2 == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                Some(hit(&c, (c.port % 97) as u32 + 1))
+            } else {
+                std::future::pending::<()>().await;
+                None
+            }
+        })
+        .await;
+        assert_eq!(found.len(), 20);
+        assert!(t0.elapsed() < Duration::from_secs(2));
+        assert!(found.windows(2).all(|w| w[0].ping_ms <= w[1].ping_ms));
+    }
+
+    #[tokio::test]
+    async fn progressive_probe_lists_more_than_a_dozen_and_stops_at_cap() {
+        let cands: Vec<_> = (0..200).map(cand).collect();
+        let found = probe_progressively(cands, 16, 60, Instant::now() + Duration::from_secs(5), |c| async move {
+            Some(hit(&c, 5))
+        })
+        .await;
+        assert_eq!(found.len(), 60);
+    }
+
+    #[tokio::test]
+    async fn progressive_probe_respects_concurrency() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let live = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let cands: Vec<_> = (0..50).map(cand).collect();
+        let (l, pk) = (live.clone(), peak.clone());
+        let found = probe_progressively(cands, 8, 100, Instant::now() + Duration::from_secs(5), move |c| {
+            let (l, pk) = (l.clone(), pk.clone());
+            async move {
+                let n = l.fetch_add(1, Ordering::SeqCst) + 1;
+                pk.fetch_max(n, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                l.fetch_sub(1, Ordering::SeqCst);
+                if c.port % 5 == 0 { Some(hit(&c, 1)) } else { None }
+            }
+        })
+        .await;
+        assert_eq!(found.len(), 10);
+        assert!(peak.load(Ordering::SeqCst) <= 8);
+    }
+
+    #[test]
+    fn sni_candidates_are_port_443_from_any_list() {
+        let txt = "1.2.3.4:443\n5.6.7.8:8080\nhttp://9.9.9.9:443\n10.0.0.1:443:US\n";
+        let c = parse_text_proxy_list(txt, "", "proxifly", Some(443), None);
+        assert_eq!(c.len(), 3);
+        assert!(c.iter().all(|x| x.port == 443));
+        assert!(matches_country_filter("", "ALL"));
+        assert!(!matches_country_filter("", "ADFREE"));
+        assert_eq!(filter_country_codes("ALL"), Vec::<String>::new());
+        assert_eq!(filter_country_codes("NL"), vec!["NL".to_string()]);
+        assert_eq!(filter_country_codes("ADFREE").len(), ADFREE_COUNTRIES.len());
+        assert!(SNI_CANDIDATE_LISTS.iter().all(|(_, u)| u.starts_with("https://")));
+    }
+
     /// Live network check of the real lists: `cargo test live_discovery -- --ignored --nocapture`.
     #[tokio::test]
     #[ignore]
     async fn live_discovery_finds_working_proxies() {
-        for proto in ["socks5", "http"] {
+        for proto in ["socks5", "http", "sni"] {
+            let t0 = Instant::now();
             let found = discover_public_proxies(proto, "ALL").await;
+            eprintln!("{proto}: {:?}", t0.elapsed());
             eprintln!("{proto}: {} working", found.len());
             for p in found.iter().take(5) {
                 eprintln!("  {}:{} {} ms via {}", p.ip, p.port, p.ping_ms, p.source);
             }
-            assert!(!found.is_empty(), "no working {proto} proxy found");
+            if proto != "sni" {
+                assert!(!found.is_empty(), "no working {proto} proxy found");
+            }
         }
     }
 
