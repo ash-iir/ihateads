@@ -560,14 +560,11 @@
  "SNI Proxy saved: {addr}": "SNI proxy kaydedildi: {addr}",
  "SNI Proxy rule updated": "SNI proxy kuralı güncellendi",
  "SNI Proxy rule removed": "SNI proxy kuralı kaldırıldı",
- "Testing live SNI servers…": "Canlı SNI sunucuları test ediliyor…",
  "Probing live SNI servers…": "Canlı SNI sunucuları yoklanıyor…",
- "No live servers responded — tap Find Live SNI to retry.": "Hiçbir sunucu yanıt vermedi — tekrar denemek için Canlı SNI bul'a dokunun.",
  "Public": "Herkese açık",
  "Use": "Kullan",
  "Scan failed: {msg}": "Tarama başarısız: {msg}",
  "Selected {addr} ({ms} ms)": "{addr} seçildi ({ms} ms)",
- "Scanning…": "Taranıyor…",
  "Testing live proxies (ping & speed)…": "Canlı proxy'ler test ediliyor (ping ve hız)…",
  "No live servers responded — tap Scan to retry.": "Hiçbir sunucu yanıt vermedi — tekrar denemek için Tara'ya dokunun.",
  "Scan Live": "Canlı tara",
@@ -664,6 +661,12 @@
  "Statistics kept for {n} days": "İstatistikler {n} gün saklanır",
  "Statistics kept until you reset them": "İstatistikler siz sıfırlayana kadar saklanır",
  "Tap an app to open its DNS log.": "DNS kaydını açmak için bir uygulamaya dokunun.",
- "Unknown app": "Bilinmeyen uygulama"
+ "Unknown app": "Bilinmeyen uygulama",
+ "Downloading proxy lists…": "Proxy listeleri indiriliyor…",
+ "Stopped: {found} found, {checked} checked": "Durduruldu: {found} bulundu, {checked} denendi",
+ "Done: {found} found, {checked} checked": "Bitti: {found} bulundu, {checked} denendi",
+ "Testing… {found} found, {checked}/{total} checked": "Deneniyor… {found} bulundu, {checked}/{total} denendi",
+ "Stop": "Durdur",
+ "No working SNI server found ({checked} checked). Public lists rarely include real SNI servers; enter your own SNI server address above.": "Çalışan SNI sunucusu bulunamadı ({checked} denendi). Herkese açık listelerde gerçek SNI sunucusu nadiren olur; kendi SNI sunucu adresini yukarıya gir."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

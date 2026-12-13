@@ -908,25 +908,7 @@ async fn handle_connection(
             write_json(&mut stream, 200, &res).await?;
         }
         ("GET", "/api/proxies/discover") => {
-            let raw_mode = parse_query_str(query, "mode")
-                .unwrap_or_else(|| "sni".to_string())
-                .to_ascii_lowercase();
-            let mode = match raw_mode.as_str() {
-                "sni" | "socks5" | "http" => raw_mode,
-                _ => "sni".to_string(),
-            };
-            let raw_country: String = parse_query_str(query, "country")
-                .unwrap_or_else(|| "ALL".to_string())
-                .chars()
-                .filter(|c| c.is_ascii_alphabetic())
-                .take(8)
-                .map(|c| c.to_ascii_uppercase())
-                .collect();
-            let country = if raw_country.is_empty() {
-                "ALL".to_string()
-            } else {
-                raw_country
-            };
+            let (mode, country) = discover_params(query);
             let proxies = crate::proxy::discover_public_proxies(&mode, &country).await;
             write_json(
                 &mut stream,
@@ -939,6 +921,20 @@ async fn handle_connection(
                 }),
             )
             .await?;
+        }
+        ("POST", "/api/proxies/scan") => {
+            // Starts a background scan and returns at once; poll GET /api/proxies/scan.
+            let (mode, country) = discover_params(query);
+            let snap = crate::proxy::start_public_scan(&mode, &country);
+            write_json(&mut stream, 200, &json!({ "ok": true, "scan": snap })).await?;
+        }
+        ("GET", "/api/proxies/scan") => {
+            let snap = crate::proxy::public_scan_snapshot();
+            write_json(&mut stream, 200, &json!({ "ok": true, "scan": snap })).await?;
+        }
+        ("POST", "/api/proxies/scan/stop") => {
+            let snap = crate::proxy::stop_public_scan();
+            write_json(&mut stream, 200, &json!({ "ok": true, "scan": snap })).await?;
         }
         ("GET", "/api/apps") => {
             let cfg_snap = config.read().await.clone();
@@ -1651,6 +1647,31 @@ fn guess_mime(path: &Path) -> &'static str {
 
 fn parse_query_usize(query: Option<&str>, key: &str) -> Option<usize> {
     parse_query_str(query, key)?.parse().ok()
+}
+
+/// `mode` (sni|socks5|http, default sni) and `country` (letters only, default ALL) of a
+/// proxy discovery request.
+fn discover_params(query: Option<&str>) -> (String, String) {
+    let raw_mode = parse_query_str(query, "mode")
+        .unwrap_or_else(|| "sni".to_string())
+        .to_ascii_lowercase();
+    let mode = match raw_mode.as_str() {
+        "sni" | "socks5" | "http" => raw_mode,
+        _ => "sni".to_string(),
+    };
+    let raw_country: String = parse_query_str(query, "country")
+        .unwrap_or_else(|| "ALL".to_string())
+        .chars()
+        .filter(|c| c.is_ascii_alphabetic())
+        .take(8)
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let country = if raw_country.is_empty() {
+        "ALL".to_string()
+    } else {
+        raw_country
+    };
+    (mode, country)
 }
 
 fn parse_query_str(query: Option<&str>, key: &str) -> Option<String> {

@@ -595,14 +595,11 @@
  "SNI Proxy saved: {addr}": "تم حفظ وكيل SNI: {addr}",
  "SNI Proxy rule updated": "تم تحديث قاعدة وكيل SNI",
  "SNI Proxy rule removed": "أُزيلت قاعدة وكيل SNI",
- "Testing live SNI servers…": "جارٍ اختبار خوادم SNI العاملة…",
  "Probing live SNI servers…": "جارٍ استكشاف خوادم SNI العاملة…",
- "No live servers responded — tap Find Live SNI to retry.": "لم يستجب أي خادم — انقر «ابحث عن SNI يعمل» لإعادة المحاولة.",
  "Public": "عام",
  "Use": "استخدام",
  "Scan failed: {msg}": "فشل الفحص: {msg}",
  "Selected {addr} ({ms} ms)": "تم اختيار {addr} ({ms} مللي ثانية)",
- "Scanning…": "جارٍ الفحص…",
  "Testing live proxies (ping & speed)…": "جارٍ اختبار الوكلاء العاملين (الاستجابة والسرعة)…",
  "No live servers responded — tap Scan to retry.": "لم يستجب أي خادم — انقر «فحص» لإعادة المحاولة.",
  "Scan Live": "فحص العاملة",
@@ -699,6 +696,12 @@
  "Statistics kept for {n} days": {"zero": "يُحتفظ بالإحصاءات {n} يوم", "one": "يُحتفظ بالإحصاءات يومًا واحدًا", "two": "يُحتفظ بالإحصاءات يومين", "few": "يُحتفظ بالإحصاءات {n} أيام", "many": "يُحتفظ بالإحصاءات {n} يومًا", "other": "يُحتفظ بالإحصاءات {n} يوم"},
  "Statistics kept until you reset them": "يُحتفظ بالإحصاءات حتى تعيد ضبطها",
  "Tap an app to open its DNS log.": "المس تطبيقًا لفتح سجل DNS الخاص به.",
- "Unknown app": "تطبيق غير معروف"
+ "Unknown app": "تطبيق غير معروف",
+ "Downloading proxy lists…": "جارٍ تنزيل قوائم البروكسي…",
+ "Stopped: {found} found, {checked} checked": "تم الإيقاف: عُثر على {found}، تم فحص {checked}",
+ "Done: {found} found, {checked} checked": "اكتمل: عُثر على {found}، تم فحص {checked}",
+ "Testing… {found} found, {checked}/{total} checked": "جارٍ الاختبار… عُثر على {found}، تم فحص {checked}/{total}",
+ "Stop": "إيقاف",
+ "No working SNI server found ({checked} checked). Public lists rarely include real SNI servers; enter your own SNI server address above.": "لم يُعثر على خادم SNI يعمل (تم فحص {checked}). نادرًا ما تحتوي القوائم العامة على خوادم SNI حقيقية؛ أدخل عنوان خادم SNI الخاص بك أعلاه."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

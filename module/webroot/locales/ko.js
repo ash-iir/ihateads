@@ -560,14 +560,11 @@
  "SNI Proxy saved: {addr}": "SNI 프록시 저장됨: {addr}",
  "SNI Proxy rule updated": "SNI 프록시 규칙 업데이트됨",
  "SNI Proxy rule removed": "SNI 프록시 규칙 제거됨",
- "Testing live SNI servers…": "작동 중인 SNI 서버 테스트 중…",
  "Probing live SNI servers…": "작동 중인 SNI 서버 탐색 중…",
- "No live servers responded — tap Find Live SNI to retry.": "응답한 서버가 없습니다 — 다시 시도하려면 작동 중인 SNI 찾기를 탭하세요.",
  "Public": "공개",
  "Use": "사용",
  "Scan failed: {msg}": "검색 실패: {msg}",
  "Selected {addr} ({ms} ms)": "{addr} 선택됨({ms} ms)",
- "Scanning…": "검색 중…",
  "Testing live proxies (ping & speed)…": "작동 중인 프록시 테스트 중(핑 및 속도)…",
  "No live servers responded — tap Scan to retry.": "응답한 서버가 없습니다 — 다시 시도하려면 검색을 탭하세요.",
  "Scan Live": "작동 중인 서버 검색",
@@ -664,6 +661,12 @@
  "Statistics kept for {n} days": "통계를 {n}일 동안 보관합니다",
  "Statistics kept until you reset them": "통계를 직접 초기화할 때까지 보관합니다",
  "Tap an app to open its DNS log.": "앱을 탭하면 DNS 로그가 열립니다.",
- "Unknown app": "알 수 없는 앱"
+ "Unknown app": "알 수 없는 앱",
+ "Downloading proxy lists…": "프록시 목록 다운로드 중…",
+ "Stopped: {found} found, {checked} checked": "중지됨: {found}개 발견, {checked}개 확인",
+ "Done: {found} found, {checked} checked": "완료: {found}개 발견, {checked}개 확인",
+ "Testing… {found} found, {checked}/{total} checked": "테스트 중… {found}개 발견, {checked}/{total}개 확인",
+ "Stop": "중지",
+ "No working SNI server found ({checked} checked). Public lists rarely include real SNI servers; enter your own SNI server address above.": "작동하는 SNI 서버를 찾지 못했습니다({checked}개 확인). 공개 목록에는 실제 SNI 서버가 거의 없으니 위에 직접 SNI 서버 주소를 입력하세요."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

@@ -2058,33 +2058,225 @@ const MAX_SNI_PROBED: usize = 400;
 /// Bounded by `DISCOVERY_BUDGET` (plus a small safety margin) so the WebUI never hangs;
 /// whatever was verified before the budget ends is returned, best (fastest) first.
 pub async fn discover_public_proxies(mode: &str, country: &str) -> Vec<DiscoveredProxy> {
+    let progress = ScanProgress::new(0, mode, country);
+    run_discovery(&progress).await;
+    progress.found()
+}
+
+/// Run one discovery into `progress` (bounded by the budget plus a safety margin). Hits are
+/// published to `progress` as soon as each one is verified.
+async fn run_discovery(progress: &Arc<ScanProgress>) {
     let deadline = Instant::now() + DISCOVERY_BUDGET;
-    tokio::time::timeout(
+    let mode = progress.mode.clone();
+    let country = progress.country.clone();
+    let _ = tokio::time::timeout(
         DISCOVERY_BUDGET + Duration::from_secs(3),
-        discover_public_proxies_inner(mode, country, deadline),
+        discover_public_proxies_inner(&mode, &country, deadline, progress.clone()),
     )
-    .await
-    .unwrap_or_default()
+    .await;
+}
+
+/// Live state of one discovery run: counters, verified hits (fastest first, at most
+/// `MAX_LISTED_PROXIES`) and a stop flag. Shared between the scan task and the API.
+#[derive(Debug)]
+pub struct ScanProgress {
+    pub id: u64,
+    pub mode: String,
+    pub country: String,
+    started: Instant,
+    cancel: std::sync::atomic::AtomicBool,
+    inner: std::sync::Mutex<ScanInner>,
+}
+
+#[derive(Debug, Default)]
+struct ScanInner {
+    phase: &'static str,
+    total: usize,
+    checked: usize,
+    found: Vec<DiscoveredProxy>,
+    done: bool,
+    stopped: bool,
+    elapsed_ms: u64,
+}
+
+/// What the WebUI polls while a scan runs.
+#[derive(Debug, Clone, Serialize)]
+pub struct ScanSnapshot {
+    pub id: u64,
+    pub mode: String,
+    pub country: String,
+    /// "running", "done" or "stopped".
+    pub state: &'static str,
+    /// "fetching" (downloading lists), "testing" or "done".
+    pub phase: &'static str,
+    pub total: usize,
+    pub checked: usize,
+    pub found_count: usize,
+    pub elapsed_ms: u64,
+    pub proxies: Vec<DiscoveredProxy>,
+}
+
+impl ScanProgress {
+    pub fn new(id: u64, mode: &str, country: &str) -> Arc<Self> {
+        Arc::new(Self {
+            id,
+            mode: mode.to_string(),
+            country: country.to_string(),
+            started: Instant::now(),
+            cancel: std::sync::atomic::AtomicBool::new(false),
+            inner: std::sync::Mutex::new(ScanInner { phase: "fetching", ..Default::default() }),
+        })
+    }
+    fn with<R>(&self, f: impl FnOnce(&mut ScanInner) -> R) -> Option<R> {
+        self.inner.lock().ok().map(|mut g| f(&mut g))
+    }
+    fn set_total(&self, n: usize) {
+        self.with(|i| {
+            i.total = n;
+            i.phase = "testing";
+        });
+    }
+    fn on_checked(&self, hit: Option<DiscoveredProxy>) -> usize {
+        self.with(|i| {
+            i.checked += 1;
+            if let Some(p) = hit {
+                if i.found.len() < MAX_LISTED_PROXIES {
+                    let at = i.found.partition_point(|x| x.ping_ms <= p.ping_ms);
+                    i.found.insert(at, p);
+                }
+            }
+            i.found.len()
+        })
+        .unwrap_or(0)
+    }
+    pub fn stop(&self) {
+        self.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    pub fn is_stopped(&self) -> bool {
+        self.cancel.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn finish(&self) {
+        let stopped = self.is_stopped();
+        let ms = self.started.elapsed().as_millis() as u64;
+        self.with(|i| {
+            i.done = true;
+            i.stopped = stopped;
+            i.phase = "done";
+            i.elapsed_ms = ms;
+        });
+    }
+    pub fn is_done(&self) -> bool {
+        self.with(|i| i.done).unwrap_or(true)
+    }
+    pub fn found(&self) -> Vec<DiscoveredProxy> {
+        self.with(|i| i.found.clone()).unwrap_or_default()
+    }
+    pub fn snapshot(&self) -> ScanSnapshot {
+        let live_ms = self.started.elapsed().as_millis() as u64;
+        self.with(|i| ScanSnapshot {
+            id: self.id,
+            mode: self.mode.clone(),
+            country: self.country.clone(),
+            state: if !i.done {
+                "running"
+            } else if i.stopped {
+                "stopped"
+            } else {
+                "done"
+            },
+            phase: i.phase,
+            total: i.total,
+            checked: i.checked,
+            found_count: i.found.len(),
+            elapsed_ms: if i.done { i.elapsed_ms } else { live_ms },
+            proxies: i.found.clone(),
+        })
+        .unwrap_or(ScanSnapshot {
+            id: self.id,
+            mode: self.mode.clone(),
+            country: self.country.clone(),
+            state: "done",
+            phase: "done",
+            total: 0,
+            checked: 0,
+            found_count: 0,
+            elapsed_ms: live_ms,
+            proxies: Vec::new(),
+        })
+    }
+}
+
+fn scan_slot() -> &'static std::sync::Mutex<Option<Arc<ScanProgress>>> {
+    static S: OnceLock<std::sync::Mutex<Option<Arc<ScanProgress>>>> = OnceLock::new();
+    S.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Start a background scan and return its first snapshot right away. Only one scan runs at a
+/// time: a running scan with the same mode and country is reused, any other one is stopped.
+pub fn start_public_scan(mode: &str, country: &str) -> ScanSnapshot {
+    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let mut slot = match scan_slot().lock() {
+        Ok(g) => g,
+        Err(p) => p.into_inner(),
+    };
+    if let Some(cur) = slot.as_ref() {
+        if !cur.is_done() && !cur.is_stopped() {
+            if cur.mode == mode && cur.country == country {
+                return cur.snapshot();
+            }
+            cur.stop();
+        }
+    }
+    let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let progress = ScanProgress::new(id, mode, country);
+    *slot = Some(progress.clone());
+    drop(slot);
+    let snap = progress.snapshot();
+    tokio::spawn(async move {
+        run_discovery(&progress).await;
+        progress.finish();
+    });
+    snap
+}
+
+/// Snapshot of the current (or last) scan, if any.
+pub fn public_scan_snapshot() -> Option<ScanSnapshot> {
+    scan_slot().lock().ok().and_then(|g| g.as_ref().map(|p| p.snapshot()))
+}
+
+/// Ask the running scan to stop; hits found so far are kept.
+pub fn stop_public_scan() -> Option<ScanSnapshot> {
+    let cur = scan_slot().lock().ok().and_then(|g| g.clone())?;
+    if !cur.is_done() {
+        cur.stop();
+    }
+    Some(cur.snapshot())
 }
 
 /// Run `probe` over `cands` with at most `concurrency` probes in flight, keep every hit and
-/// stop at `max_ok` hits, when the candidates run out, or at `deadline` (hits found so far
-/// are kept). Sorted by ping, fastest first.
+/// stop at `max_ok` hits, when the candidates run out, at `deadline` or when the scan is
+/// stopped (hits found so far are kept). Each result is published to `progress` as it
+/// arrives. Returns the hits sorted by ping, fastest first.
 async fn probe_progressively<F, Fut>(
     cands: Vec<ProxyCandidate>,
     concurrency: usize,
     max_ok: usize,
     deadline: Instant,
+    progress: &ScanProgress,
     probe: F,
 ) -> Vec<DiscoveredProxy>
 where
     F: Fn(ProxyCandidate) -> Fut,
     Fut: std::future::Future<Output = Option<DiscoveredProxy>> + Send + 'static,
 {
+    progress.set_total(cands.len());
     let mut set = tokio::task::JoinSet::new();
     let mut pending = cands.into_iter();
     let mut ok = Vec::new();
     loop {
+        if progress.is_stopped() {
+            break;
+        }
         while set.len() < concurrency.max(1) {
             match pending.next() {
                 Some(c) => {
@@ -2097,15 +2289,24 @@ where
             break;
         }
         let left = deadline.saturating_duration_since(Instant::now());
-        match tokio::time::timeout(left, set.join_next()).await {
+        if left.is_zero() {
+            break;
+        }
+        // Wake at least every 250 ms so a stop request is seen quickly.
+        let wait = left.min(Duration::from_millis(250));
+        match tokio::time::timeout(wait, set.join_next()).await {
             Ok(Some(Ok(Some(p)))) => {
-                ok.push(p);
+                ok.push(p.clone());
+                progress.on_checked(Some(p));
                 if ok.len() >= max_ok {
                     break;
                 }
             }
-            Ok(Some(_)) => {}
-            Ok(None) | Err(_) => break,
+            Ok(Some(_)) => {
+                progress.on_checked(None);
+            }
+            Ok(None) => break,
+            Err(_) => {}
         }
     }
     set.abort_all();
@@ -2139,6 +2340,7 @@ async fn discover_public_proxies_inner(
     mode: &str,
     country: &str,
     deadline: Instant,
+    progress: Arc<ScanProgress>,
 ) -> Vec<DiscoveredProxy> {
     let norm_mode = match mode.trim().to_ascii_lowercase().as_str() {
         "socks5" => "socks5",
@@ -2196,7 +2398,10 @@ async fn discover_public_proxies_inner(
         unique.truncate(MAX_SNI_PROBED);
 
         let connector = build_sni_tls_connector();
-        return probe_progressively(unique, PROBE_CONCURRENCY, MAX_LISTED_PROXIES, deadline, move |c| {
+        if progress.is_stopped() {
+            return Vec::new();
+        }
+        return probe_progressively(unique, PROBE_CONCURRENCY, MAX_LISTED_PROXIES, deadline, &progress, move |c| {
             probe_sni_candidate(c, connector.clone())
         })
         .await;
@@ -2249,7 +2454,10 @@ async fn discover_public_proxies_inner(
     unique.retain(|c| matches_country_filter(&c.country, &norm_cc));
     unique.truncate(MAX_PROBED_CANDIDATES);
 
-    probe_progressively(unique, PROBE_CONCURRENCY, MAX_LISTED_PROXIES, deadline, move |c| {
+    if progress.is_stopped() {
+        return Vec::new();
+    }
+    probe_progressively(unique, PROBE_CONCURRENCY, MAX_LISTED_PROXIES, deadline, &progress, move |c| {
         let p = proto_owned.clone();
         async move { probe_tcp_proxy_candidate(c, &p).await }
     })
@@ -2854,7 +3062,7 @@ mod public_proxy_tests {
         // deadline must be returned (an overall timeout used to discard all of them).
         let cands: Vec<_> = (0..40).map(cand).collect();
         let t0 = Instant::now();
-        let found = probe_progressively(cands, 64, 60, Instant::now() + Duration::from_millis(400), |c| async move {
+        let found = probe_progressively(cands, 64, 60, Instant::now() + Duration::from_millis(400), &ScanProgress::new(0, "socks5", "ALL"), |c| async move {
             if c.port % 2 == 0 {
                 tokio::time::sleep(Duration::from_millis(10)).await;
                 Some(hit(&c, (c.port % 97) as u32 + 1))
@@ -2872,7 +3080,7 @@ mod public_proxy_tests {
     #[tokio::test]
     async fn progressive_probe_lists_more_than_a_dozen_and_stops_at_cap() {
         let cands: Vec<_> = (0..200).map(cand).collect();
-        let found = probe_progressively(cands, 16, 60, Instant::now() + Duration::from_secs(5), |c| async move {
+        let found = probe_progressively(cands, 16, 60, Instant::now() + Duration::from_secs(5), &ScanProgress::new(0, "socks5", "ALL"), |c| async move {
             Some(hit(&c, 5))
         })
         .await;
@@ -2886,7 +3094,7 @@ mod public_proxy_tests {
         let peak = Arc::new(AtomicUsize::new(0));
         let cands: Vec<_> = (0..50).map(cand).collect();
         let (l, pk) = (live.clone(), peak.clone());
-        let found = probe_progressively(cands, 8, 100, Instant::now() + Duration::from_secs(5), move |c| {
+        let found = probe_progressively(cands, 8, 100, Instant::now() + Duration::from_secs(5), &ScanProgress::new(0, "socks5", "ALL"), move |c| {
             let (l, pk) = (l.clone(), pk.clone());
             async move {
                 let n = l.fetch_add(1, Ordering::SeqCst) + 1;
@@ -2899,6 +3107,91 @@ mod public_proxy_tests {
         .await;
         assert_eq!(found.len(), 10);
         assert!(peak.load(Ordering::SeqCst) <= 8);
+    }
+
+    #[tokio::test]
+    async fn scan_progress_publishes_hits_while_probing() {
+        // Hits must be visible in the snapshot before the run ends, sorted by ping and
+        // with growing counters.
+        let progress = ScanProgress::new(7, "socks5", "ALL");
+        let cands: Vec<_> = (0..30).map(cand).collect();
+        let pr = progress.clone();
+        let run = tokio::spawn(async move {
+            probe_progressively(cands, 2, 60, Instant::now() + Duration::from_secs(10), &pr, |c| async move {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                if c.port % 3 == 0 { Some(hit(&c, 300 - (c.port % 100) as u32)) } else { None }
+            })
+            .await
+        });
+        let mut seen = Vec::new();
+        for _ in 0..40 {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            let s = progress.snapshot();
+            assert_eq!(s.state, "running");
+            assert!(s.proxies.windows(2).all(|w| w[0].ping_ms <= w[1].ping_ms));
+            assert_eq!(s.found_count, s.proxies.len());
+            seen.push((s.checked, s.found_count));
+            if s.checked >= 30 { break; }
+        }
+        let found = run.await.unwrap();
+        assert_eq!(found.len(), 10);
+        assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0 && w[0].1 <= w[1].1));
+        assert!(seen.iter().any(|(c, f)| *f > 0 && *c < 30), "no partial result seen: {seen:?}");
+        assert_eq!(progress.snapshot().total, 30);
+        progress.finish();
+        let s = progress.snapshot();
+        assert_eq!((s.state, s.phase, s.found_count), ("done", "done", 10));
+    }
+
+    #[tokio::test]
+    async fn scan_stop_ends_probing_quickly_and_keeps_hits() {
+        let progress = ScanProgress::new(1, "http", "ALL");
+        let cands: Vec<_> = (0..20).map(cand).collect();
+        let pr = progress.clone();
+        let t0 = Instant::now();
+        let run = tokio::spawn(async move {
+            probe_progressively(cands, 20, 60, Instant::now() + Duration::from_secs(30), &pr, |c| async move {
+                if c.port % 2 == 0 {
+                    Some(hit(&c, 10))
+                } else {
+                    std::future::pending::<()>().await;
+                    None
+                }
+            })
+            .await
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        progress.stop();
+        let found = run.await.unwrap();
+        assert!(t0.elapsed() < Duration::from_secs(2));
+        assert_eq!(found.len(), 10);
+        progress.finish();
+        assert_eq!(progress.snapshot().state, "stopped");
+    }
+
+    #[test]
+    fn scan_progress_keeps_at_most_the_listed_cap() {
+        let progress = ScanProgress::new(1, "socks5", "ALL");
+        for i in 0..(MAX_LISTED_PROXIES as u16 + 25) {
+            progress.on_checked(Some(hit(&cand(i), 1000 - i as u32)));
+        }
+        let s = progress.snapshot();
+        assert_eq!(s.checked, MAX_LISTED_PROXIES + 25);
+        assert_eq!(s.proxies.len(), MAX_LISTED_PROXIES);
+        assert!(s.proxies.windows(2).all(|w| w[0].ping_ms <= w[1].ping_ms));
+    }
+
+    #[tokio::test]
+    async fn only_one_scan_runs_at_a_time() {
+        // Same mode/country reuses the running scan; another mode stops it.
+        let a = start_public_scan("socks5", "ZZ");
+        let b = start_public_scan("socks5", "ZZ");
+        assert_eq!(a.id, b.id);
+        let c = start_public_scan("http", "ZZ");
+        assert_ne!(c.id, a.id);
+        assert_eq!(public_scan_snapshot().unwrap().id, c.id);
+        let s = stop_public_scan().unwrap();
+        assert_eq!(s.id, c.id);
     }
 
     #[test]

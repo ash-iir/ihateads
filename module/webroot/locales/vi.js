@@ -560,14 +560,11 @@
  "SNI Proxy saved: {addr}": "Đã lưu proxy SNI: {addr}",
  "SNI Proxy rule updated": "Đã cập nhật quy tắc proxy SNI",
  "SNI Proxy rule removed": "Đã xóa quy tắc proxy SNI",
- "Testing live SNI servers…": "Đang kiểm tra máy chủ SNI đang hoạt động…",
  "Probing live SNI servers…": "Đang dò máy chủ SNI đang hoạt động…",
- "No live servers responded — tap Find Live SNI to retry.": "Không máy chủ nào phản hồi — chạm Tìm SNI đang hoạt động để thử lại.",
  "Public": "Công khai",
  "Use": "Dùng",
  "Scan failed: {msg}": "Quét thất bại: {msg}",
  "Selected {addr} ({ms} ms)": "Đã chọn {addr} ({ms} ms)",
- "Scanning…": "Đang quét…",
  "Testing live proxies (ping & speed)…": "Đang kiểm tra proxy hoạt động (ping & tốc độ)…",
  "No live servers responded — tap Scan to retry.": "Không máy chủ nào phản hồi — chạm Quét để thử lại.",
  "Scan Live": "Quét máy chủ hoạt động",
@@ -664,6 +661,12 @@
  "Statistics kept for {n} days": "Giữ thống kê trong {n} ngày",
  "Statistics kept until you reset them": "Giữ thống kê đến khi bạn đặt lại",
  "Tap an app to open its DNS log.": "Chạm vào một ứng dụng để mở nhật ký DNS của nó.",
- "Unknown app": "Ứng dụng không xác định"
+ "Unknown app": "Ứng dụng không xác định",
+ "Downloading proxy lists…": "Đang tải danh sách proxy…",
+ "Stopped: {found} found, {checked} checked": "Đã dừng: tìm thấy {found}, đã kiểm tra {checked}",
+ "Done: {found} found, {checked} checked": "Xong: tìm thấy {found}, đã kiểm tra {checked}",
+ "Testing… {found} found, {checked}/{total} checked": "Đang kiểm tra… tìm thấy {found}, đã kiểm tra {checked}/{total}",
+ "Stop": "Dừng",
+ "No working SNI server found ({checked} checked). Public lists rarely include real SNI servers; enter your own SNI server address above.": "Không tìm thấy máy chủ SNI hoạt động (đã kiểm tra {checked}). Danh sách công khai hiếm khi có máy chủ SNI thật; hãy nhập địa chỉ máy chủ SNI của bạn ở trên."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

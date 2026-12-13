@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#06090f">
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1108">
+  <link rel="stylesheet" href="style.css?v=1109">
   <link rel="stylesheet" href="i18n.css?v=1">
 </head>
 <body class="state-on on-dashboard">
@@ -907,6 +907,7 @@
                 <span id="discover-sni-label" data-i18n>Find Live SNI</span>
               </button>
             </div>
+            <p id="sni-discover-status" class="discover-status hidden" aria-live="polite"></p>
             <div id="sni-discover-list" class="discover-list hidden"></div>
             <div id="sni-proxy-list" class="sni-rule-list"></div>
             <form id="sni-proxy-form" class="proxy-panel sheet-subcard">
@@ -1180,6 +1181,7 @@
                   <span id="discover-proxy-label" data-i18n>Scan</span>
                 </button>
               </div>
+              <p id="proxy-discover-status" class="discover-status hidden" aria-live="polite"></p>
               <div id="proxy-discover-list" class="discover-list hidden"></div>
             </div>
           </div>
@@ -1393,8 +1395,8 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="i18n.js?v=3"></script>
+  <script src="i18n.js?v=4"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1114"></script>
+  <script src="app.js?v=1115"></script>
 </body>
 </html>

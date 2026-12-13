@@ -3838,31 +3838,27 @@
   let discoveredSni = [];
   let discoveredProxies = [];
 
-  $('btn-discover-sni')?.addEventListener('click', async () => {
-    const btn = $('btn-discover-sni');
-    const lbl = $('discover-sni-label');
-    const list = $('sni-discover-list');
-    btn.disabled = true;
-    btn.classList.add('spinning');
-    if (lbl) lbl.textContent = t('Testing live SNI servers…');
-    if (list) {
-      list.classList.remove('hidden');
-      list.innerHTML = `<p class="empty">${esc(t('Probing live SNI servers…'))}</p>`;
-    }
-    try {
-      const cc = $('sni-discover-country')?.value || 'ADFREE';
-      const res = await api(`/api/proxies/discover?mode=sni&country=${encodeURIComponent(cc)}`, { timeout: 25000 });
-      discoveredSni = Array.isArray(res.proxies) ? res.proxies : [];
-      if (!discoveredSni.length) {
-        list.innerHTML = `<p class="empty">${esc(t('No live servers responded — tap Find Live SNI to retry.'))}</p>`;
-        return;
-      }
-      list.innerHTML = discoveredSni
-        .map((p, idx) => {
-          const flag = countryFlag(p.country);
-          const loc = [p.city, p.country].filter(Boolean).join(', ') || t('Public');
-          const spd = p.speed_kbps ? `${p.speed_kbps} KB/s` : '';
-          return `<div class="discover-row">
+  // Live scan: start a background scan on the daemon, then poll it and show each working
+  // server as soon as it passes (fastest first), with a live counter. One scan at a time.
+  const SCAN_POLL_MS = 700;
+  const SCAN_CLIENT_LIMIT_MS = 40000;
+  let liveScan = null; // { id, stop: bool }
+
+  function scanStatusText(s) {
+    if (!s || s.phase === 'fetching') return t('Downloading proxy lists…');
+    const v = { found: s.found_count || 0, checked: s.checked || 0, total: s.total || 0 };
+    if (s.state === 'stopped') return t('Stopped: {found} found, {checked} checked', v);
+    if (s.state === 'done') return t('Done: {found} found, {checked} checked', v);
+    return t('Testing… {found} found, {checked}/{total} checked', v);
+  }
+
+  function sniRows(items) {
+    return items
+      .map((p, idx) => {
+        const flag = countryFlag(p.country);
+        const loc = [p.city, p.country].filter(Boolean).join(', ') || t('Public');
+        const spd = p.speed_kbps ? `${p.speed_kbps} KB/s` : '';
+        return `<div class="discover-row">
             <div class="discover-info">
               <div class="discover-addr">${flag} ${esc(p.ip)}:${p.port || 443}</div>
               <div class="discover-meta">
@@ -3873,15 +3869,116 @@
             </div>
             <button type="button" class="btn btn-primary btn-xs" data-use-sni="${idx}">${esc(t('Use'))}</button>
           </div>`;
-        })
-        .join('');
-    } catch (err) {
-      if (list) list.innerHTML = `<p class="empty">${esc(t('Scan failed: {msg}', { msg: err.message }))}</p>`;
-    } finally {
-      btn.disabled = false;
-      btn.classList.remove('spinning');
-      if (lbl) lbl.textContent = t('Find Live SNI');
+      })
+      .join('');
+  }
+
+  function proxyRows(items) {
+    return items
+      .map((p, idx) => {
+        const flag = countryFlag(p.country);
+        const spd = p.speed_kbps ? `${p.speed_kbps} KB/s` : '';
+        return `<div class="discover-row">
+            <div class="discover-info">
+              <div class="discover-addr">${flag} ${esc(p.ip)}:${p.port}</div>
+              <div class="discover-meta">
+                <span class="badge ${pingBadgeClass(p.ping_ms)}">${p.ping_ms} ms</span>
+                ${spd ? `<span>${esc(spd)}</span>` : ''}
+                ${p.source ? `<span class="badge">${esc(p.source)}</span>` : ''}
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary btn-xs" data-use-proxy="${idx}">${esc(t('Use'))}</button>
+          </div>`;
+      })
+      .join('');
+  }
+
+  // opts: { mode, country, btn, lbl, list, status, busyLabel, idleLabel, rows, setItems, emptyText }
+  async function runLiveScan(opts) {
+    const { btn, lbl, list, status } = opts;
+    if (liveScan) {
+      // Second tap while scanning = Stop (keeps what was found).
+      liveScan.stop = true;
+      try { await api('/api/proxies/scan/stop', { method: 'POST' }); } catch {}
+      return;
     }
+    const me = { id: 0, stop: false };
+    liveScan = me;
+    let lastSig = '';
+    let snap = null;
+    const render = (s) => {
+      snap = s || snap;
+      const items = Array.isArray(snap?.proxies) ? snap.proxies : [];
+      if (status) {
+        status.classList.remove('hidden');
+        status.textContent = scanStatusText(snap);
+      }
+      const sig = items.map((p) => `${p.ip}:${p.port}`).join(',');
+      if (sig !== lastSig || !items.length) {
+        lastSig = sig;
+        opts.setItems(items);
+        if (items.length) list.innerHTML = opts.rows(items);
+        else if (snap && snap.state && snap.state !== 'running') {
+          list.innerHTML = `<p class="empty">${esc(opts.emptyText(snap))}</p>`;
+        } else list.innerHTML = `<p class="empty">${esc(opts.busyText)}</p>`;
+      }
+    };
+    if (lbl) lbl.textContent = `⏹ ${t('Stop')}`;
+    btn.classList.add('spinning');
+    list.classList.remove('hidden');
+    list.innerHTML = `<p class="empty">${esc(opts.busyText)}</p>`;
+    if (status) { status.classList.remove('hidden'); status.textContent = scanStatusText(null); }
+    const t0 = Date.now();
+    try {
+      const res = await api(
+        `/api/proxies/scan?mode=${encodeURIComponent(opts.mode)}&country=${encodeURIComponent(opts.country)}`,
+        { method: 'POST', timeout: 10000 }
+      );
+      if (!res || !res.scan) throw new Error(t('Scan failed: {msg}', { msg: 'no scan' }));
+      me.id = res.scan.id;
+      render(res.scan);
+      while (snap.state === 'running' && Date.now() - t0 < SCAN_CLIENT_LIMIT_MS) {
+        await new Promise((r) => setTimeout(r, SCAN_POLL_MS));
+        let r;
+        try {
+          r = await api('/api/proxies/scan', { timeout: 5000 });
+        } catch {
+          continue; // a missed poll is retried; the client limit still ends the loop
+        }
+        if (!r || !r.scan || r.scan.id !== me.id) {
+          // Another scan replaced this one: keep what we have and finish.
+          render({ ...snap, state: 'stopped' });
+          break;
+        }
+        render(r.scan);
+      }
+      if (snap.state === 'running') render({ ...snap, state: 'done' });
+    } catch (err) {
+      list.innerHTML = `<p class="empty">${esc(t('Scan failed: {msg}', { msg: err.message }))}</p>`;
+      if (status) status.classList.add('hidden');
+    } finally {
+      if (liveScan === me) liveScan = null;
+      btn.classList.remove('spinning');
+      if (lbl) lbl.textContent = opts.idleLabel();
+    }
+  }
+
+  $('btn-discover-sni')?.addEventListener('click', () => {
+    const list = $('sni-discover-list');
+    if (!list) return;
+    runLiveScan({
+      mode: 'sni',
+      country: $('sni-discover-country')?.value || 'ADFREE',
+      btn: $('btn-discover-sni'),
+      lbl: $('discover-sni-label'),
+      list,
+      status: $('sni-discover-status'),
+      busyText: t('Probing live SNI servers…'),
+      idleLabel: () => t('Find Live SNI'),
+      rows: sniRows,
+      setItems: (items) => { discoveredSni = items; },
+      emptyText: (s) => t('No working SNI server found ({checked} checked). Public lists rarely include real SNI servers; enter your own SNI server address above.', { checked: s.checked || 0 }),
+    });
   });
 
   $('sni-discover-list')?.addEventListener('click', (e) => {
@@ -3894,51 +3991,22 @@
     toast(t('Selected {addr} ({ms} ms)', { addr, ms: p.ping_ms }));
   });
 
-  $('btn-discover-proxy')?.addEventListener('click', async () => {
-    const btn = $('btn-discover-proxy');
-    const lbl = $('discover-proxy-label');
+  $('btn-discover-proxy')?.addEventListener('click', () => {
     const list = $('proxy-discover-list');
-    const proto = $('discover-proto')?.value || 'socks5';
-    const cc = $('discover-country')?.value || 'ALL';
-    btn.disabled = true;
-    if (lbl) lbl.textContent = t('Scanning…');
-    if (list) {
-      list.classList.remove('hidden');
-      list.innerHTML = `<p class="empty">${esc(t('Testing live proxies (ping & speed)…'))}</p>`;
-    }
-    try {
-      const res = await api(
-        `/api/proxies/discover?mode=${encodeURIComponent(proto)}&country=${encodeURIComponent(cc)}`,
-        { timeout: 25000 }
-      );
-      discoveredProxies = Array.isArray(res.proxies) ? res.proxies : [];
-      if (!discoveredProxies.length) {
-        list.innerHTML = `<p class="empty">${esc(t('No live servers responded — tap Scan to retry.'))}</p>`;
-        return;
-      }
-      list.innerHTML = discoveredProxies
-        .map((p, idx) => {
-          const flag = countryFlag(p.country);
-          const spd = p.speed_kbps ? `${p.speed_kbps} KB/s` : '';
-          return `<div class="discover-row">
-            <div class="discover-info">
-              <div class="discover-addr">${flag} ${esc(p.ip)}:${p.port}</div>
-              <div class="discover-meta">
-                <span class="badge ${pingBadgeClass(p.ping_ms)}">${p.ping_ms} ms</span>
-                ${spd ? `<span>${esc(spd)}</span>` : ''}
-                ${p.source ? `<span class="badge">${esc(p.source)}</span>` : ''}
-              </div>
-            </div>
-            <button type="button" class="btn btn-primary btn-xs" data-use-proxy="${idx}">${esc(t('Use'))}</button>
-          </div>`;
-        })
-        .join('');
-    } catch (err) {
-      if (list) list.innerHTML = `<p class="empty">${esc(t('Scan failed: {msg}', { msg: err.message }))}</p>`;
-    } finally {
-      btn.disabled = false;
-      if (lbl) lbl.textContent = `🔍 ${t('Scan Live')}`;
-    }
+    if (!list) return;
+    runLiveScan({
+      mode: $('discover-proto')?.value || 'socks5',
+      country: $('discover-country')?.value || 'ALL',
+      btn: $('btn-discover-proxy'),
+      lbl: $('discover-proxy-label'),
+      list,
+      status: $('proxy-discover-status'),
+      busyText: t('Testing live proxies (ping & speed)…'),
+      idleLabel: () => `🔍 ${t('Scan Live')}`,
+      rows: proxyRows,
+      setItems: (items) => { discoveredProxies = items; },
+      emptyText: () => t('No live servers responded — tap Scan to retry.'),
+    });
   });
 
   $('proxy-discover-list')?.addEventListener('click', async (e) => {

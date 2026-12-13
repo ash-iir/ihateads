@@ -590,14 +590,11 @@
  "SNI Proxy saved: {addr}": "Proxy SNI enregistré : {addr}",
  "SNI Proxy rule updated": "Règle de proxy SNI mise à jour",
  "SNI Proxy rule removed": "Règle de proxy SNI supprimée",
- "Testing live SNI servers…": "Test des serveurs SNI actifs…",
  "Probing live SNI servers…": "Sondage des serveurs SNI actifs…",
- "No live servers responded — tap Find Live SNI to retry.": "Aucun serveur n’a répondu — touchez Trouver des SNI actifs pour réessayer.",
  "Public": "Public",
  "Use": "Utiliser",
  "Scan failed: {msg}": "Échec de la recherche : {msg}",
  "Selected {addr} ({ms} ms)": "{addr} sélectionné ({ms} ms)",
- "Scanning…": "Recherche…",
  "Testing live proxies (ping & speed)…": "Test des proxys actifs (ping et débit)…",
  "No live servers responded — tap Scan to retry.": "Aucun serveur n’a répondu — touchez Rechercher pour réessayer.",
  "Scan Live": "Rechercher des actifs",
@@ -694,6 +691,12 @@
  "Statistics kept for {n} days": {"one": "Statistiques conservées {n} jour", "other": "Statistiques conservées {n} jours"},
  "Statistics kept until you reset them": "Statistiques conservées jusqu’à réinitialisation",
  "Tap an app to open its DNS log.": "Touchez une app pour ouvrir son journal DNS.",
- "Unknown app": "App inconnue"
+ "Unknown app": "App inconnue",
+ "Downloading proxy lists…": "Téléchargement des listes de proxys…",
+ "Stopped: {found} found, {checked} checked": "Arrêté : {found} trouvés, {checked} testés",
+ "Done: {found} found, {checked} checked": "Terminé : {found} trouvés, {checked} testés",
+ "Testing… {found} found, {checked}/{total} checked": "Test en cours… {found} trouvés, {checked}/{total} testés",
+ "Stop": "Arrêter",
+ "No working SNI server found ({checked} checked). Public lists rarely include real SNI servers; enter your own SNI server address above.": "Aucun serveur SNI fonctionnel trouvé ({checked} testés). Les listes publiques contiennent rarement de vrais serveurs SNI ; saisissez ci-dessus l’adresse de votre propre serveur SNI."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('fr');
