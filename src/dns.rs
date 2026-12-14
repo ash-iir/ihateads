@@ -1710,6 +1710,12 @@ fn hardcoded_bootstrap_ip(host_lower: &str) -> Option<IpAddr> {
         "dns.nextdns.io" => Some(IpAddr::V4(Ipv4Addr::new(45, 90, 28, 0))),
         "adblock.dns.mullvad.net" => Some(IpAddr::V4(Ipv4Addr::new(194, 242, 2, 3))),
         "dns.mullvad.net" => Some(IpAddr::V4(Ipv4Addr::new(194, 242, 2, 2))),
+        "dns.alidns.com" => Some(IpAddr::V4(Ipv4Addr::new(223, 5, 5, 5))),
+        "doh.pub" | "dot.pub" | "sm2.doh.pub" => Some(IpAddr::V4(Ipv4Addr::new(1, 12, 12, 12))),
+        "dns.pub" => Some(IpAddr::V4(Ipv4Addr::new(119, 29, 29, 29))),
+        "doh.360.cn" | "dot.360.cn" => Some(IpAddr::V4(Ipv4Addr::new(101, 226, 4, 6))),
+        "dns.sb" | "doh.dns.sb" | "dot.sb" => Some(IpAddr::V4(Ipv4Addr::new(185, 222, 222, 222))),
+        "dns.quad101.com" | "dns.twnic.tw" => Some(IpAddr::V4(Ipv4Addr::new(101, 101, 101, 101))),
         _ => None,
     }
 }
@@ -2926,7 +2932,8 @@ impl DnsContext {
             fallback.trim()
         };
         let query = build_simple_a_query(&key);
-        if let Ok(resp) = self.forward_plain(&query, resolver, FALLBACK_TIMEOUT).await {
+        let budget = FALLBACK_TIMEOUT.min(Duration::from_millis(1200));
+        if let Ok(resp) = self.forward_plain(&query, resolver, budget).await {
             if let Some(ip) = extract_first_a_record(&resp) {
                 if let Ok(mut guard) = self.bootstrap_cache.lock() {
                     guard.insert(
@@ -2941,23 +2948,54 @@ impl DnsContext {
             }
         }
 
-        let mut addrs = tokio::net::lookup_host((trimmed, 443))
-            .await
-            .map_err(|e| format!("bootstrap resolve {}: {}", trimmed, e))?;
-        let sock_addr = addrs
-            .next()
-            .ok_or_else(|| format!("no IP found for {}", trimmed))?;
-        let ip = sock_addr.ip();
-        if let Ok(mut guard) = self.bootstrap_cache.lock() {
-            guard.insert(
-                key,
-                BootstrapEntry {
-                    ip,
-                    expires_at: Instant::now() + BOOTSTRAP_TTL,
-                },
-            );
+        // Fallback failed (e.g. 8.8.8.8/1.1.1.1 unreachable on this network): race multi-region
+        // direct UDP/53 bootstrap resolvers (bypassing netd so we never loop into 127.0.0.1:15353).
+        const DIRECT_BOOTSTRAP_RESOLVERS: &[&str] = &[
+            "223.5.5.5:53",
+            "119.29.29.29:53",
+            "1.1.1.1:53",
+            "8.8.8.8:53",
+            "9.9.9.9:53",
+        ];
+        let mut set = tokio::task::JoinSet::new();
+        for &r in DIRECT_BOOTSTRAP_RESOLVERS {
+            if r == resolver {
+                continue;
+            }
+            let q = query.clone();
+            set.spawn(async move {
+                let addr: SocketAddr = r.parse().ok()?;
+                let sock = UdpSocket::bind("0.0.0.0:0").await.ok()?;
+                let res = tokio::time::timeout(budget, async {
+                    sock.send_to(&q, addr).await.ok()?;
+                    let mut buf = [0u8; 512];
+                    let (n, _) = sock.recv_from(&mut buf).await.ok()?;
+                    if n < DNS_HEADER_LEN || !response_matches_query(&buf[..n], &q) {
+                        return None;
+                    }
+                    extract_first_a_record(&buf[..n])
+                })
+                .await;
+                res.ok().flatten()
+            });
         }
-        Ok(ip)
+        while let Some(res) = set.join_next().await {
+            if let Ok(Some(ip)) = res {
+                set.abort_all();
+                if let Ok(mut guard) = self.bootstrap_cache.lock() {
+                    guard.insert(
+                        key,
+                        BootstrapEntry {
+                            ip,
+                            expires_at: Instant::now() + BOOTSTRAP_TTL,
+                        },
+                    );
+                }
+                return Ok(ip);
+            }
+        }
+
+        Err(format!("bootstrap resolve {}: all direct UDP/53 resolvers failed", trimmed))
     }
 }
 
@@ -3432,9 +3470,17 @@ fn parse_socket_addr(target: &str, default_port: u16) -> Result<SocketAddr, Stri
     Err(format!("invalid DNS socket address: {}", target))
 }
 
+fn strip_invisible_ws(s: &str) -> String {
+    s.chars()
+        .filter(|&c| {
+            !c.is_whitespace() && !matches!(c, '\u{00a0}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}')
+        })
+        .collect()
+}
+
 fn parse_doh_url(url: &str) -> Result<(String, u16, String), String> {
-    let rest = url
-        .trim()
+    let cleaned = strip_invisible_ws(url);
+    let rest = cleaned
         .strip_prefix("https://")
         .ok_or_else(|| format!("DoH URL must start with https://: {}", url))?;
     let (authority, path) = match rest.find('/') {
@@ -3449,8 +3495,8 @@ fn parse_doh_url(url: &str) -> Result<(String, u16, String), String> {
 }
 
 fn parse_dot_target(target: &str) -> Result<(String, u16), String> {
-    let trimmed = target.trim();
-    let without_scheme = trimmed.strip_prefix("tls://").unwrap_or(trimmed);
+    let cleaned = strip_invisible_ws(target);
+    let without_scheme = cleaned.strip_prefix("tls://").unwrap_or(&cleaned);
     let authority = without_scheme.split('/').next().unwrap_or(without_scheme);
     let (host, port) = split_host_port(authority, 853);
     if host.is_empty() {
@@ -4766,6 +4812,73 @@ mod tests {
             try_decode_http_chunked_complete_exact(b"4\r\nTEST\r\n0\r\n\r\nEXTRA"),
             Some((b"TEST".to_vec(), false))
         );
+    }
+
+    #[test]
+    fn test_chinese_and_custom_doh_bootstrap_ips_and_url_sanitization() {
+        assert_eq!(
+            hardcoded_bootstrap_ip("dns.alidns.com"),
+            Some(IpAddr::V4(Ipv4Addr::new(223, 5, 5, 5)))
+        );
+        assert_eq!(
+            hardcoded_bootstrap_ip("doh.pub"),
+            Some(IpAddr::V4(Ipv4Addr::new(1, 12, 12, 12)))
+        );
+        assert_eq!(
+            hardcoded_bootstrap_ip("dot.pub"),
+            Some(IpAddr::V4(Ipv4Addr::new(1, 12, 12, 12)))
+        );
+        assert_eq!(
+            hardcoded_bootstrap_ip("sm2.doh.pub"),
+            Some(IpAddr::V4(Ipv4Addr::new(1, 12, 12, 12)))
+        );
+        assert_eq!(
+            hardcoded_bootstrap_ip("dns.pub"),
+            Some(IpAddr::V4(Ipv4Addr::new(119, 29, 29, 29)))
+        );
+        assert_eq!(
+            hardcoded_bootstrap_ip("doh.360.cn"),
+            Some(IpAddr::V4(Ipv4Addr::new(101, 226, 4, 6)))
+        );
+        assert_eq!(
+            hardcoded_bootstrap_ip("dns.sb"),
+            Some(IpAddr::V4(Ipv4Addr::new(185, 222, 222, 222)))
+        );
+        assert_eq!(
+            hardcoded_bootstrap_ip("dns.quad101.com"),
+            Some(IpAddr::V4(Ipv4Addr::new(101, 101, 101, 101)))
+        );
+
+        // Copy-pasted URLs with NBSP / ZWSP / spaces must parse cleanly
+        let (h1, p1, path1) =
+            parse_doh_url("\u{00a0} https://dns.alidns.com/dns-query\u{200b} ").unwrap();
+        assert_eq!((h1.as_str(), p1, path1.as_str()), ("dns.alidns.com", 443, "/dns-query"));
+        let (h2, p2, path2) = parse_doh_url("https://doh.pub\u{feff}/dns-query").unwrap();
+        assert_eq!((h2.as_str(), p2, path2.as_str()), ("doh.pub", 443, "/dns-query"));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires live internet access to AliDNS & DNSPod"]
+    async fn live_verify_alidns_and_dnspod_forward_doh() {
+        let cfg = Arc::new(tokio::sync::RwLock::new(Config::default()));
+        let filter = FilterEngine::new();
+        let stats = Stats::new();
+        let ctx = DnsContext::new(cfg, filter, stats, 64);
+        let q = make_query(0x7788, "example.com", QTYPE_A);
+        for url in [
+            "https://dns.alidns.com/dns-query",
+            "https://doh.pub/dns-query",
+        ] {
+            let resp = ctx
+                .forward_doh(&q, url, "1.1.1.1:53", None)
+                .await
+                .unwrap_or_else(|e| panic!("{} failed: {}", url, e));
+            assert!(
+                extract_first_a_record(&resp).is_some(),
+                "{} returned no A record",
+                url
+            );
+        }
     }
 
     #[test]
