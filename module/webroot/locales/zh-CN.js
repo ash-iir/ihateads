@@ -645,6 +645,7 @@
  "Reset its stats": "重置其统计",
  "Stats reset for {app}": "已重置 {app} 的统计",
  "Loading…": "正在加载…",
+ "Failed to load": "加载失败",
  "Wi-Fi blocked": "Wi-Fi 已禁止",
  "Mobile blocked": "移动数据已禁止",
  "Actions": "操作",

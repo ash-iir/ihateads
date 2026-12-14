@@ -675,6 +675,7 @@
  "Reset its stats": "Ihre Statistik zurücksetzen",
  "Stats reset for {app}": "Statistik für {app} zurückgesetzt",
  "Loading…": "Wird geladen…",
+ "Failed to load": "Laden fehlgeschlagen",
  "Wi-Fi blocked": "WLAN blockiert",
  "Mobile blocked": "Mobil blockiert",
  "Actions": "Aktionen",

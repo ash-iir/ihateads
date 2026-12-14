@@ -645,6 +645,7 @@
  "Reset its stats": "이 앱 통계 초기화",
  "Stats reset for {app}": "{app}의 통계 초기화됨",
  "Loading…": "불러오는 중…",
+ "Failed to load": "불러오기 실패",
  "Wi-Fi blocked": "Wi-Fi 차단됨",
  "Mobile blocked": "모바일 차단됨",
  "Actions": "작업",

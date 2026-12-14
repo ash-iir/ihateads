@@ -669,6 +669,7 @@
  "Reset its stats": "اس کے اعداد و شمار ری سیٹ کریں",
  "Stats reset for {app}": "{app} کے اعداد و شمار ری سیٹ ہو گئے",
  "Loading…": "لوڈ ہو رہا ہے…",
+ "Failed to load": "لوڈ کرنے میں ناکام",
  "Wi-Fi blocked": "Wi-Fi بلاک",
  "Mobile blocked": "موبائل بلاک",
  "Actions": "ایکشنز",

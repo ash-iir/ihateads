@@ -686,6 +686,7 @@
  "Reset its stats": "Reset its stats",
  "Stats reset for {app}": "Stats reset for {app}",
  "Loading…": "Loading…",
+ "Failed to load": "Failed to load",
  "Wi-Fi blocked": "Wi-Fi blocked",
  "Mobile blocked": "Mobile blocked",
  "Requests": "Requests",
