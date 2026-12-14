@@ -1293,6 +1293,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
             self.copy_exact_to(chunk_size, dst).await?;
             self.expect_crlf().await?;
             dst.write_all(b"\r\n").await?;
+            dst.flush().await?;
         }
     }
 
@@ -1640,6 +1641,7 @@ where
         };
         let match_html_scripts = is_get && !is_range && !is_media && wants_html && is_document_request;
 
+        let is_yt = !domain.is_empty() && is_youtube_domain(&domain);
         let (
             enabled,
             anti_adblock_enabled,
@@ -1654,6 +1656,7 @@ where
             let matched = if match_html_scripts && cfg.enabled && !domain.is_empty() {
                 matching_userscripts(&cfg.userscripts, &domain)
                     .into_iter()
+                    .filter(|s| !is_yt || (s.id != "adguard-extra" && s.id != "adguard-popup-blocker"))
                     .cloned()
                     .collect::<Vec<_>>()
             } else {
@@ -1676,7 +1679,9 @@ where
         let referer_host = req.get("referer").map(extract_referer_host).unwrap_or("");
         let eff_anti_adblock = anti_adblock_enabled
             && !is_adblock_test_domain(&domain)
-            && !is_adblock_test_domain(referer_host);
+            && !is_adblock_test_domain(referer_host)
+            && !is_youtube_domain(&domain)
+            && !is_youtube_domain(referer_host);
 
         // Same-origin virtual endpoint serving cached remote UserScripts.
         if (is_get || is_head) && target.starts_with(crate::userscripts::VIRTUAL_PREFIX) {
@@ -1844,17 +1849,38 @@ where
                     }
                 }
                 let accept = req.get("accept");
+                let req_close = req.wants_close();
+                let req_chunked = req.is_chunked();
+                let req_content_len = req.content_length().unwrap_or(0);
+                let mut can_keepalive = !req_close && !req_chunked && req_content_len <= 64 * 1024;
+                if can_keepalive && req_content_len > 0 {
+                    client.set_timeout(Some(BODY_IDLE_TIMEOUT));
+                    if client.read_exact_vec(req_content_len).await.is_err() {
+                        return Ok(());
+                    }
+                }
                 // Blocked ad iframe documents get a tiny stub that tells the parent page
                 // (collapse-ads scriptlet) to collapse the now-empty frame box.
                 let resp = if collapse_empty_ads
                     && is_frame_document_request(req.get("sec-fetch-dest"))
                 {
+                    can_keepalive = false;
                     build_blocked_frame_response()
                 } else {
-                    build_blocked_response(&target, accept, eff_anti_adblock)
+                    let r = build_blocked_response(&target, accept, eff_anti_adblock);
+                    if can_keepalive && r.starts_with(b"HTTP/1.1 204 No Content") {
+                        b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: keep-alive\r\nX-Blocked-By: IHateAds\r\n\r\n"
+                            .to_vec()
+                    } else {
+                        can_keepalive = false;
+                        r
+                    }
                 };
                 client.inner.write_all(&resp).await?;
                 client.inner.flush().await?;
+                if can_keepalive {
+                    continue;
+                }
                 return Ok(());
             }
         }
@@ -1891,16 +1917,18 @@ where
             && !is_cf_target
             && wants_html
             && is_document_request;
-        // Collapse empty ad slots on HTML pages unless the site is user-allowlisted or essential.
+        // Collapse empty ad slots on HTML pages unless the site is user-allowlisted, essential, or YouTube.
         let eff_collapse = inject_candidate
             && collapse_empty_ads
+            && !is_yt
             && !domain.is_empty()
             && !filter.is_collapse_exempt_site(&domain);
         let other_payload = has_userscripts
             || eff_anti_adblock
             || privacy_shield_enabled
             || element_picker_enabled
-            || eff_collapse;
+            || eff_collapse
+            || is_yt;
         // Cosmetic CSS is built only for responses that may get injected, and only once the
         // response is known to be injectable, unless it alone decides whether to inject
         // (net-mitm audit F9). It is cached per host for a minute.
@@ -2120,6 +2148,7 @@ where
                         && ((enabled
                             && (eff_anti_adblock || privacy_shield_enabled || element_picker_enabled))
                             || eff_collapse
+                            || is_yt
                             || has_userscripts);
                     let has_styles = styles_ok && (pipe_css.is_some() || eff_picker);
                     let out = run_html_pipeline_offloaded(HtmlPipelineInput {
@@ -2236,6 +2265,7 @@ where
         if no_body {
             client.inner.flush().await?;
         } else if resp_chunked {
+            client.inner.flush().await?;
             upstream.copy_chunked_to(&mut client.inner).await?;
             client.inner.flush().await?;
         } else if let Some(len) = resp_content_len {
@@ -2492,6 +2522,18 @@ pub fn is_adblock_test_domain(host: &str) -> bool {
     ADBLOCK_TEST_DOMAINS
         .iter()
         .any(|d| host_matches_domain(norm, d))
+}
+
+/// Returns true for YouTube domains where `ANTI_ADBLOCK_SCRIPTLET`'s `isBait` mock must not run
+/// and `YOUTUBE_AD_PRUNE_SCRIPTLET` should strip player ad metadata instead.
+pub fn is_youtube_domain(host: &str) -> bool {
+    let norm = host.trim().trim_end_matches('.');
+    if norm.is_empty() {
+        return false;
+    }
+    host_matches_domain(norm, "youtube.com")
+        || host_matches_domain(norm, "youtube-nocookie.com")
+        || host_matches_domain(norm, "youtu.be")
 }
 
 const ANTI_ADBLOCK_LOADER_DOMAINS: &[&str] = &[
@@ -3999,7 +4041,12 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
     // Collapse scriptlet goes in first, then the payload. The challenge check above ran on
     // the original page, so the anti-adblock scriptlet's `cf-turnstile` text is irrelevant.
     let body = if collapse {
-        inject_collapse_scriptlet_checked(&body, csp_nonce.as_deref())
+        inject_head_scriptlet_checked(&body, COLLAPSE_ADS_SCRIPTLET, csp_nonce.as_deref())
+    } else {
+        body
+    };
+    let body = if strip_scripts && meta_csp_scripts && is_youtube_domain(&domain) {
+        inject_head_scriptlet_checked(&body, YOUTUBE_AD_PRUNE_SCRIPTLET, csp_nonce.as_deref())
     } else {
         body
     };
@@ -4014,6 +4061,7 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         &script_refs,
         csp_nonce.as_deref(),
         element_picker,
+        !is_youtube_domain(&domain),
     );
     let out = match csp_nonce.as_deref() {
         Some(n) if !n.is_empty() => patch_meta_csp(out, n, meta_csp_scripts, meta_csp_styles),
@@ -4054,6 +4102,8 @@ const SCROLL_UNLOCK_SCRIPTLET: &str = concat!(
     "</script>"
 );
 
+const YOUTUBE_AD_PRUNE_SCRIPTLET: &str = r#"<script data-ihateads="yt-ad-prune">(function(){try{function pruneObj(o){if(!o||typeof o!=='object')return o;if(Array.isArray(o)){for(var i=0;i<o.length;i++){pruneObj(o[i]);}return o;}if(o.videoDetails||o.playabilityStatus||o.streamingData){delete o.adPlacements;delete o.playerAds;delete o.adSlots;delete o.adBreakHeartbeatParams;}if(o.playerResponse&&typeof o.playerResponse==='object'){pruneObj(o.playerResponse);}return o;}var _ytr=window.ytInitialPlayerResponse?pruneObj(window.ytInitialPlayerResponse):undefined;try{Object.defineProperty(window,'ytInitialPlayerResponse',{configurable:true,enumerable:true,get:function(){return _ytr;},set:function(v){try{_ytr=pruneObj(v);}catch(e){_ytr=v;}}});}catch(e){}if(typeof JSON==='object'&&typeof JSON.parse==='function'){var _jp=JSON.parse;JSON.parse=function(){var res=_jp.apply(this,arguments);try{return pruneObj(res);}catch(e){return res;}};}if(typeof Response==='function'&&Response.prototype&&typeof Response.prototype.json==='function'){var _rj=Response.prototype.json;Response.prototype.json=function(){return _rj.apply(this,arguments).then(function(d){try{return pruneObj(d);}catch(e){return d;}});};}if(typeof XMLHttpRequest==='function'&&XMLHttpRequest.prototype){var _xr=Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype,'response');if(_xr&&typeof _xr.get==='function'){Object.defineProperty(XMLHttpRequest.prototype,'response',{configurable:true,enumerable:_xr.enumerable,get:function(){var v=_xr.get.call(this);try{if(this.readyState===4&&this.responseType==='json'&&v&&typeof v==='object'){if(this._ihaPruned!==v){this._ihaPruned=pruneObj(v);}return this._ihaPruned;}}catch(e){}return v;}});}}}catch(e){}})();</script>"#;
+
 /// Message the blocked-frame stub posts; must match `MSG` in src/collapse_ads.js (checked in tests).
 #[cfg_attr(not(test), allow(dead_code))]
 pub const BLOCKED_FRAME_MESSAGE: &str = "__ihateads_blocked_frame__";
@@ -4087,11 +4137,16 @@ pub fn inject_collapse_scriptlet(html: &[u8], csp_nonce: Option<&str>) -> Vec<u8
     if is_cloudflare_challenge_html(html) {
         return html.to_vec();
     }
-    inject_collapse_scriptlet_checked(html, csp_nonce)
+    inject_head_scriptlet_checked(html, COLLAPSE_ADS_SCRIPTLET, csp_nonce)
 }
 
-/// `inject_collapse_scriptlet` without the Cloudflare-challenge scan (caller did it once).
-fn inject_collapse_scriptlet_checked(html: &[u8], csp_nonce: Option<&str>) -> Vec<u8> {
+/// Injects a `<script>` tag right after `<head>` (fallback `</head>` / `<body` / `</html>`),
+/// carrying the page's CSP nonce when present.
+fn inject_head_scriptlet_checked(
+    html: &[u8],
+    scriptlet: &str,
+    csp_nonce: Option<&str>,
+) -> Vec<u8> {
     if html.is_empty() {
         return html.to_vec();
     }
@@ -4102,7 +4157,7 @@ fn inject_collapse_scriptlet_checked(html: &[u8], csp_nonce: Option<&str>) -> Ve
     let Some(pos) = pos else {
         return html.to_vec();
     };
-    let tag = format_script_tag_with_nonce(COLLAPSE_ADS_SCRIPTLET, csp_nonce);
+    let tag = format_script_tag_with_nonce(scriptlet, csp_nonce);
     let mut out = Vec::with_capacity(html.len() + tag.len());
     out.extend_from_slice(&html[..pos]);
     out.extend_from_slice(tag.as_bytes());
@@ -4130,6 +4185,7 @@ pub fn inject_html_payload(
         userscripts,
         csp_nonce,
         element_picker,
+        true,
     )
 }
 
@@ -4142,6 +4198,7 @@ fn inject_html_payload_checked(
     userscripts: &[&UserScript],
     csp_nonce: Option<&str>,
     element_picker: bool,
+    scroll_unlock: bool,
 ) -> Vec<u8> {
     let has_css = css.map(|c| !c.is_empty()).unwrap_or(false);
     if (!has_css && !anti_adblock && !privacy_shield && userscripts.is_empty() && !element_picker)
@@ -4184,7 +4241,7 @@ fn inject_html_payload_checked(
 
     // 2a. Scroll unlock (goes before the cosmetic <style>, which must stay right before </head>): whenever we hide popups (cosmetic CSS) or walls (anti-adblock), a
     // consent / paywall script may have left `overflow:hidden` on <html>/<body>.
-    if has_css || anti_adblock {
+    if scroll_unlock && (has_css || anti_adblock) {
         let pos = find_outside_raw_text(&current, b"</head>")
             .or_else(|| find_outside_raw_text(&current, b"<body"))
             .or_else(|| rfind_ascii_case_insensitive(&current, b"</html>"));
@@ -4196,6 +4253,7 @@ fn inject_html_payload_checked(
             next.extend_from_slice(&current[pos..]);
             current = next;
         }
+    }
 
     // 2. Inject cosmetic `<style>` before `</head>` (or `<body`/`</html>`).
     // When anti-adblock bypass is enabled, strip generic bait selectors (e.g. `.adsbox`)
@@ -4225,7 +4283,6 @@ fn inject_html_payload_checked(
                 current = next;
             }
         }
-    }
     }
 
     // 3. Inject matched UserScripts and optional Element Picker before `</body>` (fallback `</head>` / `</html>`).
@@ -5747,6 +5804,72 @@ mod tests {
             extract_host_from_raw_http(raw).as_deref(),
             Some("[2001:db8::1]:8080")
         );
+    }
+
+    #[test]
+    fn test_youtube_domain_exempts_anti_adblock_and_injects_yt_ad_prune() {
+        assert!(is_youtube_domain("m.youtube.com"));
+        assert!(is_youtube_domain("www.youtube.com"));
+        assert!(is_youtube_domain("youtube.com"));
+        assert!(is_youtube_domain("youtube-nocookie.com"));
+        assert!(is_youtube_domain("youtu.be"));
+        assert!(!is_youtube_domain("notyoutube.com"));
+
+        let filter = FilterEngine::new();
+        let html = b"<html><head><title>YT</title></head><body>ok</body></html>";
+
+        // YouTube: yt-ad-prune injected with nonce; anti-adblock and scroll-unlock NOT injected
+        let yt_out = match run_html_pipeline(HtmlPipelineInput {
+            raw_body: html.to_vec(),
+            is_br: false,
+            is_gzip: false,
+            is_uncompressed: true,
+            domain: "m.youtube.com".to_string(),
+            filter: filter.clone(),
+            strip_scripts: true,
+            collapse: false,
+            css: Some(".ad-banner { display: none; }".into()),
+            anti_adblock: false,
+            privacy_shield: false,
+            element_picker: false,
+            userscripts: Vec::new(),
+            csp_nonce: Some("yt123".to_string()),
+            meta_csp_scripts: true,
+            meta_csp_styles: true,
+        }) {
+            HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
+            _ => panic!("expected Injected output for m.youtube.com"),
+        };
+        assert!(yt_out.contains("nonce=\"yt123\" data-ihateads=\"yt-ad-prune\""));
+        assert!(yt_out.contains("data-ihateads=\"1\">.ad-banner { display: none; }</style>"));
+        assert!(!yt_out.contains("data-ihateads=\"anti-adblock\""));
+        assert!(!yt_out.contains("data-ihateads=\"scroll-unlock\""));
+        assert!(!yt_out.contains("data-ihateads=\"collapse-ads\""));
+
+        // Non-YouTube: anti-adblock injected, yt-ad-prune NOT injected
+        let other_out = match run_html_pipeline(HtmlPipelineInput {
+            raw_body: html.to_vec(),
+            is_br: false,
+            is_gzip: false,
+            is_uncompressed: true,
+            domain: "forbes.com".to_string(),
+            filter,
+            strip_scripts: true,
+            collapse: false,
+            css: None,
+            anti_adblock: true,
+            privacy_shield: false,
+            element_picker: false,
+            userscripts: Vec::new(),
+            csp_nonce: None,
+            meta_csp_scripts: true,
+            meta_csp_styles: false,
+        }) {
+            HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
+            _ => panic!("expected Injected output for forbes.com"),
+        };
+        assert!(other_out.contains("data-ihateads=\"anti-adblock\""));
+        assert!(!other_out.contains("data-ihateads=\"yt-ad-prune\""));
     }
 }
 
