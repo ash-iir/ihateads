@@ -168,6 +168,8 @@ pub async fn run_https_proxy(
     Ok(())
 }
 
+const MAX_CONCURRENT_CONNS: usize = 512;
+
 async fn accept_loop(
     listener: TcpListener,
     config: SharedConfig,
@@ -176,6 +178,7 @@ async fn accept_loop(
     ca: Arc<CaAuthority>,
     client_tls: Arc<ClientConfig>,
 ) {
+    let sem = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_CONNS));
     let mut accept_errors: u32 = 0;
     loop {
         let (stream, _peer) = match listener.accept().await {
@@ -193,6 +196,9 @@ async fn accept_loop(
                 continue;
             }
         };
+        let Ok(permit) = sem.clone().acquire_owned().await else {
+            break;
+        };
         let _ = stream.set_nodelay(true);
         let cfg = config.clone();
         let flt = filter.clone();
@@ -200,6 +206,7 @@ async fn accept_loop(
         let ca_ref = ca.clone();
         let tls_ref = client_tls.clone();
         tokio::spawn(async move {
+            let _permit = permit;
             let _ = handle_client(stream, cfg, flt, st, ca_ref, tls_ref).await;
         });
     }
@@ -622,7 +629,14 @@ async fn connect_upstream_tcp(
                 })??
         }
     } else if let Some(host) = fallback_host {
-        let addr = format!("{}:{}", host, default_port);
+        let (host_only, host_port) = parse_host_header(host);
+        if host_only.is_empty() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AddrNotAvailable,
+                "empty fallback host",
+            ));
+        }
+        let addr = format!("{}:{}", host_only, host_port.unwrap_or(default_port));
         tokio::time::timeout(HANDSHAKE_TIMEOUT, TcpStream::connect(&addr))
             .await
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout"))??
@@ -1597,15 +1611,7 @@ where
         let http_ver = req_parts.next().unwrap_or("HTTP/1.1").to_string();
 
         let host_hdr = req.get("host").map(|s| s.to_string());
-        let domain = host_hdr
-            .as_deref()
-            .or(default_host)
-            .unwrap_or("")
-            .split(':')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_ascii_lowercase();
+        let (domain, _) = parse_host_header(host_hdr.as_deref().or(default_host).unwrap_or(""));
 
         let full_url = if target.starts_with("http://") || target.starts_with("https://") {
             target.clone()
@@ -4404,6 +4410,29 @@ fn find_crlf(buf: &[u8]) -> Option<usize> {
     buf.windows(2).position(|w| w == b"\r\n")
 }
 
+/// Parses an HTTP `Host` header value (`example.com:8080`, `[2001:db8::1]:8443`, `[::1]`)
+/// into `(normalized_host, optional_port)`, preserving bracketed IPv6 literals.
+pub fn parse_host_header(raw: &str) -> (String, Option<u16>) {
+    let t = raw.trim();
+    if t.starts_with('[') {
+        if let Some(close) = t.find(']') {
+            let host = t[..=close].to_ascii_lowercase();
+            let port = t[close + 1..]
+                .strip_prefix(':')
+                .and_then(|p| p.trim().parse::<u16>().ok());
+            return (host, port);
+        }
+    }
+    if let Some((h, p)) = t.rsplit_once(':') {
+        if !h.contains(':') {
+            if let Ok(port) = p.trim().parse::<u16>() {
+                return (h.trim().to_ascii_lowercase(), Some(port));
+            }
+        }
+    }
+    (t.to_ascii_lowercase(), None)
+}
+
 fn extract_host_from_raw_http(buf: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(buf);
     for line in text.split("\r\n").skip(1) {
@@ -4412,7 +4441,7 @@ fn extract_host_from_raw_http(buf: &[u8]) -> Option<String> {
         }
         if let Some((k, v)) = line.split_once(':') {
             if k.trim().eq_ignore_ascii_case("host") {
-                let host = v.trim().split(':').next().unwrap_or("").trim();
+                let host = v.trim();
                 if !host.is_empty() {
                     return Some(host.to_string());
                 }
@@ -5698,6 +5727,27 @@ mod tests {
         assert!(!String::from_utf8(plain).unwrap().contains("scroll-unlock"));
     }
 
+    #[test]
+    fn test_parse_host_header_ipv6_and_ports() {
+        assert_eq!(
+            parse_host_header("[2001:db8::1]:8443"),
+            ("[2001:db8::1]".to_string(), Some(8443))
+        );
+        assert_eq!(parse_host_header("[::1]"), ("[::1]".to_string(), None));
+        assert_eq!(
+            parse_host_header("Example.COM:8080"),
+            ("example.com".to_string(), Some(8080))
+        );
+        assert_eq!(
+            parse_host_header("example.com"),
+            ("example.com".to_string(), None)
+        );
+        let raw = b"GET / HTTP/1.1\r\nHost: [2001:db8::1]:8080\r\n\r\n";
+        assert_eq!(
+            extract_host_from_raw_http(raw).as_deref(),
+            Some("[2001:db8::1]:8080")
+        );
+    }
 }
 
 #[cfg(test)]

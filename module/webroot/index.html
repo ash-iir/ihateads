@@ -7,8 +7,8 @@
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
   <script>(function(){try{var t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';document.documentElement.setAttribute('data-ui-theme',t);}catch(e){document.documentElement.setAttribute('data-ui-theme','spatial');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1117">
-  <link rel="stylesheet" href="i18n.css?v=1">
+  <link rel="stylesheet" href="style.css?v=1118">
+  <link rel="stylesheet" href="i18n.css?v=2">
 </head>
 <body class="state-on on-dashboard">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -82,7 +82,7 @@
             <circle class="ring-track" cx="60" cy="60" r="50"/>
             <circle id="ring-progress" class="ring-fill" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16"/>
           </svg>
-          <button type="button" id="master-power" class="power-btn orbital-power" aria-label="Toggle Protection" aria-pressed="true" data-i18n-aria>
+          <button type="button" id="master-power" class="power-btn orbital-power" data-state-label="Protected" aria-label="Toggle Protection" aria-pressed="true" data-i18n-aria>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42A6.92 6.92 0 0119 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17A8.932 8.932 0 003 12a9 9 0 0018 0c0-2.74-1.23-5.18-3.17-6.83z"/></svg>
           </button>
 
@@ -1445,6 +1445,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="i18n.js?v=4"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1117"></script></script>
+  <script src="app.js?v=1118"></script>
 </body>
 </html>

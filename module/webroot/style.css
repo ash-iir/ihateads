@@ -2128,12 +2128,27 @@ html[data-ui-theme="spatial"] .power-btn.orbital-power {
   border: 1px solid color-mix(in srgb, var(--accent) 52%, rgba(255, 255, 255, 0.2));
   box-shadow: 0 0 28px var(--accent-soft), inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
+html[data-ui-theme="spatial"] body.state-off .power-btn.orbital-power {
+  background: radial-gradient(circle at 35% 25%, rgba(245, 158, 11, 0.24), rgba(10, 12, 18, 0.94) 76%);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fbbf24;
+  box-shadow: 0 0 24px rgba(245, 158, 11, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+html[data-ui-theme="spatial"] body.state-offline .power-btn.orbital-power {
+  background: radial-gradient(circle at 35% 25%, rgba(239, 68, 68, 0.24), rgba(10, 12, 18, 0.94) 76%);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #f87171;
+  box-shadow: 0 0 24px rgba(239, 68, 68, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
 html[data-ui-theme="spatial"] .power-btn.orbital-power svg { width: 26px; height: 26px; }
 html[data-ui-theme="spatial"] .orbit-chip {
   position: static;
   width: 100%;
+  min-width: 0;
+  overflow: hidden;
   justify-content: center;
   padding: 7px 6px;
+  gap: 5px;
   border-radius: 13px;
   font-size: 11px;
   animation: none;
@@ -2141,8 +2156,17 @@ html[data-ui-theme="spatial"] .orbit-chip {
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: none;
 }
-html[data-ui-theme="spatial"] .orbit-ico { width: 20px; height: 20px; }
+html[data-ui-theme="spatial"] .orbit-chip > span:not(.orbit-ico) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-ui-theme="spatial"] .orbit-ico { width: 20px; height: 20px; flex-shrink: 0; }
 html[data-ui-theme="spatial"] .orbit-ico svg { width: 11px; height: 11px; }
+@media (max-width: 360px) {
+  html[data-ui-theme="spatial"] .orbit-stage { grid-template-columns: repeat(2, 1fr); }
+}
 
 html[data-ui-theme="spatial"] .card,
 html[data-ui-theme="spatial"] .stat-tile,
@@ -2252,8 +2276,18 @@ html[data-ui-theme="editorial"] .power-btn.orbital-power {
   box-shadow: none;
   color: var(--accent);
 }
+html[data-ui-theme="editorial"] body.state-off .power-btn.orbital-power {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: var(--amber);
+  color: #fbbf24;
+}
+html[data-ui-theme="editorial"] body.state-offline .power-btn.orbital-power {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: var(--rose);
+  color: #f87171;
+}
 html[data-ui-theme="editorial"] .power-btn.orbital-power::after {
-  content: "PROTECTION ACTIVE";
+  content: attr(data-state-label);
   display: block !important;
   position: static;
   background: none;
@@ -2261,11 +2295,10 @@ html[data-ui-theme="editorial"] .power-btn.orbital-power::after {
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.12em;
+  text-transform: uppercase;
   color: var(--text);
   animation: none;
 }
-html[data-ui-theme="editorial"] body.state-off .power-btn.orbital-power::after { content: "PROTECTION PAUSED"; }
-html[data-ui-theme="editorial"] body.state-offline .power-btn.orbital-power::after { content: "DAEMON OFFLINE"; }
 html[data-ui-theme="editorial"] .power-btn.orbital-power svg { width: 20px; height: 20px; filter: none; }
 
 html[data-ui-theme="editorial"] .orbit-chip {

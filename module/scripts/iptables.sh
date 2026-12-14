@@ -694,8 +694,12 @@ compute_desired() {
     [ "$BLOCK_DOH_BYPASS" = "true" ] && [ "$W_DNS4_UDP" -eq 1 ] && W_QUIC=1
     # The per-app firewall is a user block list, independent of the daemon's listeners.
     [ "$ENABLED" = "true" ] && [ -n "$FIREWALL_RULES" ] && W_FW=1
+    _fw_net="n/a"
+    if [ "$W_FW" -eq 1 ] && ip link show dev "$WG_IF" >/dev/null 2>&1; then
+        _fw_net="$(get_active_net_type)"
+    fi
 
-    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} fw=${W_FW} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',')"
+    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} fw=${W_FW} fwnet=${_fw_net} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',')"
 }
 
 start_input_guard_v6() {

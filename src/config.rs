@@ -1552,11 +1552,11 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
         if t.tcp_fastopen { "1" } else { "0" },
     );
 
-    // Always keep tcp_low_latency=0, tcp_mtu_probing=0, and tcp_slow_start_after_idle=1
+    // Always keep tcp_low_latency=0, tcp_mtu_probing=0, and tcp_slow_start_after_idle=0
     // for Qualcomm 5G hotspot + CGNAT stability, leaving native rmem/wmem untouched.
     let _ = std::fs::write("/proc/sys/net/ipv4/tcp_low_latency", "0");
     let _ = std::fs::write("/proc/sys/net/ipv4/tcp_mtu_probing", "0");
-    let _ = std::fs::write("/proc/sys/net/ipv4/tcp_slow_start_after_idle", "1");
+    let _ = std::fs::write("/proc/sys/net/ipv4/tcp_slow_start_after_idle", "0");
 
     if t.tcp_low_latency {
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_timestamps", "1");

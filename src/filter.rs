@@ -1623,7 +1623,11 @@ fn parse_custom_allow(line: &str, state: &mut FilterState) {
             }
         } else {
             for d in domains_part.split(',') {
-                let d = normalize_domain(d.trim().trim_start_matches('~'));
+                let d = d.trim();
+                if d.is_empty() || d.starts_with('~') {
+                    continue;
+                }
+                let d = normalize_domain(d);
                 if !d.is_empty() {
                     let e = state.domain_cosmetic_except.entry(d).or_default();
                     for s in split_selector_list(sel) {
@@ -1777,7 +1781,11 @@ fn parse_rule_line(
                 }
             }
             for d in domains_part.split(',') {
-                let d = normalize_domain(d.trim().trim_start_matches('~'));
+                let d = d.trim();
+                if d.is_empty() || d.starts_with('~') {
+                    continue;
+                }
+                let d = normalize_domain(d);
                 if !d.is_empty() {
                     if d.ends_with(".*") {
                         state.has_entity_cosmetic = true;
@@ -4159,6 +4167,24 @@ example.com#$#body { overflow: auto !important; }
         // Path-scoped and browser-modifier rules must NOT become whole-domain DNS blocks
         assert!(!engine.is_domain_blocked("example.com"));
         assert!(!engine.is_domain_blocked("cdn.example.net"));
+    }
+
+    #[test]
+    fn test_negated_cosmetic_exception_does_not_exempt_domain() {
+        let engine = FilterEngine::new();
+        let mut state = FilterState::default();
+        let sample = "\
+##.ad-banner
+~example.com#@#.ad-banner
+";
+        parse_filter_content(sample, &mut state, false, false);
+        *engine.state.write().unwrap() = state;
+
+        let css = engine.cosmetic_css("example.com").unwrap();
+        assert!(
+            css.contains(".ad-banner"),
+            "~example.com#@#.ad-banner must not exempt example.com"
+        );
     }
 
     #[test]

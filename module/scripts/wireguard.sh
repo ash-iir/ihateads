@@ -41,6 +41,10 @@ has_ip6_nat() {
     command -v ip6tables >/dev/null 2>&1 && ipt6 -t nat -L POSTROUTING -n >/dev/null 2>&1
 }
 
+has_ip6_filter() {
+    command -v ip6tables >/dev/null 2>&1 && ipt6 -t filter -L OUTPUT -n >/dev/null 2>&1
+}
+
 check_kernel_wg() {
     if ip link show dev "$WG_IF" >/dev/null 2>&1; then
         return 0
@@ -165,9 +169,37 @@ json_get_uint_list() {
     }' | tr ',' ' ' | tr -cd '0-9 '
 }
 
+list_user_ids() {
+    echo 0
+    for d in /data/system/users/[0-9]*; do
+        [ -d "$d" ] || continue
+        u="${d##*/}"
+        case "$u" in ''|*[!0-9]*) continue ;; esac
+        [ "$u" = "0" ] && continue
+        echo "$u"
+    done | head -n 16
+}
+
+expand_uids_all_users() {
+    _list="$1"
+    [ -n "$(echo "$_list" | tr -d ' ')" ] || return 0
+    _users="$(list_user_ids)"
+    for _uid in $_list; do
+        case "$_uid" in ''|*[!0-9]*) continue ;; esac
+        _app=$((_uid % 100000))
+        if [ "$_app" -lt 10000 ]; then
+            echo "$_uid"
+            continue
+        fi
+        for _u in $_users; do
+            echo $((_u * 100000 + _app))
+        done
+    done | sort -un | tr '\n' ' '
+}
+
 json_get_excluded_uids() {
     [ -f "$CONFIG_FILE" ] || return 0
-    json_get_uint_list excluded_uids
+    expand_uids_all_users "$(json_get_uint_list excluded_uids)"
 }
 
 json_get_route_https() {
@@ -208,7 +240,7 @@ json_get_vpn_mode() {
 
 json_get_vpn_include_uids() {
     [ -f "$CONFIG_FILE" ] || return 0
-    json_get_uint_list vpn_include_uids
+    expand_uids_all_users "$(json_get_uint_list vpn_include_uids)"
 }
 
 # Apply GID 19999 (ihateadsd) routing policy respecting both route_dns and route_https
@@ -488,8 +520,16 @@ apply_firewall_rules() {
             ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m owner --uid-owner "$uid" -j RETURN
         done
         apply_daemon_gid_rules ipt6 filter "$WG_V6BLK_CHAIN" "$route_dns" "$route_https"
-        ipt6 -t filter -A "$WG_V6BLK_CHAIN" -p tcp -j REJECT --reject-with tcp-reset
-        ipt6 -t filter -A "$WG_V6BLK_CHAIN" -j REJECT
+        if [ "$vpn_mode" = "include" ]; then
+            for uid in $vpn_include_uids; do
+                case "$uid" in ''|*[!0-9]*) continue ;; esac
+                ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
+                ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m owner --uid-owner "$uid" -j REJECT
+            done
+        else
+            ipt6 -t filter -A "$WG_V6BLK_CHAIN" -p tcp -j REJECT --reject-with tcp-reset
+            ipt6 -t filter -A "$WG_V6BLK_CHAIN" -j REJECT
+        fi
 
         ipt6 -t filter -I OUTPUT 1 -j "$WG_V6BLK_CHAIN"
     fi
@@ -537,7 +577,7 @@ apply_firewall_rules() {
         fi
         ipt4 -t filter -I OUTPUT 1 -j "$ks_new"
 
-        if has_ip6_filter || command -v ip6tables >/dev/null 2>&1; then
+        if has_ip6_filter; then
             ipt6 -t filter -N "$ks_new" 2>/dev/null || true
             ipt6 -t filter -F "$ks_new"
             ipt6 -t filter -A "$ks_new" -o lo -j RETURN

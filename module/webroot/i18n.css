@@ -56,3 +56,15 @@ html[lang="ar"] body { font-family: "Noto Naskh Arabic", "Noto Sans Arabic", sys
 [dir="rtl"] .orbit-stage,
 [dir="rtl"] .act-chart,
 [dir="rtl"] .act-axis { direction: ltr; }
+
+/* Theme picker & Spatial hero RTL alignment */
+[dir="rtl"] .theme-card { text-align: right; }
+[dir="rtl"] .theme-card.active::after { right: auto; left: 8px; }
+html[data-ui-theme="spatial"][dir="rtl"] .hero-status-head {
+  align-items: flex-end;
+  text-align: right;
+  padding-right: 0;
+  padding-left: 92px;
+}
+html[data-ui-theme="spatial"][dir="rtl"] .orbit-progress-svg { right: auto; left: 14px; }
+html[data-ui-theme="spatial"][dir="rtl"] .power-btn.orbital-power { right: auto; left: 19px; }
