@@ -540,6 +540,25 @@ async fn handle_connection(
                         fstats.total_rules,
                         process_rss_kb(),
                     );
+                    if needs_filter_reload && filter.needs_download(&updated.filter_lists) {
+                        let dl_flt = filter.clone();
+                        let dl_cfg = config.clone();
+                        tokio::spawn(async move {
+                            if let Ok(summary) = dl_flt.download_missing_lists(&dl_cfg).await {
+                                let (enabled, https_mitm) = {
+                                    let cfg = dl_cfg.read().await;
+                                    (cfg.enabled, cfg.https_mitm_enabled)
+                                };
+                                crate::config::update_module_prop_status(
+                                    true,
+                                    enabled,
+                                    https_mitm,
+                                    summary.stats.total_rules,
+                                    process_rss_kb(),
+                                );
+                            }
+                        });
+                    }
                     if val.get("tuning").is_some() {
                         crate::config::apply_network_tuning(&updated.tuning);
                     }

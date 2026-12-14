@@ -7,8 +7,8 @@
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
   <script>(function(){try{var t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';document.documentElement.setAttribute('data-ui-theme',t);}catch(e){document.documentElement.setAttribute('data-ui-theme','spatial');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1118">
-  <link rel="stylesheet" href="i18n.css?v=2">
+  <link rel="stylesheet" href="style.css?v=1123">
+  <link rel="stylesheet" href="i18n.css?v=4">
 </head>
 <body class="state-on on-dashboard">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -771,78 +771,120 @@
         </div>
 
         <!-- Sheet: DNS Server & Mode -->
-        <div id="sheet-dns" class="sheet-panel" data-sheet-panel="dns">
-          <p class="setting-desc" data-i18n>Tap any provider to switch encrypted DNS immediately.</p>
-          <div id="dns-provider-grid" class="provider-grid" role="radiogroup" aria-label="DNS Provider" data-i18n-aria></div>
-          <div class="dual-actions">
-            <button type="button" id="btn-run-bench" class="btn btn-primary btn-sm">
-              <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-              <span id="bench-btn-label" data-i18n>DNS Benchmark</span>
-            </button>
-            <button type="button" id="btn-run-leak" class="btn btn-subtle btn-sm">
-              <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
-              <span id="leak-btn-label" data-i18n>DNS Leak Test</span>
-            </button>
+        <div id="sheet-dns" class="sheet-panel dns-sheet-stack" data-sheet-panel="dns">
+          <!-- Always-visible compact Active DNS Summary -->
+          <div id="dns-active-summary" class="dns-card dns-summary-card">
+            <div class="dns-sum-top">
+              <div class="dns-sum-id">
+                <span class="dns-sum-dot" aria-hidden="true"></span>
+                <strong id="dns-sum-provider">AdGuard</strong>
+                <span id="dns-sum-mode" class="badge badge-glow">DoH</span>
+              </div>
+              <span id="dns-sum-cache" class="badge">4,096</span>
+            </div>
+            <div id="dns-sum-endpoint" class="dns-sum-endpoint mono">https://dns.adguard-dns.com/dns-query</div>
           </div>
-          <div id="bench-results" class="diag-list dns-diag-out hidden"></div>
-          <div id="leak-results" class="diag-list dns-diag-out hidden"></div>
-          <div class="setting-subrow">
-            <div class="card-title-block">
-              <span class="subrow-title" data-i18n>DNS Blocking Response Mode</span>
-              <p class="muted" data-i18n>How blocked ad queries are answered.</p>
-            </div>
+
+          <!-- 3-Tab Sub-Switcher: Server / Tuning / Test -->
+          <div class="dns-subtabs" role="tablist" aria-label="DNS Sections" data-i18n-aria>
+            <button type="button" class="dns-subtab active" role="tab" aria-selected="true" data-dns-tab="server" data-i18n>Server</button>
+            <button type="button" class="dns-subtab" role="tab" aria-selected="false" data-dns-tab="tuning" data-i18n>Tuning</button>
+            <button type="button" class="dns-subtab" role="tab" aria-selected="false" data-dns-tab="test" data-i18n>Test</button>
           </div>
-          <div id="dns-block-mode-list" class="bmode-list" role="radiogroup" aria-label="DNS Blocking Response Mode" data-i18n-aria></div>
-          <form id="settings-form" class="proxy-panel sheet-subcard">
-            <div class="field">
-              <label data-i18n>DNS Protocol</label>
-              <div class="segmented" role="radiogroup" aria-label="Upstream DNS Mode" data-i18n-aria>
-                <input type="radio" name="upstream_mode" id="mode-doh" value="doh" checked>
-                <label for="mode-doh">DoH</label>
-                <input type="radio" name="upstream_mode" id="mode-dot" value="dot">
-                <label for="mode-dot">DoT</label>
-                <input type="radio" name="upstream_mode" id="mode-plain" value="plain">
-                <label for="mode-plain" data-i18n>Plain</label>
-              </div>
+
+          <form id="settings-form" class="dns-sheet-stack">
+            <!-- Sub-tab 1: Server (Compact 3-col Providers + Protocol & Custom Endpoint) -->
+            <div class="dns-subpanel active" data-dns-panel="server">
+              <section class="dns-card dns-card-compact">
+                <div id="dns-provider-grid" class="provider-grid" role="radiogroup" aria-label="DNS Provider" data-i18n-aria></div>
+              </section>
+
+              <section class="dns-card dns-card-compact" id="dns-custom-card">
+                <div class="field">
+                  <label data-i18n>DNS Protocol</label>
+                  <div class="segmented" role="radiogroup" aria-label="Upstream DNS Mode" data-i18n-aria>
+                    <input type="radio" name="upstream_mode" id="mode-doh" value="doh" checked>
+                    <label for="mode-doh">DoH</label>
+                    <input type="radio" name="upstream_mode" id="mode-dot" value="dot">
+                    <label for="mode-dot">DoT</label>
+                    <input type="radio" name="upstream_mode" id="mode-plain" value="plain">
+                    <label for="mode-plain" data-i18n>Plain</label>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="upstream-dns" data-i18n>Custom DNS Endpoint</label>
+                  <input type="text" id="upstream-dns" placeholder="https://dns.google/dns-query" required>
+                </div>
+                <button type="submit" id="btn-save-settings" class="btn btn-primary btn-block btn-sm" data-i18n>Save Custom DNS</button>
+              </section>
             </div>
-            <div class="field-grid-2">
-              <div class="field">
-                <label for="upstream-dns" data-i18n>Custom DNS Endpoint</label>
-                <input type="text" id="upstream-dns" placeholder="https://dns.google/dns-query" required>
-              </div>
-              <div class="field">
-                <label for="fallback-dns" data-i18n>Fallback DNS</label>
-                <input type="text" id="fallback-dns" placeholder="1.1.1.1:53">
-              </div>
+
+            <!-- Sub-tab 2: Tuning (2-col Blocking Mode + Fallback & Cache) -->
+            <div class="dns-subpanel" data-dns-panel="tuning">
+              <section class="dns-card dns-card-compact">
+                <div class="dns-card-head">
+                  <h3 class="dns-card-title" data-i18n>DNS Blocking Response Mode</h3>
+                </div>
+                <div id="dns-block-mode-list" class="bmode-list" role="radiogroup" aria-label="DNS Blocking Response Mode" data-i18n-aria></div>
+              </section>
+
+              <section class="dns-card dns-card-compact">
+                <div class="field">
+                  <label for="fallback-dns" data-i18n>Fallback DNS</label>
+                  <input type="text" id="fallback-dns" placeholder="1.1.1.1:53">
+                </div>
+                <div class="presets compact-presets">
+                  <button type="button" class="preset" data-fallback="1.1.1.1:53">1.1.1.1:53</button>
+                  <button type="button" class="preset" data-fallback="8.8.8.8:53">8.8.8.8:53</button>
+                  <button type="button" class="preset" data-fallback="223.5.5.5:53">223.5.5.5:53</button>
+                  <button type="button" class="preset" data-fallback="119.29.29.29:53">119.29.29.29:53</button>
+                </div>
+                <div class="setting-subrow">
+                  <div class="card-title-block">
+                    <span class="subrow-title" data-i18n>Strict Encrypted DNS</span>
+                    <p class="muted" data-i18n>With DoH/DoT, never fall back to plain DNS. If the encrypted server is unreachable, lookups fail instead of leaking. Off = safer for connectivity.</p>
+                  </div>
+                  <label class="switch switch-sm" aria-label="Toggle Strict Encrypted DNS" data-i18n-aria>
+                    <input type="checkbox" id="settings-strictdns-toggle">
+                    <span class="slider"></span>
+                  </label>
+                </div>
+                <div class="field">
+                  <div class="row-between">
+                    <label for="cache-size" class="no-margin" data-i18n>DNS Cache Size</label>
+                    <span id="cache-size-val" class="badge badge-glow">4,096</span>
+                  </div>
+                  <div class="stepper-row">
+                    <button type="button" id="btn-cache-dec" class="btn btn-xs" aria-label="Decrease cache size" data-i18n-aria>−</button>
+                    <input type="range" id="cache-size" min="1024" max="16384" step="512" value="4096">
+                    <button type="button" id="btn-cache-inc" class="btn btn-xs" aria-label="Increase cache size" data-i18n-aria>+</button>
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block btn-sm" data-i18n>Save DNS Settings</button>
+              </section>
             </div>
-            <div class="presets compact-presets">
-              <button type="button" class="preset" data-fallback="1.1.1.1:53">1.1.1.1:53</button>
-              <button type="button" class="preset" data-fallback="8.8.8.8:53">8.8.8.8:53</button>
-              <button type="button" class="preset" data-fallback="9.9.9.9:53">9.9.9.9:53</button>
-            </div>
-            <div class="setting-subrow">
-              <div class="card-title-block">
-                <span class="subrow-title" data-i18n>Strict Encrypted DNS</span>
-                <p class="muted" data-i18n>With DoH/DoT, never fall back to plain DNS. If the encrypted server is unreachable, lookups fail instead of leaking. Off = safer for connectivity.</p>
-              </div>
-              <label class="switch switch-sm" aria-label="Toggle Strict Encrypted DNS" data-i18n-aria>
-                <input type="checkbox" id="settings-strictdns-toggle">
-                <span class="slider"></span>
-              </label>
-            </div>
-            <div class="field">
-              <div class="row-between">
-                <label for="cache-size" class="no-margin" data-i18n>DNS Cache Size</label>
-                <span id="cache-size-val" class="badge badge-glow">4,096</span>
-              </div>
-              <div class="stepper-row">
-                <button type="button" id="btn-cache-dec" class="btn btn-xs" aria-label="Decrease cache size" data-i18n-aria>−</button>
-                <input type="range" id="cache-size" min="1024" max="16384" step="512" value="4096">
-                <button type="button" id="btn-cache-inc" class="btn btn-xs" aria-label="Increase cache size" data-i18n-aria>+</button>
-              </div>
-            </div>
-            <button type="submit" id="btn-save-settings" class="btn btn-primary btn-block btn-sm" data-i18n>Save Custom DNS</button>
           </form>
+
+          <!-- Sub-tab 3: Test (Benchmark & Leak Test) -->
+          <div class="dns-subpanel" data-dns-panel="test">
+            <section class="dns-card dns-card-compact">
+              <div class="dns-card-head">
+                <h3 class="dns-card-title" data-i18n>Diagnostics</h3>
+              </div>
+              <div class="dual-actions">
+                <button type="button" id="btn-run-bench" class="btn btn-primary btn-sm">
+                  <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                  <span id="bench-btn-label" data-i18n>DNS Benchmark</span>
+                </button>
+                <button type="button" id="btn-run-leak" class="btn btn-subtle btn-sm">
+                  <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
+                  <span id="leak-btn-label" data-i18n>DNS Leak Test</span>
+                </button>
+              </div>
+              <div id="bench-results" class="diag-list dns-diag-out hidden"></div>
+              <div id="leak-results" class="diag-list dns-diag-out hidden"></div>
+            </section>
+          </div>
         </div>
 
         <!-- Sheet: HTTPS Filtering & Bypass -->
@@ -1445,6 +1487,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="i18n.js?v=4"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1119"></script>
+  <script src="app.js?v=1124"></script>
 </body>
 </html>

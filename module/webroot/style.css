@@ -792,7 +792,7 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12
   transition: border-color 0.18s, background 0.18s, transform 0.14s var(--ease);
 }
 .provider-card:active { transform: scale(0.97); }
-.provider-card.selected { border-color: var(--emerald); background: rgba(16, 185, 129, 0.1); }
+.provider-card.selected { border-color: var(--accent); background: var(--accent-soft); }
 .provider-head { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
 .provider-ico {
   width: 24px;
@@ -803,7 +803,7 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12
   background: rgba(255, 255, 255, 0.06);
   color: var(--muted);
 }
-.provider-card.selected .provider-ico { background: var(--emerald); color: #09090b; }
+.provider-card.selected .provider-ico { background: var(--accent); color: #050608; }
 .provider-ico svg { width: 13px; height: 13px; fill: currentColor; }
 .provider-tag { font-size: 9px; font-weight: 650; padding: 2px 6px; border-radius: 9999px; text-transform: uppercase; }
 .provider-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1112,7 +1112,7 @@ input[type="range"]::-webkit-slider-thumb {
   transition: border-color 0.18s, background 0.18s, transform 0.14s var(--ease);
 }
 .bmode-row:active { transform: scale(0.985); }
-.bmode-row.selected { border-color: var(--emerald); background: rgba(16, 185, 129, 0.09); }
+.bmode-row.selected { border-color: var(--accent); background: var(--accent-soft); }
 .bmode-radio {
   width: 16px;
   height: 16px;
@@ -1123,13 +1123,13 @@ input[type="range"]::-webkit-slider-thumb {
   position: relative;
   transition: border-color 0.18s;
 }
-.bmode-row.selected .bmode-radio { border-color: var(--emerald); }
+.bmode-row.selected .bmode-radio { border-color: var(--accent); }
 .bmode-row.selected .bmode-radio::after {
   content: "";
   position: absolute;
   inset: 3px;
   border-radius: 50%;
-  background: var(--emerald);
+  background: var(--accent);
 }
 .bmode-body { flex: 1; min-width: 0; }
 .bmode-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
@@ -1264,7 +1264,8 @@ input[type="range"]::-webkit-slider-thumb {
   flex: 1;
 }
 
-.sheet-panel { display: none; }
+.sheet-panel,
+.sheet-panel:not(.active) { display: none; }
 .sheet-panel.active { display: flex; flex-direction: column; gap: 14px; }
 .sheet-panel .btn-primary, .sheet-panel .btn-subtle, .sheet-panel .btn-danger { min-height: 42px; }
 
@@ -2457,3 +2458,205 @@ html[data-ui-theme="material"] .nav-btn::before {
   background: color-mix(in srgb, var(--accent) 24%, transparent);
   border: none;
 }
+
+/* ==========================================================================
+   Redesigned Grouped DNS Sheet Cards (all 4 themes)
+   ========================================================================== */
+.sheet-panel.active.dns-sheet-stack,
+form.dns-sheet-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dns-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.dns-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dns-card-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.dns-card-head .setting-desc { margin: 0; }
+.dns-summary-card {
+  gap: 6px;
+  background: linear-gradient(135deg, var(--accent-soft), var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+}
+.dns-sum-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dns-sum-id {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.dns-sum-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+  flex-shrink: 0;
+}
+.dns-sum-id strong {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dns-sum-endpoint {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dns-subblock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dns-subblock-sep {
+  padding-top: 12px;
+  border-top: 1px solid var(--divider);
+}
+.dns-card.is-custom-highlight {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+html[data-ui-theme="editorial"] .dns-card {
+  border-radius: 12px;
+  background: #07080b;
+  border-color: rgba(255, 255, 255, 0.15);
+}
+html[data-ui-theme="material"] .dns-card {
+  border: none;
+  border-radius: 22px;
+  background: var(--surface);
+}
+html[data-ui-theme="material"] .dns-summary-card {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+html[data-ui-theme="spatial"] .dns-card {
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+}
+
+/* 3-Tab Sub-Switcher & Compact Mobile Grid Inside #sheet-dns */
+.dns-subtabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-recessed);
+  border: 1px solid var(--border);
+}
+.dns-subtab {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 6px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s, box-shadow 0.18s;
+}
+.dns-subtab.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.dns-subpanel { display: none; }
+.dns-subpanel.active {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dns-card-compact { padding: 11px 12px; gap: 8px; }
+.dns-card-compact .field { margin-bottom: 0; }
+#sheet-dns .provider-grid {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+@media (max-width: 339px) {
+  #sheet-dns .provider-grid { grid-template-columns: repeat(2, 1fr); }
+}
+#sheet-dns .provider-card {
+  position: relative;
+  padding: 9px 8px;
+  gap: 4px;
+  min-width: 0;
+  border-radius: 14px;
+}
+#sheet-dns .provider-card.selected {
+  box-shadow: 0 0 0 1px var(--accent), 0 6px 16px var(--accent-soft);
+}
+#sheet-dns .provider-card.selected::after {
+  content: "✓";
+  position: absolute;
+  bottom: 6px;
+  right: 7px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #050608;
+  font-size: 9px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+[dir="rtl"] #sheet-dns .provider-card.selected::after { right: auto; left: 7px; }
+#sheet-dns .provider-ico { width: 20px; height: 20px; border-radius: 6px; }
+#sheet-dns .provider-ico svg { width: 11px; height: 11px; }
+#sheet-dns .provider-tag { font-size: 8.5px; padding: 1px 5px; }
+#sheet-dns .provider-name { font-size: 12px; }
+#sheet-dns .provider-sub { font-size: 10.5px; }
+
+#sheet-dns .bmode-list {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+#sheet-dns .bmode-row {
+  padding: 8px 9px;
+  gap: 7px;
+  min-width: 0;
+}
+#sheet-dns .bmode-title { font-size: 12px; }
+#sheet-dns .bmode-desc { font-size: 10.5px; line-height: 1.28; }
+
+html[data-ui-theme="editorial"] .dns-subtabs {
+  background: #050608;
+  border-radius: 10px;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+html[data-ui-theme="editorial"] .dns-subtab { border-radius: 7px; }
+html[data-ui-theme="material"] .dns-subtabs {
+  background: var(--surface);
+  border: none;
+  border-radius: 9999px;
+}
+html[data-ui-theme="material"] .dns-subtab { border-radius: 9999px; }
+html[data-ui-theme="material"] .dns-subtab.active { box-shadow: none; }
+#dns-custom-card, #upstream-dns, #fallback-dns { scroll-margin-bottom: 96px; }

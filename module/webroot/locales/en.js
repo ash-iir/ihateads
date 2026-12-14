@@ -458,6 +458,7 @@
  "Protection enabled": "Protection enabled",
  "Protection paused": "Protection paused",
  "Toggle failed: {msg}": "Toggle failed: {msg}",
+ "Filter list enabled — downloading…": "Filter list enabled — downloading…",
  "Filter list updated": "Filter list updated",
  "Save failed: {msg}": "Save failed: {msg}",
  "Filter list removed": "Filter list removed",

@@ -912,7 +912,7 @@ impl FilterEngine {
             }
         }
         let started = Instant::now();
-        let res = self.update_lists_inner(config).await;
+        let res = self.update_lists_inner(config, false).await;
         if let Ok(summary) = &res {
             if let Ok(mut last) = self.last_update.lock() {
                 *last = Some((started, summary.clone()));
@@ -921,7 +921,32 @@ impl FilterEngine {
         res
     }
 
-    async fn update_lists_inner(self: &Arc<Self>, config: &SharedConfig) -> Result<UpdateSummary, String> {
+    /// True when `list` is enabled and either has never been updated or its cache file is missing.
+    pub fn list_needs_download_in(dir: &std::path::Path, list: &crate::config::FilterList) -> bool {
+        list.enabled && (list.last_updated == 0 || !list_cache_path(dir, &list.name).is_file())
+    }
+
+    /// True when any enabled filter list needs an initial download.
+    pub fn needs_download(&self, lists: &[crate::config::FilterList]) -> bool {
+        let dir = Self::lists_dir();
+        lists.iter().any(|l| Self::list_needs_download_in(&dir, l))
+    }
+
+    /// Download only enabled filter lists that have never been updated or lack a cache file,
+    /// then update their metadata, save config, and reload rules from disk.
+    pub async fn download_missing_lists(
+        self: &Arc<Self>,
+        config: &SharedConfig,
+    ) -> Result<UpdateSummary, String> {
+        let _guard = self.update_lock.lock().await;
+        self.update_lists_inner(config, true).await
+    }
+
+    async fn update_lists_inner(
+        self: &Arc<Self>,
+        config: &SharedConfig,
+        only_missing: bool,
+    ) -> Result<UpdateSummary, String> {
         let lists_snapshot = {
             let cfg = config.read().await;
             cfg.filter_lists.clone()
@@ -937,6 +962,9 @@ impl FilterEngine {
         let mut handles = Vec::new();
         for list in lists_snapshot.into_iter() {
             if !list.enabled {
+                continue;
+            }
+            if only_missing && !Self::list_needs_download_in(&dir, &list) {
                 continue;
             }
             let dir_c = dir.clone();
@@ -1008,6 +1036,14 @@ impl FilterEngine {
             handles.push((name, url, h));
         }
 
+        if handles.is_empty() {
+            return Ok(UpdateSummary {
+                lists: Vec::new(),
+                stats: self.stats(),
+                userscripts: Vec::new(),
+            });
+        }
+
         let mut results = Vec::with_capacity(handles.len());
         let mut updates: Vec<(String, u64, usize)> = Vec::new();
         for (name, url, h) in handles {
@@ -1046,7 +1082,11 @@ impl FilterEngine {
         let stats = tokio::task::spawn_blocking(move || flt.load_from_disk(&cfg_clone))
             .await
             .map_err(|e| format!("filter reload task failed: {}", e))?;
-        let userscripts = crate::userscripts::update_remote(config).await;
+        let userscripts = if only_missing {
+            Vec::new()
+        } else {
+            crate::userscripts::update_remote(config).await
+        };
         Ok(UpdateSummary {
             lists: results,
             stats,
@@ -4706,6 +4746,34 @@ nyteknik.se##html:style(overflow: visible !important)
                 eprintln!("after reload {}", l);
             }
         }
+    }
+
+    #[test]
+    fn test_list_needs_download_in() {
+        let dir = std::env::temp_dir().join(format!("iha_needs_dl_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut list = crate::config::FilterList {
+            name: "Test List".to_string(),
+            url: "https://example.com/list.txt".to_string(),
+            enabled: false,
+            category: "ads".to_string(),
+            last_updated: 0,
+            rule_count: 0,
+        };
+        assert!(!FilterEngine::list_needs_download_in(&dir, &list));
+
+        list.enabled = true;
+        assert!(FilterEngine::list_needs_download_in(&dir, &list));
+
+        list.last_updated = 1_700_000_000;
+        assert!(FilterEngine::list_needs_download_in(&dir, &list));
+
+        std::fs::write(list_cache_path(&dir, &list.name), "||ads.example^\n").unwrap();
+        assert!(!FilterEngine::list_needs_download_in(&dir, &list));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
 }

@@ -437,6 +437,26 @@
     return 'custom';
   }
 
+  function updateDnsSummary() {
+    const provEl = $('dns-sum-provider');
+    const modeEl = $('dns-sum-mode');
+    const epEl = $('dns-sum-endpoint');
+    const cacheEl = $('dns-sum-cache');
+    const customCard = $('dns-custom-card');
+    const cur = DNS_PROVIDERS.find((p) => p.id === state.selectedProvider) || DNS_PROVIDERS[DNS_PROVIDERS.length - 1];
+    const mode = getSelectedMode();
+    const modeLabel = mode === 'plain' ? t('Plain') : mode.toUpperCase();
+    const endpoint = ($('upstream-dns') && $('upstream-dns').value.trim()) || (cur.endpoints && cur.endpoints[mode]) || '—';
+    if (provEl) provEl.textContent = cur.name;
+    if (modeEl) modeEl.textContent = modeLabel;
+    if (epEl) {
+      epEl.textContent = endpoint;
+      epEl.title = endpoint;
+    }
+    if (cacheEl && $('cache-size')) cacheEl.textContent = fmt(Number($('cache-size').value) || 4096);
+    if (customCard) customCard.classList.toggle('is-custom-highlight', state.selectedProvider === 'custom');
+  }
+
   function renderProviders() {
     const grid = $('dns-provider-grid');
     if (!grid) return;
@@ -444,6 +464,7 @@
     const mode = getSelectedMode().toUpperCase();
     const dnsPill = $('acc-dns-pill');
     if (dnsPill) dnsPill.textContent = `${cur.name} · ${mode}`;
+    updateDnsSummary();
     grid.innerHTML = DNS_PROVIDERS.map((p) => {
       const sel = p.id === state.selectedProvider;
       return `<button type="button" class="provider-card${sel ? ' selected' : ''}" data-provider="${p.id}" role="radio" aria-checked="${sel}">
@@ -480,6 +501,7 @@
     const clamped = Math.min(16384, Math.max(1024, Math.round((Number(val) || 4096) / 512) * 512));
     $('cache-size').value = clamped;
     $('cache-size-val').textContent = fmt(clamped);
+    if ($('dns-sum-cache')) $('dns-sum-cache').textContent = fmt(clamped);
   }
 
   function getProxyProtocol() {
@@ -2005,13 +2027,36 @@
     }
   });
 
+  function pollFilterListDownload(url) {
+    const delays = [1500, 3500, 7000];
+    let i = 0;
+    const step = () => {
+      if (i >= delays.length) return;
+      const wait = delays[i++];
+      setTimeout(async () => {
+        try {
+          await Promise.all([loadConfig(), refreshDashboard()]);
+          const updated = (state.config?.filter_lists || []).find((l) => l.url === url);
+          if (updated && updated.last_updated > 0) return;
+        } catch {}
+        step();
+      }, wait);
+    };
+    step();
+  }
+
   $('filter-lists').addEventListener('change', async (e) => {
     const idx = e.target.dataset.listToggle;
     if (idx === undefined || !state.config) return;
     const list = state.config.filter_lists[Number(idx)];
     if (!list) return;
+    const needsDl = e.target.checked && !list.last_updated;
     try {
-      await savePartialConfig({ filter_list_set: { url: list.url, enabled: e.target.checked } }, t('Filter list updated'));
+      await savePartialConfig(
+        { filter_list_set: { url: list.url, enabled: e.target.checked } },
+        needsDl ? t('Filter list enabled — downloading…') : t('Filter list updated')
+      );
+      if (needsDl) pollFilterListDownload(list.url);
     } catch (err) {
       e.target.checked = !e.target.checked;
       toast(t('Save failed: {msg}', { msg: err.message }));
@@ -2053,9 +2098,10 @@
     if (!name || !url) return;
     const list = { name, url, category: 'custom', enabled: true, last_updated: 0, rule_count: 0 };
     try {
-      await savePartialConfig({ filter_list_add: list }, t('Added "{name}"', { name }));
+      await savePartialConfig({ filter_list_add: list }, t('Filter list enabled — downloading…'));
       $('new-list-name').value = '';
       $('new-list-url').value = '';
+      pollFilterListDownload(url);
     } catch (err) {
       toast(t('Add failed: {msg}', { msg: err.message }));
     }
@@ -2249,6 +2295,22 @@
     }
   });
 
+  function setDnsSubTab(tab) {
+    const next = tab === 'tuning' || tab === 'test' ? tab : 'server';
+    document.querySelectorAll('#sheet-dns .dns-subtab').forEach((btn) => {
+      const on = btn.dataset.dnsTab === next;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', String(on));
+    });
+    document.querySelectorAll('#sheet-dns .dns-subpanel').forEach((p) => {
+      p.classList.toggle('active', p.dataset.dnsPanel === next);
+    });
+  }
+
+  document.querySelectorAll('#sheet-dns .dns-subtab').forEach((btn) =>
+    btn.addEventListener('click', () => setDnsSubTab(btn.dataset.dnsTab))
+  );
+
   $('dns-provider-grid').addEventListener('click', async (e) => {
     const card = e.target.closest('[data-provider]');
     if (!card) return;
@@ -2257,9 +2319,9 @@
     if (!p) return;
     state.selectedProvider = id;
     if (id === 'custom') {
+      setDnsSubTab('server');
       renderProviders();
-      $('upstream-dns').scrollIntoView({ behavior: 'smooth', block: 'center' });
-      $('upstream-dns').focus();
+      ($('dns-custom-card') || $('upstream-dns')).scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     let mode = getSelectedMode();
@@ -2293,11 +2355,18 @@
     })
   );
 
+  ['upstream-dns', 'fallback-dns'].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener('focus', () => setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250));
+  });
+
   $('upstream-dns').addEventListener('input', (e) => {
     const detected = detectProvider(e.target.value);
     if (detected !== state.selectedProvider) {
       state.selectedProvider = detected;
       renderProviders();
+    } else {
+      updateDnsSummary();
     }
   });
 
@@ -2485,8 +2554,8 @@
       const item = next[Number(idx)];
       if (item && item.enabled && item.source_url && !item.version) {
         // Remote script: the daemon downloads it in the background; refresh to show its version.
+        setTimeout(() => loadConfig().catch(() => {}), 2000);
         setTimeout(() => loadConfig().catch(() => {}), 5000);
-        setTimeout(() => loadConfig().catch(() => {}), 15000);
       }
     } catch (err) {
       e.target.checked = !e.target.checked;
@@ -3506,6 +3575,7 @@
     );
     const body = $('category-sheet-body');
     if (body) body.scrollTop = 0;
+    if (panelId === 'dns') setDnsSubTab('server');
     sheet.classList.remove('hidden');
     if (panelId === 'vpn' && !state.apps) {
       loadApps().catch(() => {});

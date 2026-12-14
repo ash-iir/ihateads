@@ -310,7 +310,7 @@ pub fn default_userscripts() -> Vec<UserScript> {
             "AdGuard Disable AMP",
             "AdGuard",
             "https://userscripts.adtidy.org/release/disable-amp/1.0/disable-amp.user.js",
-            false,
+            true,
         ),
     ]
 }
@@ -489,7 +489,7 @@ fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "HaGeZi Multi Normal",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/multi.txt",
-            true,
+            false,
             "dns",
         ),
         mk(
@@ -501,7 +501,7 @@ fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "HaGeZi Multi Ultimate",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/ultimate.txt",
-            false,
+            true,
             "dns",
         ),
         mk(
@@ -575,7 +575,7 @@ fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "AdGuard Annoyances (Full)",
             "https://filters.adtidy.org/android/filters/14_optimized.txt",
-            false,
+            true,
             "annoyances",
         ),
         // Privacy & Security (3)
@@ -625,7 +625,7 @@ fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "uBlock Origin Filters",
             "https://ublockorigin.github.io/uAssets/filters/filters.txt",
-            false,
+            true,
             "cosmetic",
         ),
         mk(
@@ -673,7 +673,7 @@ fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "uBlock Origin Privacy",
             "https://ublockorigin.github.io/uAssets/filters/privacy.txt",
-            false,
+            true,
             "privacy",
         ),
         mk(
@@ -703,7 +703,7 @@ fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "HaGeZi Native Tracker: OPPO / Realme / OnePlus",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.oppo-realme.txt",
-            false,
+            true,
             "privacy",
         ),
         // ── Brave Browser official Cookie / Popups / Unbreak lists (verified HTTP 200) ──
@@ -1923,11 +1923,11 @@ mod tests {
         assert_eq!(adg[0].name, "My Custom AdGuard DNS");
         assert!(!adg[0].enabled);
 
-        // New defaults (e.g. HaGeZi Multi Normal, AdGuard Mobile Ads) were added
+        // New defaults (e.g. HaGeZi Multi Ultimate, AdGuard Mobile Ads) were added
         assert!(cfg
             .filter_lists
             .iter()
-            .any(|l| l.url.contains("hagezi/dns-blocklists@latest/adblock/multi.txt") && l.enabled));
+            .any(|l| l.url.contains("hagezi/dns-blocklists@latest/adblock/ultimate.txt") && l.enabled));
         assert!(cfg
             .filter_lists
             .iter()
@@ -2127,7 +2127,7 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(!cfg.userscripts.iter().any(|u| u.id == "reddit-web-clean"));
         assert!(cfg.userscripts.iter().find(|u| u.id == "adguard-extra").unwrap().enabled);
         assert!(cfg.userscripts.iter().find(|u| u.id == "adguard-popup-blocker").unwrap().enabled);
-        assert!(!cfg.userscripts.iter().find(|u| u.id == "adguard-disable-amp").unwrap().enabled);
+        assert!(cfg.userscripts.iter().find(|u| u.id == "adguard-disable-amp").unwrap().enabled);
         assert!(Config::default().anti_adblock_enabled);
         assert!(Config::default().collapse_empty_ads);
 
