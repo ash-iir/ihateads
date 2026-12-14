@@ -472,16 +472,16 @@ async fn async_main() {
         });
     }
 
-    // Background VoLTE / 5G / Wi-Fi network-change & firewall survival watcher (15s poll).
-    // Runs continuously whether WireGuard is ON or OFF so stale DoH/DoT sockets are dropped
-    // on ERR_NETWORK_CHANGED, WireGuard routes refresh, and flushed iptables chains auto-restore.
+    // Background Dual-SIM / VoLTE / 5G / Wi-Fi network-change & firewall survival watcher (2s poll).
+    // Runs continuously whether WireGuard is ON or OFF so stale DoH/DoT/HTTPS sockets and ISP-bound
+    // DNS CDN cache entries are dropped within <= 2s on SIM switch or ERR_NETWORK_CHANGED.
     {
         let net_cfg = shared_config.clone();
         tokio::spawn(async move {
             let mut last_fp: Option<String> = None;
             let mut ticks: u32 = 0;
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                 ticks = ticks.wrapping_add(1);
 
                 let (enabled, wg_active_cfg) = {
@@ -497,11 +497,11 @@ async fn async_main() {
                     if let Some(ref prev) = last_fp {
                         if prev != &curr_fp {
                             net_changed = true;
+                            let gen = dns::on_network_changed();
                             eprintln!(
-                                "[net] network changed ({} -> {}); clearing stale DNS TLS pool",
-                                prev, curr_fp
+                                "[net] network changed ({} -> {}); flushed DNS TLS pool + cache (gen={})",
+                                prev, curr_fp, gen
                             );
-                            dns::clear_tls_pool();
                             if wg_active_cfg && proxy::is_wg_active() {
                                 eprintln!("[net] refreshing WireGuard routes after network change");
                                 let _ = tokio::process::Command::new("sh")
@@ -517,8 +517,8 @@ async fn async_main() {
                     last_fp = Some(curr_fp);
                 }
 
-                // Periodically ensure OPLUS/Android hasn't moved us back into an app cgroup (every 30s, pure Rust)
-                if ticks % 2 == 0 {
+                // Periodically ensure OPLUS/Android hasn't moved us back into an app cgroup (every 30s)
+                if ticks % 15 == 0 {
                     ensure_root_cgroups_quiet();
                 }
 
@@ -628,11 +628,12 @@ fn pdns_mode_needs_sync(last: Option<&str>, now: &str) -> bool {
 }
 
 fn should_run_sync(enabled: bool, net_changed: bool, ticks: u32) -> bool {
-    net_changed || if enabled { ticks % 2 == 0 } else { ticks % 20 == 0 }
+    net_changed || if enabled { ticks % 15 == 0 } else { ticks % 150 == 0 }
 }
 
-/// Pure-Rust network fingerprint from `/proc/net/route` and `/proc/net/if_inet6`
-/// (zero subprocess forks when idle).
+/// Pure-Rust network fingerprint from `/proc/net/route`, `/proc/net/ipv6_route`,
+/// `/proc/net/if_inet6`, and `/proc/net/fib_trie` (zero subprocess forks).
+/// Detects Dual-SIM 5G carrier switches, IPv4/IPv6 PDP address renewals, and hotspot state changes.
 fn read_proc_net_fingerprint() -> Option<String> {
     let mut routes: Vec<String> = Vec::new();
     if let Ok(raw) = std::fs::read_to_string("/proc/net/route") {
@@ -647,6 +648,46 @@ fn read_proc_net_fingerprint() -> Option<String> {
         }
     }
     routes.sort();
+
+    let mut v6_routes: Vec<String> = Vec::new();
+    if let Ok(raw) = std::fs::read_to_string("/proc/net/ipv6_route") {
+        for line in raw.lines() {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            if cols.len() >= 10
+                && cols[0] == "00000000000000000000000000000000"
+                && cols[1] == "00"
+            {
+                let iface = cols[9];
+                if iface != "lo" && iface != "dummy0" {
+                    v6_routes.push(format!("{}:{}", iface, cols[4]));
+                }
+            }
+        }
+    }
+    v6_routes.sort();
+    v6_routes.dedup();
+
+    let mut v4_addrs: Vec<String> = Vec::new();
+    if let Ok(raw) = std::fs::read_to_string("/proc/net/fib_trie") {
+        let mut prev_ip: Option<&str> = None;
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed == "/32 host LOCAL" {
+                if let Some(ip) = prev_ip {
+                    if !ip.starts_with("127.") {
+                        v4_addrs.push(ip.to_string());
+                    }
+                }
+                prev_ip = None;
+            } else if let Some(ip) = trimmed.strip_prefix("|-- ") {
+                prev_ip = Some(ip.trim());
+            } else {
+                prev_ip = None;
+            }
+        }
+    }
+    v4_addrs.sort();
+    v4_addrs.dedup();
 
     let mut v6s: Vec<String> = Vec::new();
     if let Ok(raw) = std::fs::read_to_string("/proc/net/if_inet6") {
@@ -663,10 +704,16 @@ fn read_proc_net_fingerprint() -> Option<String> {
     }
     v6s.sort();
 
-    if routes.is_empty() && v6s.is_empty() {
+    if routes.is_empty() && v6_routes.is_empty() && v4_addrs.is_empty() && v6s.is_empty() {
         return None;
     }
-    Some(format!("{}|{}", routes.join(","), v6s.join(",")))
+    Some(format!(
+        "{}|{}|{}|{}",
+        routes.join(","),
+        v6_routes.join(","),
+        v4_addrs.join(","),
+        v6s.join(",")
+    ))
 }
 
 /// `ihateadsd --health`: used by the module supervisor. Exit 0 when the running daemon
@@ -913,12 +960,12 @@ mod module_fix_tests {
         // Network change always syncs.
         assert!(should_run_sync(true, true, 1));
         assert!(should_run_sync(false, true, 1));
-        // Enabled: every 2 ticks (30 s).
-        assert!(should_run_sync(true, false, 2));
+        // Enabled: every 15 ticks (30 s at 2 s poll).
+        assert!(should_run_sync(true, false, 15));
         assert!(!should_run_sync(true, false, 3));
-        // Disabled: every 20 ticks (5 min).
-        assert!(!should_run_sync(false, false, 2));
-        assert!(should_run_sync(false, false, 20));
+        // Disabled: every 150 ticks (5 min at 2 s poll).
+        assert!(!should_run_sync(false, false, 15));
+        assert!(should_run_sync(false, false, 150));
     }
 
     #[test]

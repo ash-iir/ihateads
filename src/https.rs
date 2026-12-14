@@ -1537,8 +1537,12 @@ where
     C: AsyncRead + AsyncWrite + Unpin,
     U: AsyncRead + AsyncWrite + Unpin,
 {
+    let initial_net_gen = crate::dns::network_generation();
     loop {
         client.set_timeout(Some(CLIENT_IDLE_TIMEOUT));
+        if crate::dns::network_generation() != initial_net_gen {
+            return Ok(());
+        }
         // Bytes the origin sent beyond the end of the previous response (longer body than its
         // Content-Length, an unsolicited response) must never be served as the answer to the
         // next request: close the pair instead (finding 10a).
@@ -1567,6 +1571,9 @@ where
         let Some(raw_req_hdrs) = client.read_headers().await? else {
             return Ok(());
         };
+        if crate::dns::network_generation() != initial_net_gen {
+            return Ok(());
+        }
         let started = Instant::now();
 
         let Some(mut req) = ParsedHeaders::parse(&raw_req_hdrs) else {

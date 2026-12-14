@@ -1220,6 +1220,8 @@ pub struct DnsCache {
     /// Sum of cached response sizes, bounded by `max_bytes` (review DNS #9).
     bytes: usize,
     max_bytes: usize,
+    /// Network generation when this cache was last populated/cleared.
+    generation: u64,
 }
 
 impl DnsCache {
@@ -1233,6 +1235,26 @@ impl DnsCache {
             tail: None,
             bytes: 0,
             max_bytes: CACHE_MAX_BYTES,
+            generation: network_generation(),
+        }
+    }
+
+    pub fn clear(&mut self, generation: u64) {
+        self.map.clear();
+        self.nodes.clear();
+        self.free_list.clear();
+        self.head = None;
+        self.tail = None;
+        self.bytes = 0;
+        self.generation = generation;
+    }
+
+    pub fn sync_generation(&mut self, net_gen: u64) -> bool {
+        if self.generation != net_gen {
+            self.clear(net_gen);
+            true
+        } else {
+            false
         }
     }
 
@@ -1263,6 +1285,9 @@ impl DnsCache {
         now: Instant,
     ) -> Option<CacheHit> {
         if self.capacity == 0 {
+            return None;
+        }
+        if self.sync_generation(network_generation()) {
             return None;
         }
         let &idx = self.map.get(key)?;
@@ -1343,6 +1368,7 @@ impl DnsCache {
         if self.capacity == 0 || ttl_secs == 0 {
             return;
         }
+        self.sync_generation(network_generation());
         if response.len() > CACHE_MAX_ENTRY_BYTES {
             // Oversized answers are served but not cached; drop any older copy of the key.
             self.remove_key(&key);
@@ -1613,6 +1639,21 @@ impl TlsPool {
 static GLOBAL_TLS_POOL: OnceLock<Arc<TlsPool>> = OnceLock::new();
 static GLOBAL_BOOTSTRAP_CACHE: OnceLock<Arc<Mutex<HashMap<String, BootstrapEntry>>>> =
     OnceLock::new();
+static NET_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Monotonic counter incremented on every detected network/SIM/IP change.
+/// Both `DnsCache` and `https.rs` upstream connection pools watch this counter
+/// to drop stale SIM-1 sockets and ISP-specific CDN DNS entries immediately.
+pub fn network_generation() -> u64 {
+    NET_GENERATION.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Flush all pooled DNS upstream sockets, bootstrap entries, and bump `network_generation()`
+/// so `DnsCache` and `https.rs` drop stale SIM-1 connections and CDN IPs on SIM/network switch.
+pub fn on_network_changed() -> u64 {
+    clear_tls_pool();
+    NET_GENERATION.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1
+}
 
 fn global_tls_pool() -> Arc<TlsPool> {
     GLOBAL_TLS_POOL
@@ -4605,6 +4646,33 @@ mod tests {
         assert!(is_transient_net_io_err(&enetunreach));
         assert!(is_transient_net_io_err(&econnaborted));
         assert!(!is_transient_net_io_err(&einval));
+    }
+
+    #[test]
+    fn test_on_network_changed_flushes_cache_and_bumps_generation() {
+        let mut cache = DnsCache::new(8);
+        let q = make_query(0x1234, "r1---sn.googlevideo.com", QTYPE_A);
+        let p = parse_dns_query(&q).unwrap();
+        let resp = build_blocked_response(&q, &p, "null_ip");
+        let key = CacheKey {
+            qname: "r1---sn.googlevideo.com".to_string(),
+            qtype: QTYPE_A,
+            qclass: QCLASS_IN,
+            do_bit: false,
+        };
+        let now = Instant::now();
+        cache.insert(key.clone(), resp, 120, now);
+        assert!(cache.get(&key, 0x1111, FLAG_RD, now).is_some());
+
+        // Same generation does not evict
+        let g = network_generation();
+        assert!(!cache.sync_generation(g));
+        assert_eq!(cache.len(), 1);
+
+        // Advancing generation (simulating on_network_changed()) immediately evicts stale SIM-1 CDN entries
+        assert!(cache.sync_generation(g + 1));
+        assert!(cache.get(&key, 0x2222, FLAG_RD, now).is_none());
+        assert_eq!(cache.len(), 0);
     }
 
     #[test]

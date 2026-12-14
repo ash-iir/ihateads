@@ -109,6 +109,22 @@
     teal:    { name: t('Teal'),    hex: '#14b8a6', soft: 'rgba(20, 184, 166, 0.16)', glow: 'rgba(20, 184, 166, 0.36)' },
   };
 
+  const UI_THEMES = {
+    spatial: 'Spatial Glass',
+    editorial: 'Swiss OLED',
+    material: 'Material Expressive',
+    aurora: 'Aurora Alive',
+  };
+
+  function applyUiTheme(key) {
+    const k = UI_THEMES[key] ? key : 'spatial';
+    document.documentElement.setAttribute('data-ui-theme', k);
+    try { localStorage.setItem('ihateads_ui_theme', k); } catch {}
+    document.querySelectorAll('#ui-theme-grid [data-ui-theme-pick]').forEach((btn) =>
+      btn.classList.toggle('active', btn.dataset.uiThemePick === k)
+    );
+  }
+
   function applyAccent(key) {
     const p = ACCENT_PRESETS[key] || ACCENT_PRESETS.emerald;
     const k = ACCENT_PRESETS[key] ? key : 'emerald';
@@ -3403,6 +3419,14 @@
     }
   });
 
+  $('ui-theme-grid')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-ui-theme-pick]');
+    if (!btn) return;
+    const key = btn.dataset.uiThemePick;
+    applyUiTheme(key);
+    toast(UI_THEMES[key] || 'Spatial Glass');
+  });
+
   $('accent-grid')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-accent]');
     if (!btn) return;
@@ -4637,6 +4661,7 @@
   });
 
   // Initial load
+  try { applyUiTheme(localStorage.getItem('ihateads_ui_theme') || 'spatial'); } catch { applyUiTheme('spatial'); }
   try { applyAccent(localStorage.getItem('ihateads_accent') || 'emerald'); } catch { applyAccent('emerald'); }
   try {
     const savedLive = localStorage.getItem('ihateads_logs_live');

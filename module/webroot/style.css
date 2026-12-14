@@ -1912,3 +1912,515 @@ body.state-offline .power-btn.orbital-power::after { animation: none; opacity: 0
 .applog-title { flex: 1; min-width: 0; font-size: 17px; font-weight: 700; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .applog-more { font-size: 20px; line-height: 1; letter-spacing: 1px; }
 .lg-app-none { color: var(--muted, #8a93a6); font-weight: 500; }
+
+/* ==========================================================================
+   2x2 Visual Theme Picker (Settings -> Appearance)
+   ========================================================================== */
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.theme-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.16s var(--ease), border-color 0.2s, box-shadow 0.2s;
+}
+.theme-card:active { transform: scale(0.97); }
+.theme-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.theme-card.active::after {
+  content: "✓";
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #050608;
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+
+.theme-preview {
+  position: relative;
+  height: 54px;
+  border-radius: 10px;
+  padding: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.tp-bar { width: 42%; height: 5px; border-radius: 9999px; background: rgba(255, 255, 255, 0.24); }
+.tp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; flex: 1; }
+.tp-box { border-radius: 6px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.08); }
+.tp-dot {
+  position: absolute;
+  right: 8px;
+  top: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+}
+
+.tp-spatial { background: radial-gradient(circle at 80% 20%, var(--accent-soft), #050609 75%); }
+.tp-spatial .tp-box { background: rgba(255, 255, 255, 0.07); backdrop-filter: blur(6px); }
+
+.tp-editorial {
+  background: radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px) #000000;
+  background-size: 8px 8px;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.tp-editorial .tp-box { background: #07080b; border-radius: 3px; border-color: rgba(255, 255, 255, 0.2); }
+
+.tp-material { background: #111318; border-color: transparent; }
+.tp-material .tp-box { background: color-mix(in srgb, var(--accent) 14%, #262b36); border: none; border-radius: 9px; }
+.tp-material .tp-bar { background: color-mix(in srgb, var(--accent) 50%, #fff); }
+
+.tp-aurora {
+  background: radial-gradient(circle at 20% 20%, rgba(34, 211, 238, 0.32), transparent 60%),
+              radial-gradient(circle at 85% 80%, rgba(167, 139, 250, 0.34), #090b0e 70%);
+}
+.tp-aurora .tp-dot { background: linear-gradient(135deg, var(--accent), #a78bfa); }
+
+.theme-card-meta { display: flex; flex-direction: column; gap: 1px; }
+.theme-card-meta strong { font-size: 13px; font-weight: 650; letter-spacing: -0.01em; }
+.theme-card-meta .muted { font-size: 11px; margin: 0; }
+
+/* ==========================================================================
+   Shared Reset for Non-Aurora Themes (ensures zero Aurora bleed-through)
+   ========================================================================== */
+html[data-ui-theme="spatial"] .orbit-stage::before,
+html[data-ui-theme="editorial"] .orbit-stage::before,
+html[data-ui-theme="material"] .orbit-stage::before,
+html[data-ui-theme="spatial"] .power-btn.orbital-power::before,
+html[data-ui-theme="editorial"] .power-btn.orbital-power::before,
+html[data-ui-theme="material"] .power-btn.orbital-power::before,
+html[data-ui-theme="spatial"] .power-btn.orbital-power::after,
+html[data-ui-theme="material"] .power-btn.orbital-power::after {
+  display: none !important;
+  animation: none !important;
+}
+
+html[data-ui-theme="spatial"] body.state-on .status-title,
+html[data-ui-theme="editorial"] body.state-on .status-title,
+html[data-ui-theme="material"] body.state-on .status-title,
+html[data-ui-theme="spatial"] #act-total,
+html[data-ui-theme="editorial"] #act-total,
+html[data-ui-theme="material"] #act-total,
+html[data-ui-theme="spatial"] #stat-blocked.tile-red,
+html[data-ui-theme="editorial"] #stat-blocked.tile-red,
+html[data-ui-theme="material"] #stat-blocked.tile-red {
+  background: none !important;
+  -webkit-background-clip: border-box !important;
+  background-clip: border-box !important;
+  animation: none !important;
+}
+
+html[data-ui-theme="spatial"] body.state-on .status-title,
+html[data-ui-theme="editorial"] body.state-on .status-title,
+html[data-ui-theme="material"] body.state-on .status-title { color: var(--accent); }
+html[data-ui-theme="spatial"] #act-total,
+html[data-ui-theme="editorial"] #act-total,
+html[data-ui-theme="material"] #act-total { color: var(--text); }
+html[data-ui-theme="spatial"] #stat-blocked.tile-red,
+html[data-ui-theme="editorial"] #stat-blocked.tile-red,
+html[data-ui-theme="material"] #stat-blocked.tile-red { color: #f87171; }
+html[data-ui-theme="spatial"] .bar-fill::after,
+html[data-ui-theme="editorial"] .bar-fill::after,
+html[data-ui-theme="material"] .bar-fill::after { display: none; }
+
+/* ==========================================================================
+   Theme 1: Spatial Glass (New Default — Apple Liquid Glass / Horizontal Hero)
+   ========================================================================== */
+html[data-ui-theme="spatial"] {
+  --bg: #050609;
+  --surface: rgba(255, 255, 255, 0.055);
+  --surface-2: rgba(255, 255, 255, 0.095);
+  --surface-recessed: rgba(10, 12, 18, 0.85);
+  --surface-active: rgba(255, 255, 255, 0.14);
+  --border: rgba(255, 255, 255, 0.10);
+  --border-hi: rgba(255, 255, 255, 0.18);
+  --divider: rgba(255, 255, 255, 0.07);
+  --radius: 20px;
+}
+
+html[data-ui-theme="spatial"] .ambient-glow {
+  display: block;
+  inset: -12vh -15vw auto;
+  height: 46vh;
+  animation: none;
+  filter: none;
+  background: radial-gradient(55% 65% at 80% 10%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 72%);
+}
+html[data-ui-theme="spatial"] body.state-off .ambient-glow,
+html[data-ui-theme="spatial"] body.state-offline .ambient-glow {
+  filter: none;
+  background: radial-gradient(55% 65% at 80% 10%, rgba(239, 68, 68, 0.14), transparent 72%);
+}
+
+/* Horizontal Split Hero Card — brings 24h Chart & Stats above the fold */
+html[data-ui-theme="spatial"] .hero-orbital {
+  position: relative;
+  align-items: stretch;
+  text-align: left;
+  padding: 18px 16px 14px;
+  margin-bottom: 12px;
+  border-radius: 24px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.08), rgba(14, 16, 22, 0.78));
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+html[data-ui-theme="spatial"] .hero-status-head {
+  align-items: flex-start;
+  text-align: left;
+  padding-right: 92px;
+  margin-bottom: 14px;
+}
+html[data-ui-theme="spatial"] .status-title { font-size: 25px; }
+html[data-ui-theme="spatial"] .orbit-stage {
+  position: static;
+  width: 100%;
+  height: auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 0;
+}
+html[data-ui-theme="spatial"] .orbit-ring-outer { display: none; }
+html[data-ui-theme="spatial"] .orbit-progress-svg {
+  position: absolute;
+  top: 15px;
+  right: 14px;
+  width: 82px;
+  height: 82px;
+}
+html[data-ui-theme="spatial"] .power-btn.orbital-power {
+  position: absolute;
+  top: 20px;
+  right: 19px;
+  width: 72px;
+  height: 72px;
+  animation: none;
+  background: radial-gradient(circle at 35% 25%, color-mix(in srgb, var(--accent) 26%, rgba(255, 255, 255, 0.08)), rgba(10, 12, 18, 0.94) 76%);
+  border: 1px solid color-mix(in srgb, var(--accent) 52%, rgba(255, 255, 255, 0.2));
+  box-shadow: 0 0 28px var(--accent-soft), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+html[data-ui-theme="spatial"] .power-btn.orbital-power svg { width: 26px; height: 26px; }
+html[data-ui-theme="spatial"] .orbit-chip {
+  position: static;
+  width: 100%;
+  justify-content: center;
+  padding: 7px 6px;
+  border-radius: 13px;
+  font-size: 11px;
+  animation: none;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: none;
+}
+html[data-ui-theme="spatial"] .orbit-ico { width: 20px; height: 20px; }
+html[data-ui-theme="spatial"] .orbit-ico svg { width: 11px; height: 11px; }
+
+html[data-ui-theme="spatial"] .card,
+html[data-ui-theme="spatial"] .stat-tile,
+html[data-ui-theme="spatial"] .cat-group-card,
+html[data-ui-theme="spatial"] .qa-btn {
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* Explicit high-contrast 24h chart & stats */
+html[data-ui-theme="spatial"] .act-col { background: rgba(255, 255, 255, 0.06); animation: none; }
+html[data-ui-theme="spatial"] .act-col .seg-a,
+html[data-ui-theme="spatial"] .lg-allowed { background: linear-gradient(180deg, #38bdf8, #0284c7); opacity: 0.92; }
+html[data-ui-theme="spatial"] .act-col .seg-b,
+html[data-ui-theme="spatial"] .lg-blocked { background: linear-gradient(180deg, #fb7185, #e11d48); opacity: 1; }
+html[data-ui-theme="spatial"] .act-col.now { box-shadow: inset 0 0 0 1px #38bdf8; animation: none; }
+html[data-ui-theme="spatial"] .stat-tile::after { display: none; }
+html[data-ui-theme="spatial"] .stat-value { font-variant-numeric: tabular-nums; letter-spacing: -0.03em; color: var(--text); }
+html[data-ui-theme="spatial"] .stat-grid .stat-tile:nth-child(1) .stat-value { color: #93c5fd; }
+html[data-ui-theme="spatial"] .stat-grid .stat-tile:nth-child(3) .stat-value { color: #67e8f9; }
+html[data-ui-theme="spatial"] .stat-grid .stat-tile:nth-child(4) .stat-value { color: #e2e8f0; }
+html[data-ui-theme="spatial"] .bar-fill { background: linear-gradient(90deg, var(--accent), #38bdf8); animation: none; }
+html[data-ui-theme="spatial"] #top-countries-card .bar-fill { background: linear-gradient(90deg, #38bdf8, #818cf8); }
+
+html[data-ui-theme="spatial"] .bottom-nav {
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  left: 14px;
+  right: 14px;
+  border-radius: 28px;
+  background: rgba(14, 16, 22, 0.78);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* ==========================================================================
+   Theme 2: Swiss OLED (Nothing OS / Industrial Hardware Redesign)
+   ========================================================================== */
+html[data-ui-theme="editorial"] {
+  --bg: #000000;
+  --surface: #07080b;
+  --surface-2: #0e1116;
+  --surface-recessed: #030406;
+  --surface-active: #161b22;
+  --border: rgba(255, 255, 255, 0.16);
+  --border-hi: rgba(255, 255, 255, 0.26);
+  --divider: rgba(255, 255, 255, 0.10);
+  --radius: 12px;
+  --radius-sm: 8px;
+}
+
+html[data-ui-theme="editorial"] .ambient-glow { display: none !important; }
+
+html[data-ui-theme="editorial"] .hero-orbital {
+  align-items: stretch;
+  text-align: left;
+  padding: 16px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background-color: #050608;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.10) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+html[data-ui-theme="editorial"] .hero-status-head {
+  align-items: flex-start;
+  text-align: left;
+  width: 100%;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+html[data-ui-theme="editorial"] .status-title {
+  font-size: 22px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+html[data-ui-theme="editorial"] .hero-mode-pill { border-radius: 6px; background: #0a0c10; }
+html[data-ui-theme="editorial"] .orbit-stage {
+  position: static;
+  width: 100%;
+  height: auto;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin: 0;
+}
+html[data-ui-theme="editorial"] .orbit-ring-outer,
+html[data-ui-theme="editorial"] .orbit-progress-svg { display: none; }
+
+/* Wide Hardware Tactical Power Switch */
+html[data-ui-theme="editorial"] .power-btn.orbital-power {
+  position: static;
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 46px;
+  border-radius: 8px;
+  flex-direction: row;
+  gap: 10px;
+  animation: none;
+  background: var(--accent-soft);
+  border: 1.5px solid var(--accent);
+  box-shadow: none;
+  color: var(--accent);
+}
+html[data-ui-theme="editorial"] .power-btn.orbital-power::after {
+  content: "PROTECTION ACTIVE";
+  display: block !important;
+  position: static;
+  background: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--text);
+  animation: none;
+}
+html[data-ui-theme="editorial"] body.state-off .power-btn.orbital-power::after { content: "PROTECTION PAUSED"; }
+html[data-ui-theme="editorial"] body.state-offline .power-btn.orbital-power::after { content: "DAEMON OFFLINE"; }
+html[data-ui-theme="editorial"] .power-btn.orbital-power svg { width: 20px; height: 20px; filter: none; }
+
+html[data-ui-theme="editorial"] .orbit-chip {
+  position: static;
+  width: 100%;
+  border-radius: 8px;
+  background: #0a0c10;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+  animation: none;
+  justify-content: flex-start;
+  padding: 8px 10px;
+}
+
+html[data-ui-theme="editorial"] .card,
+html[data-ui-theme="editorial"] .stat-tile,
+html[data-ui-theme="editorial"] .cat-group-card,
+html[data-ui-theme="editorial"] .qa-btn {
+  border-radius: 12px;
+  background: #07080b;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: none;
+}
+html[data-ui-theme="editorial"] .qa-btn::after,
+html[data-ui-theme="editorial"] .stat-tile::before,
+html[data-ui-theme="editorial"] .stat-tile::after { display: none; }
+
+html[data-ui-theme="editorial"] .stat-value,
+html[data-ui-theme="editorial"] .bar-count,
+html[data-ui-theme="editorial"] .rules-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+html[data-ui-theme="editorial"] .stat-grid .stat-tile:nth-child(1) .stat-value { color: #60a5fa; }
+html[data-ui-theme="editorial"] .stat-grid .stat-tile:nth-child(3) .stat-value { color: #22d3ee; }
+html[data-ui-theme="editorial"] .stat-grid .stat-tile:nth-child(4) .stat-value { color: #f4f4f5; }
+
+html[data-ui-theme="editorial"] .act-col { border-radius: 2px; background: rgba(255, 255, 255, 0.06); animation: none; }
+html[data-ui-theme="editorial"] .act-col .seg-a,
+html[data-ui-theme="editorial"] .lg-allowed { background: #60a5fa; opacity: 0.92; }
+html[data-ui-theme="editorial"] .act-col .seg-b,
+html[data-ui-theme="editorial"] .lg-blocked { background: #ef4444; opacity: 1; }
+html[data-ui-theme="editorial"] .act-col.now { box-shadow: inset 0 0 0 1px #fafafa; animation: none; }
+html[data-ui-theme="editorial"] .bar-fill { background: var(--accent); animation: none; }
+html[data-ui-theme="editorial"] #top-countries-card .bar-fill { background: #60a5fa; }
+
+/* Flush Top-Indicator Tab Bar */
+html[data-ui-theme="editorial"] .bottom-nav {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: none;
+  border-radius: 0;
+  height: calc(60px + env(safe-area-inset-bottom, 0px));
+  padding: 0 4px env(safe-area-inset-bottom, 0px);
+  background: #000000;
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+html[data-ui-theme="editorial"] .nav-btn { border-radius: 0; border-top: 2px solid transparent; }
+html[data-ui-theme="editorial"] .nav-btn::before { display: none; }
+html[data-ui-theme="editorial"] .nav-btn.active { border-top-color: var(--accent); color: var(--accent); }
+
+/* ==========================================================================
+   Theme 3: Material Expressive (Android 16/17 Native M3 Redesign)
+   ========================================================================== */
+html[data-ui-theme="material"] {
+  --bg: #111318;
+  --surface: color-mix(in srgb, var(--accent) 5%, #1c2028);
+  --surface-2: color-mix(in srgb, var(--accent) 10%, #262b36);
+  --surface-recessed: #151820;
+  --surface-active: color-mix(in srgb, var(--accent) 16%, #2f3543);
+  --border: transparent;
+  --border-hi: rgba(255, 255, 255, 0.08);
+  --divider: rgba(255, 255, 255, 0.07);
+  --radius: 24px;
+  --radius-sm: 18px;
+}
+
+html[data-ui-theme="material"] .ambient-glow { display: none !important; }
+
+html[data-ui-theme="material"] .hero-orbital {
+  background: color-mix(in srgb, var(--accent) 8%, #1c2028);
+  border-radius: 28px;
+  padding: 20px 14px 18px;
+  margin-bottom: 12px;
+}
+html[data-ui-theme="material"] .orbit-ring-outer { border-color: color-mix(in srgb, var(--accent) 26%, transparent); animation: none; border-style: solid; }
+
+/* Shape-Morphing M3 Power FAB (Circle when ON -> Squircle when OFF) */
+html[data-ui-theme="material"] .power-btn.orbital-power {
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 26%, #1f242d);
+  border: none;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+  animation: none;
+  transition: border-radius 0.35s var(--ease), transform 0.18s var(--ease), background 0.25s;
+}
+html[data-ui-theme="material"] body.state-off .power-btn.orbital-power,
+html[data-ui-theme="material"] body.state-offline .power-btn.orbital-power {
+  border-radius: 24px;
+  background: rgba(239, 68, 68, 0.2);
+  border: none;
+  box-shadow: none;
+}
+
+html[data-ui-theme="material"] .orbit-chip,
+html[data-ui-theme="material"] .qa-btn {
+  border: none;
+  border-radius: 20px;
+  background: var(--surface-2);
+  box-shadow: none;
+  animation: none;
+}
+html[data-ui-theme="material"] .qa-btn::after,
+html[data-ui-theme="material"] .stat-tile::before,
+html[data-ui-theme="material"] .stat-tile::after { display: none; }
+
+html[data-ui-theme="material"] .card,
+html[data-ui-theme="material"] .stat-tile,
+html[data-ui-theme="material"] .cat-group-card {
+  border: none;
+  box-shadow: none;
+  border-radius: 24px;
+}
+
+html[data-ui-theme="material"] .act-col { border-radius: 6px; background: rgba(255, 255, 255, 0.06); animation: none; }
+html[data-ui-theme="material"] .act-col .seg-a,
+html[data-ui-theme="material"] .lg-allowed { background: #60a5fa; opacity: 0.92; }
+html[data-ui-theme="material"] .act-col .seg-b,
+html[data-ui-theme="material"] .lg-blocked { background: #fb7185; opacity: 1; }
+html[data-ui-theme="material"] .act-col.now { box-shadow: inset 0 0 0 1.5px var(--accent); animation: none; }
+html[data-ui-theme="material"] .stat-grid .stat-tile:nth-child(1) .stat-value { color: #93c5fd; }
+html[data-ui-theme="material"] .stat-grid .stat-tile:nth-child(3) .stat-value { color: #67e8f9; }
+html[data-ui-theme="material"] .stat-grid .stat-tile:nth-child(4) .stat-value { color: #e2e8f0; }
+html[data-ui-theme="material"] .bar-fill { background: var(--accent); animation: none; }
+html[data-ui-theme="material"] #top-countries-card .bar-fill { background: #60a5fa; }
+
+/* Authentic Full-Width Android M3 Navigation Bar */
+html[data-ui-theme="material"] .bottom-nav {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: none;
+  border-radius: 0;
+  height: calc(64px + env(safe-area-inset-bottom, 0px));
+  padding: 4px 6px env(safe-area-inset-bottom, 0px);
+  background: #1a1e26;
+  border: none;
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.3);
+  backdrop-filter: none;
+}
+html[data-ui-theme="material"] .nav-btn::before {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  border: none;
+}

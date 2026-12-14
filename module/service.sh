@@ -205,6 +205,11 @@ if [ -f "$MODDIR/scripts/cacert.sh" ]; then
     sh "$MODDIR/scripts/cacert.sh" </dev/null >/dev/null 2>&1 || true
 fi
 
+# Safe 5G & hotspot TCP tuning (preserve native default_qdisc=pfifo_fast and 16MB/8MB tcp_rmem/wmem)
+sysctl -w net.ipv4.tcp_slow_start_after_idle=0 >/dev/null 2>&1 || true
+sysctl -w net.ipv4.tcp_ecn=0 >/dev/null 2>&1 || true
+sysctl -w net.ipv4.tcp_mtu_probing=0 >/dev/null 2>&1 || true
+
 # Apply iptables/ip6tables redirection rules
 if [ -f "$MODDIR/scripts/iptables.sh" ]; then
     sh "$MODDIR/scripts/iptables.sh" start </dev/null >/dev/null 2>&1
