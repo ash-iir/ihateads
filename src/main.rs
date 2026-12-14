@@ -563,6 +563,7 @@ async fn async_main() {
 
     shutdown.await;
     eprintln!("[ihateadsd] shutting down cleanly");
+    stats.save_if_dirty(&crate::stats::stats_file());
     remove_redirect_rules_on_shutdown();
     crate::config::update_module_prop_status(false, false, false, 0, 0);
 }

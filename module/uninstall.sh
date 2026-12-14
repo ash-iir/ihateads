@@ -120,17 +120,32 @@ if command -v device_config >/dev/null 2>&1; then
     device_config delete network_security com.android.org.conscrypt.net.flags.certificate_transparency_default_enabled 2>/dev/null || true
     device_config delete network_security CertificateTransparencyLogList__service_enabled 2>/dev/null || true
 fi
-for mp in /data/misc/keychain/ct /system/etc/security/cacerts /apex/com.android.conscrypt/cacerts; do
-    if command -v nsenter >/dev/null 2>&1 && [ -r /proc/1/ns/mnt ]; then
-        while nsenter --mount=/proc/1/ns/mnt -- grep -Eq " $mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null; do
-            nsenter --mount=/proc/1/ns/mnt -- umount -l "$mp" 2>/dev/null || break
+_seen_ns=""
+_mps="/data/misc/keychain/ct /system/etc/security/cacerts /apex/com.android.conscrypt/cacerts"
+if command -v nsenter >/dev/null 2>&1; then
+    for _ns_path in /proc/1/ns/mnt /proc/[0-9]*/ns/mnt; do
+        [ -r "$_ns_path" ] || continue
+        _pid="${_ns_path#/proc/}"; _pid="${_pid%/ns/mnt}"
+        grep -Eq ' (/data/misc/keychain/ct|/system/etc/security/cacerts|/apex/com\.android\.conscrypt/cacerts) .* - tmpfs ' "/proc/${_pid}/mountinfo" 2>/dev/null || continue
+        _ns_id="$(readlink "$_ns_path" 2>/dev/null)" || continue
+        case " $_seen_ns " in *" $_ns_id "*) continue ;; esac
+        _seen_ns="$_seen_ns $_ns_id"
+        for mp in $_mps; do
+            while nsenter --mount="$_ns_path" -- grep -Eq " $mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null; do
+                nsenter --mount="$_ns_path" -- umount -l "$mp" 2>/dev/null || break
+            done
         done
-    else
+    done
+else
+    for mp in $_mps; do
         while grep -Eq " $mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null; do
             umount -l "$mp" 2>/dev/null || break
         done
-    fi
-done
+    done
+fi
+if command -v am >/dev/null 2>&1 && [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
+    am broadcast -a android.security.action.TRUST_STORE_CHANGED >/dev/null 2>&1 || true
+fi
 
 # 4. Remove persistent data directory
 rm -rf "$DATA_DIR"

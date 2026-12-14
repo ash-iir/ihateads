@@ -241,16 +241,16 @@ fn is_all_urls(g: &str) -> bool {
     t == "*" || t == "*://*/*" || t == "http://*/*" || t == "https://*/*" || t == "<all_urls>"
 }
 
-fn regex_array(globs: &[String], match_patterns: &[String]) -> String {
+fn regex_source_array(globs: &[String], match_patterns: &[String]) -> String {
     let parts: Vec<String> = globs
         .iter()
         .filter(|g| !is_all_urls(g))
-        .map(|g| format!("new RegExp({})", js_string(&glob_to_regex(g))))
+        .map(|g| js_string(&glob_to_regex(g)))
         .chain(
             match_patterns
                 .iter()
                 .filter(|g| !is_all_urls(g))
-                .map(|g| format!("new RegExp({})", js_string(&match_pattern_to_regex(g)))),
+                .map(|g| js_string(&match_pattern_to_regex(g))),
         )
         .collect();
     format!("[{}]", parts.join(","))
@@ -270,9 +270,9 @@ pub fn wrap_script(id: &str, src: &str, meta: &Meta) -> String {
     let inc = if all_sites {
         "[]".to_string()
     } else {
-        regex_array(&meta.includes, &meta.matches)
+        regex_source_array(&meta.includes, &meta.matches)
     };
-    let exc = regex_array(&meta.excludes, &meta.exclude_matches);
+    let exc = regex_source_array(&meta.excludes, &meta.exclude_matches);
     let prefix = format!("iha_gm_{}_", id);
     let mut out = String::with_capacity(src.len() + 2048);
     out.push_str("/* IHateAds remote UserScript: ");
@@ -283,11 +283,12 @@ pub fn wrap_script(id: &str, src: &str, meta: &Meta) -> String {
     out.push_str("])return;(window.__ihateadsUS=window.__ihateadsUS||{})[");
     out.push_str(&js_string(id));
     out.push_str("]=1;\n");
-    out.push_str("var __u=location.href,__inc=");
+    out.push_str("function __mkRe(a){var r=[];for(var i=0;i<a.length;i++){try{r.push(new RegExp(a[i]))}catch(e){}}return r}\n");
+    out.push_str("var __u=location.href,__inc=__mkRe(");
     out.push_str(&inc);
-    out.push_str(",__exc=");
+    out.push_str("),__exc=__mkRe(");
     out.push_str(&exc);
-    out.push_str(";if(__inc.length&&!__inc.some(function(r){return r.test(__u)}))return;if(__exc.some(function(r){return r.test(__u)}))return;\n");
+    out.push_str(");if(__inc.length&&!__inc.some(function(r){return r.test(__u)}))return;if(__exc.some(function(r){return r.test(__u)}))return;\n");
     out.push_str("var __P=");
     out.push_str(&js_string(&prefix));
     out.push_str(";\n");
@@ -475,7 +476,7 @@ mod tests {
         let w = wrap_script("demo", SAMPLE, &m);
         assert!(w.contains("function GM_getValue"));
         assert!(w.contains("window.__demo=1;"));
-        assert!(w.contains("__inc=[new RegExp("));
+        assert!(w.contains("__inc=__mkRe(["));
         assert!(w.contains("iha_gm_demo_"));
     }
 
@@ -483,7 +484,7 @@ mod tests {
     fn all_sites_has_empty_include() {
         let src = "// ==UserScript==\n// @match *://*/*\n// ==/UserScript==\nx();";
         let w = wrap_script("a", src, &parse_meta(src));
-        assert!(w.contains("__inc=[]"));
+        assert!(w.contains("__inc=__mkRe([])"));
     }
 
     #[test]
@@ -511,5 +512,14 @@ mod tests {
     fn glob_regex() {
         assert_eq!(glob_to_regex("*://a.com/*"), "^.*:\\/\\/a\\.com\\/.*$");
         assert_eq!(glob_to_regex("/^https?:/"), "^https?:");
+    }
+
+    #[test]
+    fn wrap_script_isolates_invalid_regex() {
+        let src = "// ==UserScript==\n// @include /[unclosed/\n// @include *://example.com/*\n// ==/UserScript==\nwindow.__ok=1;";
+        let w = wrap_script("bad-re", src, &parse_meta(src));
+        assert!(w.contains("function __mkRe(a)"));
+        assert!(w.contains("try{r.push(new RegExp(a[i]))}catch(e){}"));
+        assert!(w.contains("\"[unclosed\""));
     }
 }

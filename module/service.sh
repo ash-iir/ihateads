@@ -37,6 +37,12 @@ stop_supervisor() {
     sup="$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null)"
     if [ -n "$sup" ] && [ "$sup" != "$$" ] && tr '\0' ' ' < "/proc/$sup/cmdline" 2>/dev/null | grep -q 'supervise'; then
         kill "$sup" 2>/dev/null || true
+        _w=0
+        while [ "$_w" -lt 10 ] && kill -0 "$sup" 2>/dev/null; do
+            sleep 0.1 2>/dev/null || sleep 1
+            _w=$((_w + 1))
+        done
+        kill -0 "$sup" 2>/dev/null && kill -9 "$sup" 2>/dev/null || true
     fi
     rm -f "$SUPERVISOR_PID_FILE" 2>/dev/null
 }
@@ -83,9 +89,38 @@ restore_from_backup
 # RAM-only logs (zero flash wear): clean up any legacy disk logs or leftover update.zip
 rm -f "${DATA_DIR}/ihateadsd.log" "${DATA_DIR}/ihateadsd.log.old" "${DATA_DIR}/cacert.log" "${DATA_DIR}/update.zip" 2>/dev/null || true
 
+# Serialize overlapping service.sh runs so concurrent starts never kill each other's
+# newly spawned daemon or delete RESTART_MARKER mid-restart.
+SVC_LOCK_DIR="/dev/.ihateads_svc.lock"
+acquire_svc_lock() {
+    _n=0
+    while ! mkdir "$SVC_LOCK_DIR" 2>/dev/null; do
+        _lpid="$(cat "$SVC_LOCK_DIR/pid" 2>/dev/null)"
+        if [ -n "$_lpid" ] && ! kill -0 "$_lpid" 2>/dev/null; then
+            rm -rf "$SVC_LOCK_DIR" 2>/dev/null
+            continue
+        fi
+        if [ -n "$(find "$SVC_LOCK_DIR" -maxdepth 0 -mmin +2 2>/dev/null)" ]; then
+            rm -rf "$SVC_LOCK_DIR" 2>/dev/null
+            continue
+        fi
+        _n=$((_n + 1))
+        [ "$_n" -ge 60 ] && return 1
+        sleep 0.5 2>/dev/null || sleep 1
+    done
+    echo "$$" > "$SVC_LOCK_DIR/pid" 2>/dev/null || true
+    return 0
+}
+
+if ! acquire_svc_lock; then
+    echo "[ihateads-service] another service.sh run is still active (lock busy 30s); skipping." >&2
+    exit 0
+fi
+
 # Tell a running daemon / the supervisor that this is a restart.
 touch "$RESTART_MARKER" 2>/dev/null || true
-trap 'rm -f "$RESTART_MARKER" 2>/dev/null' EXIT
+trap 'rm -f "$RESTART_MARKER" 2>/dev/null; rm -rf "$SVC_LOCK_DIR" 2>/dev/null' EXIT
+trap 'exit 1' INT TERM HUP
 
 # Stop any running ihateadsd instance from this boot (boot_id guard prevents killing unrelated
 # processes if Android reused an old PID across reboots).

@@ -158,6 +158,33 @@ deactivate() {
         device_config delete network_security com.android.org.conscrypt.net.flags.certificate_transparency_default_enabled >/dev/null 2>&1
         device_config delete network_security CertificateTransparencyLogList__service_enabled >/dev/null 2>&1
     fi
+    # Unmount CA/CT tmpfs overlays across init, zygotes, and running app namespaces
+    _seen_ns=""
+    _mps="/data/misc/keychain/ct /system/etc/security/cacerts /apex/com.android.conscrypt/cacerts"
+    if command -v nsenter >/dev/null 2>&1; then
+        for _ns_path in /proc/1/ns/mnt /proc/[0-9]*/ns/mnt; do
+            [ -r "$_ns_path" ] || continue
+            _pid="${_ns_path#/proc/}"; _pid="${_pid%/ns/mnt}"
+            grep -Eq ' (/data/misc/keychain/ct|/system/etc/security/cacerts|/apex/com\.android\.conscrypt/cacerts) .* - tmpfs ' "/proc/${_pid}/mountinfo" 2>/dev/null || continue
+            _ns_id="$(readlink "$_ns_path" 2>/dev/null)" || continue
+            case " $_seen_ns " in *" $_ns_id "*) continue ;; esac
+            _seen_ns="$_seen_ns $_ns_id"
+            for _mp in $_mps; do
+                while nsenter --mount="$_ns_path" -- grep -Eq " $_mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null; do
+                    nsenter --mount="$_ns_path" -- umount -l "$_mp" 2>/dev/null || break
+                done
+            done
+        done
+    else
+        for _mp in $_mps; do
+            while grep -Eq " $_mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null; do
+                umount -l "$_mp" 2>/dev/null || break
+            done
+        done
+    fi
+    if command -v am >/dev/null 2>&1 && [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
+        am broadcast -a android.security.action.TRUST_STORE_CHANGED >/dev/null 2>&1 || true
+    fi
     set_prop_desc "[⏸️ Off] Module disabled: filtering stopped, internet untouched | Ultra-lightweight Rust AdBlocker with WebUI"
 }
 
@@ -173,6 +200,8 @@ if [ -n "$old" ] && [ "$old" != "$$" ] && tr '\0' ' ' < "/proc/$old/cmdline" 2>/
     exit 0
 fi
 echo $$ > "$SUPERVISOR_PID_FILE"
+trap 'if [ "$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null)" = "$$" ]; then rm -f "$SUPERVISOR_PID_FILE" 2>/dev/null; fi' EXIT
+trap 'exit 0' INT TERM HUP
 
 respawns=0
 window_start=$(date +%s)
@@ -250,5 +279,7 @@ while true; do
         set_prop_desc "[🔴 Stopped] Daemon failed, filtering off (fail open, internet OK). Retrying in 10 min | Ultra-lightweight Rust AdBlocker with WebUI"
     fi
 done
-rm -f "$SUPERVISOR_PID_FILE"
+if [ "$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null)" = "$$" ]; then
+    rm -f "$SUPERVISOR_PID_FILE" 2>/dev/null
+fi
 exit 0

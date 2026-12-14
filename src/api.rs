@@ -487,21 +487,29 @@ async fn handle_connection(
                         let cfg = config.read().await;
                         (cfg.proxy.clone(), cfg.active_proxy_id.clone())
                     };
-                    let updated = {
+                    let merge_res: Result<Config, String> = {
                         let mut cfg = config.write().await;
                         if let Err(e) = cfg.merge_json(&val) {
-                            write_json(&mut stream, 400, &json!({ "ok": false, "error": e })).await?;
+                            Err(e)
+                        } else if let Err(e) = apply_config_ops(&mut cfg, &ops) {
+                            Err(e)
+                        } else {
+                            if val.get("https_uids").is_some()
+                                || val.get("https_mitm_enabled").is_some()
+                            {
+                                cfg.https_uids_customized = true;
+                            }
+                            let _ = cfg.save();
+                            Ok(cfg.clone())
+                        }
+                    };
+                    let updated = match merge_res {
+                        Ok(c) => c,
+                        Err(e) => {
+                            write_json(&mut stream, 400, &json!({ "ok": false, "error": e }))
+                                .await?;
                             return Ok(());
                         }
-                        if let Err(e) = apply_config_ops(&mut cfg, &ops) {
-                            write_json(&mut stream, 400, &json!({ "ok": false, "error": e })).await?;
-                            return Ok(());
-                        }
-                        if val.get("https_uids").is_some() || val.get("https_mitm_enabled").is_some() {
-                            cfg.https_uids_customized = true;
-                        }
-                        let _ = cfg.save();
-                        cfg.clone()
                     };
                     stats.set_logging_enabled(updated.query_logging_enabled);
                     if val.get("userscripts").is_some()

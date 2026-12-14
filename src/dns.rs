@@ -22,13 +22,6 @@ const MAX_UDP_PACKET: usize = 4096;
 const STANDARD_UDP_LIMIT: usize = 512;
 const MAX_TCP_PACKET: usize = 65535;
 const BLOCKED_TTL: u32 = 60;
-/// TTL actually written into blocked answers. Drops to 0 while any app is on the Bypass list,
-/// so Android's shared netd cache never serves another app's blocked answer to a bypassed app.
-static BLOCKED_TTL_NOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(BLOCKED_TTL);
-
-fn blocked_ttl() -> u32 {
-    BLOCKED_TTL_NOW.load(std::sync::atomic::Ordering::Relaxed)
-}
 const SAFESEARCH_TTL: u32 = 300;
 const STALE_GRACE_TTL: Duration = Duration::from_secs(300);
 const STALE_RESPONSE_TTL: u32 = 5;
@@ -324,8 +317,16 @@ fn scan_edns_udp_size(
 /// - `"nodata"`: `RCODE=0` (`NOERROR`), `ANCOUNT=0`, minimal SOA authority record for all QTYPEs
 /// Echoes an EDNS0 OPT record when the client query included EDNS0 (RFC 6891).
 pub fn build_blocked_response(query: &[u8], parsed: &DnsQuestion, mode: &str) -> Vec<u8> {
+    build_blocked_response_with_ttl(query, parsed, mode, BLOCKED_TTL)
+}
+
+fn build_blocked_response_with_ttl(
+    query: &[u8],
+    parsed: &DnsQuestion,
+    mode: &str,
+    ttl: u32,
+) -> Vec<u8> {
     let rd = parsed.flags & FLAG_RD;
-    let ttl = blocked_ttl();
     let norm_mode = mode.trim().to_ascii_lowercase();
     let (rcode, ancount, nscount): (u16, u16, u16) = match norm_mode.as_str() {
         "nxdomain" => (RCODE_NXDOMAIN, 0, 1),
@@ -924,6 +925,9 @@ fn svcb_hints_private(resp: &[u8], start: usize, end: usize) -> bool {
     // TargetName is uncompressed in SVCB RDATA (RFC 9460 §2.2): walk its labels.
     let mut pos = start + 2;
     loop {
+        if pos >= end {
+            return false;
+        }
         let Some(&len) = resp.get(pos) else { return false };
         if len & 0xC0 != 0 {
             return false;
@@ -2001,10 +2005,11 @@ impl DnsContext {
                 (false, Vec::new(), Vec::new(), "null_ip")
             }
         };
-        let ttl_now = if excluded_apps.is_empty() && app_rules.is_empty() { BLOCKED_TTL } else { 0 };
-        if blocked_ttl() != ttl_now {
-            BLOCKED_TTL_NOW.store(ttl_now, std::sync::atomic::Ordering::Relaxed);
-        }
+        let blocked_ttl_val = if excluded_apps.is_empty() && app_rules.is_empty() {
+            BLOCKED_TTL
+        } else {
+            0
+        };
         let is_bypassed = |uid: u32| uid >= 10_000 && excluded_apps.contains(&(uid % 100_000));
         // Attribute the lookup to an app (Bypass, per-app rules, per-app log: issues #14, #15).
         // Android sends app lookups from netd as root / AID_DNS; the app is found from the
@@ -2053,7 +2058,9 @@ impl DnsContext {
                 }
             }
         }
-        let resp = self.handle_query_impl(query, is_tcp, uid, bypass).await?;
+        let resp = self
+            .handle_query_impl(query, is_tcp, uid, bypass, blocked_ttl_val)
+            .await?;
         if zero_ttl {
             // Never let netd cache (and share with other apps) an answer meant for one app.
             let mut resp = resp;
@@ -2069,6 +2076,7 @@ impl DnsContext {
         is_tcp: bool,
         client_uid: Option<u32>,
         bypass: bool,
+        blocked_ttl_val: u32,
     ) -> Option<Vec<u8>> {
         let started = Instant::now();
         let parsed = match parse_dns_query(query) {
@@ -2110,19 +2118,19 @@ impl DnsContext {
             // on its own DNS-over-HTTPS by default, so its lookups keep coming through here.
             // A user who turned DoH on by hand in Firefox is not affected (Firefox rule).
             if is_doh_canary(&parsed.qname) {
-                let resp = build_blocked_response(query, &parsed, "nxdomain");
+                let resp = build_blocked_response_with_ttl(query, &parsed, "nxdomain", blocked_ttl_val);
                 self.record(&parsed.qname, true, false, Some("doh_canary"), started, client_uid);
                 return Some(resp);
             }
             // 0b. Opt-in DoH/DoT bypass block (review module #6b, default off).
             if block_doh_bypass && is_known_doh_host(&parsed.qname) && !is_private_dns_host(&parsed.qname) {
-                let resp = build_blocked_response(query, &parsed, "nxdomain");
+                let resp = build_blocked_response_with_ttl(query, &parsed, "nxdomain", blocked_ttl_val);
                 self.record(&parsed.qname, true, false, Some("doh_bypass"), started, client_uid);
                 return Some(resp);
             }
             let decision = self.filter.check_domain(&parsed.qname);
             if decision.blocked {
-                let resp = build_blocked_response(query, &parsed, dns_block_mode);
+                let resp = build_blocked_response_with_ttl(query, &parsed, dns_block_mode, blocked_ttl_val);
                 self.record(&parsed.qname, true, false, decision.reason, started, client_uid);
                 return Some(resp);
             }
@@ -2141,6 +2149,14 @@ impl DnsContext {
             // or HTTP/3 QUIC, preventing TLS certificate name-mismatch warnings.
             if https_mitm_enabled && (parsed.qtype == QTYPE_HTTPS || parsed.qtype == QTYPE_SVCB) {
                 let nodata = build_synthetic_ip_response(query, &parsed, None, None, 60);
+                self.record(
+                    &parsed.qname,
+                    false,
+                    false,
+                    Some("https_svcb_nodata"),
+                    started,
+                    client_uid,
+                );
                 return Some(enforce_udp_limit(nodata, query, &parsed, is_tcp));
             }
         }
@@ -2184,7 +2200,8 @@ impl DnsContext {
                             guard.remove_key(&cache_key);
                         }
                     }
-                    let blocked_resp = build_blocked_response(query, &parsed, dns_block_mode);
+                    let blocked_resp =
+                        build_blocked_response_with_ttl(query, &parsed, dns_block_mode, blocked_ttl_val);
                     self.record(&parsed.qname, true, false, Some(reason), started, client_uid);
                     return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
                 }
@@ -2248,8 +2265,12 @@ impl DnsContext {
                         if let Some(reason) =
                             self.answer_block_reason(&raw_resp, &parsed.qname, check_cname, check_rebind)
                         {
-                            let blocked_resp =
-                                build_blocked_response(query, &parsed, dns_block_mode);
+                            let blocked_resp = build_blocked_response_with_ttl(
+                                query,
+                                &parsed,
+                                dns_block_mode,
+                                blocked_ttl_val,
+                            );
                             self.record(&parsed.qname, true, false, Some(reason), started, client_uid);
                             return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
                         }
@@ -2329,7 +2350,8 @@ impl DnsContext {
                     }
                 }
                 if let Some(reason) = verdict {
-                    let blocked_resp = build_blocked_response(query, &parsed, dns_block_mode);
+                    let blocked_resp =
+                        build_blocked_response_with_ttl(query, &parsed, dns_block_mode, blocked_ttl_val);
                     self.record(&parsed.qname, true, false, Some(reason), started, client_uid);
                     return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
                 }
@@ -3254,16 +3276,18 @@ async fn read_doh_http_keepalive<R: AsyncReadExt + Unpin>(
         if dns_bytes.len() < DNS_HEADER_LEN {
             return Err("DoH body shorter than DNS header".to_string());
         }
-        return Ok((dns_bytes, !conn_close));
+        // Only reuse keep-alive when no unconsumed trailing bytes sit in `buf` (prevents stream desync).
+        let can_reuse = !conn_close && buf.len() == total_needed;
+        return Ok((dns_bytes, can_reuse));
     }
 
     if is_chunked {
         loop {
-            if let Some(decoded) = try_decode_http_chunked_complete(&buf[body_start..]) {
+            if let Some((decoded, exact_end)) = try_decode_http_chunked_complete_exact(&buf[body_start..]) {
                 if decoded.len() < DNS_HEADER_LEN {
                     return Err("DoH chunked body shorter than DNS header".to_string());
                 }
-                return Ok((decoded, !conn_close));
+                return Ok((decoded, !conn_close && exact_end));
             }
             if buf.len() > MAX_TCP_PACKET + 4096 {
                 return Err("DoH chunked response too large".to_string());
@@ -3301,7 +3325,14 @@ async fn read_doh_http_keepalive<R: AsyncReadExt + Unpin>(
 }
 
 /// Decode HTTP/1.1 chunked body ONLY if the final `0\r\n...\r\n` terminator is present.
+#[allow(dead_code)]
 fn try_decode_http_chunked_complete(data: &[u8]) -> Option<Vec<u8>> {
+    try_decode_http_chunked_complete_exact(data).map(|(out, _)| out)
+}
+
+/// Like `try_decode_http_chunked_complete`, also returning whether `data` ended cleanly
+/// right at the final `0\r\n\r\n` terminator with no trailing unparsed bytes.
+fn try_decode_http_chunked_complete_exact(data: &[u8]) -> Option<(Vec<u8>, bool)> {
     let mut out = Vec::new();
     let mut i = 0;
     loop {
@@ -3319,7 +3350,7 @@ fn try_decode_http_chunked_complete(data: &[u8]) -> Option<Vec<u8>> {
         if chunk_len == 0 {
             // Wait for final CRLF after 0-length chunk
             if data.get(i..i + 2) == Some(b"\r\n") {
-                return Some(out);
+                return Some((out, data.len() == i + 2));
             }
             return None;
         }
@@ -4673,6 +4704,68 @@ mod tests {
         assert!(cache.sync_generation(g + 1));
         assert!(cache.get(&key, 0x2222, FLAG_RD, now).is_none());
         assert_eq!(cache.len(), 0);
+    }
+
+    #[test]
+    fn test_svcb_hints_private_respects_end_boundary() {
+        // Malformed SVCB RDATA: priority=1, unterminated TargetName label "a" (len=1, 'a'),
+        // truncated right at `end` (start+4), followed immediately by a NUL + private ipv4hint
+        // outside `end` that must NOT be read.
+        let rdata_start = 2;
+        let end = rdata_start + 4;
+        let buf = [
+            0x00, 0x00, // padding before start
+            0x00, 0x01, // priority = 1
+            0x01, b'a', // unterminated TargetName ending at `end`
+            0x00,       // NUL terminator OUTSIDE `end`
+            0x00, 0x04, 0x00, 0x04, 127, 0, 0, 1, // private ipv4hint OUTSIDE `end`
+        ];
+        assert!(!svcb_hints_private(&buf, rdata_start, end));
+    }
+
+    #[tokio::test]
+    async fn test_read_doh_http_keepalive_rejects_reuse_on_trailing_bytes() {
+        use tokio::io::AsyncWriteExt;
+
+        // 1. Exact Content-Length -> can_reuse = true
+        let (mut client, mut server) = tokio::io::duplex(1024);
+        let body = [0u8; 12];
+        let mut msg = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        msg.extend_from_slice(&body);
+        server.write_all(&msg).await.unwrap();
+        drop(server);
+        let (got, can_reuse) = read_doh_http_keepalive(&mut client).await.unwrap();
+        assert_eq!(got, body);
+        assert!(can_reuse);
+
+        // 2. Trailing extra bytes past Content-Length -> can_reuse = false
+        let (mut client2, mut server2) = tokio::io::duplex(1024);
+        let mut msg2 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        msg2.extend_from_slice(&body);
+        msg2.extend_from_slice(b"EXTRA");
+        server2.write_all(&msg2).await.unwrap();
+        drop(server2);
+        let (got2, can_reuse2) = read_doh_http_keepalive(&mut client2).await.unwrap();
+        assert_eq!(got2, body);
+        assert!(!can_reuse2);
+
+        // 3. Chunked with trailing bytes past 0\r\n\r\n -> exact_end = false
+        assert_eq!(
+            try_decode_http_chunked_complete_exact(b"4\r\nTEST\r\n0\r\n\r\n"),
+            Some((b"TEST".to_vec(), true))
+        );
+        assert_eq!(
+            try_decode_http_chunked_complete_exact(b"4\r\nTEST\r\n0\r\n\r\nEXTRA"),
+            Some((b"TEST".to_vec(), false))
+        );
     }
 
     #[test]

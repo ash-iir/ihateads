@@ -609,6 +609,14 @@
     document.body.classList.remove('state-on', 'state-off', 'state-offline');
     if (!state.online) document.body.classList.add('state-offline');
     else document.body.classList.add(state.enabled ? 'state-on' : 'state-off');
+    const pwr = $('master-power');
+    if (pwr) {
+      pwr.dataset.stateLabel = !state.online
+        ? t('Daemon Offline')
+        : state.enabled
+          ? t('Protected')
+          : t('Paused');
+    }
   }
 
   function debounce(fn, ms = 120) {
@@ -4375,7 +4383,7 @@
       if (!myRule || myRule.action !== 'allow') items.push({ icon: AM_ICO.allow, tone: 'good', label: t('Allow only for {app}', { app: app.label }), run: () => configOps({ app_rule_add: { uid: app.uid, domain, action: 'allow' } }, t('Allowed {domain} for {app}', { domain, app: app.label })) });
     }
     items.push({ icon: AM_ICO.copy, label: t('Copy domain'), run: async () => { if (await copyText(domain)) toast(t('Copied {domain}', { domain })); } });
-    items.push({ icon: AM_ICO.list, label: t('View all requests for this domain'), run: () => openDomainLog(domain) });
+    items.push({ icon: AM_ICO.list, label: t('View all requests for this domain'), run: () => openDomainLog(domain).catch(() => {}) });
     const nRules = (inBlock ? 1 : 0) + (inAllow ? 1 : 0) + appRules.length;
     if (nRules) {
       items.push({
@@ -4455,7 +4463,13 @@
       state.appReplaceHistory = true;
     }
     switchTab('applog');
-    await loadAppLog(uid);
+    try {
+      await loadAppLog(uid);
+    } catch (err) {
+      if (state.appLogUid === uid && !state.appLog) {
+        $('app-log-list').innerHTML = `<p class="empty">${esc(err?.message || t('Failed to load'))}</p>`;
+      }
+    }
   }
 
   async function loadAppLog(uid) {
@@ -4546,7 +4560,13 @@
   async function openDomainLog(domain) {
     $('domain-log-body').innerHTML = `<p class="empty">${esc(t('Loading…'))}</p>`;
     openSheet('domain-log', domain);
-    const d = await api(`/api/domain_info?domain=${encodeURIComponent(domain)}`);
+    let d;
+    try {
+      d = await api(`/api/domain_info?domain=${encodeURIComponent(domain)}`);
+    } catch (err) {
+      $('domain-log-body').innerHTML = `<p class="empty">${esc(err?.message || t('Failed to load'))}</p>`;
+      return;
+    }
     const rules = [];
     if (d.custom_block) rules.push(`<span class="badge badge-rose">${esc(t('Blocked by you'))}</span>`);
     if (d.custom_allow) rules.push(`<span class="badge">${esc(t('Allowed by you'))}</span>`);

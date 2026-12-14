@@ -1522,8 +1522,20 @@ async fn fetch_trace_over_tls(stream: TcpStream) -> Result<(String, Option<Strin
         .map_err(|e| format!("TLS write error: {}", e))?;
     tls.flush().await.map_err(|e| format!("TLS flush error: {}", e))?;
 
+    const MAX_TRACE_BYTES: usize = 64 * 1024;
+    const TRACE_READ_TIMEOUT: Duration = Duration::from_secs(5);
     let mut buf = Vec::with_capacity(1024);
-    let _ = tls.read_to_end(&mut buf).await;
+    let mut chunk = [0u8; 1024];
+    while buf.len() < MAX_TRACE_BYTES {
+        match tokio::time::timeout(TRACE_READ_TIMEOUT, tls.read(&mut chunk)).await {
+            Ok(Ok(0)) => break,
+            Ok(Ok(n)) => {
+                let take = n.min(MAX_TRACE_BYTES - buf.len());
+                buf.extend_from_slice(&chunk[..take]);
+            }
+            Ok(Err(_)) | Err(_) => break,
+        }
+    }
     let body = String::from_utf8_lossy(&buf);
     parse_trace_ip_and_loc(&body)
         .ok_or_else(|| "could not parse egress IP from HTTPS trace response".to_string())
@@ -1859,7 +1871,10 @@ async fn fetch_raw_list_inner(url: &str) -> Result<Vec<u8>, String> {
     let mut raw = Vec::with_capacity(64 * 1024);
     let mut buf = [0u8; 8192];
     loop {
-        let n = tls.read(&mut buf).await.unwrap_or(0);
+        let n = tls
+            .read(&mut buf)
+            .await
+            .map_err(|e| format!("read {}: {}", host, e))?;
         if n == 0 {
             break;
         }

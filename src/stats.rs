@@ -304,8 +304,12 @@ impl Stats {
         true
     }
 
-    /// Atomically write current stats to disk (tmp file + rename).
+    /// Atomically write current stats to disk (serialized + unique tmp file + rename).
     pub fn save_to_file(&self, path: &std::path::Path) {
+        static SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        static SAVE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+        let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let persist = StatsPersist {
             dns_total: self.dns_total.load(Ordering::Relaxed),
             dns_blocked: self.dns_blocked.load(Ordering::Relaxed),
@@ -346,9 +350,14 @@ impl Stats {
             saved_at: unix_now(),
         };
         if let Ok(bytes) = serde_json::to_vec(&persist) {
-            let tmp = path.with_extension("json.tmp");
+            let seq = SAVE_SEQ.fetch_add(1, Ordering::Relaxed);
+            let tmp = path.with_extension(format!("json.{}.{}.tmp", std::process::id(), seq));
             if std::fs::write(&tmp, bytes).is_ok() {
-                let _ = std::fs::rename(&tmp, path);
+                if std::fs::rename(&tmp, path).is_err() {
+                    let _ = std::fs::remove_file(&tmp);
+                }
+            } else {
+                let _ = std::fs::remove_file(&tmp);
             }
         }
     }
@@ -677,10 +686,7 @@ impl Stats {
         self.stats_since.load(Ordering::Relaxed)
     }
 
-    /// Reset the dashboard statistics (issue #15): totals, 24 h chart, top blocked domains,
-    /// active apps ranking, countries and the per-app domain tables. The query log is kept
-    /// (it has its own Clear button).
-    pub fn reset_stats(&self) {
+    fn reset_summary_counters(&self, since: u64) {
         self.dns_total.store(0, Ordering::Relaxed);
         self.dns_blocked.store(0, Ordering::Relaxed);
         self.dns_cached.store(0, Ordering::Relaxed);
@@ -699,13 +705,20 @@ impl Stats {
         if let Ok(mut m) = self.hourly.lock() {
             m.clear();
         }
-        if let Ok(mut m) = self.app_domains.lock() {
-            m.clear();
-        }
-        self.stats_since.store(unix_now(), Ordering::Relaxed);
+        self.stats_since.store(since, Ordering::Relaxed);
         self.sync_live_counters();
         LAST_PROP_STATE.store(u64::MAX, Ordering::Relaxed);
         self.dirty.store(true, Ordering::Relaxed);
+    }
+
+    /// Reset the dashboard statistics (issue #15): totals, 24 h chart, top blocked domains,
+    /// active apps ranking, countries and the per-app domain tables. The query log is kept
+    /// (it has its own Clear button).
+    pub fn reset_stats(&self) {
+        if let Ok(mut m) = self.app_domains.lock() {
+            m.clear();
+        }
+        self.reset_summary_counters(unix_now());
     }
 
     /// Forget one app: its ranking entry, its domain table and its log entries.
@@ -750,16 +763,7 @@ impl Stats {
             all.retain(|_, m| !m.is_empty());
         }
         if self.stats_since.load(Ordering::Relaxed) < horizon {
-            let logs_kept = self.logs.lock().map(|l| l.clone()).ok();
-            let domains_kept = self.app_domains.lock().map(|m| m.clone()).ok();
-            self.reset_stats();
-            if let (Some(l), Ok(mut cur)) = (logs_kept, self.logs.lock()) {
-                *cur = l;
-            }
-            if let (Some(d), Ok(mut cur)) = (domains_kept, self.app_domains.lock()) {
-                *cur = d;
-            }
-            self.stats_since.store(now, Ordering::Relaxed);
+            self.reset_summary_counters(now);
             changed = true;
         }
         if changed {
@@ -1293,6 +1297,39 @@ mod hourly_tests {
         let s = Stats::new();
         s.record_dns_plain_fallback();
         assert_eq!(s.snapshot(5).dns_plain_fallbacks, 1);
+    }
+
+    #[test]
+    fn retention_rollover_keeps_recent_logs_and_atomic_save() {
+        let s = Stats::new();
+        let now = unix_now();
+        s.stats_since.store(now.saturating_sub(10 * 86_400), Ordering::Relaxed);
+        s.record_dns_for("fresh.example", true, false, None, 1, Some(10234));
+        assert!(s.apply_retention_at(7, now));
+        assert_eq!(s.snapshot(5).dns_total, 0);
+        assert_eq!(s.recent_logs(10).len(), 1);
+        assert_eq!(s.app_domains(10234).len(), 1);
+
+        let dir = std::env::temp_dir().join(format!("iha_stats_atomic_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stats.json");
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let st = s.clone();
+            let p = path.clone();
+            handles.push(std::thread::spawn(move || st.save_to_file(&p)));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert!(path.exists());
+        let left_tmp = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| e.file_name().to_string_lossy().ends_with(".tmp"));
+        assert!(!left_tmp);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
