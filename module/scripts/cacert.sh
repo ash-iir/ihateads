@@ -362,7 +362,7 @@ fi
 if command -v nsenter >/dev/null 2>&1; then
     # Phase 1 (synchronous, <2s): init + zygotes + system_server + running browsers
     CRIT_PIDS="1"
-    for proc_name in zygote zygote64 webview_zygote usap32 usap64 system_server $BROWSER_PKGS; do
+    for proc_name in zygote zygote64 webview_zygote usap32 usap64 zn-nsdaemon system_server $BROWSER_PKGS; do
         for p in $(pidof "$proc_name" 2>/dev/null || true); do
             CRIT_PIDS="$CRIT_PIDS $p"
         done
