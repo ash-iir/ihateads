@@ -124,14 +124,13 @@ pub fn mark_auto_passthrough_host(host: &str) {
 }
 
 /// Returns `true` when an upstream response is a JA4/bot-mitigation challenge
-/// (`403`/`429` with `x-vercel-mitigated: challenge` or `cf-mitigated: challenge`).
+/// (`403`/`429` with `x-vercel-mitigated: challenge`).
 pub fn is_bot_mitigation_challenge_response(status: u16, headers: &[(String, String)]) -> bool {
     if status != 403 && status != 429 {
         return false;
     }
     headers.iter().any(|(k, v)| {
-        (k.eq_ignore_ascii_case("x-vercel-mitigated") || k.eq_ignore_ascii_case("cf-mitigated"))
-            && v.trim().eq_ignore_ascii_case("challenge")
+        k.eq_ignore_ascii_case("x-vercel-mitigated") && v.trim().eq_ignore_ascii_case("challenge")
     })
 }
 
@@ -5679,7 +5678,7 @@ mod tests {
             429,
             &[("X-Vercel-Mitigated".to_string(), "challenge".to_string())]
         ));
-        assert!(is_bot_mitigation_challenge_response(
+        assert!(!is_bot_mitigation_challenge_response(
             403,
             &[("cf-mitigated".to_string(), "challenge".to_string())]
         ));
