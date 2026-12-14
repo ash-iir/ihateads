@@ -120,8 +120,66 @@ if command -v device_config >/dev/null 2>&1; then
     device_config delete network_security com.android.org.conscrypt.net.flags.certificate_transparency_default_enabled 2>/dev/null || true
     device_config delete network_security CertificateTransparencyLogList__service_enabled 2>/dev/null || true
 fi
+_iha_certs="5047564e.0"
+if [ -d "${DATA_DIR}/cacerts" ]; then
+    for _c in "${DATA_DIR}/cacerts"/*.0; do
+        [ -f "$_c" ] || continue
+        _cn="${_c##*/}"
+        case " $_iha_certs " in *" $_cn "*) ;; *) _iha_certs="$_iha_certs $_cn" ;; esac
+    done
+fi
+_apex_stock=""
+for _cand in /apex/com.android.conscrypt@*/cacerts; do
+    [ -d "$_cand" ] || continue
+    _cnt="$(ls -1 "$_cand" 2>/dev/null | wc -l | tr -d ' ')"
+    if [ "${_cnt:-0}" -ge 50 ] 2>/dev/null; then
+        _apex_stock="$_cand"
+        break
+    fi
+done
+_other_certs=""
+for _mc in /data/adb/modules/*/system/etc/security/cacerts/*.[0-9]*; do
+    [ -f "$_mc" ] || continue
+    case "$_mc" in */modules/ihateads/*) continue ;; esac
+    _mn="${_mc##*/}"
+    case " $_other_certs " in *" $_mn "*) ;; *) _other_certs="$_other_certs $_mn" ;; esac
+done
+
+_ca_cleanup_ns='
+iha="$1"; stock="$2"; other="$3"
+while grep -Eq " /data/misc/keychain/ct .* - tmpfs " /proc/self/mountinfo 2>/dev/null; do
+    umount -l /data/misc/keychain/ct 2>/dev/null || break
+done
+for mp in /apex/com.android.conscrypt/cacerts /system/etc/security/cacerts; do
+    grep -Eq " $mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null || continue
+    for c in $iha; do
+        rm -f "$mp/$c" 2>/dev/null || true
+    done
+    keep_tmpfs=0
+    for c in $other; do
+        if [ -f "$mp/$c" ]; then
+            keep_tmpfs=1
+            break
+        fi
+    done
+    if [ "$keep_tmpfs" -eq 0 ] && [ "$mp" = "/apex/com.android.conscrypt/cacerts" ] && [ -n "$stock" ] && [ -d "$stock" ]; then
+        for f in "$mp"/*.[0-9]*; do
+            [ -f "$f" ] || continue
+            if [ ! -e "$stock/${f##*/}" ]; then
+                keep_tmpfs=1
+                break
+            fi
+        done
+    fi
+    if [ "$keep_tmpfs" -eq 0 ]; then
+        while grep -Eq " $mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null; do
+            umount -l "$mp" 2>/dev/null || break
+        done
+    fi
+done
+'
+
 _seen_ns=""
-_mps="/data/misc/keychain/ct /system/etc/security/cacerts /apex/com.android.conscrypt/cacerts"
 if command -v nsenter >/dev/null 2>&1; then
     for _ns_path in /proc/1/ns/mnt /proc/[0-9]*/ns/mnt; do
         [ -r "$_ns_path" ] || continue
@@ -130,18 +188,10 @@ if command -v nsenter >/dev/null 2>&1; then
         _ns_id="$(readlink "$_ns_path" 2>/dev/null)" || continue
         case " $_seen_ns " in *" $_ns_id "*) continue ;; esac
         _seen_ns="$_seen_ns $_ns_id"
-        for mp in $_mps; do
-            while nsenter --mount="$_ns_path" -- grep -Eq " $mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null; do
-                nsenter --mount="$_ns_path" -- umount -l "$mp" 2>/dev/null || break
-            done
-        done
+        nsenter --mount="$_ns_path" -- sh -c "$_ca_cleanup_ns" sh "$_iha_certs" "$_apex_stock" "$_other_certs" 2>/dev/null || true
     done
 else
-    for mp in $_mps; do
-        while grep -Eq " $mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null; do
-            umount -l "$mp" 2>/dev/null || break
-        done
-    done
+    sh -c "$_ca_cleanup_ns" sh "$_iha_certs" "$_apex_stock" "$_other_certs" 2>/dev/null || true
 fi
 if command -v am >/dev/null 2>&1 && [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
     am broadcast -a android.security.action.TRUST_STORE_CHANGED >/dev/null 2>&1 || true
