@@ -1,3 +1,8 @@
+## [1.0.111] - 2026-12-14
+- **Dual-SIM Switch Hotspot Streaming Fix (`src/dns.rs`, `src/main.rs`, `src/https.rs`)**: Upgraded the network-change watcher to a 2s pure-Rust IPv4/IPv6/SIM fingerprint (`route`, `ipv6_route`, `fib_trie`, `if_inet6`) that immediately flushes `DnsCache`, DoH/DoT TLS pools, bootstrap cache, and HTTPS keep-alive sockets + triggers `iptables.sh sync`.
+- **Hotspot MSS Clamping, TTL Normalization & 5G Sysctls (`module/scripts/iptables.sh`, `module/service.sh`)**: Added IPv4 + IPv6 `TCPMSS --clamp-mss-to-pmtu` on `mangle FORWARD`, capability-probed `IHATEADS_TTL` on `mangle POSTROUTING`, and safe 5G sysctls (`tcp_slow_start_after_idle=0`, `tcp_ecn=0`, `tcp_mtu_probing=0`).
+- **4-Theme WebUI Redesign (`module/webroot/`)**: Added 3 structurally distinct themes — **Spatial Glass** (new default), **Swiss OLED**, and **Material Expressive** — while preserving **Aurora Alive** 100% intact, with a visual 2×2 theme picker in Settings → Appearance (`?v=1117`).
+
 ## [1.0.110] - 2026-12-13 — Better public proxies, live Scan results
 - **Public proxies**: updated proxy sources to well-maintained lists that refresh daily or more often; removed outdated ones. Proxies found by Scan Live are now checked with a real encrypted connection.
 - **Public proxy auto-switch**: when the active public SOCKS5/HTTP proxy stops working, IHateAds picks a fresh working one automatically (same country first). Your own proxy profiles are never changed.

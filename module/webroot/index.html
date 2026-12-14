@@ -6,7 +6,8 @@
   <meta name="theme-color" content="#06090f">
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
-  <link rel="stylesheet" href="style.css?v=1109">
+  <script>(function(){try{var t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';document.documentElement.setAttribute('data-ui-theme',t);}catch(e){document.documentElement.setAttribute('data-ui-theme','spatial');}})();</script>
+  <link rel="stylesheet" href="style.css?v=1117">
   <link rel="stylesheet" href="i18n.css?v=1">
 </head>
 <body class="state-on on-dashboard">
@@ -1284,6 +1285,53 @@
 
         <!-- Sheet: Appearance -->
         <div id="sheet-appearance" class="sheet-panel" data-sheet-panel="appearance">
+          <div class="sub-label">Theme</div>
+          <div id="ui-theme-grid" class="theme-grid" role="radiogroup" aria-label="UI Theme">
+            <button type="button" class="theme-card active" data-ui-theme-pick="spatial">
+              <span class="theme-preview tp-spatial" aria-hidden="true">
+                <span class="tp-bar"></span>
+                <span class="tp-row"><span class="tp-box"></span><span class="tp-box"></span></span>
+                <span class="tp-dot"></span>
+              </span>
+              <span class="theme-card-meta">
+                <strong>Spatial Glass</strong>
+                <span class="muted">Liquid Glass</span>
+              </span>
+            </button>
+            <button type="button" class="theme-card" data-ui-theme-pick="editorial">
+              <span class="theme-preview tp-editorial" aria-hidden="true">
+                <span class="tp-bar"></span>
+                <span class="tp-row"><span class="tp-box"></span><span class="tp-box"></span></span>
+                <span class="tp-dot"></span>
+              </span>
+              <span class="theme-card-meta">
+                <strong>Swiss OLED</strong>
+                <span class="muted">Hardware Grid</span>
+              </span>
+            </button>
+            <button type="button" class="theme-card" data-ui-theme-pick="material">
+              <span class="theme-preview tp-material" aria-hidden="true">
+                <span class="tp-bar"></span>
+                <span class="tp-row"><span class="tp-box"></span><span class="tp-box"></span></span>
+                <span class="tp-dot"></span>
+              </span>
+              <span class="theme-card-meta">
+                <strong>Material Expressive</strong>
+                <span class="muted">Tonal Android</span>
+              </span>
+            </button>
+            <button type="button" class="theme-card" data-ui-theme-pick="aurora">
+              <span class="theme-preview tp-aurora" aria-hidden="true">
+                <span class="tp-bar"></span>
+                <span class="tp-row"><span class="tp-box"></span><span class="tp-box"></span></span>
+                <span class="tp-dot"></span>
+              </span>
+              <span class="theme-card-meta">
+                <strong>Aurora Alive</strong>
+                <span class="muted">Original Glow</span>
+              </span>
+            </button>
+          </div>
           <p class="muted" data-i18n>Choose your accent color across switches, orbital ring, and active highlights.</p>
           <div id="accent-grid" class="accent-grid" role="radiogroup" aria-label="Accent Color" data-i18n-aria>
             <button type="button" class="accent-swatch active" data-accent="emerald" style="--sw:#22c55e" title="Emerald" aria-label="Emerald" data-i18n-title data-i18n-aria></button>
@@ -1397,6 +1445,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="i18n.js?v=4"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1115"></script>
+  <script src="app.js?v=1117"></script></script>
 </body>
 </html>

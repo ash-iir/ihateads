@@ -36,6 +36,8 @@ DNS6T_CHAIN="IHATEADS_DNS6T"
 # so drop anything that does not arrive on loopback (no open resolver on LAN/carrier).
 DNS6IN_CHAIN="IHATEADS_DNS6IN"
 DNS6_BLK_LEGACY="IHATEADS_DNS6_BLK"
+MSS_CHAIN="IHATEADS_MSS"
+TTL_CHAIN="IHATEADS_TTL"
 
 TPROXY_MARK="0x1ad"
 TPROXY_TABLE="197"
@@ -456,6 +458,8 @@ stop_rules() {
     cleanup_chain ipt4 filter "$DOT_CHAIN" OUTPUT
     cleanup_chain ipt4 filter "$QUIC_CHAIN" OUTPUT
     cleanup_chain ipt4 filter "$FW_CHAIN" OUTPUT
+    cleanup_chain ipt4 mangle "$MSS_CHAIN" FORWARD
+    cleanup_chain ipt4 mangle "$TTL_CHAIN" POSTROUTING
 
     # IPv6 teardown (including mangle TPROXY + legacy DNS6_BLK cleanup)
     if command -v ip6tables >/dev/null 2>&1; then
@@ -468,6 +472,8 @@ stop_rules() {
         cleanup_chain ipt6 filter "$DNS6_BLK_LEGACY" OUTPUT
         cleanup_chain ipt6 mangle "$DNS6M_CHAIN" OUTPUT
         cleanup_chain ipt6 mangle "$DNS6T_CHAIN" PREROUTING
+        cleanup_chain ipt6 mangle "$MSS_CHAIN" FORWARD
+        cleanup_chain ipt6 mangle "$TTL_CHAIN" POSTROUTING
         cleanup_chain ipt6 filter "$DNS6IN_CHAIN" INPUT
     fi
 
@@ -1043,6 +1049,80 @@ start_firewall() {
     fi
 }
 
+# Hotspot / 5G cellular tethering MSS clamping (fixes SIM-switch MTU PMTUD blackholes)
+# and guarded TTL/HL normalization (prevents p0f TTL hop-count tunnel heuristic).
+start_hotspot_mangle() {
+    if [ "$1" -ne 1 ]; then
+        cleanup_chain ipt4 mangle "$MSS_CHAIN" FORWARD
+        cleanup_chain ipt4 mangle "$TTL_CHAIN" POSTROUTING
+        if command -v ip6tables >/dev/null 2>&1; then
+            cleanup_chain ipt6 mangle "$MSS_CHAIN" FORWARD
+            cleanup_chain ipt6 mangle "$TTL_CHAIN" POSTROUTING
+        fi
+        return 0
+    fi
+
+    # IPv4 TCPMSS clamping on FORWARD
+    prep_chain ipt4 mangle "$MSS_CHAIN" FORWARD
+    if ipt4 -t mangle -A "$MSS_CHAIN" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu >/dev/null 2>&1; then
+        ensure_jump ipt4 mangle FORWARD "$MSS_CHAIN" 1
+    else
+        cleanup_chain ipt4 mangle "$MSS_CHAIN" FORWARD
+    fi
+
+    # IPv6 TCPMSS clamping on FORWARD (Android tetherctrl_mangle_FORWARD leaves IPv6 empty)
+    if has_ip6_mangle; then
+        prep_chain ipt6 mangle "$MSS_CHAIN" FORWARD
+        if ipt6 -t mangle -A "$MSS_CHAIN" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu >/dev/null 2>&1; then
+            ensure_jump ipt6 mangle FORWARD "$MSS_CHAIN" 1
+        else
+            cleanup_chain ipt6 mangle "$MSS_CHAIN" FORWARD
+        fi
+    fi
+
+    # Guarded IPv4 TTL restoration on cellular egress (skips cleanly if kernel lacks xt_HL)
+    if grep -qx "TTL" /proc/net/ip_tables_targets 2>/dev/null; then
+        prep_chain ipt4 mangle "$TTL_CHAIN" POSTROUTING
+        _ttl_ok=0
+        for ifc in rmnet+ v4-rmnet+ ccmni+ v4-ccmni+; do
+            if ipt4 -t mangle -A "$TTL_CHAIN" -o "$ifc" -m ttl --ttl-eq 63 -j TTL --ttl-set 64 >/dev/null 2>&1; then
+                ipt4 -t mangle -A "$TTL_CHAIN" -o "$ifc" -m ttl --ttl-eq 127 -j TTL --ttl-set 128 >/dev/null 2>&1 || true
+                _ttl_ok=1
+            elif ipt4 -t mangle -A "$TTL_CHAIN" -o "$ifc" -j TTL --ttl-inc 1 >/dev/null 2>&1; then
+                _ttl_ok=1
+            fi
+        done
+        if [ "$_ttl_ok" -eq 1 ]; then
+            ensure_jump ipt4 mangle POSTROUTING "$TTL_CHAIN" 1
+        else
+            cleanup_chain ipt4 mangle "$TTL_CHAIN" POSTROUTING
+        fi
+    else
+        cleanup_chain ipt4 mangle "$TTL_CHAIN" POSTROUTING
+    fi
+
+    # Guarded IPv6 Hop-Limit restoration on cellular egress (skips cleanly if kernel lacks xt_HL)
+    if has_ip6_mangle && grep -qx "HL" /proc/net/ip6_tables_targets 2>/dev/null; then
+        prep_chain ipt6 mangle "$TTL_CHAIN" POSTROUTING
+        _hl_ok=0
+        for ifc in rmnet+ ccmni+; do
+            if ipt6 -t mangle -A "$TTL_CHAIN" -o "$ifc" -m hl --hl-eq 63 -j HL --hl-set 64 >/dev/null 2>&1; then
+                ipt6 -t mangle -A "$TTL_CHAIN" -o "$ifc" -m hl --hl-eq 127 -j HL --hl-set 128 >/dev/null 2>&1 || true
+                _hl_ok=1
+            elif ipt6 -t mangle -A "$TTL_CHAIN" -o "$ifc" -j HL --hl-inc 1 >/dev/null 2>&1; then
+                _hl_ok=1
+            fi
+        done
+        if [ "$_hl_ok" -eq 1 ]; then
+            ensure_jump ipt6 mangle POSTROUTING "$TTL_CHAIN" 1
+        else
+            cleanup_chain ipt6 mangle "$TTL_CHAIN" POSTROUTING
+        fi
+    elif command -v ip6tables >/dev/null 2>&1; then
+        cleanup_chain ipt6 mangle "$TTL_CHAIN" POSTROUTING
+    fi
+}
+
 write_state() {
     {
         echo "SIG=\"$DESIRED_SIG\""
@@ -1076,6 +1156,11 @@ start_rules() {
     start_quic_block "$W_QUIC"
     start_http_mitm "$W_HTTP4" "$W_HTTP6"
     start_firewall "$W_FW"
+    if [ "$ENABLED" = "true" ]; then
+        start_hotspot_mangle 1
+    else
+        start_hotspot_mangle 0
+    fi
 
     write_state
 
