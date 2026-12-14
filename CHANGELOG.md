@@ -1,6 +1,7 @@
-## [1.0.114] - 2026-12-14 — Non-destructive CA coexistence with TrustAnyCert/user certs
+## [1.0.114] - 2026-12-14 — Non-destructive CA coexistence & WebUI UserScripts fix
 - **Non-destructive CA Removal (`module/uninstall.sh`, `module/scripts/supervise.sh`)**: On uninstall or module disable (`deactivate()`), remove only IHateAds's own `*.0` certs from `/apex/com.android.conscrypt/cacerts` and `/system/etc/security/cacerts` across namespaces, preserving shared `tmpfs` overlays when other custom or module certs (e.g. TrustAnyCert, ProxyPin) remain; only `umount -l` when no other custom certs are present (and always unmount `/data/misc/keychain/ct` + broadcast `TRUST_STORE_CHANGED`).
 - **Zygisk-Next Namespace Support (`module/scripts/cacert.sh`)**: Added `zn-nsdaemon` to `CRIT_PIDS` for synchronous Phase 1 CA injection alongside `zygote`, `zygote64`, `webview_zygote`, `usap32`, `usap64`, and `system_server`.
+- **WebUI UserScripts Toggle Fix (`module/webroot/app.js`, `module/webroot/index.html`)**: Renamed 4 shadowed local `t` variables (`app.js?v=1119`) that caused `ReferenceError: Cannot access 't' before initialization` when toggling Site Scripts / UserScripts.
 
 ## [1.0.113] - 2026-12-14 — Fix YouTube mobile web Chrome SPA first-play stall
 - **Chunked Streaming Flush (`src/https.rs`)**: Added per-chunk `flush()` in `copy_chunked_to` (and header flush before chunked passthrough) so streaming endpoints like `POST /youtubei/v1/get_watch` deliver `playerResponse` immediately.

@@ -53,8 +53,8 @@
       window[cb] = (errno, stdout) => {
         clearTimeout(timer);
         delete window[cb];
-        const t = String(stdout || '').trim();
-        resolve(TOKEN_RE.test(t) ? t : '');
+        const tok = String(stdout || '').trim();
+        resolve(TOKEN_RE.test(tok) ? tok : '');
       };
       try {
         bridge.exec(TOKEN_CMD, '{}', cb);
@@ -620,10 +620,10 @@
   }
 
   function debounce(fn, ms = 120) {
-    let t = null;
+    let timer = null;
     return function (...args) {
-      clearTimeout(t);
-      t = setTimeout(() => fn.apply(this, args), ms);
+      clearTimeout(timer);
+      timer = setTimeout(() => fn.apply(this, args), ms);
     };
   }
 
@@ -1300,13 +1300,13 @@
     if (cfg.proxy && (!state.status || !state.status.proxy)) updateProxyStatusUI(cfg.proxy);
 
     if (cfg.tuning) {
-      const t = cfg.tuning;
-      updateMtuDisplay(t.wg_mtu ?? 1420);
-      $('tuning-tcp-bbr').checked = t.tcp_bbr !== false;
-      $('tuning-tcp-fastopen').checked = t.tcp_fastopen !== false;
-      $('tuning-tcp-low-latency').checked = t.tcp_low_latency !== false;
-      $('tuning-block-ipv6').checked = t.block_ipv6_on_v4_vpn !== false;
-      $('tuning-dns-timeout').value = t.dns_timeout_ms ?? 2500;
+      const tun = cfg.tuning;
+      updateMtuDisplay(tun.wg_mtu ?? 1420);
+      $('tuning-tcp-bbr').checked = tun.tcp_bbr !== false;
+      $('tuning-tcp-fastopen').checked = tun.tcp_fastopen !== false;
+      $('tuning-tcp-low-latency').checked = tun.tcp_low_latency !== false;
+      $('tuning-block-ipv6').checked = tun.block_ipv6_on_v4_vpn !== false;
+      $('tuning-dns-timeout').value = tun.dns_timeout_ms ?? 2500;
     }
   }
 
@@ -2482,8 +2482,8 @@
     const next = state.userscripts.map((u, i) => (i === Number(idx) ? { ...u, enabled: e.target.checked } : u));
     try {
       await savePartialConfig({ userscripts: next }, t('UserScript updated'));
-      const t = next[Number(idx)];
-      if (t && t.enabled && t.source_url && !t.version) {
+      const item = next[Number(idx)];
+      if (item && item.enabled && item.source_url && !item.version) {
         // Remote script: the daemon downloads it in the background; refresh to show its version.
         setTimeout(() => loadConfig().catch(() => {}), 5000);
         setTimeout(() => loadConfig().catch(() => {}), 15000);
