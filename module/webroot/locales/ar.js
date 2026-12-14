@@ -680,6 +680,7 @@
  "Reset its stats": "إعادة ضبط إحصاءاته",
  "Stats reset for {app}": "تمت إعادة ضبط إحصاءات {app}",
  "Loading…": "جارٍ التحميل…",
+ "Failed to load": "فشل التحميل",
  "Wi-Fi blocked": "Wi-Fi محظور",
  "Mobile blocked": "الجوال محظور",
  "Actions": "الإجراءات",

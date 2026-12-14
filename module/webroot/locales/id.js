@@ -645,6 +645,7 @@
  "Reset its stats": "Reset statistiknya",
  "Stats reset for {app}": "Statistik {app} direset",
  "Loading…": "Memuat…",
+ "Failed to load": "Gagal memuat",
  "Wi-Fi blocked": "Wi-Fi diblokir",
  "Mobile blocked": "Seluler diblokir",
  "Actions": "Tindakan",

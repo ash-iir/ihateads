@@ -695,6 +695,7 @@
  "Reset its stats": "Сбросить его статистику",
  "Stats reset for {app}": "Статистика {app} сброшена",
  "Loading…": "Загрузка…",
+ "Failed to load": "Не удалось загрузить",
  "Wi-Fi blocked": "Wi-Fi заблокирован",
  "Mobile blocked": "Моб. сеть заблокирована",
  "Actions": "Действия",

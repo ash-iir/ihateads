@@ -645,6 +645,7 @@
  "Reset its stats": "統計をリセット（このアプリ）",
  "Stats reset for {app}": "{app} の統計をリセットしました",
  "Loading…": "読み込み中…",
+ "Failed to load": "読み込みに失敗しました",
  "Wi-Fi blocked": "Wi-Fi ブロック中",
  "Mobile blocked": "モバイルブロック中",
  "Actions": "操作",

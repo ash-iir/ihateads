@@ -645,6 +645,7 @@
  "Reset its stats": "Đặt lại thống kê của ứng dụng",
  "Stats reset for {app}": "Đã đặt lại thống kê cho {app}",
  "Loading…": "Đang tải…",
+ "Failed to load": "Tải thất bại",
  "Wi-Fi blocked": "Đã chặn Wi-Fi",
  "Mobile blocked": "Đã chặn di động",
  "Actions": "Thao tác",

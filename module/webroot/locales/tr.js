@@ -645,6 +645,7 @@
  "Reset its stats": "İstatistiklerini sıfırla",
  "Stats reset for {app}": "{app} istatistikleri sıfırlandı",
  "Loading…": "Yükleniyor…",
+ "Failed to load": "Yüklenemedi",
  "Wi-Fi blocked": "Wi-Fi engelli",
  "Mobile blocked": "Mobil engelli",
  "Actions": "İşlemler",
