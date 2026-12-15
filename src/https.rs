@@ -125,6 +125,27 @@ pub fn mark_auto_passthrough_host(host: &str) {
 
 /// Returns `true` when an upstream response is a JA4/bot-mitigation challenge
 /// (`403`/`429` with `x-vercel-mitigated: challenge`).
+/// Returns `true` when response headers indicate an anti-bot / JS challenge interstitial
+/// (e.g. Reddit/Fastly Bot Management `server-timing: ...p=BMA...` or `default-src 'none'` CSP + `retry-after: 0`)
+/// that must be streamed untouched without HTML injection.
+pub fn is_challenge_response_headers(headers: &[(String, String)]) -> bool {
+    let mut has_bma_timing = false;
+    let mut has_csp_none = false;
+    let mut has_retry_zero = false;
+    for (k, v) in headers {
+        if k.eq_ignore_ascii_case("server-timing") && contains_ascii_ci(v.as_bytes(), b"p=bma") {
+            has_bma_timing = true;
+        } else if k.eq_ignore_ascii_case("content-security-policy")
+            && contains_ascii_ci(v.as_bytes(), b"default-src 'none'")
+        {
+            has_csp_none = true;
+        } else if k.eq_ignore_ascii_case("retry-after") && v.trim() == "0" {
+            has_retry_zero = true;
+        }
+    }
+    has_bma_timing || (has_csp_none && has_retry_zero)
+}
+
 pub fn is_bot_mitigation_challenge_response(status: u16, headers: &[(String, String)]) -> bool {
     if status != 403 && status != 429 {
         return false;
@@ -1641,6 +1662,7 @@ where
         let match_html_scripts = is_get && !is_range && !is_media && wants_html && is_document_request;
 
         let is_yt = !domain.is_empty() && is_youtube_domain(&domain);
+        let is_reddit = !domain.is_empty() && is_reddit_domain(&domain);
         let (
             enabled,
             anti_adblock_enabled,
@@ -1655,7 +1677,10 @@ where
             let matched = if match_html_scripts && cfg.enabled && !domain.is_empty() {
                 matching_userscripts(&cfg.userscripts, &domain)
                     .into_iter()
-                    .filter(|s| !is_yt || (s.id != "adguard-extra" && s.id != "adguard-popup-blocker"))
+                    .filter(|s| {
+                        (!is_yt && !is_reddit)
+                            || (s.id != "adguard-extra" && s.id != "adguard-popup-blocker")
+                    })
                     .cloned()
                     .collect::<Vec<_>>()
             } else {
@@ -1679,8 +1704,10 @@ where
         let eff_anti_adblock = anti_adblock_enabled
             && !is_adblock_test_domain(&domain)
             && !is_adblock_test_domain(referer_host)
-            && !is_youtube_domain(&domain)
-            && !is_youtube_domain(referer_host);
+            && !is_yt
+            && !is_youtube_domain(referer_host)
+            && !is_reddit
+            && !is_reddit_domain(referer_host);
 
         // Same-origin virtual endpoint serving cached remote UserScripts.
         if (is_get || is_head) && target.starts_with(crate::userscripts::VIRTUAL_PREFIX) {
@@ -1806,6 +1833,162 @@ where
             }
             continue;
         }
+
+        // Same-origin virtual endpoint for In-Browser 1-Click UserScript Installer.
+        if enabled
+            && !domain.is_empty()
+            && is_userscript_store_domain(&domain)
+            && method.eq_ignore_ascii_case("POST")
+            && target == "/__ihateads_us__/install"
+        {
+            let req_close = req.wants_close();
+            let req_chunked = req.is_chunked();
+            let req_content_len = req.content_length().unwrap_or(0);
+            if req_content_len > 4096 {
+                let err_json = r#"{"ok":false,"error":"payload too large"}"#;
+                let resp = format!(
+                    "HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+                    err_json.len(),
+                    err_json
+                );
+                client.inner.write_all(resp.as_bytes()).await?;
+                client.inner.flush().await?;
+                return Ok(());
+            }
+            let body_bytes = if req_chunked {
+                match client.read_chunked_bounded(4096).await? {
+                    ChunkedReadResult::Complete(b) => b,
+                    ChunkedReadResult::Overflow { .. } => {
+                        let err_json = r#"{"ok":false,"error":"payload too large"}"#;
+                        let resp = format!(
+                            "HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+                            err_json.len(),
+                            err_json
+                        );
+                        client.inner.write_all(resp.as_bytes()).await?;
+                        client.inner.flush().await?;
+                        return Ok(());
+                    }
+                }
+            } else if req_content_len > 0 {
+                client.read_exact_vec(req_content_len).await?
+            } else {
+                Vec::new()
+            };
+
+            #[derive(serde::Deserialize)]
+            struct UsInstallReq {
+                #[serde(default)]
+                name: String,
+                url: String,
+            }
+
+            let (status_line, resp_body) = match serde_json::from_slice::<UsInstallReq>(&body_bytes) {
+                Ok(parsed) => match validate_userscript_install_url(&parsed.url) {
+                    Ok(valid_url) => {
+                        let source = userscript_source_from_url(&valid_url);
+                        let raw_name = parsed.name.trim();
+                        let display_name = if raw_name.is_empty() {
+                            valid_url
+                                .rsplit('/')
+                                .next()
+                                .unwrap_or("UserScript")
+                                .split('?')
+                                .next()
+                                .unwrap_or("UserScript")
+                                .trim_end_matches(".user.js")
+                                .to_string()
+                        } else {
+                            raw_name.chars().take(120).collect::<String>()
+                        };
+
+                        let mut already_installed_name: Option<String> = None;
+                        let mut new_id: Option<String> = None;
+                        {
+                            let mut cfg = config.write().await;
+                            if let Some(existing) =
+                                cfg.userscripts.iter_mut().find(|u| u.source_url == valid_url)
+                            {
+                                let changed = !existing.enabled;
+                                existing.enabled = true;
+                                let existing_name = existing.name.clone();
+                                if changed {
+                                    let _ = cfg.save();
+                                }
+                                already_installed_name = Some(existing_name);
+                            } else {
+                                let id = userscript_safe_id(
+                                    &display_name,
+                                    &valid_url,
+                                    &cfg.userscripts,
+                                );
+                                cfg.userscripts.push(crate::config::UserScript {
+                                    id: id.clone(),
+                                    name: display_name.clone(),
+                                    enabled: true,
+                                    domains: vec!["*".to_string()],
+                                    code: String::new(),
+                                    source_url: valid_url,
+                                    source,
+                                    version: String::new(),
+                                    updated: 0,
+                                });
+                                let _ = cfg.save();
+                                new_id = Some(id);
+                            }
+                        }
+
+                        if let Some(existing_name) = already_installed_name {
+                            let json = serde_json::json!({
+                                "ok": true,
+                                "already_installed": true,
+                                "name": existing_name
+                            })
+                            .to_string();
+                            ("HTTP/1.1 200 OK", json)
+                        } else {
+                            let cfg_c = config.clone();
+                            tokio::spawn(async move {
+                                let _ = crate::userscripts::update_remote(&cfg_c).await;
+                            });
+                            let json = serde_json::json!({
+                                "ok": true,
+                                "installed": true,
+                                "id": new_id.unwrap_or_default(),
+                                "name": display_name
+                            })
+                            .to_string();
+                            ("HTTP/1.1 200 OK", json)
+                        }
+                    }
+                    Err(err) => {
+                        let json = serde_json::json!({ "ok": false, "error": err }).to_string();
+                        ("HTTP/1.1 400 Bad Request", json)
+                    }
+                },
+                Err(_) => {
+                    let json =
+                        serde_json::json!({ "ok": false, "error": "invalid JSON body" })
+                            .to_string();
+                    ("HTTP/1.1 400 Bad Request", json)
+                }
+            };
+
+            let conn_hdr = if req_close { "close" } else { "keep-alive" };
+            let resp = format!(
+                "{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: {}\r\n\r\n{}",
+                status_line,
+                resp_body.len(),
+                conn_hdr,
+                resp_body
+            );
+            client.inner.write_all(resp.as_bytes()).await?;
+            client.inner.flush().await?;
+            if req_close {
+                return Ok(());
+            }
+            continue;
+        }
         if enabled && !domain.is_empty() {
             if eff_anti_adblock && is_anti_adblock_loader_domain(&domain) {
                 let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
@@ -1916,18 +2099,21 @@ where
             && !is_cf_target
             && wants_html
             && is_document_request;
-        // Collapse empty ad slots on HTML pages unless the site is user-allowlisted, essential, or YouTube.
+        // Collapse empty ad slots on HTML pages unless the site is user-allowlisted, essential, YouTube, or Reddit.
         let eff_collapse = inject_candidate
             && collapse_empty_ads
             && !is_yt
+            && !is_reddit
             && !domain.is_empty()
             && !filter.is_collapse_exempt_site(&domain);
+        let is_us_store = enabled && !domain.is_empty() && is_userscript_store_domain(&domain);
         let other_payload = has_userscripts
             || eff_anti_adblock
             || privacy_shield_enabled
             || element_picker_enabled
             || eff_collapse
-            || is_yt;
+            || is_yt
+            || is_us_store;
         // Cosmetic CSS is built only for responses that may get injected, and only once the
         // response is known to be injectable, unless it alone decides whether to inject
         // (net-mitm audit F9). It is cached per host for a minute.
@@ -2020,6 +2206,7 @@ where
 
         let (status, mut resp_hdrs) = resp;
         let is_bot_challenge = is_bot_mitigation_challenge_response(status, &resp_hdrs.headers);
+        let is_resp_challenge = is_challenge_response_headers(&resp_hdrs.headers);
         if is_bot_challenge && !domain.is_empty() {
             mark_auto_passthrough_host(&domain);
         }
@@ -2108,6 +2295,7 @@ where
             && !no_body
             && !is_attachment
             && !is_bot_challenge
+            && !is_resp_challenge
             && status == 200
             && is_html
             && (is_uncompressed || is_gzip || is_br)
@@ -2148,6 +2336,7 @@ where
                             && (eff_anti_adblock || privacy_shield_enabled || element_picker_enabled))
                             || eff_collapse
                             || is_yt
+                            || is_us_store
                             || has_userscripts);
                     let has_styles = styles_ok && (pipe_css.is_some() || eff_picker);
                     let out = run_html_pipeline_offloaded(HtmlPipelineInput {
@@ -2321,6 +2510,11 @@ const DIRECT_PASSTHROUGH_DOMAINS: &[&str] = &[
     "dl.google.com",
     "releases.ubuntu.com",
     "cdn.cloudflare.steamstatic.com",
+    // Reddit (preserve Chrome BoringSSL JA4 + HTTP/2 for Fastly BMA; DNS blocking stays active)
+    "reddit.com",
+    "redd.it",
+    "redditstatic.com",
+    "redditmedia.com",
     // Curated banking / payments / gov domains
     "paypal.com",
     "stripe.com",
@@ -2533,6 +2727,148 @@ pub fn is_youtube_domain(host: &str) -> bool {
     host_matches_domain(norm, "youtube.com")
         || host_matches_domain(norm, "youtube-nocookie.com")
         || host_matches_domain(norm, "youtu.be")
+}
+
+/// Returns true for Reddit domains (`reddit.com` and subdomains like `www.reddit.com`, `sh.reddit.com`)
+/// where heavy DOM-mutation scriptlets cause infinite-scroll stalls.
+pub fn is_reddit_domain(host: &str) -> bool {
+    let norm = host.trim().trim_end_matches('.');
+    let norm = norm.split(':').next().unwrap_or(norm);
+    if norm.is_empty() {
+        return false;
+    }
+    host_matches_domain(norm, "reddit.com")
+}
+
+/// Returns true for supported UserScript store/hosting domains where the 1-click installer
+/// scriptlet and `POST /__ihateads_us__/install` endpoint are active.
+pub fn is_userscript_store_domain(host: &str) -> bool {
+    let norm = host.trim().trim_end_matches('.');
+    let norm = norm.split(':').next().unwrap_or(norm);
+    if norm.is_empty() {
+        return false;
+    }
+    host_matches_domain(norm, "greasyfork.org")
+        || host_matches_domain(norm, "sleazyfork.org")
+        || host_matches_domain(norm, "openuserjs.org")
+        || host_matches_domain(norm, "scriptcat.org")
+        || host_matches_domain(norm, "github.com")
+        || host_matches_domain(norm, "gist.github.com")
+}
+
+const ALLOWED_USERSCRIPT_CDNS: &[&str] = &[
+    "update.greasyfork.org",
+    "greasyfork.org",
+    "update.sleazyfork.org",
+    "sleazyfork.org",
+    "openuserjs.org",
+    "scriptcat.org",
+    "raw.githubusercontent.com",
+    "gist.githubusercontent.com",
+    "userscripts.adtidy.org",
+];
+
+/// Validates a UserScript installation URL (`https://`, <= 1024 chars, no whitespace/control chars,
+/// and either `.user.js` path or an allowed UserScript CDN host).
+pub fn validate_userscript_install_url(raw_url: &str) -> Result<String, &'static str> {
+    let url = raw_url.trim();
+    if url.is_empty() || url.len() > 1024 {
+        return Err("invalid url length");
+    }
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("url contains whitespace or control characters");
+    }
+    if !url.starts_with("https://") {
+        return Err("url must start with https://");
+    }
+    let after_scheme = &url["https://".len()..];
+    let authority_end = after_scheme.find(['/', '?', '#']).unwrap_or(after_scheme.len());
+    let authority = &after_scheme[..authority_end];
+    let host = authority
+        .split('@')
+        .next_back()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if host.is_empty() || !host.contains('.') {
+        return Err("invalid url host");
+    }
+    let rest = &after_scheme[authority_end..];
+    let path_end = rest.find(['?', '#']).unwrap_or(rest.len());
+    let path_lc = rest[..path_end].to_ascii_lowercase();
+    let is_user_js = path_lc.ends_with(".user.js");
+    let is_allowed_cdn = ALLOWED_USERSCRIPT_CDNS
+        .iter()
+        .any(|cdn| host == *cdn || host_matches_domain(&host, cdn));
+    if !is_user_js && !is_allowed_cdn {
+        return Err("url must end with .user.js or use an allowed userscript CDN");
+    }
+    Ok(url.to_string())
+}
+
+fn userscript_source_from_url(url: &str) -> String {
+    let after = url.strip_prefix("https://").unwrap_or(url);
+    let host = after
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if host == "greasyfork.org" || host.ends_with(".greasyfork.org") {
+        "GreasyFork".to_string()
+    } else if host == "sleazyfork.org" || host.ends_with(".sleazyfork.org") {
+        "SleazyFork".to_string()
+    } else if host == "openuserjs.org" || host.ends_with(".openuserjs.org") {
+        "OpenUserJS".to_string()
+    } else if host == "scriptcat.org" || host.ends_with(".scriptcat.org") {
+        "ScriptCat".to_string()
+    } else if host == "github.com"
+        || host.ends_with(".github.com")
+        || host == "raw.githubusercontent.com"
+        || host == "gist.githubusercontent.com"
+    {
+        "GitHub".to_string()
+    } else if host == "userscripts.adtidy.org" {
+        "AdGuard".to_string()
+    } else {
+        host
+    }
+}
+
+fn userscript_safe_id(name: &str, url: &str, existing: &[crate::config::UserScript]) -> String {
+    let seed = if name.trim().is_empty() { url } else { name };
+    let mut slug = String::new();
+    let mut prev_dash = false;
+    for ch in seed.chars() {
+        let c = ch.to_ascii_lowercase();
+        if c.is_ascii_alphanumeric() {
+            slug.push(c);
+            prev_dash = false;
+        } else if !prev_dash && !slug.is_empty() {
+            slug.push('-');
+            prev_dash = true;
+        }
+        if slug.len() >= 40 {
+            break;
+        }
+    }
+    let base = slug.trim_matches('-');
+    let base = if base.is_empty() { "userscript" } else { base };
+    if !existing.iter().any(|u| u.id == base) {
+        return base.to_string();
+    }
+    for n in 2..=1000 {
+        let candidate = format!("{}-{}", base, n);
+        if !existing.iter().any(|u| u.id == candidate) {
+            return candidate;
+        }
+    }
+    format!("{}-custom", base)
 }
 
 const ANTI_ADBLOCK_LOADER_DOMAINS: &[&str] = &[
@@ -3946,9 +4282,10 @@ pub fn is_cloudflare_challenge_target(target: &str) -> bool {
 }
 
 pub fn is_cloudflare_challenge_html(html: &[u8]) -> bool {
-    contains_ascii_ci(html, b"cdn-cgi/challenge-platform")
-        || contains_ascii_ci(html, b"__cf_chl_opt")
+    contains_ascii_ci(html, b"__cf_chl_opt")
+        || contains_ascii_ci(html, b"_cf_chl_opt")
         || contains_ascii_ci(html, b"cf-turnstile")
+        || contains_ascii_ci(html, b"cdn-cgi/challenge-platform/h/")
 }
 
 /// Bodies above this size run the HTML rewrite on the blocking pool instead of the async
@@ -4049,6 +4386,11 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
     } else {
         body
     };
+    let body = if strip_scripts && meta_csp_scripts && is_userscript_store_domain(&domain) {
+        inject_head_scriptlet_checked(&body, USERSCRIPT_INSTALLER_SCRIPTLET, csp_nonce.as_deref())
+    } else {
+        body
+    };
     let script_refs: Vec<&UserScript> = userscripts.iter().collect();
     // Generic cosmetic selectors whose class/id occurs in this page (filter review #2).
     let css = css.and_then(|c| filter.page_cosmetic_css(&domain, Some(&*c), &body));
@@ -4060,7 +4402,7 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         &script_refs,
         csp_nonce.as_deref(),
         element_picker,
-        !is_youtube_domain(&domain),
+        !is_youtube_domain(&domain) && !is_reddit_domain(&domain),
     );
     let out = match csp_nonce.as_deref() {
         Some(n) if !n.is_empty() => patch_meta_csp(out, n, meta_csp_scripts, meta_csp_styles),
@@ -4102,6 +4444,13 @@ const SCROLL_UNLOCK_SCRIPTLET: &str = concat!(
 );
 
 const YOUTUBE_AD_PRUNE_SCRIPTLET: &str = r#"<script data-ihateads="yt-ad-prune">(function(){try{function pruneObj(o){if(!o||typeof o!=='object')return o;if(Array.isArray(o)){for(var i=0;i<o.length;i++){pruneObj(o[i]);}return o;}if(o.videoDetails||o.playabilityStatus||o.streamingData){delete o.adPlacements;delete o.playerAds;delete o.adSlots;delete o.adBreakHeartbeatParams;}if(o.playerResponse&&typeof o.playerResponse==='object'){pruneObj(o.playerResponse);}return o;}var _ytr=window.ytInitialPlayerResponse?pruneObj(window.ytInitialPlayerResponse):undefined;try{Object.defineProperty(window,'ytInitialPlayerResponse',{configurable:true,enumerable:true,get:function(){return _ytr;},set:function(v){try{_ytr=pruneObj(v);}catch(e){_ytr=v;}}});}catch(e){}if(typeof JSON==='object'&&typeof JSON.parse==='function'){var _jp=JSON.parse;JSON.parse=function(){var res=_jp.apply(this,arguments);try{return pruneObj(res);}catch(e){return res;}};}if(typeof Response==='function'&&Response.prototype&&typeof Response.prototype.json==='function'){var _rj=Response.prototype.json;Response.prototype.json=function(){return _rj.apply(this,arguments).then(function(d){try{return pruneObj(d);}catch(e){return d;}});};}if(typeof XMLHttpRequest==='function'&&XMLHttpRequest.prototype){var _xr=Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype,'response');if(_xr&&typeof _xr.get==='function'){Object.defineProperty(XMLHttpRequest.prototype,'response',{configurable:true,enumerable:_xr.enumerable,get:function(){var v=_xr.get.call(this);try{if(this.readyState===4&&this.responseType==='json'&&v&&typeof v==='object'){if(this._ihaPruned!==v){this._ihaPruned=pruneObj(v);}return this._ihaPruned;}}catch(e){}return v;}});}}}catch(e){}})();</script>"#;
+
+/// In-Browser 1-Click UserScript Installer (source: `src/us_installer.js`).
+const USERSCRIPT_INSTALLER_SCRIPTLET: &str = concat!(
+    "<script data-ihateads=\"us-installer\">",
+    include_str!("us_installer.js"),
+    "</script>"
+);
 
 /// Message the blocked-frame stub posts; must match `MSG` in src/collapse_ads.js (checked in tests).
 #[cfg_attr(not(test), allow(dead_code))]
@@ -5335,6 +5684,15 @@ mod tests {
         assert!(is_direct_passthrough_sni("app.mybank.example", &custom));
         assert!(is_direct_passthrough_sni("sso.corp.internal", &custom));
 
+        // Reddit JA4 passthrough
+        assert!(is_direct_passthrough_sni("www.reddit.com", &custom));
+        assert!(is_direct_passthrough_sni("sh.reddit.com", &custom));
+        assert!(is_direct_passthrough_sni("old.reddit.com", &custom));
+        assert!(is_direct_passthrough_sni("redd.it", &custom));
+        assert!(is_direct_passthrough_sni("www.redditstatic.com", &custom));
+        assert!(is_direct_passthrough_sni("external-preview.redd.it", &custom));
+        assert!(is_direct_passthrough_sni("www.redditmedia.com", &custom));
+
         // Non-matching / lookalike domains still get MITM
         assert!(!is_direct_passthrough_sni("www.google.com", &custom));
         assert!(!is_direct_passthrough_sni("translate.google.com", &custom));
@@ -5611,6 +5969,11 @@ mod tests {
             true,
         );
         assert_eq!(out, cf_html);
+
+        // Passive Cloudflare JS-detection beacon on normal 200 OK pages (e.g. GreasyFork)
+        // must NOT be treated as a challenge interstitial.
+        let passive_jsd_html = b"<html><head><title>GreasyFork</title></head><body><script src=\"/cdn-cgi/challenge-platform/scripts/jsd/main.js\"></script></body></html>";
+        assert!(!is_cloudflare_challenge_html(passive_jsd_html));
     }
 
     #[test]
@@ -5869,6 +6232,155 @@ mod tests {
         };
         assert!(other_out.contains("data-ihateads=\"anti-adblock\""));
         assert!(!other_out.contains("data-ihateads=\"yt-ad-prune\""));
+    }
+
+    #[test]
+    fn test_userscript_store_domain_installer_and_url_validation() {
+        assert!(is_userscript_store_domain("greasyfork.org"));
+        assert!(is_userscript_store_domain("update.greasyfork.org"));
+        assert!(is_userscript_store_domain("sleazyfork.org"));
+        assert!(is_userscript_store_domain("openuserjs.org"));
+        assert!(is_userscript_store_domain("scriptcat.org"));
+        assert!(is_userscript_store_domain("github.com"));
+        assert!(is_userscript_store_domain("gist.github.com"));
+        assert!(!is_userscript_store_domain("example.com"));
+        assert!(!is_userscript_store_domain("notgreasyfork.org"));
+
+        assert!(validate_userscript_install_url(
+            "https://update.greasyfork.org/scripts/431691/Bypass%20All%20Shortlinks.user.js"
+        )
+        .is_ok());
+        assert!(validate_userscript_install_url(
+            "https://example.org/custom/my-script.user.js?v=1"
+        )
+        .is_ok());
+        assert!(validate_userscript_install_url(
+            "https://raw.githubusercontent.com/user/repo/main/script.js"
+        )
+        .is_ok());
+        assert!(validate_userscript_install_url(
+            "http://greasyfork.org/scripts/1/test.user.js"
+        )
+        .is_err());
+        assert!(validate_userscript_install_url(
+            "https://evil.example.com/payload.js"
+        )
+        .is_err());
+        assert!(validate_userscript_install_url(
+            "https://greasyfork.org/scripts/1/bad space.user.js"
+        )
+        .is_err());
+        let too_long = format!("https://greasyfork.org/{}.user.js", "a".repeat(1020));
+        assert!(validate_userscript_install_url(&too_long).is_err());
+
+        let filter = FilterEngine::new();
+        let html = b"<html><head><title>Store</title></head><body>ok</body></html>";
+
+        let gf_out = match run_html_pipeline(HtmlPipelineInput {
+            raw_body: html.to_vec(),
+            is_br: false,
+            is_gzip: false,
+            is_uncompressed: true,
+            domain: "greasyfork.org".to_string(),
+            filter: filter.clone(),
+            strip_scripts: true,
+            collapse: false,
+            css: None,
+            anti_adblock: false,
+            privacy_shield: false,
+            element_picker: false,
+            userscripts: Vec::new(),
+            csp_nonce: Some("gf123".to_string()),
+            meta_csp_scripts: true,
+            meta_csp_styles: false,
+        }) {
+            HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
+            _ => panic!("expected Injected output for greasyfork.org"),
+        };
+        assert!(gf_out.contains("nonce=\"gf123\" data-ihateads=\"us-installer\""));
+
+        let ex_out = match run_html_pipeline(HtmlPipelineInput {
+            raw_body: html.to_vec(),
+            is_br: false,
+            is_gzip: false,
+            is_uncompressed: true,
+            domain: "example.com".to_string(),
+            filter,
+            strip_scripts: true,
+            collapse: false,
+            css: None,
+            anti_adblock: true,
+            privacy_shield: false,
+            element_picker: false,
+            userscripts: Vec::new(),
+            csp_nonce: None,
+            meta_csp_scripts: true,
+            meta_csp_styles: false,
+        }) {
+            HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
+            _ => panic!("expected Injected output for example.com"),
+        };
+        assert!(!ex_out.contains("data-ihateads=\"us-installer\""));
+    }
+
+    #[test]
+    fn test_reddit_domain_and_challenge_response_headers() {
+        assert!(is_reddit_domain("reddit.com"));
+        assert!(is_reddit_domain("www.reddit.com"));
+        assert!(is_reddit_domain("old.reddit.com"));
+        assert!(is_reddit_domain("sh.reddit.com"));
+        assert!(is_reddit_domain("m.reddit.com"));
+        assert!(!is_reddit_domain("notreddit.com"));
+        assert!(!is_reddit_domain("example.com"));
+
+        assert!(is_challenge_response_headers(&[(
+            "server-timing".to_string(),
+            "reddit-ct;desc=\"dn=FT,p=BMA,cs=HIT\"".to_string(),
+        )]));
+        assert!(is_challenge_response_headers(&[
+            (
+                "Content-Security-Policy".to_string(),
+                "default-src 'none'; script-src 'nonce-abc';".to_string(),
+            ),
+            ("Retry-After".to_string(), "0".to_string()),
+        ]));
+        assert!(!is_challenge_response_headers(&[(
+            "Content-Security-Policy".to_string(),
+            "default-src 'none';".to_string(),
+        )]));
+        assert!(!is_challenge_response_headers(&[(
+            "server-timing".to_string(),
+            "cdn-cache;desc=HIT".to_string(),
+        )]));
+
+        let filter = FilterEngine::new();
+        let html = b"<html><head><title>Reddit</title></head><body>ok</body></html>";
+        let reddit_out = match run_html_pipeline(HtmlPipelineInput {
+            raw_body: html.to_vec(),
+            is_br: false,
+            is_gzip: false,
+            is_uncompressed: true,
+            domain: "www.reddit.com".to_string(),
+            filter,
+            strip_scripts: true,
+            collapse: false,
+            css: Some(".promotedlink { display: none; }".into()),
+            anti_adblock: false,
+            privacy_shield: true,
+            element_picker: false,
+            userscripts: Vec::new(),
+            csp_nonce: Some("rd123".to_string()),
+            meta_csp_scripts: true,
+            meta_csp_styles: true,
+        }) {
+            HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
+            _ => panic!("expected Injected output for www.reddit.com"),
+        };
+        assert!(reddit_out.contains("data-ihateads=\"1\">.promotedlink { display: none; }</style>"));
+        assert!(reddit_out.contains("data-ihateads=\"privacy-shield\""));
+        assert!(!reddit_out.contains("data-ihateads=\"anti-adblock\""));
+        assert!(!reddit_out.contains("data-ihateads=\"collapse-ads\""));
+        assert!(!reddit_out.contains("data-ihateads=\"scroll-unlock\""));
     }
 }
 

@@ -7,8 +7,8 @@
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
   <script>(function(){try{var t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';document.documentElement.setAttribute('data-ui-theme',t);}catch(e){document.documentElement.setAttribute('data-ui-theme','spatial');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1123">
-  <link rel="stylesheet" href="i18n.css?v=4">
+  <link rel="stylesheet" href="style.css?v=1125">
+  <link rel="stylesheet" href="i18n.css?v=5">
 </head>
 <body class="state-on on-dashboard">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -735,17 +735,37 @@
 
         <!-- Sheet: UserScripts -->
         <div id="sheet-userscripts" class="sheet-panel" data-sheet-panel="userscripts">
-          <div id="userscripts-list" class="item-list"></div>
-          <div class="sheet-subcard">
-            <h3 data-i18n>+ Add Custom Script</h3>
-            <form id="us-add-form" class="proxy-panel us-add-form">
-              <input type="text" id="us-name" placeholder="Script name (e.g. Clean Reader)" required data-i18n-placeholder>
-              <input type="url" id="us-url" placeholder="Script URL (https://…/script.user.js) — optional" data-i18n-placeholder>
-              <input type="text" id="us-domains" placeholder="Domains (comma-separated, or *)" data-i18n-placeholder>
-              <textarea id="us-code" rows="4" spellcheck="false" placeholder="// Or paste JS code to inject before &lt;/body&gt;" data-i18n-placeholder></textarea>
-              <p class="setting-desc us-hint" data-i18n>A URL script is downloaded by the daemon and refreshed with filter updates. Only add scripts from sources you trust.</p>
-              <button type="submit" class="btn btn-primary btn-sm" data-i18n>+ Add UserScript</button>
-            </form>
+          <div class="us-subtabs" role="tablist" aria-label="UserScripts Sections" data-i18n-aria>
+            <button type="button" class="us-subtab active" role="tab" aria-selected="true" data-us-tab="installed" data-i18n>Installed</button>
+            <button type="button" class="us-subtab" role="tab" aria-selected="false" data-us-tab="discover" data-i18n>Discover</button>
+          </div>
+
+          <div class="us-subpanel active" data-us-panel="installed">
+            <div id="userscripts-list" class="item-list"></div>
+            <details class="sheet-subcard us-add-details">
+              <summary class="us-add-summary" data-i18n>+ Add Custom Script</summary>
+              <form id="us-add-form" class="proxy-panel us-add-form">
+                <input type="text" id="us-name" placeholder="Script name (e.g. Clean Reader)" required data-i18n-placeholder>
+                <input type="url" id="us-url" placeholder="Script URL (https://…/script.user.js) — optional" data-i18n-placeholder>
+                <input type="text" id="us-domains" placeholder="Domains (comma-separated, or *)" data-i18n-placeholder>
+                <textarea id="us-code" rows="4" spellcheck="false" placeholder="// Or paste JS code to inject before &lt;/body&gt;" data-i18n-placeholder></textarea>
+                <p class="setting-desc us-hint" data-i18n>A URL script is downloaded by the daemon and refreshed with filter updates. Only add scripts from sources you trust.</p>
+                <button type="submit" class="btn btn-primary btn-sm" data-i18n>+ Add UserScript</button>
+              </form>
+            </details>
+          </div>
+
+          <div class="us-subpanel" data-us-panel="discover">
+            <div class="sheet-subcard us-stores-card">
+              <div class="us-stores-title" data-i18n>Browse Script Stores</div>
+              <div class="us-store-chips">
+                <a class="us-store-chip" href="https://greasyfork.org/en/scripts" target="_blank" rel="noopener">GreasyFork ↗</a>
+                <a class="us-store-chip" href="https://openuserjs.org/" target="_blank" rel="noopener">OpenUserJS ↗</a>
+                <a class="us-store-chip" href="https://scriptcat.org/en" target="_blank" rel="noopener">ScriptCat ↗</a>
+              </div>
+              <p class="setting-desc us-hint" data-i18n>Visit any store in your browser to install scripts directly with the 5s in-page installer.</p>
+            </div>
+            <div id="us-discover-list" class="item-list"></div>
           </div>
         </div>
 
@@ -1484,9 +1504,31 @@
     </div>
   </div>
 
+  <!-- 5-Second Safety Countdown Confirm Modal for UserScript Install -->
+  <div id="us-confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="us-cm-title">
+    <div class="modal-card us-confirm-card">
+      <div class="modal-head">
+        <div class="modal-title-wrap">
+          <span class="modal-kicker" data-i18n>UserScript Security Check</span>
+          <h3 id="us-cm-title" class="modal-title"></h3>
+        </div>
+        <button type="button" id="us-cm-close" class="btn btn-icon" aria-label="Close" data-i18n-aria>✕</button>
+      </div>
+      <div class="us-cm-meta">
+        <span id="us-cm-source" class="badge badge-verified"></span>
+      </div>
+      <div id="us-cm-url" class="us-cm-url mono"></div>
+      <p class="setting-desc us-hint" data-i18n>UserScripts run JavaScript on matching pages. Only install scripts from sources you trust.</p>
+      <div class="dual-actions">
+        <button type="button" id="us-cm-cancel" class="btn btn-subtle btn-sm" data-i18n>Cancel</button>
+        <button type="button" id="us-cm-confirm" class="btn btn-primary btn-sm" disabled>Install in 5s</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="i18n.js?v=4"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1124"></script>
+  <script src="app.js?v=1125"></script>
 </body>
 </html>

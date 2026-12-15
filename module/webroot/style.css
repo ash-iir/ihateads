@@ -2660,3 +2660,123 @@ html[data-ui-theme="material"] .dns-subtabs {
 html[data-ui-theme="material"] .dns-subtab { border-radius: 9999px; }
 html[data-ui-theme="material"] .dns-subtab.active { box-shadow: none; }
 #dns-custom-card, #upstream-dns, #fallback-dns { scroll-margin-bottom: 96px; }
+
+/* ==========================================================================
+   2-Tab UserScripts Sheet (Installed / Discover) & 5s Safety Modal
+   ========================================================================== */
+.us-subtabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-recessed);
+  border: 1px solid var(--border);
+}
+.us-subtab {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s, box-shadow 0.18s;
+}
+.us-subtab.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.us-subpanel { display: none; }
+.us-subpanel.active {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.us-add-details { cursor: default; }
+.us-add-summary {
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.us-add-summary::-webkit-details-marker { display: none; }
+.us-add-summary::after {
+  content: "▾";
+  font-size: 12px;
+  color: var(--muted);
+  transition: transform 0.18s var(--ease);
+}
+.us-add-details[open] .us-add-summary { margin-bottom: 10px; }
+.us-add-details[open] .us-add-summary::after { transform: rotate(180deg); }
+
+.us-stores-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.us-stores-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+.us-store-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.us-store-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 11px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  transition: border-color 0.16s, background 0.16s, transform 0.14s var(--ease);
+}
+.us-store-chip:active { transform: scale(0.96); }
+.us-store-chip:hover { border-color: var(--accent); background: var(--accent-soft); }
+
+.us-discover-desc {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+.us-cm-meta { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.us-cm-url {
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-recessed);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+  word-break: break-all;
+  margin-bottom: 8px;
+}
+.us-confirm-card .dual-actions { margin-top: 12px; }
+
+html[data-ui-theme="editorial"] .us-subtabs {
+  background: #050608;
+  border-radius: 10px;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+html[data-ui-theme="editorial"] .us-subtab { border-radius: 7px; }
+html[data-ui-theme="material"] .us-subtabs {
+  background: var(--surface);
+  border: none;
+  border-radius: 9999px;
+}
+html[data-ui-theme="material"] .us-subtab { border-radius: 9999px; }
+html[data-ui-theme="material"] .us-subtab.active { box-shadow: none; }

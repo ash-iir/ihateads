@@ -298,11 +298,19 @@ pub fn wrap_script(id: &str, src: &str, meta: &Meta) -> String {
     out.push_str(",version:");
     out.push_str(&js_string(&meta.version));
     out.push_str("},scriptHandler:'IHateAds'};GM.info=GM_info;\n");
-    out.push_str("try{\n");
-    out.push_str(src);
-    out.push_str("\n}catch(e){try{console.warn('[IHateAds] userscript ");
-    out.push_str(&id.replace(['\'', '\\'], ""));
-    out.push_str(" failed',e)}catch(_){}}\n})();\n");
+    if meta.run_at.trim().eq_ignore_ascii_case("document-start") {
+        out.push_str("try{\n");
+        out.push_str(src);
+        out.push_str("\n}catch(e){try{console.warn('[IHateAds] userscript ");
+        out.push_str(&id.replace(['\'', '\\'], ""));
+        out.push_str(" failed',e)}catch(_){}}\n})();\n");
+    } else {
+        out.push_str("function __ihaRun(){try{\n");
+        out.push_str(src);
+        out.push_str("\n}catch(e){try{console.warn('[IHateAds] userscript ");
+        out.push_str(&id.replace(['\'', '\\'], ""));
+        out.push_str(" failed',e)}catch(_){}}}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',__ihaRun,{once:true});}else{__ihaRun();}\n})();\n");
+    }
     out
 }
 
@@ -317,8 +325,9 @@ function GM_addStyle(c){var s=document.createElement('style');s.textContent=c;(d
 function GM_registerMenuCommand(){return 0}
 function GM_unregisterMenuCommand(){}
 function GM_openInTab(u){try{window.open(u,'_blank')}catch(e){}}
+function GM_download(u,n){var o=(typeof u==='object'&&u)?u:{url:u,name:n};try{var a=document.createElement('a');a.href=o.url;if(o.name)a.download=o.name;a.rel='noopener';a.style.display='none';(document.body||document.documentElement).appendChild(a);a.click();setTimeout(function(){try{a.remove()}catch(_){}},1000);if(o.onload)try{o.onload()}catch(_){}}catch(e){if(o.onerror)try{o.onerror(e)}catch(_){}}return {abort:function(){}}}
 function GM_xmlhttpRequest(o){o=o||{};try{fetch(o.url,{method:o.method||'GET',headers:o.headers,body:o.data,credentials:'include'}).then(function(r){return r.text().then(function(t){var x={status:r.status,statusText:r.statusText,responseText:t,response:t,finalUrl:r.url,readyState:4};o.onload&&o.onload(x);o.onloadend&&o.onloadend(x)})}).catch(function(e){o.onerror&&o.onerror(e);o.onloadend&&o.onloadend(e)})}catch(e){o.onerror&&o.onerror(e)}return {abort:function(){}}}
-var GM={getValue:function(k,d){return Promise.resolve(GM_getValue(k,d))},setValue:function(k,v){return Promise.resolve(GM_setValue(k,v))},deleteValue:function(k){return Promise.resolve(GM_deleteValue(k))},listValues:function(){return Promise.resolve(GM_listValues())},xmlHttpRequest:GM_xmlhttpRequest,addStyle:GM_addStyle,openInTab:GM_openInTab,getResourceUrl:function(){return Promise.resolve('')},registerMenuCommand:GM_registerMenuCommand};
+var GM={getValue:function(k,d){return Promise.resolve(GM_getValue(k,d))},setValue:function(k,v){return Promise.resolve(GM_setValue(k,v))},deleteValue:function(k){return Promise.resolve(GM_deleteValue(k))},listValues:function(){return Promise.resolve(GM_listValues())},xmlHttpRequest:GM_xmlhttpRequest,addStyle:GM_addStyle,openInTab:GM_openInTab,download:function(u,n){return Promise.resolve(GM_download(u,n))},getResourceUrl:function(){return Promise.resolve('')},registerMenuCommand:GM_registerMenuCommand};
 "#;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -521,5 +530,20 @@ mod tests {
         assert!(w.contains("function __mkRe(a)"));
         assert!(w.contains("try{r.push(new RegExp(a[i]))}catch(e){}"));
         assert!(w.contains("\"[unclosed\""));
+    }
+
+    #[test]
+    fn wrap_script_run_at_and_gm_download() {
+        let start_src = "// ==UserScript==\n// @name Start\n// @run-at document-start\n// ==/UserScript==\nwindow.__start=1;";
+        let start_w = wrap_script("start-id", start_src, &parse_meta(start_src));
+        assert!(!start_w.contains("DOMContentLoaded"));
+        assert!(start_w.contains("function GM_download("));
+        assert!(start_w.contains("download:function("));
+
+        let default_src = "// ==UserScript==\n// @name Default\n// @grant GM_download\n// ==/UserScript==\ndocument.body.appendChild(document.createElement('div'));";
+        let default_w = wrap_script("default-id", default_src, &parse_meta(default_src));
+        assert!(default_w.contains("function __ihaRun()"));
+        assert!(default_w.contains("DOMContentLoaded"));
+        assert!(default_w.contains("function GM_download("));
     }
 }
