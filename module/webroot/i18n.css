@@ -60,7 +60,8 @@ html[lang="ar"] body { font-family: "Noto Naskh Arabic", "Noto Sans Arabic", sys
 /* Theme picker & Spatial hero RTL alignment */
 [dir="rtl"] .theme-card { text-align: right; }
 [dir="rtl"] .theme-card.active::after { right: auto; left: 8px; }
-[dir="rtl"] .dns-sum-endpoint { direction: ltr; unicode-bidi: isolate; text-align: right; }
+[dir="rtl"] .dns-sum-endpoint,
+[dir="rtl"] .us-cm-url { direction: ltr; unicode-bidi: isolate; text-align: right; }
 html[data-ui-theme="spatial"][dir="rtl"] .hero-status-head {
   align-items: flex-end;
   text-align: right;

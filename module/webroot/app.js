@@ -1554,6 +1554,7 @@
     pill.className = active ? 'badge badge-glow' : 'badge';
     if (!list.length) {
       el.innerHTML = `<p class="empty">${esc(t('No UserScripts configured.'))}</p>`;
+      renderDiscoverUserScripts();
       return;
     }
     el.innerHTML = list
@@ -1591,6 +1592,75 @@
         </div>`;
       })
       .join('');
+    renderDiscoverUserScripts();
+  }
+
+  const POPULAR_USERSCRIPTS = [
+    {
+      id: 'pop-bypass-shortlinks',
+      name: 'Bypass All Shortlinks',
+      source: 'GreasyFork',
+      url: 'https://update.greasyfork.org/scripts/431691/Bypass%20All%20Shortlinks.user.js',
+      desc: 'Skip link shorteners & countdowns automatically.',
+    },
+    {
+      id: 'pop-enable-copy',
+      name: 'Enable Right-Click & Copy',
+      source: 'GreasyFork',
+      url: 'https://update.greasyfork.org/scripts/23772/Absolute%20Enable%20Right%20Click%20%26%20Copy.user.js',
+      desc: 'Restore copy, paste & text selection on locked sites.',
+    },
+    {
+      id: 'pop-return-yt-dislike',
+      name: 'Return YouTube Dislike',
+      source: 'GitHub',
+      url: 'https://raw.githubusercontent.com/Anarios/return-youtube-dislike/main/Extensions/UserScript/Return%20Youtube%20Dislike.user.js',
+      desc: 'Show dislike counts on YouTube.',
+    },
+    {
+      id: 'pop-pagetual',
+      name: 'Pagetual (Auto Pager)',
+      source: 'GreasyFork',
+      url: 'https://update.greasyfork.org/scripts/438684/Pagetual.user.js',
+      desc: 'Auto-load next pages seamlessly while scrolling.',
+    },
+    {
+      id: 'pop-html5-speed',
+      name: 'HTML5 Video Speed Controller',
+      source: 'GreasyFork',
+      url: 'https://update.greasyfork.org/scripts/381682/HTML5%E8%A7%86%E9%A2%91%E6%92%AD%E6%94%BE%E5%99%A8%E5%A2%9E%E5%BC%BA%E8%84%9A%E6%9C%AC.user.js',
+      desc: 'Speed & playback controls for web videos.',
+    },
+    {
+      id: 'pop-google-hit-hider',
+      name: 'Google Hit Hider',
+      source: 'GreasyFork',
+      url: 'https://update.greasyfork.org/scripts/1682/Google%20Hit%20Hider%20by%20Domain%20%28Search%20Filter%20Block%20Sites%29.user.js',
+      desc: 'Hide unwanted domains from search results.',
+    },
+  ];
+
+  function renderDiscoverUserScripts() {
+    const el = $('us-discover-list');
+    if (!el) return;
+    const installedUrls = new Set((state.userscripts || []).map((u) => u.source_url).filter(Boolean));
+    el.innerHTML = POPULAR_USERSCRIPTS.map((s) => {
+      const installed = installedUrls.has(s.url);
+      return `<div class="list-item us-discover-row">
+        <div class="list-info">
+          <div class="list-name">${esc(s.name)}</div>
+          <div class="us-discover-desc">${esc(t(s.desc))}</div>
+          <div class="log-meta"><span class="badge badge-verified">✓ ${esc(s.source)}</span></div>
+        </div>
+        <div class="list-actions">
+          ${
+            installed
+              ? `<span class="badge badge-verified">${esc(t('✓ Installed'))}</span>`
+              : `<button type="button" class="btn btn-primary btn-xs" data-us-discover="${esc(s.id)}">${esc(t('Install'))}</button>`
+          }
+        </div>
+      </div>`;
+    }).join('');
   }
 
   let lastLogsSig = '';
@@ -2543,6 +2613,106 @@
       }
     })
   );
+
+  function setUsSubTab(tab) {
+    const next = tab === 'discover' ? 'discover' : 'installed';
+    document.querySelectorAll('#sheet-userscripts .us-subtab').forEach((btn) => {
+      const on = btn.dataset.usTab === next;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', String(on));
+    });
+    document.querySelectorAll('#sheet-userscripts .us-subpanel').forEach((p) => {
+      p.classList.toggle('active', p.dataset.usPanel === next);
+    });
+  }
+
+  document.querySelectorAll('#sheet-userscripts .us-subtab').forEach((btn) =>
+    btn.addEventListener('click', () => setUsSubTab(btn.dataset.usTab))
+  );
+
+  let usConfirmTimer = null;
+  let usConfirmPending = null;
+
+  function closeUsConfirmModal() {
+    if (usConfirmTimer) {
+      clearInterval(usConfirmTimer);
+      usConfirmTimer = null;
+    }
+    usConfirmPending = null;
+    const modal = $('us-confirm-modal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function openUsConfirmModal(item) {
+    const modal = $('us-confirm-modal');
+    const btn = $('us-cm-confirm');
+    if (!modal || !btn) return;
+    closeUsConfirmModal();
+    usConfirmPending = item;
+    $('us-cm-title').textContent = item.name;
+    $('us-cm-source').textContent = `✓ ${item.source}`;
+    $('us-cm-url').textContent = item.url;
+    let sec = 5;
+    btn.disabled = true;
+    btn.textContent = t('Install in {s}s', { s: sec });
+    modal.classList.remove('hidden');
+    usConfirmTimer = setInterval(() => {
+      sec -= 1;
+      if (sec <= 0) {
+        clearInterval(usConfirmTimer);
+        usConfirmTimer = null;
+        btn.disabled = false;
+        btn.textContent = t('Install Script');
+      } else {
+        btn.textContent = t('Install in {s}s', { s: sec });
+      }
+    }, 1000);
+  }
+
+  if ($('us-discover-list')) {
+    $('us-discover-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-us-discover]');
+      if (!btn) return;
+      const item = POPULAR_USERSCRIPTS.find((s) => s.id === btn.dataset.usDiscover);
+      if (item) openUsConfirmModal(item);
+    });
+  }
+  if ($('us-cm-close')) $('us-cm-close').addEventListener('click', closeUsConfirmModal);
+  if ($('us-cm-cancel')) $('us-cm-cancel').addEventListener('click', closeUsConfirmModal);
+  if ($('us-confirm-modal')) {
+    $('us-confirm-modal').addEventListener('click', (e) => {
+      if (e.target === $('us-confirm-modal')) closeUsConfirmModal();
+    });
+  }
+  if ($('us-cm-confirm')) {
+    $('us-cm-confirm').addEventListener('click', async () => {
+      const item = usConfirmPending;
+      if (!item) return;
+      const btn = $('us-cm-confirm');
+      btn.disabled = true;
+      btn.textContent = t('Installing…');
+      const script = {
+        id: `${item.id}-${Date.now().toString(36)}`,
+        name: item.name,
+        enabled: true,
+        domains: ['*'],
+        code: '',
+        source_url: item.url,
+        source: item.source,
+      };
+      try {
+        await savePartialConfig({ userscripts: [...state.userscripts, script] }, t('Added "{name}"', { name: item.name }));
+        closeUsConfirmModal();
+        renderDiscoverUserScripts();
+        setTimeout(() => loadConfig().catch(() => {}), 2000);
+        setTimeout(() => loadConfig().catch(() => {}), 5000);
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = t('Install Script');
+        toast(t('Add failed: {msg}', { msg: err.message }));
+      }
+    });
+  }
 
   // UserScripts events
   $('userscripts-list').addEventListener('change', async (e) => {
@@ -3576,6 +3746,7 @@
     const body = $('category-sheet-body');
     if (body) body.scrollTop = 0;
     if (panelId === 'dns') setDnsSubTab('server');
+    if (panelId === 'userscripts') setUsSubTab('installed');
     sheet.classList.remove('hidden');
     if (panelId === 'vpn' && !state.apps) {
       loadApps().catch(() => {});
