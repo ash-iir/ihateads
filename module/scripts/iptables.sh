@@ -49,6 +49,9 @@ DNS_PORT="15353"
 DNS6_PORT="15355"
 HTTP_PORT="15354"
 HTTPS_MITM_ENABLED="false"
+# Issue #17: "system_ca_trust": false in config.json (or the disable_ca file) = no CA trust.
+CA_TRUST="true"
+CA_DISABLE_FLAG="${DATA_DIR}/disable_ca"
 BLOCK_DOH_BYPASS="false"
 HTTPS_UIDS=""
 EXCLUDED_UIDS=""
@@ -296,6 +299,9 @@ load_config() {
         val="$(json_get_top_scalar https_mitm_enabled)"
         [ -n "$val" ] && HTTPS_MITM_ENABLED="$val"
 
+        val="$(json_get_top_scalar system_ca_trust)"
+        [ -n "$val" ] && CA_TRUST="$val"
+
         val="$(json_get_top_scalar block_doh_bypass)"
         [ -n "$val" ] && BLOCK_DOH_BYPASS="$val"
 
@@ -305,6 +311,11 @@ load_config() {
         GAMING_UIDS="$(expand_uids_all_users "$(json_get_uint_array gaming_uids)")"
         FIREWALL_RULES="$(json_get_firewall_rules)"
     fi
+    # Issue #17: without the IHateAds CA in the system trust store, MITM would only break TLS
+    # for the selected apps, so the TCP/443 redirect for HTTPS apps is never installed.
+    # SNI-proxy rules (no decryption) keep working.
+    [ -e "$CA_DISABLE_FLAG" ] && CA_TRUST="false"
+    [ "$CA_TRUST" = "false" ] && HTTPS_MITM_ENABLED="false"
 }
 
 # Android user ids present on the device (0 always first). Work profile, clone apps,
@@ -699,7 +710,7 @@ compute_desired() {
         _fw_net="$(get_active_net_type)"
     fi
 
-    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} fw=${W_FW} fwnet=${_fw_net} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',')"
+    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} fw=${W_FW} fwnet=${_fw_net} ca=${CA_TRUST} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',')"
 }
 
 start_input_guard_v6() {
@@ -1178,7 +1189,7 @@ start_rules() {
     elif [ "$PDNS_MODE" = "unknown" ]; then
         echo "[ihateads-iptables] Could not read the Private DNS mode; port 853 left open (fail open)." >&2
     fi
-    echo "[ihateads-iptables] Rules applied (${DESIRED_SIG}, dns4=${DNS_PORT}, dns6=${DNS6_PORT}, http=${HTTP_PORT}, mitm=${HTTPS_MITM_ENABLED}, bypass_gid=${BYPASS_GID})."
+    echo "[ihateads-iptables] Rules applied (${DESIRED_SIG}, dns4=${DNS_PORT}, dns6=${DNS6_PORT}, http=${HTTP_PORT}, mitm=${HTTPS_MITM_ENABLED}, ca_trust=${CA_TRUST}, bypass_gid=${BYPASS_GID})."
 }
 
 # Exit 0 when every recorded hook (and the IPv6 TPROXY ip rule) is present.

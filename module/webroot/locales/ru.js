@@ -745,6 +745,14 @@
   "other": "Статистика хранится {n} дня"
  },
  "Statistics kept until you reset them": "Статистика хранится до ручного сброса",
- "Auto (device language)": "Авто (язык устройства)"
+ "Auto (device language)": "Авто (язык устройства)",
+ "DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.": "Режим только DNS: сертификат не устанавливается, настройки Certificate Transparency не меняются. HTTPS-фильтрация приостановлена, пока вы не включите «Установить корневой CA в систему».",
+ "Install Root CA in System": "Установить корневой CA в систему",
+ "Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.": "Добавляет корневой сертификат IHateAds в системное хранилище доверенных сертификатов и отключает проверки Certificate Transparency. Нужно для HTTPS-фильтрации. Выключите, если нужна только DNS-фильтрация.",
+ "Forced off by the file /data/adb/ihateads/disable_ca. Delete it to use this switch.": "Принудительно выключено файлом /data/adb/ihateads/disable_ca. Удалите его, чтобы пользоваться этим переключателем.",
+ "Toggle Install Root CA in System": "Переключить «Установить корневой CA в систему»",
+ "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "Выключить системный корневой CA? IHateAds сразу удалит свой сертификат и изменения Certificate Transparency. HTTPS-фильтрация остановится; DNS-фильтрация, файрвол и VPN продолжат работать.",
+ "Root CA is being installed. Open browsers restart to load it.": "Корневой CA устанавливается. Открытые браузеры перезапустятся, чтобы загрузить его.",
+ "Root CA and Certificate Transparency changes are being removed": "Корневой CA и изменения Certificate Transparency удаляются"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

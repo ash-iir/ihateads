@@ -393,7 +393,7 @@ impl Stats {
         LAST_PROP_REFRESH.store(now, Ordering::Relaxed);
         let (enabled, mitm) = {
             let c = config.read().await;
-            (c.enabled, c.https_mitm_enabled)
+            (c.enabled, c.https_mitm_effective())
         };
         let rules = filter.stats().total_rules;
         self.sync_live_counters();

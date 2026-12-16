@@ -53,6 +53,7 @@ jobs:
           for f in module/*.sh module/scripts/*.sh; do
             sh -n "$f"
           done
+          sh tests/sh/ca_trust.test.sh
 
   build-universal:
     name: Build 4-ABI Universal Android Module
@@ -255,7 +256,20 @@ jobs:
           # stable users (GitHub "latest") never see them; only the Canary channel does.
           prerelease: ${{ contains(steps.meta.outputs.tag, '-') }}
           make_latest: ${{ contains(steps.meta.outputs.tag, '-') && 'false' || 'true' }}
+          # Immutable releases (required by the KernelSU Modules catalog, #18): assets must be
+          # uploaded while the release is still a draft. Stable releases already go
+          # draft -> upload -> publish inside action-gh-release (>= v2.5.0); prereleases do not,
+          # so keep canaries as drafts here and publish them in the next step.
+          draft: ${{ contains(steps.meta.outputs.tag, '-') }}
           files: |
             dist/ihateads-${{ steps.meta.outputs.tag }}-universal.zip
             dist/SHA256SUMS.txt
             dist/SHA256SUMS.txt.sig
+
+      - name: Publish canary pre-release (draft -> published)
+        if: contains(steps.meta.outputs.tag, '-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: gh release edit "$TAG" --draft=false --prerelease --latest=false

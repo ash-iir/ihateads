@@ -275,7 +275,7 @@ async fn async_main() {
     crate::config::update_module_prop_status(
         true,
         cfg.enabled,
-        cfg.https_mitm_enabled,
+        cfg.https_mitm_effective(),
         fstats.total_rules,
         crate::stats::process_rss_kb(),
     );

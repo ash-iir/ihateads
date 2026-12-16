@@ -20,7 +20,7 @@
 <br/>
 
 <a href="https://github.com/ash-iir/ihateads/releases/latest">
-  <img src="https://img.shields.io/badge/⬇%20%20Download%20Universal%20ZIP%20(v1.0.117)-10b981?style=for-the-badge&logoColor=white" alt="Download the latest universal ZIP" height="44">
+  <img src="https://img.shields.io/badge/⬇%20%20Download%20Universal%20ZIP%20(v1.0.118)-10b981?style=for-the-badge&logoColor=white" alt="Download the latest universal ZIP" height="44">
 </a>
 
 <br/>
@@ -56,6 +56,7 @@
 
 - **Open WebUI (1 tap):** Tap **WebUI** next to IHateAds in **KernelSU** or **APatch** (on Magisk, use **KsuWebUI** or **MMRL**).
 - **1-Click Updates:** Tap **Update** inside the WebUI (or flash in your root manager). Every update is **Ed25519 + SHA-256 verified** and applies live with **zero reboot**.
+- **Module repositories:** listing in the [KernelSU Modules](https://modules.kernelsu.org) catalog and the [Magisk Modules Alt-Repo](https://github.com/Magisk-Modules-Alt-Repo) (browsable in MMRL) is planned ([#18](https://github.com/ash-iir/ihateads/issues/18)). Until then, install the ZIP from Releases as above.
 
 ---
 
@@ -174,6 +175,23 @@ flowchart LR
 - Non-destructive CA removal preserves **TrustAnyCert**, **ProxyPin**, and other user certificates on disable/uninstall.
 </details>
 
+<details>
+<summary><b>🔧 Build from Source</b></summary>
+<br>
+
+The module ZIP is built only from this repository (Rust daemon in `src/`, scripts and WebUI in `module/`). The canonical recipe is [`.github/workflows/release.yml`](.github/workflows/release.yml); locally:
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+# Point CARGO_TARGET_<TRIPLE>_LINKER / CC_<triple> at the Android NDK clang (API 24), as in release.yml
+cargo build --release --locked --target aarch64-linux-android   # repeat for each target
+# Copy each binary to module/bin/<abi>/ihateadsd (arm64-v8a, armeabi-v7a, x86_64, x86), then zip the CONTENTS of module/:
+cd module && zip -r -9 ../ihateads-universal.zip .
+```
+
+`./build_module.sh` packages a single-arch arm64 ZIP from `target/release/ihateadsd`.
+</details>
+
 ---
 
 ## ❓ FAQ
@@ -194,6 +212,12 @@ No. It runs as a single tiny Rust binary (~15–35 MB RAM, near-zero idle CPU). 
 <summary><b>Does it work on Android 14, 15, 16, and 17+? What about TrustAnyCert / ProxyPin?</b></summary>
 <br>
 Yes. IHateAds automatically handles both Conscrypt APEX (<code>/apex/com.android.conscrypt/cacerts</code>) and the User CA store (for Chrome 158+ Root Store) with zero reboot, plus non-destructive CA coexistence so <b>TrustAnyCert</b>, <b>ProxyPin</b>, and other user certificates stay untouched when IHateAds installs, updates, disables, or uninstalls.
+</details>
+
+<details>
+<summary><b>I only want DNS filtering. Can I stop IHateAds from installing its Root CA?</b></summary>
+<br>
+Yes. Turn off <b>Settings → Protection → HTTPS Filtering &amp; Bypass → Install Root CA in System</b> (config key <code>"system_ca_trust": false</code>). IHateAds then never injects its CA into the system / Conscrypt / user stores, mounts no <code>tmpfs</code> and leaves Certificate Transparency alone, at boot and after updates. Turning it off live removes what IHateAds added (other modules' CAs stay). HTTPS filtering pauses; DNS filtering, firewall, hotspot and WireGuard keep working. To opt out before the first start, create the file <code>/data/adb/ihateads/disable_ca</code>.
 </details>
 
 <details>

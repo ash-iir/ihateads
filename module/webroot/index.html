@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
   <script>(function(){try{var t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';document.documentElement.setAttribute('data-ui-theme',t);}catch(e){document.documentElement.setAttribute('data-ui-theme','spatial');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1125">
+  <link rel="stylesheet" href="style.css?v=1126">
   <link rel="stylesheet" href="i18n.css?v=5">
 </head>
 <body class="state-on on-dashboard">
@@ -334,6 +334,7 @@
             <span class="muted" data-i18n>System Root CA Trust</span>
             <span id="ca-badge" class="pill pill-warn" data-i18n>Unknown</span>
           </div>
+          <p id="ca-trust-hint" class="ca-trust-hint hidden" data-i18n>DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.</p>
         </div>
 
         <div class="card">
@@ -925,6 +926,19 @@
               <span id="settings-ca-badge" class="pill pill-warn" data-i18n>Unknown</span>
             </div>
             <p class="muted" data-i18n-html>Turn OFF <em>Chrome Secure DNS</em> and <em>Android Private DNS</em> for maximum ad blocking.</p>
+            <!-- Issue #17: system_ca_trust. Off = DNS-only, no CA injection / tmpfs / CT change. -->
+            <div class="row-between ca-trust-row">
+              <div class="card-title-block">
+                <span class="subrow-title" data-i18n>Install Root CA in System</span>
+                <p class="muted" data-i18n>Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.</p>
+              </div>
+              <label class="switch" aria-label="Toggle Install Root CA in System" data-i18n-aria>
+                <input type="checkbox" id="settings-ca-trust-toggle" checked>
+                <span class="slider"></span>
+              </label>
+            </div>
+            <p id="settings-ca-trust-hint" class="ca-trust-hint hidden" data-i18n>DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.</p>
+            <p id="settings-ca-flag-hint" class="ca-trust-hint hidden" data-i18n>Forced off by the file /data/adb/ihateads/disable_ca. Delete it to use this switch.</p>
           </div>
           <div class="dual-actions">
             <button type="button" id="btn-goto-apps" class="btn btn-subtle btn-sm" data-i18n>HTTPS Apps</button>
@@ -1529,6 +1543,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="i18n.js?v=4"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1125"></script>
+  <script src="app.js?v=1126"></script>
 </body>
 </html>

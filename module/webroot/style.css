@@ -944,6 +944,9 @@ input[type="range"]::-webkit-slider-thumb {
   background: var(--surface-recessed);
 }
 .ca-box-title { font-size: 13px; font-weight: 600; }
+/* Issue #17: system CA trust switch + DNS-only notice */
+.ca-trust-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); gap: 12px; }
+.ca-trust-hint { margin: 8px 0 0; font-size: 12px; line-height: 1.4; color: var(--amber); }
 .meta-card { display: flex; flex-direction: column; gap: 8px; font-size: 12px; padding-top: 4px; }
 
 .topbar-refresh-btn {

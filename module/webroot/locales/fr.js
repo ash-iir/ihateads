@@ -721,6 +721,14 @@
   "other": "Statistiques conservées {n} jours"
  },
  "Statistics kept until you reset them": "Statistiques conservées jusqu’à réinitialisation",
- "Auto (device language)": "Auto (langue de l’appareil)"
+ "Auto (device language)": "Auto (langue de l’appareil)",
+ "DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.": "Mode DNS uniquement : aucun certificat n’est installé et Certificate Transparency n’est pas modifié. Le filtrage HTTPS est en pause jusqu’à ce que vous réactiviez « Installer l’AC racine dans le système ».",
+ "Install Root CA in System": "Installer l’AC racine dans le système",
+ "Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.": "Ajoute l’AC racine IHateAds au magasin de confiance du système et désactive les vérifications Certificate Transparency. Requis pour le filtrage HTTPS. Désactivez-le si vous voulez uniquement le filtrage DNS.",
+ "Forced off by the file /data/adb/ihateads/disable_ca. Delete it to use this switch.": "Forcé sur désactivé par le fichier /data/adb/ihateads/disable_ca. Supprimez-le pour utiliser cet interrupteur.",
+ "Toggle Install Root CA in System": "Activer/désactiver « Installer l’AC racine dans le système »",
+ "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "Désactiver l’AC racine du système ? IHateAds retire maintenant son certificat et ses modifications Certificate Transparency. Le filtrage HTTPS s’arrête ; le filtrage DNS, le pare-feu et le VPN continuent de fonctionner.",
+ "Root CA is being installed. Open browsers restart to load it.": "Installation de l’AC racine. Les navigateurs ouverts redémarrent pour la charger.",
+ "Root CA and Certificate Transparency changes are being removed": "Suppression de l’AC racine et des modifications Certificate Transparency"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('fr');

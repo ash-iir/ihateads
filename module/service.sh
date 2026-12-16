@@ -219,8 +219,17 @@ if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
     exit 1
 fi
 
+# Issue #17: "system_ca_trust": false (WebUI: HTTPS Filtering -> System CA trust) or the
+# disable_ca file = DNS-only mode. Then there is no CA to wait for; cacert.sh itself checks the
+# setting (authoritative, brace-depth aware) and only removes IHateAds leftovers.
+CA_TRUST_OFF=0
+if [ -e "${DATA_DIR}/disable_ca" ] || grep -Eq '"system_ca_trust"[[:space:]]*:[[:space:]]*false' "${DATA_DIR}/config.json" 2>/dev/null; then
+    CA_TRUST_OFF=1
+fi
+
 # Wait (max 8 s) on first install/boot for ihateadsd to generate cacerts/*.0 before mounting CA & applying iptables.
 c=0
+[ "$CA_TRUST_OFF" -eq 1 ] && c=16
 while [ $c -lt 16 ]; do
     kill -0 "$DAEMON_PID" 2>/dev/null || break
     has_ca=0
@@ -236,6 +245,8 @@ while [ $c -lt 16 ]; do
 done
 
 # Mount Root CA into system trust store & Android 14-17 Conscrypt APEX synchronously BEFORE iptables MITM redirect
+# (with CA trust off this removes IHateAds's own CA / tmpfs / CT leftovers instead, and
+# iptables.sh installs no HTTPS MITM redirect).
 if [ -f "$MODDIR/scripts/cacert.sh" ]; then
     sh "$MODDIR/scripts/cacert.sh" </dev/null >/dev/null 2>&1 || true
 fi

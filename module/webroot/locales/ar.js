@@ -734,6 +734,14 @@
   "other": "يُحتفظ بالإحصاءات {n} يوم"
  },
  "Statistics kept until you reset them": "يُحتفظ بالإحصاءات حتى تعيد ضبطها",
- "Auto (device language)": "تلقائي (لغة الجهاز)"
+ "Auto (device language)": "تلقائي (لغة الجهاز)",
+ "DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.": "وضع DNS فقط: لا تُثبَّت أي شهادة ولا تُغيَّر إعدادات Certificate Transparency. فلترة HTTPS متوقفة مؤقتًا حتى تفعّل «تثبيت شهادة الجذر في النظام».",
+ "Install Root CA in System": "تثبيت شهادة الجذر في النظام",
+ "Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.": "يضيف شهادة الجذر (CA) الخاصة بـ IHateAds إلى مخزن الثقة في النظام ويوقف فحوص Certificate Transparency. مطلوب لفلترة HTTPS. أوقفه إذا كنت تريد فلترة DNS فقط.",
+ "Forced off by the file /data/adb/ihateads/disable_ca. Delete it to use this switch.": "مُعطَّل إجباريًا بواسطة الملف /data/adb/ihateads/disable_ca. احذفه لاستخدام هذا المفتاح.",
+ "Toggle Install Root CA in System": "تبديل «تثبيت شهادة الجذر في النظام»",
+ "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "إيقاف شهادة الجذر في النظام؟ سيزيل IHateAds شهادته وتغييرات Certificate Transparency الآن. تتوقف فلترة HTTPS؛ وتستمر فلترة DNS والجدار الناري وVPN في العمل.",
+ "Root CA is being installed. Open browsers restart to load it.": "جارٍ تثبيت شهادة الجذر. ستُعاد تشغيل المتصفحات المفتوحة لتحميلها.",
+ "Root CA and Certificate Transparency changes are being removed": "جارٍ إزالة شهادة الجذر وتغييرات Certificate Transparency"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');
