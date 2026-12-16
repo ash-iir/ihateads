@@ -693,6 +693,13 @@
  "Toggle Install Root CA in System": "“Kök CA’yı sisteme yükle” anahtarını değiştir",
  "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "Sistem kök CA’sı kapatılsın mı? IHateAds sertifikasını ve Certificate Transparency değişikliklerini hemen kaldırır. HTTPS filtreleme durur; DNS filtreleme, güvenlik duvarı ve VPN çalışmaya devam eder.",
  "Root CA is being installed. Open browsers restart to load it.": "Kök CA yükleniyor. Açık tarayıcılar yüklemek için yeniden başlatılır.",
- "Root CA and Certificate Transparency changes are being removed": "Kök CA ve Certificate Transparency değişiklikleri kaldırılıyor"
+ "Root CA and Certificate Transparency changes are being removed": "Kök CA ve Certificate Transparency değişiklikleri kaldırılıyor",
+ "Home Screen Shortcut": "Ana ekran kısayolu",
+ "Open IHateAds straight from your launcher": "IHateAds'i doğrudan başlatıcıdan açın",
+ "Long-press the WebUI button in KernelSU or APatch to add it to your home screen": "Ana ekrana eklemek için KernelSU veya APatch'te WebUI düğmesine uzun basın",
+ "Add to Home Screen": "Ana ekrana ekle",
+ "Shortcut already on your home screen": "Kısayol zaten ana ekranda",
+ "Shortcut sent to your launcher": "Kısayol başlatıcıya gönderildi",
+ "Could not create the shortcut": "Kısayol oluşturulamadı"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

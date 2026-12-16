@@ -33,9 +33,9 @@ jobs:
         # --locked only: a lockfile drift must fail the release, not be hidden
         run: cargo test --locked
 
-      - name: Run cargo clippy (advisory)
-        continue-on-error: true
-        run: cargo clippy --locked -- -D warnings
+      - name: Run cargo clippy (strict)
+        # Clean since v1.0.119: any clippy warning (incl. tests) fails the release.
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: WebUI i18n + JS checks
         run: |
@@ -44,6 +44,7 @@ jobs:
           node tools/i18n/extract.js --check
           node tests/js/i18n.test.js
           node tests/js/privacy_shield.test.js
+          node tests/js/home_shortcut.test.js
 
       - name: Validate module shell scripts
         run: |
@@ -54,6 +55,7 @@ jobs:
             sh -n "$f"
           done
           sh tests/sh/ca_trust.test.sh
+          sh tests/sh/backup.test.sh
 
   build-universal:
     name: Build 4-ABI Universal Android Module

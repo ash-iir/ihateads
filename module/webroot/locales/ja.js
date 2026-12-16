@@ -693,6 +693,13 @@
  "Toggle Install Root CA in System": "「システムにルート CA をインストール」を切り替え",
  "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "システムのルート CA をオフにしますか？IHateAds は証明書と Certificate Transparency の変更を今すぐ削除します。HTTPS フィルタリングは停止し、DNS フィルタリング・ファイアウォール・VPN はそのまま動作します。",
  "Root CA is being installed. Open browsers restart to load it.": "ルート CA をインストールしています。開いているブラウザは読み込みのため再起動されます。",
- "Root CA and Certificate Transparency changes are being removed": "ルート CA と Certificate Transparency の変更を削除しています"
+ "Root CA and Certificate Transparency changes are being removed": "ルート CA と Certificate Transparency の変更を削除しています",
+ "Home Screen Shortcut": "ホーム画面ショートカット",
+ "Open IHateAds straight from your launcher": "ランチャーから IHateAds を直接開く",
+ "Long-press the WebUI button in KernelSU or APatch to add it to your home screen": "KernelSU または APatch で WebUI ボタンを長押しするとホーム画面に追加できます",
+ "Add to Home Screen": "ホーム画面に追加",
+ "Shortcut already on your home screen": "ショートカットは既にホーム画面にあります",
+ "Shortcut sent to your launcher": "ショートカットをランチャーに送信しました",
+ "Could not create the shortcut": "ショートカットを作成できませんでした"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

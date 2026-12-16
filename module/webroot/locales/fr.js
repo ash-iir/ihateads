@@ -729,6 +729,13 @@
  "Toggle Install Root CA in System": "Activer/désactiver « Installer l’AC racine dans le système »",
  "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "Désactiver l’AC racine du système ? IHateAds retire maintenant son certificat et ses modifications Certificate Transparency. Le filtrage HTTPS s’arrête ; le filtrage DNS, le pare-feu et le VPN continuent de fonctionner.",
  "Root CA is being installed. Open browsers restart to load it.": "Installation de l’AC racine. Les navigateurs ouverts redémarrent pour la charger.",
- "Root CA and Certificate Transparency changes are being removed": "Suppression de l’AC racine et des modifications Certificate Transparency"
+ "Root CA and Certificate Transparency changes are being removed": "Suppression de l’AC racine et des modifications Certificate Transparency",
+ "Home Screen Shortcut": "Raccourci d'écran d'accueil",
+ "Open IHateAds straight from your launcher": "Ouvrez IHateAds directement depuis votre lanceur",
+ "Long-press the WebUI button in KernelSU or APatch to add it to your home screen": "Appuyez longuement sur le bouton WebUI dans KernelSU ou APatch pour l'ajouter à l'écran d'accueil",
+ "Add to Home Screen": "Ajouter à l'écran d'accueil",
+ "Shortcut already on your home screen": "Le raccourci est déjà sur l'écran d'accueil",
+ "Shortcut sent to your launcher": "Raccourci envoyé au lanceur",
+ "Could not create the shortcut": "Impossible de créer le raccourci"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('fr');

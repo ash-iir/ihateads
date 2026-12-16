@@ -693,6 +693,13 @@
  "Toggle Install Root CA in System": "切换“在系统中安装根证书”",
  "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "要关闭系统根证书吗？IHateAds 将立即移除其证书和证书透明度（CT）修改。HTTPS 过滤会停止；DNS 过滤、防火墙和 VPN 继续正常工作。",
  "Root CA is being installed. Open browsers restart to load it.": "正在安装根证书。已打开的浏览器会重启以加载证书。",
- "Root CA and Certificate Transparency changes are being removed": "正在移除根证书和证书透明度（CT）修改"
+ "Root CA and Certificate Transparency changes are being removed": "正在移除根证书和证书透明度（CT）修改",
+ "Home Screen Shortcut": "主屏幕快捷方式",
+ "Open IHateAds straight from your launcher": "直接从桌面打开 IHateAds",
+ "Long-press the WebUI button in KernelSU or APatch to add it to your home screen": "在 KernelSU 或 APatch 中长按 WebUI 按钮即可添加到主屏幕",
+ "Add to Home Screen": "添加到主屏幕",
+ "Shortcut already on your home screen": "快捷方式已在主屏幕上",
+ "Shortcut sent to your launcher": "已将快捷方式发送到桌面",
+ "Could not create the shortcut": "无法创建快捷方式"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

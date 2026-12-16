@@ -693,6 +693,13 @@
  "Toggle Install Root CA in System": "Alihkan “Pasang Root CA di Sistem”",
  "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "Matikan Root CA sistem? IHateAds akan menghapus sertifikatnya dan perubahan Certificate Transparency sekarang. Penyaringan HTTPS berhenti; penyaringan DNS, firewall, dan VPN tetap berjalan.",
  "Root CA is being installed. Open browsers restart to load it.": "Root CA sedang dipasang. Browser yang terbuka dimulai ulang untuk memuatnya.",
- "Root CA and Certificate Transparency changes are being removed": "Root CA dan perubahan Certificate Transparency sedang dihapus"
+ "Root CA and Certificate Transparency changes are being removed": "Root CA dan perubahan Certificate Transparency sedang dihapus",
+ "Home Screen Shortcut": "Pintasan layar utama",
+ "Open IHateAds straight from your launcher": "Buka IHateAds langsung dari launcher",
+ "Long-press the WebUI button in KernelSU or APatch to add it to your home screen": "Tekan lama tombol WebUI di KernelSU atau APatch untuk menambahkannya ke layar utama",
+ "Add to Home Screen": "Tambah ke layar utama",
+ "Shortcut already on your home screen": "Pintasan sudah ada di layar utama",
+ "Shortcut sent to your launcher": "Pintasan dikirim ke launcher",
+ "Could not create the shortcut": "Tidak dapat membuat pintasan"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');
