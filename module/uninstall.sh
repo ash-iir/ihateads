@@ -5,34 +5,14 @@ MODDIR="${0%/*}"
 DATA_DIR="/data/adb/ihateads"
 PID_FILE="${DATA_DIR}/ihateadsd.pid"
 
-# 0. Back up user data (config + WireGuard profiles incl. private keys) so uninstalling
-# never silently destroys credentials or customizations. service.sh restores config.json
-# and wg*.conf from the newest backup on the first start after a reinstall.
-# - umask 077: the archive holds private keys (was created 0666).
-# - lists/ is not included: lists are re-downloaded (was 5-10 MB per backup).
-# - only the 2 newest backups are kept.
-if [ -d "$DATA_DIR" ] && command -v tar >/dev/null 2>&1; then
-    BACKUP="/data/adb/ihateads-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
-    # Only pass paths that exist: a missing wg*.conf glob used to make tar fail, which
-    # silently skipped the whole backup before the data dir was deleted.
-    ITEMS=""
-    for item in "$DATA_DIR"/config.json "$DATA_DIR"/wg*.conf; do
-        [ -e "$item" ] && ITEMS="$ITEMS ihateads/${item##*/}"
-    done
-    # shellcheck disable=SC2086
-    if [ -n "$ITEMS" ] && (umask 077; cd /data/adb && tar -czf "ihateads-backup.tmp.tar.gz" $ITEMS 2>/dev/null && mv -f ihateads-backup.tmp.tar.gz "${BACKUP#/data/adb/}"); then
-        echo "[ihateads-uninstall] Backup saved: $BACKUP"
-    else
-        rm -f "/data/adb/ihateads-backup.tmp.tar.gz" 2>/dev/null
-        echo "[ihateads-uninstall] WARNING: could not create backup before deleting $DATA_DIR"
-    fi
-    # Tighten old backups and keep only the 2 newest
-    chmod 0600 /data/adb/ihateads-backup-*.tar.gz 2>/dev/null
-    n=0
-    for old in $(ls -1t /data/adb/ihateads-backup-*.tar.gz 2>/dev/null); do
-        n=$((n + 1))
-        [ "$n" -gt 2 ] && rm -f "$old"
-    done
+# 0. Back up user data (settings, custom rules / list URLs, WireGuard profiles incl. private
+# keys, installed site scripts, the Root CA and user switches) so uninstalling never silently
+# destroys credentials or customizations. scripts/backup.sh writes a verified, 0600 archive
+# /data/adb/ihateads-backup-<time>.tar.gz (2 newest kept); service.sh restores it on the first
+# start after a reinstall. The data dir is deleted at the end ONLY when that backup succeeded.
+BACKUP_OK=0
+if [ -f "$MODDIR/scripts/backup.sh" ]; then
+    sh "$MODDIR/scripts/backup.sh" backup && BACKUP_OK=1
 fi
 
 # 0. Stop the supervisor first so it does not respawn the daemon we are stopping
@@ -145,11 +125,51 @@ for _mc in /data/adb/modules/*/system/etc/security/cacerts/*.[0-9]*; do
     case " $_other_certs " in *" $_mn "*) ;; *) _other_certs="$_other_certs $_mn" ;; esac
 done
 
+# CT dir: only IHateAds's own overlay comes off (same rule as cacert.sh --remove).
+_ct_fn="$(cat <<'CTFN_EOF'
+# Owner of the TOP mount on the CT dir in this namespace: ours (IHateAds tmpfs, source name
+# ihateads_ct), legacy (IHateAds tmpfs from <= v1.0.118: unnamed, ro, mode 555 - only counted
+# as ours while it is empty), foreign (another module / the system) or none.
+ct_owner() {
+    awk -v m="/data/misc/keychain/ct" '
+    $5 == m {
+        f = ""; s = ""; so = "";
+        for (i = 7; i <= NF; i++) if ($i == "-") { f = $(i + 1); s = $(i + 2); so = $(i + 3); break }
+        t = "foreign";
+        if (f == "tmpfs" && s == "ihateads_ct") t = "ours";
+        else if (f == "tmpfs" && s == "tmpfs" && so ~ /(^|,)mode=0?555(,|$)/ && $6 ~ /^ro(,|$)/) t = "legacy";
+        n++; id[n] = $1; par[n] = $2; typ[n] = t;
+    }
+    END {
+        top = "none";
+        for (a = 1; a <= n; a++) {
+            covered = 0;
+            for (b = 1; b <= n; b++) if (b != a && par[b] == id[a]) covered = 1;
+            if (!covered) top = typ[a];
+        }
+        print top;
+    }' /proc/self/mountinfo 2>/dev/null
+}
+# Unmount only IHateAds's own CT overlay(s) from the top of the stack; anything another
+# module mounted there (or under ours) stays. Returns 0 when something was unmounted.
+ct_unmount_ours() {
+    _ctd=1
+    while :; do
+        case "$(ct_owner)" in
+            ours) ;;
+            legacy) [ -z "$(ls -A /data/misc/keychain/ct 2>/dev/null)" ] || break ;;
+            *) break ;;
+        esac
+        umount -l /data/misc/keychain/ct 2>/dev/null || break
+        _ctd=0
+    done
+    return "$_ctd"
+}
+CTFN_EOF
+)"
 _ca_cleanup_ns='
 iha="$1"; stock="$2"; other="$3"
-while grep -Eq " /data/misc/keychain/ct .* - tmpfs " /proc/self/mountinfo 2>/dev/null; do
-    umount -l /data/misc/keychain/ct 2>/dev/null || break
-done
+ct_unmount_ours || true
 for mp in /apex/com.android.conscrypt/cacerts /system/etc/security/cacerts; do
     grep -Eq " $mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null || continue
     for c in $iha; do
@@ -188,14 +208,25 @@ if command -v nsenter >/dev/null 2>&1; then
         _ns_id="$(readlink "$_ns_path" 2>/dev/null)" || continue
         case " $_seen_ns " in *" $_ns_id "*) continue ;; esac
         _seen_ns="$_seen_ns $_ns_id"
-        nsenter --mount="$_ns_path" -- sh -c "$_ca_cleanup_ns" sh "$_iha_certs" "$_apex_stock" "$_other_certs" 2>/dev/null || true
+        nsenter --mount="$_ns_path" -- sh -c "$_ct_fn
+$_ca_cleanup_ns" sh "$_iha_certs" "$_apex_stock" "$_other_certs" 2>/dev/null || true
     done
 else
-    sh -c "$_ca_cleanup_ns" sh "$_iha_certs" "$_apex_stock" "$_other_certs" 2>/dev/null || true
+    sh -c "$_ct_fn
+$_ca_cleanup_ns" sh "$_iha_certs" "$_apex_stock" "$_other_certs" 2>/dev/null || true
 fi
 if command -v am >/dev/null 2>&1 && [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
     am broadcast -a android.security.action.TRUST_STORE_CHANGED >/dev/null 2>&1 || true
 fi
 
-# 4. Remove persistent data directory
-rm -rf "$DATA_DIR"
+# 4. Remove the persistent data directory - only when the backup above was verified.
+# Without a backup, only re-downloadable / runtime files go and the user data stays in place
+# (a reinstall simply picks it up again).
+if [ "$BACKUP_OK" -eq 1 ]; then
+    rm -rf "$DATA_DIR"
+else
+    echo "[ihateads-uninstall] WARNING: no verified backup; keeping user data in $DATA_DIR (removed lists/runtime files only)"
+    rm -rf "$DATA_DIR/lists" "$DATA_DIR/cacerts" 2>/dev/null
+    rm -f "$DATA_DIR"/ihateadsd.pid "$DATA_DIR"/ihateadsd.boot "$DATA_DIR"/update.zip "$DATA_DIR"/update.status \
+        "$DATA_DIR"/webui_token "$DATA_DIR"/stats.json "$DATA_DIR"/.wg_endpoint_ip 2>/dev/null
+fi

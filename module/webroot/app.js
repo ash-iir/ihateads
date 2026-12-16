@@ -3723,6 +3723,34 @@
     toast(t('Accent: {name}', { name: ACCENT_PRESETS[btn.dataset.accent]?.name || t('Updated') }));
   });
 
+  // Home-screen shortcut without any companion app. MMRL / WebUI X exposes
+  // window.$<moduleId>.createShortcut(), which takes title + icon from webroot/config.mmrl.json.
+  // KernelSU and APatch have no JS shortcut API: there the manager's own long-press on the
+  // WebUI button adds it (icon from module.prop webuiIcon), so only a hint is shown.
+  (function initHomeShortcut() {
+    const btn = $('btn-home-shortcut');
+    if (!btn) return;
+    let wx = null;
+    try { wx = window['$ihateads']; } catch (_) { wx = null; }
+    const canCreate = !!(wx && typeof wx.createShortcut === 'function');
+    btn.classList.toggle('hidden', !canCreate);
+    $('home-shortcut-sub')?.classList.toggle('hidden', !canCreate);
+    $('home-shortcut-hint')?.classList.toggle('hidden', canCreate);
+    if (!canCreate) return;
+    btn.addEventListener('click', () => {
+      try {
+        if (typeof wx.hasShortcut === 'function' && wx.hasShortcut()) {
+          toast(t('Shortcut already on your home screen'));
+          return;
+        }
+        wx.createShortcut();
+        toast(t('Shortcut sent to your launcher'));
+      } catch (_) {
+        toast(t('Could not create the shortcut'));
+      }
+    });
+  })();
+
   $('btn-export-backup')?.addEventListener('click', async () => {
     try {
       const cfg = await api('/api/config');

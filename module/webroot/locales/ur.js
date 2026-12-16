@@ -723,6 +723,13 @@
  "Toggle Install Root CA in System": "“سسٹم میں روٹ CA انسٹال کریں” ٹوگل کریں",
  "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "سسٹم روٹ CA بند کریں؟ IHateAds ابھی اپنا سرٹیفکیٹ اور Certificate Transparency کی تبدیلیاں ہٹا دے گا۔ HTTPS فلٹرنگ رک جائے گی؛ DNS فلٹرنگ، فائر وال اور VPN چلتے رہیں گے۔",
  "Root CA is being installed. Open browsers restart to load it.": "روٹ CA انسٹال ہو رہا ہے۔ کھلے براؤزر اسے لوڈ کرنے کے لیے دوبارہ شروع ہوں گے۔",
- "Root CA and Certificate Transparency changes are being removed": "روٹ CA اور Certificate Transparency کی تبدیلیاں ہٹائی جا رہی ہیں"
+ "Root CA and Certificate Transparency changes are being removed": "روٹ CA اور Certificate Transparency کی تبدیلیاں ہٹائی جا رہی ہیں",
+ "Home Screen Shortcut": "ہوم اسکرین شارٹ کٹ",
+ "Open IHateAds straight from your launcher": "IHateAds کو سیدھا لانچر سے کھولیں",
+ "Long-press the WebUI button in KernelSU or APatch to add it to your home screen": "ہوم اسکرین پر لگانے کے لیے KernelSU یا APatch میں WebUI بٹن کو دبا کر رکھیں",
+ "Add to Home Screen": "ہوم اسکرین پر شامل کریں",
+ "Shortcut already on your home screen": "شارٹ کٹ پہلے سے ہوم اسکرین پر ہے",
+ "Shortcut sent to your launcher": "شارٹ کٹ لانچر کو بھیج دیا گیا",
+ "Could not create the shortcut": "شارٹ کٹ نہیں بن سکا"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

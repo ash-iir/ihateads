@@ -1486,8 +1486,7 @@ impl ParsedHeaders {
             .filter(|(k, _)| k.eq_ignore_ascii_case("transfer-encoding"))
             .flat_map(|(_, v)| v.split(','))
             .map(|c| c.trim().to_ascii_lowercase())
-            .filter(|c| !c.is_empty())
-            .last()
+            .rfind(|c| !c.is_empty())
     }
 
     fn content_length(&self) -> Option<usize> {
@@ -4538,6 +4537,7 @@ pub fn inject_html_payload(
 }
 
 /// `inject_html_payload` without the Cloudflare-challenge scan (caller did it once).
+#[allow(clippy::too_many_arguments)]
 fn inject_html_payload_checked(
     html: &[u8],
     css: Option<&str>,

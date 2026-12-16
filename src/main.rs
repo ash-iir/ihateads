@@ -518,7 +518,7 @@ async fn async_main() {
                 }
 
                 // Periodically ensure OPLUS/Android hasn't moved us back into an app cgroup (every 30s)
-                if ticks % 15 == 0 {
+                if ticks.is_multiple_of(15) {
                     ensure_root_cgroups_quiet();
                 }
 
@@ -629,7 +629,7 @@ fn pdns_mode_needs_sync(last: Option<&str>, now: &str) -> bool {
 }
 
 fn should_run_sync(enabled: bool, net_changed: bool, ticks: u32) -> bool {
-    net_changed || if enabled { ticks % 15 == 0 } else { ticks % 150 == 0 }
+    net_changed || if enabled { ticks.is_multiple_of(15) } else { ticks.is_multiple_of(150) }
 }
 
 /// Pure-Rust network fingerprint from `/proc/net/route`, `/proc/net/ipv6_route`,

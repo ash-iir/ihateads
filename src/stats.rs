@@ -408,6 +408,7 @@ impl Stats {
         crate::config::update_module_prop_status(true, enabled, mitm, rules, process_rss_kb());
     }
 
+    #[cfg(test)]
     pub fn record_dns(
         &self,
         domain: &str,
@@ -458,6 +459,7 @@ impl Stats {
         }
     }
 
+    #[cfg(test)]
     pub fn record_https(
         &self,
         domain: &str,

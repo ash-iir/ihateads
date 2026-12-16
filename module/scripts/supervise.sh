@@ -184,11 +184,51 @@ deactivate() {
         _mn="${_mc##*/}"
         case " $_other_certs " in *" $_mn "*) ;; *) _other_certs="$_other_certs $_mn" ;; esac
     done
+    # CT dir: only IHateAds's own overlay comes off (same rule as cacert.sh --remove).
+    _ct_fn="$(cat <<'CTFN_EOF'
+# Owner of the TOP mount on the CT dir in this namespace: ours (IHateAds tmpfs, source name
+# ihateads_ct), legacy (IHateAds tmpfs from <= v1.0.118: unnamed, ro, mode 555 - only counted
+# as ours while it is empty), foreign (another module / the system) or none.
+ct_owner() {
+    awk -v m="/data/misc/keychain/ct" '
+    $5 == m {
+        f = ""; s = ""; so = "";
+        for (i = 7; i <= NF; i++) if ($i == "-") { f = $(i + 1); s = $(i + 2); so = $(i + 3); break }
+        t = "foreign";
+        if (f == "tmpfs" && s == "ihateads_ct") t = "ours";
+        else if (f == "tmpfs" && s == "tmpfs" && so ~ /(^|,)mode=0?555(,|$)/ && $6 ~ /^ro(,|$)/) t = "legacy";
+        n++; id[n] = $1; par[n] = $2; typ[n] = t;
+    }
+    END {
+        top = "none";
+        for (a = 1; a <= n; a++) {
+            covered = 0;
+            for (b = 1; b <= n; b++) if (b != a && par[b] == id[a]) covered = 1;
+            if (!covered) top = typ[a];
+        }
+        print top;
+    }' /proc/self/mountinfo 2>/dev/null
+}
+# Unmount only IHateAds's own CT overlay(s) from the top of the stack; anything another
+# module mounted there (or under ours) stays. Returns 0 when something was unmounted.
+ct_unmount_ours() {
+    _ctd=1
+    while :; do
+        case "$(ct_owner)" in
+            ours) ;;
+            legacy) [ -z "$(ls -A /data/misc/keychain/ct 2>/dev/null)" ] || break ;;
+            *) break ;;
+        esac
+        umount -l /data/misc/keychain/ct 2>/dev/null || break
+        _ctd=0
+    done
+    return "$_ctd"
+}
+CTFN_EOF
+)"
     _ca_cleanup_ns='
     iha="$1"; stock="$2"; other="$3"
-    while grep -Eq " /data/misc/keychain/ct .* - tmpfs " /proc/self/mountinfo 2>/dev/null; do
-        umount -l /data/misc/keychain/ct 2>/dev/null || break
-    done
+    ct_unmount_ours || true
     for mp in /apex/com.android.conscrypt/cacerts /system/etc/security/cacerts; do
         grep -Eq " $mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null || continue
         for c in $iha; do
@@ -226,10 +266,12 @@ deactivate() {
             _ns_id="$(readlink "$_ns_path" 2>/dev/null)" || continue
             case " $_seen_ns " in *" $_ns_id "*) continue ;; esac
             _seen_ns="$_seen_ns $_ns_id"
-            nsenter --mount="$_ns_path" -- sh -c "$_ca_cleanup_ns" sh "$_iha_certs" "$_apex_stock" "$_other_certs" 2>/dev/null || true
+            nsenter --mount="$_ns_path" -- sh -c "$_ct_fn
+$_ca_cleanup_ns" sh "$_iha_certs" "$_apex_stock" "$_other_certs" 2>/dev/null || true
         done
     else
-        sh -c "$_ca_cleanup_ns" sh "$_iha_certs" "$_apex_stock" "$_other_certs" 2>/dev/null || true
+        sh -c "$_ct_fn
+$_ca_cleanup_ns" sh "$_iha_certs" "$_apex_stock" "$_other_certs" 2>/dev/null || true
     fi
     if command -v am >/dev/null 2>&1 && [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
         am broadcast -a android.security.action.TRUST_STORE_CHANGED >/dev/null 2>&1 || true

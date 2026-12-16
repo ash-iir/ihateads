@@ -729,6 +729,13 @@
  "Toggle Install Root CA in System": "„Root-CA im System installieren“ umschalten",
  "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "System-Root-CA ausschalten? IHateAds entfernt sein Zertifikat und die Certificate-Transparency-Änderungen sofort. HTTPS-Filterung stoppt; DNS-Filterung, Firewall und VPN arbeiten weiter.",
  "Root CA is being installed. Open browsers restart to load it.": "Root-CA wird installiert. Geöffnete Browser starten neu, um sie zu laden.",
- "Root CA and Certificate Transparency changes are being removed": "Root-CA und Certificate-Transparency-Änderungen werden entfernt"
+ "Root CA and Certificate Transparency changes are being removed": "Root-CA und Certificate-Transparency-Änderungen werden entfernt",
+ "Home Screen Shortcut": "Startbildschirm-Verknüpfung",
+ "Open IHateAds straight from your launcher": "IHateAds direkt aus dem Launcher öffnen",
+ "Long-press the WebUI button in KernelSU or APatch to add it to your home screen": "Halte in KernelSU oder APatch die WebUI-Taste gedrückt, um sie zum Startbildschirm hinzuzufügen",
+ "Add to Home Screen": "Zum Startbildschirm",
+ "Shortcut already on your home screen": "Verknüpfung ist schon auf dem Startbildschirm",
+ "Shortcut sent to your launcher": "Verknüpfung an den Launcher gesendet",
+ "Could not create the shortcut": "Verknüpfung konnte nicht erstellt werden"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

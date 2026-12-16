@@ -33,6 +33,26 @@ LOCK_DIR="${RUN_DIR}/.ihateads_ca.lock"
 LOCK_HANDED=0
 # Name of the IHateAds CA (subject hash), also used by supervise.sh / uninstall.sh.
 IHA_CA_DEFAULT="5047564e.0"
+# Opt-out: this file brings back the old behaviour of never touching Zygisk-Next zygote
+# namespaces (comm *zygote_next* / *_zygote_native*).
+ZN_SKIP_FLAG="${DATA_DIR}/skip_zygisk_ns"
+
+is_zn_zygote_comm() {
+    case "$1" in
+        *zygote_next*|*_zygote_native*) return 0 ;;
+    esac
+    return 1
+}
+
+# PIDs of Zygisk-Next style zygotes (their names are not fixed, so pidof cannot find them).
+zn_zygote_pids() {
+    for _zc in /proc/[0-9]*/comm; do
+        _zcomm="$(cat "$_zc" 2>/dev/null)" || continue
+        is_zn_zygote_comm "$_zcomm" || continue
+        _zpid="${_zc#/proc/}"
+        echo "${_zpid%/comm}"
+    done
+}
 
 log() {
     echo "[ihateads-cacert] $(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'boot') $*"
@@ -60,6 +80,53 @@ acquire_lock() {
     done
     return 0
 }
+
+# Issue: the CT overlay cleanup must never take off another module's mount on the CT dir.
+# IHateAds's tmpfs carries the source name "ihateads_ct" (shown in mountinfo); only that one
+# (or the unnamed empty ro 555 tmpfs of <= v1.0.118) is ever unmounted, and only from the top
+# of the mount stack. Shared as text so it also runs inside other namespaces (nsenter sh -c).
+CT_FN="$(cat <<'CTFN_EOF'
+# Owner of the TOP mount on the CT dir in this namespace: ours (IHateAds tmpfs, source name
+# ihateads_ct), legacy (IHateAds tmpfs from <= v1.0.118: unnamed, ro, mode 555 - only counted
+# as ours while it is empty), foreign (another module / the system) or none.
+ct_owner() {
+    awk -v m="/data/misc/keychain/ct" '
+    $5 == m {
+        f = ""; s = ""; so = "";
+        for (i = 7; i <= NF; i++) if ($i == "-") { f = $(i + 1); s = $(i + 2); so = $(i + 3); break }
+        t = "foreign";
+        if (f == "tmpfs" && s == "ihateads_ct") t = "ours";
+        else if (f == "tmpfs" && s == "tmpfs" && so ~ /(^|,)mode=0?555(,|$)/ && $6 ~ /^ro(,|$)/) t = "legacy";
+        n++; id[n] = $1; par[n] = $2; typ[n] = t;
+    }
+    END {
+        top = "none";
+        for (a = 1; a <= n; a++) {
+            covered = 0;
+            for (b = 1; b <= n; b++) if (b != a && par[b] == id[a]) covered = 1;
+            if (!covered) top = typ[a];
+        }
+        print top;
+    }' /proc/self/mountinfo 2>/dev/null
+}
+# Unmount only IHateAds's own CT overlay(s) from the top of the stack; anything another
+# module mounted there (or under ours) stays. Returns 0 when something was unmounted.
+ct_unmount_ours() {
+    _ctd=1
+    while :; do
+        case "$(ct_owner)" in
+            ours) ;;
+            legacy) [ -z "$(ls -A /data/misc/keychain/ct 2>/dev/null)" ] || break ;;
+            *) break ;;
+        esac
+        umount -l /data/misc/keychain/ct 2>/dev/null || break
+        _ctd=0
+    done
+    return "$_ctd"
+}
+CTFN_EOF
+)"
+eval "$CT_FN"
 
 # Check whether any custom *.0 Root CA certificate exists
 has_custom_certs() {
@@ -138,7 +205,7 @@ iha_cert_names() {
 # Runs INSIDE a mount namespace: $1 IHateAds cert names, $2 stock APEX store, $3 other modules'
 # cert names. Non-destructive (reuses the supervise.sh / uninstall.sh deactivate rules, but only
 # touches what IHateAds put there):
-#  - CT: unmounts only IHateAds's own overlay (tmpfs with mode 555 on the CT dir).
+#  - CT: unmounts only IHateAds's own overlay (tmpfs named ihateads_ct, top of the stack).
 #  - cacerts tmpfs: only a store that holds an IHateAds cert is touched; the cert is removed and
 #    the tmpfs is unmounted only when nothing foreign remains (APEX: every remaining file is in
 #    the stock store and no other module's CA is there). /system (Android <= 13) has no stock
@@ -146,11 +213,7 @@ iha_cert_names() {
 # Exit 10 = something was changed, 0 = nothing to do.
 NS_REMOVE_SCRIPT='
 iha="$1"; stock="$2"; other="$3"; did=0
-ct="/data/misc/keychain/ct"
-while grep -Eq " $ct .* - tmpfs [^ ]+ ([^ ]*,)?mode=0?555(,| |$)" /proc/self/mountinfo 2>/dev/null; do
-    umount -l "$ct" 2>/dev/null || break
-    did=1
-done
+ct_unmount_ours && did=1
 for mp in /apex/com.android.conscrypt/cacerts /system/etc/security/cacerts; do
     grep -Eq " $mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null || continue
     ours=0
@@ -247,6 +310,7 @@ remove_ca_trust() {
                 _crit="$_crit $_p"
             done
         done
+        _crit="$_crit $(zn_zygote_pids)"
         _crit_hit=0
         for _pid in $_crit; do
             remove_ns_pid "$_pid" && _crit_hit=1
@@ -260,7 +324,8 @@ remove_ca_trust() {
         [ "$_crit_hit" -eq 1 ] && _removed=1
         [ -n "$REMOVE_NS_HIT" ] && _removed=1
     else
-        sh -c "$NS_REMOVE_SCRIPT" sh "$_iha" "$_stock" "$_other" 2>/dev/null
+        sh -c "$CT_FN
+$NS_REMOVE_SCRIPT" sh "$_iha" "$_stock" "$_other" 2>/dev/null
         [ "$?" -eq 10 ] && _removed=1
     fi
 
@@ -286,7 +351,8 @@ remove_ns_pid() {
     case " $_seen " in *" $_rns "*) return 1 ;; esac
     _seen="$_seen $_rns"
     touch "$LOCK_DIR" 2>/dev/null
-    nsenter --mount="/proc/$_rp/ns/mnt" -- sh -c "$NS_REMOVE_SCRIPT" sh "$_iha" "$_stock" "$_other" 2>/dev/null
+    nsenter --mount="/proc/$_rp/ns/mnt" -- sh -c "$CT_FN
+$NS_REMOVE_SCRIPT" sh "$_iha" "$_stock" "$_other" 2>/dev/null
     if [ "$?" -eq 10 ]; then
         REMOVE_NS_HIT=1
         return 0
@@ -314,6 +380,10 @@ print_status() {
         done
         echo "pid=$_pn comm=$(cat "/proc/$_pn/comm" 2>/dev/null) cacerts_tmpfs=${_n:-0} ct_tmpfs=${_ct:-0} iha_ca=${_have:- none}"
     done
+    if command -v nsenter >/dev/null 2>&1 && [ -r /proc/1/ns/mnt ]; then
+        echo "ct_overlay_init=$(nsenter --mount=/proc/1/ns/mnt -- sh -c "$CT_FN
+ct_owner" 2>/dev/null)"
+    fi
     if command -v device_config >/dev/null 2>&1; then
         echo "ct_flag_default_enabled=$(device_config get network_security com.android.org.conscrypt.net.flags.certificate_transparency_default_enabled 2>/dev/null)"
         echo "ct_flag_log_list_service=$(device_config get network_security CertificateTransparencyLogList__service_enabled 2>/dev/null)"
@@ -393,23 +463,22 @@ fi
 
 # Mount a clean, read-only, non-destructive tmpfs overlay over /data/misc/keychain/ct so
 # system_server cannot recreate v3/log_list.ctfb and Conscrypt skips CT on MITM leaf certs.
+# Never unmounts what another module put there: when a foreign overlay is mounted on the CT
+# dir, ours goes on top of it, and removal only ever takes ours off again.
+CT_MOUNT_SCRIPT="$CT_FN"'
+ct=/data/misc/keychain/ct
+case "$(ct_owner)" in
+    ours|legacy) exit 0 ;;
+esac
+mount -t tmpfs -o mode=0555,uid=0,gid=0 ihateads_ct "$ct" 2>/dev/null || exit 1
+chcon u:object_r:keychain_data_file:s0 "$ct" 2>/dev/null
+mount -o remount,ro,mode=0555,uid=0,gid=0 "$ct" 2>/dev/null
+exit 0'
 if [ -d "$CT_DIR" ]; then
     if command -v nsenter >/dev/null 2>&1 && [ -r /proc/1/ns/mnt ]; then
-        if ! nsenter --mount=/proc/1/ns/mnt -- grep -Eq " $CT_DIR ro,.* - tmpfs " /proc/self/mountinfo 2>/dev/null; then
-            while nsenter --mount=/proc/1/ns/mnt -- grep -q " $CT_DIR " /proc/self/mountinfo 2>/dev/null; do
-                nsenter --mount=/proc/1/ns/mnt -- umount -l "$CT_DIR" 2>/dev/null || break
-            done
-            nsenter --mount=/proc/1/ns/mnt -- mount -t tmpfs -o mode=0555,uid=0,gid=0 tmpfs "$CT_DIR" 2>/dev/null || true
-            nsenter --mount=/proc/1/ns/mnt -- chcon u:object_r:keychain_data_file:s0 "$CT_DIR" 2>/dev/null || true
-            nsenter --mount=/proc/1/ns/mnt -- mount -o remount,ro,mode=0555,uid=0,gid=0 "$CT_DIR" 2>/dev/null || true
-        fi
-    elif ! grep -Eq " $CT_DIR ro,.* - tmpfs " /proc/self/mountinfo 2>/dev/null; then
-        while grep -q " $CT_DIR " /proc/self/mountinfo 2>/dev/null; do
-            umount -l "$CT_DIR" 2>/dev/null || break
-        done
-        mount -t tmpfs -o mode=0555,uid=0,gid=0 tmpfs "$CT_DIR" 2>/dev/null || true
-        chcon u:object_r:keychain_data_file:s0 "$CT_DIR" 2>/dev/null || true
-        mount -o remount,ro,mode=0555,uid=0,gid=0 "$CT_DIR" 2>/dev/null || true
+        nsenter --mount=/proc/1/ns/mnt -- sh -c "$CT_MOUNT_SCRIPT" 2>/dev/null || true
+    else
+        sh -c "$CT_MOUNT_SCRIPT" 2>/dev/null || true
     fi
 fi
 
@@ -628,9 +697,19 @@ inject_pid_if_unseen() {
     _ns_path="/proc/${_pid}/ns/mnt"
     [ -r "$_ns_path" ] || return 1
     _comm="$(cat "/proc/${_pid}/comm" 2>/dev/null || true)"
-    case "$_comm" in
-        *zygote_next*|*_zygote_native*) return 1 ;;
-    esac
+    if is_zn_zygote_comm "$_comm"; then
+        # Zygisk-Next style zygote helpers used to be skipped outright (no recorded reason, the
+        # skip predates the git history), so apps forked from them lacked the CA until a reboot
+        # (REVIEW #4 / QA M7). Inject now, but only into a namespace whose CA store is already
+        # set up (never a half-built early-boot one), with the same union copy as every other
+        # namespace (nothing it trusts is dropped). <data>/skip_zygisk_ns restores the old skip.
+        [ -e "$ZN_SKIP_FLAG" ] && return 1
+        if [ "$HAS_APEX" -eq 1 ]; then
+            [ -d "/proc/${_pid}/root${APEX_CACERTS}" ] || return 1
+        else
+            [ -d "/proc/${_pid}/root${SYS_CACERTS}" ] || return 1
+        fi
+    fi
     _ns_id="$(readlink "$_ns_path" 2>/dev/null)" || return 1
     [ -n "$_ns_id" ] || return 1
     case " $SEEN_NS " in
@@ -674,6 +753,8 @@ if command -v nsenter >/dev/null 2>&1; then
             CRIT_PIDS="$CRIT_PIDS $p"
         done
     done
+    # Zygisk-Next zygotes are where apps get forked from, so they belong to phase 1 too.
+    [ -e "$ZN_SKIP_FLAG" ] || CRIT_PIDS="$CRIT_PIDS $(zn_zygote_pids)"
     for pid in $CRIT_PIDS; do
         inject_pid_if_unseen "$pid" || true
     done

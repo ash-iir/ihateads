@@ -995,7 +995,7 @@ impl FilterEngine {
                             r
                         })
                         .await
-                        .unwrap_or_else(|e| Err(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())));
+                        .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
                         if let Err(e) = write {
                             (
                                 None,
@@ -2565,7 +2565,7 @@ impl UrlRuleSet {
         // Host index for `||host...`
         if let Some(rest) = pat.strip_prefix("||") {
             let end = rest
-                .find(|c: char| matches!(c, '/' | '^' | '*' | '|' | ':' | '?'))
+                .find(['/', '^', '*', '|', ':', '?'])
                 .unwrap_or(rest.len());
             let host = &rest[..end];
             if is_valid_domain_token(host) {
@@ -3370,8 +3370,7 @@ impl<W: std::io::Write> ListSink<W> {
 impl<W: std::io::Write> std::io::Write for ListSink<W> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         if self.written + buf.len() > self.max {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
+            return Err(std::io::Error::other(
                 format!("list larger than {} bytes", self.max),
             ));
         }
@@ -3503,7 +3502,7 @@ pub(crate) async fn fetch_list_to_file(url: &str, path: &std::path::Path, max_re
 
 enum BodySink {
     Plain(ListSink<std::io::BufWriter<std::fs::File>>),
-    Gzip(flate2::write::GzDecoder<ListSink<std::io::BufWriter<std::fs::File>>>),
+    Gzip(Box<flate2::write::GzDecoder<ListSink<std::io::BufWriter<std::fs::File>>>>),
 }
 
 impl std::io::Write for BodySink {
@@ -3628,7 +3627,7 @@ async fn fetch_list_to_tmp(url: &str, tmp: &std::path::Path, max_redirects: usiz
         let file = std::fs::File::create(tmp).map_err(|e| format!("write error: {}", e))?;
         let sink = ListSink::new(std::io::BufWriter::with_capacity(64 * 1024, file), max_bytes);
         let mut body: BodySink = if is_gzip {
-            BodySink::Gzip(flate2::write::GzDecoder::new(sink))
+            BodySink::Gzip(Box::new(flate2::write::GzDecoder::new(sink)))
         } else {
             BodySink::Plain(sink)
         };
@@ -4411,7 +4410,7 @@ nyteknik.se##html:style(overflow: visible !important)
         let l5 = l.clone();
         let h = tokio::spawn(async move {
             let mut resp = b"HTTP/1.1 200 OK\r\nContent-Length: 4096\r\n\r\n".to_vec();
-            resp.extend(std::iter::repeat(b'a').take(4096));
+            resp.extend(std::iter::repeat_n(b'a', 4096));
             serve_once(&l5, resp).await;
         });
         assert!(fetch_url_limited(&url, 5, 1024).await.is_err());
@@ -4733,7 +4732,7 @@ nyteknik.se##html:style(overflow: visible !important)
         let first = css.split(" { display: none !important; }").next().unwrap();
         let bad: Vec<&str> = split_selector_list(first).into_iter().filter(|s| !is_safe_css_selector(s)).collect();
         eprintln!("invalid selectors in page css: {:?}", bad);
-        if let Some(rss) = std::fs::read_to_string("/proc/self/status").ok() {
+        if let Ok(rss) = std::fs::read_to_string("/proc/self/status") {
             for l in rss.lines().filter(|l| l.starts_with("VmRSS") || l.starts_with("VmHWM")) {
                 eprintln!("{}", l);
             }
@@ -4741,7 +4740,7 @@ nyteknik.se##html:style(overflow: visible !important)
         let t = Instant::now();
         e.load_from_disk(&cfg);
         eprintln!("reload {:?}", t.elapsed());
-        if let Some(rss) = std::fs::read_to_string("/proc/self/status").ok() {
+        if let Ok(rss) = std::fs::read_to_string("/proc/self/status") {
             for l in rss.lines().filter(|l| l.starts_with("VmRSS") || l.starts_with("VmHWM")) {
                 eprintln!("after reload {}", l);
             }
