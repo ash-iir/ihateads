@@ -693,6 +693,13 @@
  "Toggle Install Root CA in System": "'시스템에 루트 CA 설치' 전환",
  "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "시스템 루트 CA를 끌까요? IHateAds가 인증서와 Certificate Transparency 변경 사항을 지금 제거합니다. HTTPS 필터링은 중지되고 DNS 필터링, 방화벽, VPN은 계속 작동합니다.",
  "Root CA is being installed. Open browsers restart to load it.": "루트 CA를 설치하는 중입니다. 열려 있는 브라우저는 인증서를 불러오기 위해 다시 시작됩니다.",
- "Root CA and Certificate Transparency changes are being removed": "루트 CA와 Certificate Transparency 변경 사항을 제거하는 중"
+ "Root CA and Certificate Transparency changes are being removed": "루트 CA와 Certificate Transparency 변경 사항을 제거하는 중",
+ "Home Screen Shortcut": "홈 화면 바로가기",
+ "Open IHateAds straight from your launcher": "런처에서 바로 IHateAds 열기",
+ "Long-press the WebUI button in KernelSU or APatch to add it to your home screen": "KernelSU 또는 APatch에서 WebUI 버튼을 길게 눌러 홈 화면에 추가하세요",
+ "Add to Home Screen": "홈 화면에 추가",
+ "Shortcut already on your home screen": "바로가기가 이미 홈 화면에 있습니다",
+ "Shortcut sent to your launcher": "바로가기를 런처로 보냈습니다",
+ "Could not create the shortcut": "바로가기를 만들 수 없습니다"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

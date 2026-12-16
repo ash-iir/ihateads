@@ -753,6 +753,13 @@
  "Toggle Install Root CA in System": "Переключить «Установить корневой CA в систему»",
  "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "Выключить системный корневой CA? IHateAds сразу удалит свой сертификат и изменения Certificate Transparency. HTTPS-фильтрация остановится; DNS-фильтрация, файрвол и VPN продолжат работать.",
  "Root CA is being installed. Open browsers restart to load it.": "Корневой CA устанавливается. Открытые браузеры перезапустятся, чтобы загрузить его.",
- "Root CA and Certificate Transparency changes are being removed": "Корневой CA и изменения Certificate Transparency удаляются"
+ "Root CA and Certificate Transparency changes are being removed": "Корневой CA и изменения Certificate Transparency удаляются",
+ "Home Screen Shortcut": "Ярлык на главном экране",
+ "Open IHateAds straight from your launcher": "Открывайте IHateAds прямо из лаунчера",
+ "Long-press the WebUI button in KernelSU or APatch to add it to your home screen": "Удерживайте кнопку WebUI в KernelSU или APatch, чтобы добавить её на главный экран",
+ "Add to Home Screen": "На главный экран",
+ "Shortcut already on your home screen": "Ярлык уже на главном экране",
+ "Shortcut sent to your launcher": "Ярлык отправлен в лаунчер",
+ "Could not create the shortcut": "Не удалось создать ярлык"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

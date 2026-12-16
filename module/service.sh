@@ -47,26 +47,12 @@ stop_supervisor() {
     rm -f "$SUPERVISOR_PID_FILE" 2>/dev/null
 }
 
-# Restore config.json + WireGuard profiles from the newest uninstall backup on the first
-# start after a reinstall (finding 14). Lists are re-downloaded, never restored.
+# First start after a reinstall (no config.json yet): restore the user data that uninstall.sh
+# backed up (config, WireGuard profiles, site scripts, Root CA, switches). Lists re-download.
 restore_from_backup() {
     [ -f "${DATA_DIR}/config.json" ] && return 0
-    newest="$(ls -1t /data/adb/ihateads-backup-*.tar.gz 2>/dev/null | head -n 1)"
-    [ -n "$newest" ] && [ -f "$newest" ] || return 0
-    command -v tar >/dev/null 2>&1 || return 0
-    tmp="/data/adb/.ihateads_restore.$$"
-    rm -rf "$tmp"
-    mkdir -p "$tmp" || return 0
-    chmod 0700 "$tmp" 2>/dev/null
-    if tar -xzf "$newest" -C "$tmp" 2>/dev/null && [ -f "$tmp/ihateads/config.json" ]; then
-        (umask 077
-         cp -f "$tmp/ihateads/config.json" "${DATA_DIR}/config.json"
-         for wg in "$tmp"/ihateads/wg*.conf; do
-             [ -f "$wg" ] && cp -f "$wg" "${DATA_DIR}/"
-         done)
-        echo "[ihateads-service] restored config.json / WireGuard profiles from ${newest}" >&2
-    fi
-    rm -rf "$tmp"
+    [ -f "$MODDIR/scripts/backup.sh" ] || return 0
+    sh "$MODDIR/scripts/backup.sh" restore >&2 || true
 }
 
 # Wait for Android boot completion unless invoked in zero-reboot immediate mode

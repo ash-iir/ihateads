@@ -51,14 +51,55 @@ sed -n '1,/^case "\${1:-status}" in/p' "$IPT" | sed '$d' > "$T/ipt_funcs.sh"
 ipt_state() {
     sh -c '. "$1"; load_config; echo "$HTTPS_MITM_ENABLED/$CA_TRUST"' sh "$T/ipt_funcs.sh" 2>/dev/null
 }
+# The CA must really be in the zygote's trust store (fake roots here) before 443 is redirected.
+Z="$T/zygote_root"
+mkdir -p "$Z/apex/com.android.conscrypt/cacerts"
+export IHATEADS_CA_REF_ROOTS="$Z"
+printf 'IHA-CA\n' > "$D/cacerts/5047564e.0"
 printf '{"enabled":true,"https_mitm_enabled":true,"https_uids":[10123]}' > "$D/config.json"
-check "iptables.sh: trust default -> mitm true" "$(ipt_state)" "true/true"
+check "iptables.sh: CA not in trust store -> mitm false" "$(ipt_state)" "false/true"
+printf 'OLD-CA\n' > "$Z/apex/com.android.conscrypt/cacerts/5047564e.0"
+check "iptables.sh: stale CA (other content) in trust store -> mitm false" "$(ipt_state)" "false/true"
+cp "$D/cacerts/5047564e.0" "$Z/apex/com.android.conscrypt/cacerts/5047564e.0"
+check "iptables.sh: trust default + CA in APEX store -> mitm true" "$(ipt_state)" "true/true"
+rm -rf "$Z/apex"
+mkdir -p "$Z/system/etc/security/cacerts"
+check "iptables.sh: no APEX, CA missing in /system store -> mitm false" "$(ipt_state)" "false/true"
+cp "$D/cacerts/5047564e.0" "$Z/system/etc/security/cacerts/"
+check "iptables.sh: no APEX, CA in /system store -> mitm true" "$(ipt_state)" "true/true"
+rm -f "$D/cacerts/5047564e.0"
+check "iptables.sh: no exported CA at all -> mitm false" "$(ipt_state)" "false/true"
+cp "$Z/system/etc/security/cacerts/5047564e.0" "$D/cacerts/"
 printf '{"enabled":true,"https_mitm_enabled":true,"system_ca_trust":false,"https_uids":[10123]}' > "$D/config.json"
 check "iptables.sh: trust off -> mitm false" "$(ipt_state)" "false/false"
 printf '{"enabled":true,"https_mitm_enabled":true,"https_uids":[10123]}' > "$D/config.json"
 touch "$D/disable_ca"
 check "iptables.sh: disable_ca file -> mitm false" "$(ipt_state)" "false/false"
 rm -f "$D/disable_ca"
+
+rm -f "$D/cacerts/5047564e.0"
+unset IHATEADS_CA_REF_ROOTS
+
+# --- CT overlay ownership (cacert.sh ct_owner): only IHateAds's own mount on top counts ---
+CTFN="$(sed -n "/^CT_FN=\"\$(cat <<'CTFN_EOF'\$/,/^CTFN_EOF\$/p" "$CACERT" | sed '1d;$d' | sed "s#/proc/self/mountinfo#$T/mi#")"
+ct_case() {
+    printf '%s\n' "$1" > "$T/mi"
+    sh -c "$CTFN
+ct_owner" 2>/dev/null
+}
+check "ct_owner: nothing mounted" "$(ct_case '30 20 0:5 / /data rw - f2fs /dev/block/dm-50 rw')" "none"
+check "ct_owner: named IHateAds tmpfs" "$(ct_case '40 30 0:6 / /data/misc/keychain/ct ro,relatime shared:9 - tmpfs ihateads_ct ro,seclabel,mode=555')" "ours"
+check "ct_owner: <= v1.0.118 unnamed ro 555 tmpfs" "$(ct_case '40 30 0:6 / /data/misc/keychain/ct ro,relatime - tmpfs tmpfs ro,seclabel,mode=555')" "legacy"
+check "ct_owner: another module's rw tmpfs" "$(ct_case '40 30 0:6 / /data/misc/keychain/ct rw,relatime - tmpfs tmpfs rw,seclabel,mode=755')" "foreign"
+check "ct_owner: another module's bind mount" "$(ct_case '40 30 253:5 /adb/modules/x/ct /data/misc/keychain/ct rw - f2fs /dev/block/dm-50 rw')" "foreign"
+check "ct_owner: foreign mounted on top of ours" "$(ct_case '40 30 0:6 / /data/misc/keychain/ct ro - tmpfs ihateads_ct ro,mode=555
+41 40 0:7 / /data/misc/keychain/ct rw - tmpfs tmpfs rw,mode=755')" "foreign"
+check "ct_owner: ours on top of a foreign one" "$(ct_case '41 30 0:7 / /data/misc/keychain/ct rw - tmpfs tmpfs rw,mode=755
+50 41 0:8 / /data/misc/keychain/ct ro - tmpfs ihateads_ct ro,mode=555')" "ours"
+for f in "$ROOT/module/scripts/supervise.sh" "$ROOT/module/uninstall.sh"; do
+    check "${f##*/}: CT cleanup uses the ownership check" "$(grep -c 'ct_unmount_ours' "$f")" "2"
+    check "${f##*/}: no blanket CT unmount left" "$(grep -c 'keychain/ct .\* - tmpfs " /proc/self/mountinfo' "$f")" "0"
+done
 
 # --- cacert.sh with trust off: no injection, only IHateAds's own user-store certs removed ---
 printf 'IHA\n' > "$D/cacerts/abcdef12.0"

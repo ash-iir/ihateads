@@ -316,6 +316,54 @@ load_config() {
     # SNI-proxy rules (no decryption) keep working.
     [ -e "$CA_DISABLE_FLAG" ] && CA_TRUST="false"
     [ "$CA_TRUST" = "false" ] && HTTPS_MITM_ENABLED="false"
+    # Trust switched on is not enough: the 443 redirect is only installed once the CURRENT
+    # IHateAds CA is really in the system trust store apps are forked from (zygote). If
+    # injection failed or has not run yet (no nsenter, CA regenerated, APEX mount failed),
+    # MITM stays off and the daemon's 30 s sync adds the redirect once the CA shows up.
+    CA_PRESENT="n/a"
+    if [ "$HTTPS_MITM_ENABLED" = "true" ]; then
+        if ca_in_trust_store; then
+            CA_PRESENT=1
+        else
+            CA_PRESENT=0
+            HTTPS_MITM_ENABLED="false"
+            echo "[ihateads-iptables] IHateAds CA not found in the system trust store; HTTPS MITM redirect (TCP/443) skipped to avoid TLS errors." >&2
+        fi
+    fi
+}
+
+# 0 when the IHateAds CA exported to <data>/cacerts/*.0 is present, byte-identical, in the
+# CA store of the zygote mount namespace (APEX Conscrypt store on Android 14+, else
+# /system/etc/security/cacerts). Read-only. IHATEADS_CA_REF_ROOTS overrides the roots to look
+# in (off-device tests only).
+ca_in_trust_store() {
+    _roots="${IHATEADS_CA_REF_ROOTS:-}"
+    if [ -z "$_roots" ]; then
+        for _zp in $(pidof zygote64 2>/dev/null) $(pidof zygote 2>/dev/null); do
+            # Only a zygote root we can actually read (SELinux may hide it from some contexts).
+            [ -d "/proc/$_zp/root/system" ] && _roots="$_roots /proc/$_zp/root"
+        done
+        # Fallback: our own mount namespace (init's; cacert.sh injects it in the same phase).
+        [ -n "$_roots" ] || _roots="/"
+    fi
+    for _cert in "$DATA_DIR"/cacerts/*.0; do
+        [ -f "$_cert" ] || continue
+        _cn="${_cert##*/}"
+        for _r in $_roots; do
+            if [ -d "$_r/apex/com.android.conscrypt/cacerts" ]; then
+                _store="$_r/apex/com.android.conscrypt/cacerts"
+            else
+                _store="$_r/system/etc/security/cacerts"
+            fi
+            [ -f "$_store/$_cn" ] || continue
+            if command -v cmp >/dev/null 2>&1; then
+                cmp -s "$_cert" "$_store/$_cn" && return 0
+            else
+                [ "$(cat "$_cert" 2>/dev/null)" = "$(cat "$_store/$_cn" 2>/dev/null)" ] && return 0
+            fi
+        done
+    done
+    return 1
 }
 
 # Android user ids present on the device (0 always first). Work profile, clone apps,
@@ -710,7 +758,7 @@ compute_desired() {
         _fw_net="$(get_active_net_type)"
     fi
 
-    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} fw=${W_FW} fwnet=${_fw_net} ca=${CA_TRUST} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',')"
+    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} fw=${W_FW} fwnet=${_fw_net} ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',')"
 }
 
 start_input_guard_v6() {

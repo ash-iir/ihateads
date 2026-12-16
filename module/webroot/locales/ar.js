@@ -742,6 +742,13 @@
  "Toggle Install Root CA in System": "تبديل «تثبيت شهادة الجذر في النظام»",
  "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "إيقاف شهادة الجذر في النظام؟ سيزيل IHateAds شهادته وتغييرات Certificate Transparency الآن. تتوقف فلترة HTTPS؛ وتستمر فلترة DNS والجدار الناري وVPN في العمل.",
  "Root CA is being installed. Open browsers restart to load it.": "جارٍ تثبيت شهادة الجذر. ستُعاد تشغيل المتصفحات المفتوحة لتحميلها.",
- "Root CA and Certificate Transparency changes are being removed": "جارٍ إزالة شهادة الجذر وتغييرات Certificate Transparency"
+ "Root CA and Certificate Transparency changes are being removed": "جارٍ إزالة شهادة الجذر وتغييرات Certificate Transparency",
+ "Home Screen Shortcut": "اختصار الشاشة الرئيسية",
+ "Open IHateAds straight from your launcher": "افتح IHateAds مباشرة من المشغّل",
+ "Long-press the WebUI button in KernelSU or APatch to add it to your home screen": "اضغط مطولاً على زر WebUI في KernelSU أو APatch لإضافته إلى الشاشة الرئيسية",
+ "Add to Home Screen": "إضافة إلى الشاشة الرئيسية",
+ "Shortcut already on your home screen": "الاختصار موجود بالفعل على الشاشة الرئيسية",
+ "Shortcut sent to your launcher": "تم إرسال الاختصار إلى المشغّل",
+ "Could not create the shortcut": "تعذّر إنشاء الاختصار"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

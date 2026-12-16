@@ -1665,7 +1665,7 @@ fn read_config_with_retry(path: &Path) -> io::Result<String> {
             }
         }
     }
-    Err(last.unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "read failed")))
+    Err(last.unwrap_or_else(|| io::Error::other("read failed")))
 }
 
 /// Write a private copy of an unparsable config next to it. Returns true when the copy
@@ -1837,9 +1837,11 @@ mod tests {
         // Review filter #1: one out-of-range field used to replace the config with defaults.
         let dir = tmp_cfg_dir("corrupt");
         let path = dir.join("config.json");
-        let mut cfg = Config::default();
-        cfg.custom_block = vec!["||mine.example^".to_string()];
-        cfg.custom_allow = vec!["keep.example".to_string()];
+        let cfg = Config {
+            custom_block: vec!["||mine.example^".to_string()],
+            custom_allow: vec!["keep.example".to_string()],
+            ..Config::default()
+        };
         cfg.save_to(&path).unwrap();
         let mut v: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -1874,8 +1876,10 @@ mod tests {
     fn test_config_truncated_json_restores_backup() {
         let dir = tmp_cfg_dir("trunc");
         let path = dir.join("config.json");
-        let mut cfg = Config::default();
-        cfg.custom_block = vec!["first.example".to_string()];
+        let mut cfg = Config {
+            custom_block: vec!["first.example".to_string()],
+            ..Config::default()
+        };
         cfg.save_to(&path).unwrap();
         cfg.custom_block.push("second.example".to_string());
         cfg.save_to(&path).unwrap(); // .bak now holds the first save
@@ -1891,8 +1895,10 @@ mod tests {
     fn test_config_missing_file_restores_backup_and_save_blocking() {
         let dir = tmp_cfg_dir("missing");
         let path = dir.join("config.json");
-        let mut cfg = Config::default();
-        cfg.custom_allow = vec!["a.example".to_string()];
+        let cfg = Config {
+            custom_allow: vec!["a.example".to_string()],
+            ..Config::default()
+        };
         cfg.save_to(&path).unwrap();
         cfg.save_to(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
@@ -2240,8 +2246,10 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
 
     #[test]
     fn test_system_ca_trust_off_disables_mitm_but_keeps_choice() {
-        let mut cfg = Config::default();
-        cfg.https_mitm_enabled = true;
+        let mut cfg = Config {
+            https_mitm_enabled: true,
+            ..Config::default()
+        };
         cfg.merge_json(&serde_json::json!({ "system_ca_trust": false })).unwrap();
         assert!(!cfg.system_ca_trust);
         assert!(!cfg.ca_trust_effective());
@@ -2259,8 +2267,10 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
     fn test_system_ca_trust_round_trip_and_top_level_key() {
         let dir = tmp_cfg_dir("catrust");
         let path = dir.join("config.json");
-        let mut cfg = Config::default();
-        cfg.system_ca_trust = false;
+        let cfg = Config {
+            system_ca_trust: false,
+            ..Config::default()
+        };
         cfg.save_to(&path).unwrap();
         let raw = std::fs::read_to_string(&path).unwrap();
         // The shell scripts read it as a top-level JSON scalar (no jq on Android).
@@ -2274,9 +2284,11 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
 
     #[test]
     fn test_reset_keeps_system_ca_trust_opt_out() {
-        let mut cfg = Config::default();
-        cfg.system_ca_trust = false;
-        cfg.https_mitm_enabled = false;
+        let mut cfg = Config {
+            system_ca_trust: false,
+            https_mitm_enabled: false,
+            ..Config::default()
+        };
         cfg.reset_to_defaults(true);
         assert!(!cfg.system_ca_trust, "reset must not silently re-install the CA");
         assert!(cfg.https_mitm_enabled);

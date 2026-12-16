@@ -693,6 +693,13 @@
  "Toggle Install Root CA in System": "Bật/tắt “Cài CA gốc vào hệ thống”",
  "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "Tắt CA gốc của hệ thống? IHateAds sẽ gỡ chứng chỉ và các thay đổi Certificate Transparency ngay bây giờ. Lọc HTTPS dừng lại; lọc DNS, tường lửa và VPN vẫn hoạt động.",
  "Root CA is being installed. Open browsers restart to load it.": "Đang cài CA gốc. Các trình duyệt đang mở sẽ khởi động lại để nạp CA.",
- "Root CA and Certificate Transparency changes are being removed": "Đang gỡ CA gốc và các thay đổi Certificate Transparency"
+ "Root CA and Certificate Transparency changes are being removed": "Đang gỡ CA gốc và các thay đổi Certificate Transparency",
+ "Home Screen Shortcut": "Lối tắt màn hình chính",
+ "Open IHateAds straight from your launcher": "Mở IHateAds trực tiếp từ trình khởi chạy",
+ "Long-press the WebUI button in KernelSU or APatch to add it to your home screen": "Nhấn giữ nút WebUI trong KernelSU hoặc APatch để thêm vào màn hình chính",
+ "Add to Home Screen": "Thêm vào màn hình chính",
+ "Shortcut already on your home screen": "Lối tắt đã có trên màn hình chính",
+ "Shortcut sent to your launcher": "Đã gửi lối tắt tới trình khởi chạy",
+ "Could not create the shortcut": "Không thể tạo lối tắt"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

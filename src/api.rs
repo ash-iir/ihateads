@@ -28,8 +28,9 @@ const UPDATE_CACHE_TTL_SECS: u64 = 1800;
 
 static APK_PATH_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
 static UID_APP_CACHE: OnceLock<Mutex<HashMap<u32, (String, String)>>> = OnceLock::new();
-static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<(Vec<u8>, &'static str)>>>> =
-    OnceLock::new();
+/// Cached app icon: image bytes + MIME type (None = the app has no usable icon).
+type CachedIcon = Option<(Vec<u8>, &'static str)>;
+static ICON_CACHE: OnceLock<Mutex<HashMap<String, CachedIcon>>> = OnceLock::new();
 static UPDATE_CACHE: OnceLock<Mutex<Option<(Instant, String, UpdateInfo)>>> = OnceLock::new();
 #[allow(dead_code)]
 static UPDATE_JOB: OnceLock<Mutex<serde_json::Value>> = OnceLock::new();
@@ -375,8 +376,8 @@ async fn handle_connection(
                 stats
                     .recent_logs(usize::MAX)
                     .into_iter()
-                    .filter(|l| uid_f.map_or(true, |u| l.uid == Some(u)))
-                    .filter(|l| dom_f.as_deref().map_or(true, |d| l.domain.eq_ignore_ascii_case(d)))
+                    .filter(|l| uid_f.is_none_or(|u| l.uid == Some(u)))
+                    .filter(|l| dom_f.as_deref().is_none_or(|d| l.domain.eq_ignore_ascii_case(d)))
                     .take(limit)
                     .collect()
             } else {
@@ -1209,9 +1210,6 @@ fn apply_config_ops(
     Ok(())
 }
 
-/// Most rules the element picker may hold in `custom_block`; further picks are refused.
-pub const PICKER_MAX_CUSTOM_RULES: usize = 5000;
-
 fn merge_proxy_patch(
     base: &crate::config::ProxyConfig,
     patch: &serde_json::Value,
@@ -1614,7 +1612,7 @@ fn proc_net_addr_hex(addr: std::net::SocketAddr) -> String {
         IpAddr::V6(v6) => {
             let o = v6.octets();
             let mut s = String::with_capacity(37);
-            for w in o.chunks_exact(4) {
+            for w in o.as_chunks::<4>().0 {
                 s.push_str(&format!("{:08X}", u32::from_ne_bytes([w[0], w[1], w[2], w[3]])));
             }
             s.push_str(&format!(":{:04X}", addr.port()));
@@ -2266,7 +2264,7 @@ async fn run_dns_leak_test(cfg: &Config) -> LeakTestReport {
 
     let mut seen = HashSet::new();
     let mut resolver_ips = Vec::new();
-    for ip in ips1.into_iter().chain(ips2.into_iter()) {
+    for ip in ips1.into_iter().chain(ips2) {
         if seen.insert(ip.clone()) {
             resolver_ips.push(ip);
         }
@@ -2569,7 +2567,7 @@ fn app_label(pkg: &str) -> String {
         .unwrap_or(pkg);
 
     chosen
-        .split(|c| c == '_' || c == '-')
+        .split(['_', '-'])
         .filter(|w| !w.is_empty())
         .map(|w| {
             let mut chars = w.chars();
@@ -2770,7 +2768,7 @@ fn extract_apk_icon_scored(apk_path: &Path) -> Option<(u32, Vec<u8>, &'static st
         return Some((chosen_score, bytes, mime));
     }
 
-    fallback_cands.sort_by(|a, b| b.0.cmp(&a.0));
+    fallback_cands.sort_by_key(|c| std::cmp::Reverse(c.0));
     fallback_cands.truncate(16);
     for (chosen_score, method, comp_size, uncomp_size, local_off, mime) in fallback_cands {
         let Some(bytes) = read_zip_entry(&mut file, file_len, method, comp_size, uncomp_size, local_off) else {
@@ -3783,7 +3781,7 @@ fn sha256_hex(data: &[u8]) -> String {
         tail.push(0);
     }
     tail.extend_from_slice(&bit_len.to_be_bytes());
-    for block in data[..full].chunks_exact(64).chain(tail.chunks_exact(64)) {
+    for block in data[..full].as_chunks::<64>().0.iter().chain(tail.as_chunks::<64>().0.iter()) {
         let mut w = [0u32; 64];
         for t in 0..16 {
             w[t] = u32::from_be_bytes([block[4 * t], block[4 * t + 1], block[4 * t + 2], block[4 * t + 3]]);
@@ -4103,9 +4101,11 @@ mod tests {
 
     #[test]
     fn fix_config_ops_do_not_clobber_concurrent_changes() {
-        let mut cfg = Config::default();
-        cfg.custom_block = vec!["picker.example##.ad".into(), "old.example".into()];
-        cfg.custom_allow = vec![];
+        let mut cfg = Config {
+            custom_block: vec!["picker.example##.ad".into(), "old.example".into()],
+            custom_allow: vec![],
+            ..Config::default()
+        };
         let n0 = cfg.filter_lists.len();
         cfg.filter_lists.push(crate::config::FilterList {
             name: "A".into(), url: "https://a.example/list.txt".into(), enabled: true,

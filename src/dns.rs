@@ -315,6 +315,7 @@ fn scan_edns_udp_size(
 /// - `"nxdomain"`: `RCODE=3` (`NXDOMAIN`), `ANCOUNT=0`, minimal SOA authority record
 /// - `"refused"`: `RCODE=5` (`REFUSED`), `ANCOUNT=0`, `NSCOUNT=0`
 /// - `"nodata"`: `RCODE=0` (`NOERROR`), `ANCOUNT=0`, minimal SOA authority record for all QTYPEs
+///
 /// Echoes an EDNS0 OPT record when the client query included EDNS0 (RFC 6891).
 pub fn build_blocked_response(query: &[u8], parsed: &DnsQuestion, mode: &str) -> Vec<u8> {
     build_blocked_response_with_ttl(query, parsed, mode, BLOCKED_TTL)
@@ -950,14 +951,14 @@ fn svcb_hints_private(resp: &[u8], start: usize, end: usize) -> bool {
         let val = &resp[pos..pos + vlen];
         match key {
             4 => {
-                for c in val.chunks_exact(4) {
+                for c in val.as_chunks::<4>().0 {
                     if is_private_or_non_global_v4(Ipv4Addr::new(c[0], c[1], c[2], c[3])) {
                         return true;
                     }
                 }
             }
             6 => {
-                for c in val.chunks_exact(16) {
+                for c in val.as_chunks::<16>().0 {
                     let mut o = [0u8; 16];
                     o.copy_from_slice(c);
                     if is_private_or_non_global_v6(Ipv6Addr::from(o)) {
@@ -2531,6 +2532,7 @@ impl DnsContext {
         res
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn forward_upstream_inner(
         self: &Arc<Self>,
         query: &[u8],
