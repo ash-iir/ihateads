@@ -721,6 +721,14 @@
   "other": "Estatísticas mantidas por {n} dias"
  },
  "Statistics kept until you reset them": "Estatísticas mantidas até você redefinir",
- "Auto (device language)": "Automático (idioma do dispositivo)"
+ "Auto (device language)": "Automático (idioma do dispositivo)",
+ "DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.": "Modo somente DNS: nenhum certificado é instalado e o Certificate Transparency não é alterado. A filtragem HTTPS fica pausada até você ativar “Instalar CA raiz no sistema”.",
+ "Install Root CA in System": "Instalar CA raiz no sistema",
+ "Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.": "Adiciona a CA raiz do IHateAds ao repositório de confiança do sistema e desativa as verificações de Certificate Transparency. Necessário para a filtragem HTTPS. Desative se quiser apenas filtragem DNS.",
+ "Forced off by the file /data/adb/ihateads/disable_ca. Delete it to use this switch.": "Desativado à força pelo arquivo /data/adb/ihateads/disable_ca. Apague-o para usar esta chave.",
+ "Toggle Install Root CA in System": "Alternar “Instalar CA raiz no sistema”",
+ "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "Desativar a CA raiz do sistema? O IHateAds remove agora o certificado e as alterações de Certificate Transparency. A filtragem HTTPS para; a filtragem DNS, o firewall e a VPN continuam funcionando.",
+ "Root CA is being installed. Open browsers restart to load it.": "Instalando a CA raiz. Navegadores abertos reiniciam para carregá-la.",
+ "Root CA and Certificate Transparency changes are being removed": "Removendo a CA raiz e as alterações de Certificate Transparency"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('pt-BR');

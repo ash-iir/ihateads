@@ -4,17 +4,35 @@
 # (/apex/com.android.conscrypt/cacerts) via clean per-namespace tmpfs injection + SELinux context,
 # plus /data/misc/user/0/cacerts-added/ sync for Chrome/Conscrypt.
 
-DATA_CACERTS="/data/adb/ihateads/cacerts"
+#
+# Usage:
+#   cacert.sh            inject (or, when CA trust is off, remove what IHateAds injected)
+#   cacert.sh --remove   remove IHateAds's CA + CT changes from every namespace (live toggle)
+#   cacert.sh --status   read-only report (CA trust setting, where the IHateAds CA is present)
+#   cacert.sh --phase2   internal: detached tail of an injection run
+#
+# Issue #17: "system_ca_trust": false in config.json (or the file <data dir>/disable_ca)
+# turns ALL of this off: no injection, no tmpfs mounts, no Certificate Transparency change.
+# Leftovers from an earlier run are removed non-destructively (other modules' CAs stay).
+
+DATA_DIR="${IHATEADS_DATA_DIR:-/data/adb/ihateads}"   # overridable for off-device tests only
+DATA_CACERTS="${DATA_DIR}/cacerts"
+CONFIG_FILE="${DATA_DIR}/config.json"
+CA_DISABLE_FLAG="${DATA_DIR}/disable_ca"
 SYS_CACERTS="/system/etc/security/cacerts"
 APEX_CACERTS="/apex/com.android.conscrypt/cacerts"
-USER_CACERTS="/data/misc/user/0/cacerts-added"
+USER_CACERTS="${IHATEADS_USER_CACERTS:-/data/misc/user/0/cacerts-added}"
+CT_DIR="/data/misc/keychain/ct"
 SELINUX_CTX="u:object_r:system_file:s0"
+RUN_DIR="${IHATEADS_RUN_DIR:-/dev}"   # overridable for off-device tests only
 # Per-run staging directory (finding 5): overlapping runs never share or wipe each other's
 # stage. A run lock serializes runs, including the detached phase 2.
-STAGE_BASE="/dev/.ihateads_cacerts_stage"
+STAGE_BASE="${RUN_DIR}/.ihateads_cacerts_stage"
 TMP_STAGE="${STAGE_BASE}.$$"
-LOCK_DIR="/dev/.ihateads_ca.lock"
+LOCK_DIR="${RUN_DIR}/.ihateads_ca.lock"
 LOCK_HANDED=0
+# Name of the IHateAds CA (subject hash), also used by supervise.sh / uninstall.sh.
+IHA_CA_DEFAULT="5047564e.0"
 
 log() {
     echo "[ihateads-cacert] $(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'boot') $*"
@@ -25,8 +43,10 @@ release_lock() {
     rmdir "$LOCK_DIR" 2>/dev/null
 }
 
+# $1 = max tries (0.5 s each); default 90 (45 s).
 acquire_lock() {
     _n=0
+    _max="${1:-90}"
     while ! mkdir "$LOCK_DIR" 2>/dev/null; do
         # A run that was killed leaves the lock behind; phase 2 touches it while it works,
         # so a lock untouched for 3 minutes is stale.
@@ -35,7 +55,7 @@ acquire_lock() {
             continue
         fi
         _n=$((_n + 1))
-        [ "$_n" -ge 90 ] && return 1
+        [ "$_n" -ge "$_max" ] && return 1
         sleep 0.5 2>/dev/null || sleep 1
     done
     return 0
@@ -48,6 +68,280 @@ has_custom_certs() {
     done
     return 1
 }
+
+# Pure POSIX awk top-level JSON scalar reader (same as iptables.sh: brace depth == 1, so
+# nested keys and strings inside userscripts never match). Prints nothing when absent.
+json_get_top_scalar() {
+    key="$1"
+    [ -f "$CONFIG_FILE" ] || return 0
+    awk -v target="$key" '
+    BEGIN { depth = 0; content = ""; }
+    { content = content $0 " "; }
+    END {
+        n = length(content);
+        i = 1;
+        while (i <= n) {
+            c = substr(content, i, 1);
+            if (c == "\"") {
+                j = i + 1;
+                s = "";
+                while (j <= n) {
+                    cj = substr(content, j, 1);
+                    if (cj == "\\") { j += 2; continue; }
+                    if (cj == "\"") { break; }
+                    s = s cj;
+                    j++;
+                }
+                i = j + 1;
+                if (depth == 1 && s == target) {
+                    while (i <= n && substr(content, i, 1) ~ /[ \t\r\n]/) i++;
+                    if (substr(content, i, 1) == ":") {
+                        i++;
+                        while (i <= n && substr(content, i, 1) ~ /[ \t\r\n]/) i++;
+                        val = "";
+                        while (i <= n && substr(content, i, 1) ~ /[A-Za-z0-9_.-]/) {
+                            val = val substr(content, i, 1);
+                            i++;
+                        }
+                        print val;
+                        exit 0;
+                    }
+                }
+                continue;
+            }
+            if (c == "{") depth++;
+            else if (c == "}") depth--;
+            i++;
+        }
+    }' "$CONFIG_FILE" 2>/dev/null
+}
+
+# Issue #17: 0 = inject the CA (default, also when config.json is missing / unreadable),
+# 1 = CA trust turned off ("system_ca_trust": false, or the disable_ca file exists).
+ca_trust_enabled() {
+    [ -e "$CA_DISABLE_FLAG" ] && return 1
+    [ "$(json_get_top_scalar system_ca_trust)" = "false" ] && return 1
+    return 0
+}
+
+# Names of the IHateAds CA files (*.0) to remove: the default hash plus whatever is exported.
+iha_cert_names() {
+    _names="$IHA_CA_DEFAULT"
+    for _c in "$DATA_CACERTS"/*.0; do
+        [ -f "$_c" ] || continue
+        _cn="${_c##*/}"
+        case " $_names " in *" $_cn "*) ;; *) _names="$_names $_cn" ;; esac
+    done
+    echo "$_names"
+}
+
+# Runs INSIDE a mount namespace: $1 IHateAds cert names, $2 stock APEX store, $3 other modules'
+# cert names. Non-destructive (reuses the supervise.sh / uninstall.sh deactivate rules, but only
+# touches what IHateAds put there):
+#  - CT: unmounts only IHateAds's own overlay (tmpfs with mode 555 on the CT dir).
+#  - cacerts tmpfs: only a store that holds an IHateAds cert is touched; the cert is removed and
+#    the tmpfs is unmounted only when nothing foreign remains (APEX: every remaining file is in
+#    the stock store and no other module's CA is there). /system (Android <= 13) has no stock
+#    copy to compare with, so that tmpfs stays mounted, now without the IHateAds CA.
+# Exit 10 = something was changed, 0 = nothing to do.
+NS_REMOVE_SCRIPT='
+iha="$1"; stock="$2"; other="$3"; did=0
+ct="/data/misc/keychain/ct"
+while grep -Eq " $ct .* - tmpfs [^ ]+ ([^ ]*,)?mode=0?555(,| |$)" /proc/self/mountinfo 2>/dev/null; do
+    umount -l "$ct" 2>/dev/null || break
+    did=1
+done
+for mp in /apex/com.android.conscrypt/cacerts /system/etc/security/cacerts; do
+    grep -Eq " $mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null || continue
+    ours=0
+    for c in $iha; do
+        [ -f "$mp/$c" ] && ours=1
+    done
+    [ "$ours" -eq 1 ] || continue
+    for c in $iha; do
+        rm -f "$mp/$c" 2>/dev/null && did=1
+    done
+    keep_tmpfs=0
+    for c in $other; do
+        if [ -f "$mp/$c" ]; then
+            keep_tmpfs=1
+            break
+        fi
+    done
+    if [ "$mp" = "/system/etc/security/cacerts" ]; then
+        keep_tmpfs=1
+    elif [ "$keep_tmpfs" -eq 0 ]; then
+        if [ -n "$stock" ] && [ -d "$stock" ]; then
+            for f in "$mp"/*; do
+                [ -f "$f" ] || continue
+                if [ ! -e "$stock/${f##*/}" ]; then
+                    keep_tmpfs=1
+                    break
+                fi
+            done
+        else
+            keep_tmpfs=1
+        fi
+    fi
+    if [ "$keep_tmpfs" -eq 0 ]; then
+        while grep -Eq " $mp .* - tmpfs " /proc/self/mountinfo 2>/dev/null; do
+            umount -l "$mp" 2>/dev/null || break
+        done
+    fi
+done
+[ "$did" -eq 1 ] && exit 10
+exit 0
+'
+
+# Remove everything IHateAds injected. $1 = 1: scan every mount namespace; 0: init, zygotes,
+# system_server and browsers first, and the full scan only when one of them still had it
+# (the normal case at boot with CA trust off: nothing mounted yet, so this stays fast).
+remove_ca_trust() {
+    _full="$1"
+    _iha="$(iha_cert_names)"
+    _removed=0
+
+    # 1. User store (Chrome / Conscrypt user-added roots): only IHateAds's own files.
+    if [ -d "$USER_CACERTS" ]; then
+        for _c in $_iha; do
+            if [ -f "$USER_CACERTS/$_c" ]; then
+                rm -f "$USER_CACERTS/$_c" 2>/dev/null && _removed=1
+            fi
+        done
+    fi
+
+    # 2. Certificate Transparency flags: restore Android's default only where IHateAds set them
+    #    ("false"); device_config needs system_server, i.e. a booted system.
+    if command -v device_config >/dev/null 2>&1 && [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
+        for _flag in com.android.org.conscrypt.net.flags.certificate_transparency_default_enabled \
+            CertificateTransparencyLogList__service_enabled; do
+            if [ "$(device_config get network_security "$_flag" 2>/dev/null)" = "false" ]; then
+                device_config delete network_security "$_flag" >/dev/null 2>&1 && _removed=1
+            fi
+        done
+    fi
+
+    # 3. tmpfs overlays (cacerts stores + CT dir) in every namespace that has one.
+    _stock=""
+    for _cand in /apex/com.android.conscrypt@*/cacerts; do
+        [ -d "$_cand" ] || continue
+        _cnt="$(ls -1 "$_cand" 2>/dev/null | wc -l | tr -d ' ')"
+        if [ "${_cnt:-0}" -ge 50 ] 2>/dev/null; then
+            _stock="$_cand"
+            break
+        fi
+    done
+    _other=""
+    for _mc in /data/adb/modules/*/system/etc/security/cacerts/*.[0-9]*; do
+        [ -f "$_mc" ] || continue
+        case "$_mc" in */modules/ihateads/*) continue ;; esac
+        _mn="${_mc##*/}"
+        case " $_other " in *" $_mn "*) ;; *) _other="$_other $_mn" ;; esac
+    done
+
+    if command -v nsenter >/dev/null 2>&1; then
+        _seen=""
+        _crit="1"
+        for _pn in zygote zygote64 webview_zygote usap32 usap64 zn-nsdaemon system_server $BROWSER_PKGS; do
+            for _p in $(pidof "$_pn" 2>/dev/null || true); do
+                _crit="$_crit $_p"
+            done
+        done
+        _crit_hit=0
+        for _pid in $_crit; do
+            remove_ns_pid "$_pid" && _crit_hit=1
+        done
+        if [ "$_full" = "1" ] || [ "$_crit_hit" -eq 1 ]; then
+            for _ns_path in /proc/[0-9]*/ns/mnt; do
+                _pid="${_ns_path#/proc/}"; _pid="${_pid%/ns/mnt}"
+                remove_ns_pid "$_pid" || true
+            done
+        fi
+        [ "$_crit_hit" -eq 1 ] && _removed=1
+        [ -n "$REMOVE_NS_HIT" ] && _removed=1
+    else
+        sh -c "$NS_REMOVE_SCRIPT" sh "$_iha" "$_stock" "$_other" 2>/dev/null
+        [ "$?" -eq 10 ] && _removed=1
+    fi
+
+    if [ "$_removed" -eq 1 ] && command -v am >/dev/null 2>&1 && [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
+        am broadcast -a android.security.action.TRUST_STORE_CHANGED >/dev/null 2>&1 || true
+    fi
+    if [ "$_removed" -eq 1 ]; then
+        log "System CA trust is off: removed the IHateAds CA, its tmpfs overlays and CT changes."
+    else
+        log "System CA trust is off: nothing of IHateAds to remove."
+    fi
+    return 0
+}
+
+# Clean one namespace (by PID) once. Returns 0 when it changed something.
+REMOVE_NS_HIT=""
+remove_ns_pid() {
+    _rp="$1"
+    [ -r "/proc/$_rp/ns/mnt" ] || return 1
+    grep -Eq ' (/data/misc/keychain/ct|/system/etc/security/cacerts|/apex/com\.android\.conscrypt/cacerts) .* - tmpfs ' "/proc/${_rp}/mountinfo" 2>/dev/null || return 1
+    _rns="$(readlink "/proc/$_rp/ns/mnt" 2>/dev/null)" || return 1
+    [ -n "$_rns" ] || return 1
+    case " $_seen " in *" $_rns "*) return 1 ;; esac
+    _seen="$_seen $_rns"
+    touch "$LOCK_DIR" 2>/dev/null
+    nsenter --mount="/proc/$_rp/ns/mnt" -- sh -c "$NS_REMOVE_SCRIPT" sh "$_iha" "$_stock" "$_other" 2>/dev/null
+    if [ "$?" -eq 10 ]; then
+        REMOVE_NS_HIT=1
+        return 0
+    fi
+    return 1
+}
+
+# Read-only report for on-device checks (never changes anything).
+print_status() {
+    if ca_trust_enabled; then echo "system_ca_trust=on"; else echo "system_ca_trust=off"; fi
+    [ -e "$CA_DISABLE_FLAG" ] && echo "disable_ca_flag=present" || echo "disable_ca_flag=absent"
+    _iha="$(iha_cert_names)"
+    echo "iha_cert_names=$_iha"
+    for _c in $_iha; do
+        [ -f "$USER_CACERTS/$_c" ] && echo "user_store=$USER_CACERTS/$_c present"
+    done
+    for _pn in 1 $(pidof zygote64 2>/dev/null) $(pidof zygote 2>/dev/null) $(pidof system_server 2>/dev/null); do
+        [ -r "/proc/$_pn/mountinfo" ] || continue
+        _n="$(grep -Ec ' (/system/etc/security/cacerts|/apex/com\.android\.conscrypt/cacerts) .* - tmpfs ' "/proc/$_pn/mountinfo" 2>/dev/null)"
+        _ct="$(grep -Ec " $CT_DIR .* - tmpfs " "/proc/$_pn/mountinfo" 2>/dev/null)"
+        _have=""
+        for _c in $_iha; do
+            [ -f "/proc/$_pn/root$APEX_CACERTS/$_c" ] && _have="$_have apex:$_c"
+            [ -f "/proc/$_pn/root$SYS_CACERTS/$_c" ] && _have="$_have system:$_c"
+        done
+        echo "pid=$_pn comm=$(cat "/proc/$_pn/comm" 2>/dev/null) cacerts_tmpfs=${_n:-0} ct_tmpfs=${_ct:-0} iha_ca=${_have:- none}"
+    done
+    if command -v device_config >/dev/null 2>&1; then
+        echo "ct_flag_default_enabled=$(device_config get network_security com.android.org.conscrypt.net.flags.certificate_transparency_default_enabled 2>/dev/null)"
+        echo "ct_flag_log_list_service=$(device_config get network_security CertificateTransparencyLogList__service_enabled 2>/dev/null)"
+    fi
+    return 0
+}
+
+BROWSER_PKGS="com.android.chrome com.chrome.beta com.chrome.dev com.chrome.canary com.brave.browser com.brave.browser_beta com.duckduckgo.mobile.android mark.via.gp net.quetta.browser com.heytap.browser com.sec.android.app.sbrowser com.microsoft.emmx com.opera.browser com.opera.mini.native com.vivaldi.browser com.kiwibrowser.browser com.yandex.browser com.UCMobile.intl com.mi.globalbrowser com.android.browser"
+
+if [ "$1" = "--status" ]; then
+    print_status
+    exit 0
+fi
+
+# Issue #17: CA trust off (or an explicit --remove) -> no injection at all, only cleanup.
+if [ "$1" = "--remove" ] || { [ "$1" != "--phase2" ] && ! ca_trust_enabled; }; then
+    _full=0
+    [ "$1" = "--remove" ] && _full=1
+    # Wait for a running injection (its phase 2 stops early once trust is off) for up to 3 min.
+    if ! acquire_lock 360; then
+        log "Another CA run is still working (lock busy); could not remove the IHateAds CA now."
+        exit 1
+    fi
+    trap 'rmdir "$LOCK_DIR" 2>/dev/null' EXIT
+    trap 'exit 1' INT TERM HUP
+    remove_ca_trust "$_full"
+    exit 0
+fi
 
 if ! has_custom_certs; then
     log "No custom Root CA (*.0) found in ${DATA_CACERTS}; skipping mount."
@@ -65,9 +359,19 @@ if [ "$1" = "--phase2" ]; then
     SEEN_NS="$4"
     trap 'rm -rf "$TMP_STAGE" 2>/dev/null; rmdir "$LOCK_DIR" 2>/dev/null' EXIT
     trap 'exit 1' INT TERM HUP
+    if ! ca_trust_enabled; then
+        log "Phase 2 cancelled: system CA trust was turned off."
+        exit 0
+    fi
 else
     if ! acquire_lock; then
         log "Another CA injection run is still working (lock busy 45s); skipping this run."
+        exit 0
+    fi
+    # Trust may have been turned off while this run waited for the lock.
+    if ! ca_trust_enabled; then
+        release_lock
+        log "System CA trust was turned off while waiting; not injecting."
         exit 0
     fi
     trap 'rm -rf "$TMP_STAGE" 2>/dev/null; release_lock' EXIT
@@ -89,7 +393,6 @@ fi
 
 # Mount a clean, read-only, non-destructive tmpfs overlay over /data/misc/keychain/ct so
 # system_server cannot recreate v3/log_list.ctfb and Conscrypt skips CT on MITM leaf certs.
-CT_DIR="/data/misc/keychain/ct"
 if [ -d "$CT_DIR" ]; then
     if command -v nsenter >/dev/null 2>&1 && [ -r /proc/1/ns/mnt ]; then
         if ! nsenter --mount=/proc/1/ns/mnt -- grep -Eq " $CT_DIR ro,.* - tmpfs " /proc/self/mountinfo 2>/dev/null; then
@@ -305,8 +608,6 @@ inject_current_ns() {
     fi
 }
 
-BROWSER_PKGS="com.android.chrome com.chrome.beta com.chrome.dev com.chrome.canary com.brave.browser com.brave.browser_beta com.duckduckgo.mobile.android mark.via.gp net.quetta.browser com.heytap.browser com.sec.android.app.sbrowser com.microsoft.emmx com.opera.browser com.opera.mini.native com.vivaldi.browser com.kiwibrowser.browser com.yandex.browser com.UCMobile.intl com.mi.globalbrowser com.android.browser"
-
 refresh_trust_and_browsers() {
     if [ "$CHANGED" -eq 1 ] && [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
         am broadcast -a android.security.action.TRUST_STORE_CHANGED >/dev/null 2>&1 || true
@@ -347,6 +648,12 @@ inject_remaining_ns() {
         pid="${ns_path#/proc/}"
         pid="${pid%/ns/mnt}"
         touch "$LOCK_DIR" 2>/dev/null
+        # Stop early when trust was turned off meanwhile (a --remove run waits on this lock).
+        _p2n=$((${_p2n:-0} + 1))
+        if [ $((_p2n % 25)) -eq 0 ] && ! ca_trust_enabled; then
+            log "Phase 2 stopped: system CA trust was turned off."
+            return 0
+        fi
         inject_pid_if_unseen "$pid" || true
     done
     log "Phase 2 completed (${NS_COUNT} total unique mount namespaces)."

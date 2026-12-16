@@ -721,6 +721,14 @@
   "other": "Statistik wird {n} Tage behalten"
  },
  "Statistics kept until you reset them": "Statistik wird behalten, bis du sie zurücksetzt",
- "Auto (device language)": "Automatisch (Gerätesprache)"
+ "Auto (device language)": "Automatisch (Gerätesprache)",
+ "DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.": "Nur-DNS-Modus: Es wird kein Zertifikat installiert und Certificate Transparency bleibt unverändert. HTTPS-Filterung ist pausiert, bis du „Root-CA im System installieren“ wieder einschaltest.",
+ "Install Root CA in System": "Root-CA im System installieren",
+ "Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.": "Fügt die IHateAds-Root-CA dem System-Zertifikatsspeicher hinzu und schaltet die Certificate-Transparency-Prüfung aus. Für HTTPS-Filterung erforderlich. Schalte es aus, wenn du nur DNS-Filterung möchtest.",
+ "Forced off by the file /data/adb/ihateads/disable_ca. Delete it to use this switch.": "Durch die Datei /data/adb/ihateads/disable_ca erzwungen aus. Lösche sie, um diesen Schalter zu nutzen.",
+ "Toggle Install Root CA in System": "„Root-CA im System installieren“ umschalten",
+ "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "System-Root-CA ausschalten? IHateAds entfernt sein Zertifikat und die Certificate-Transparency-Änderungen sofort. HTTPS-Filterung stoppt; DNS-Filterung, Firewall und VPN arbeiten weiter.",
+ "Root CA is being installed. Open browsers restart to load it.": "Root-CA wird installiert. Geöffnete Browser starten neu, um sie zu laden.",
+ "Root CA and Certificate Transparency changes are being removed": "Root-CA und Certificate-Transparency-Änderungen werden entfernt"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

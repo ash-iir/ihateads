@@ -313,6 +313,10 @@ async fn handle_connection(
             let payload = json!({
                 "enabled": cfg.enabled,
                 "https_mitm_enabled": cfg.https_mitm_enabled,
+                "system_ca_trust": cfg.system_ca_trust,
+                "ca_trust_effective": cfg.ca_trust_effective(),
+                "ca_disable_flag": crate::config::ca_disable_flag_present(),
+                "https_mitm_effective": cfg.https_mitm_effective(),
                 "anti_adblock_enabled": cfg.anti_adblock_enabled,
                 "privacy_shield_enabled": cfg.privacy_shield_enabled,
                 "strip_tracking_params": cfg.strip_tracking_params,
@@ -487,9 +491,12 @@ async fn handle_connection(
                         let cfg = config.read().await;
                         (cfg.proxy.clone(), cfg.active_proxy_id.clone())
                     };
-                    let merge_res: Result<Config, String> = {
+                    // Issue #17: read the previous CA trust value under the same write lock
+                    // as the merge, so two overlapping POSTs can never both miss a flip.
+                    let (prev_ca_trust, merge_res): (bool, Result<Config, String>) = {
                         let mut cfg = config.write().await;
-                        if let Err(e) = cfg.merge_json(&val) {
+                        let prev_ca_trust = cfg.system_ca_trust;
+                        let res = if let Err(e) = cfg.merge_json(&val) {
                             Err(e)
                         } else if let Err(e) = apply_config_ops(&mut cfg, &ops) {
                             Err(e)
@@ -501,7 +508,8 @@ async fn handle_connection(
                             }
                             let _ = cfg.save();
                             Ok(cfg.clone())
-                        }
+                        };
+                        (prev_ca_trust, res)
                     };
                     let updated = match merge_res {
                         Ok(c) => c,
@@ -536,7 +544,7 @@ async fn handle_connection(
                     crate::config::update_module_prop_status(
                         true,
                         updated.enabled,
-                        updated.https_mitm_enabled,
+                        updated.https_mitm_effective(),
                         fstats.total_rules,
                         process_rss_kb(),
                     );
@@ -547,7 +555,7 @@ async fn handle_connection(
                             if let Ok(summary) = dl_flt.download_missing_lists(&dl_cfg).await {
                                 let (enabled, https_mitm) = {
                                     let cfg = dl_cfg.read().await;
-                                    (cfg.enabled, cfg.https_mitm_enabled)
+                                    (cfg.enabled, cfg.https_mitm_effective())
                                 };
                                 crate::config::update_module_prop_status(
                                     true,
@@ -593,7 +601,13 @@ async fn handle_connection(
                             crate::proxy::reload_wireguard_exclude(&proxy_cfg).await;
                         });
                     }
-                    trigger_iptables_reload();
+                    if ca_trust_changed(prev_ca_trust, &updated) {
+                        // Issue #17: ordered CA (un)install + redirect reload, never a window
+                        // where browsers are MITM'd without a trusted CA.
+                        apply_ca_trust_change(updated.system_ca_trust);
+                    } else {
+                        trigger_iptables_reload();
+                    }
                     write_json(&mut stream, 200, &json!({ "ok": true, "config": updated })).await?;
                 }
                 Err(e) => {
@@ -611,12 +625,13 @@ async fn handle_connection(
                 .ok()
                 .and_then(|v| v.get("keep_profiles").and_then(|b| b.as_bool()))
                 .unwrap_or(true);
-            let updated = {
+            let (prev_ca_trust, updated) = {
                 let mut cfg = config.write().await;
+                let prev_ca_trust = cfg.system_ca_trust;
                 cfg.reset_to_defaults(keep_profiles);
                 let _ = cfg.auto_populate_browser_uids();
                 let _ = cfg.save();
-                cfg.clone()
+                (prev_ca_trust, cfg.clone())
             };
             stats.set_logging_enabled(updated.query_logging_enabled);
             let fstats = {
@@ -630,11 +645,15 @@ async fn handle_connection(
             crate::config::update_module_prop_status(
                 true,
                 updated.enabled,
-                updated.https_mitm_enabled,
+                updated.https_mitm_effective(),
                 fstats.total_rules,
                 process_rss_kb(),
             );
-            trigger_iptables_reload();
+            if ca_trust_changed(prev_ca_trust, &updated) {
+                apply_ca_trust_change(updated.system_ca_trust);
+            } else {
+                trigger_iptables_reload();
+            }
             write_json(&mut stream, 200, &json!({ "ok": true, "config": updated })).await?;
         }
         ("POST", "/api/toggle") => {
@@ -646,7 +665,7 @@ async fn handle_connection(
                 let prev = cfg.enabled;
                 cfg.enabled = requested.unwrap_or(!cfg.enabled);
                 let _ = cfg.save();
-                (prev, cfg.enabled, cfg.https_mitm_enabled)
+                (prev, cfg.enabled, cfg.https_mitm_effective())
             };
             if !was_enabled && enabled {
                 crate::dns::clear_tls_pool();
@@ -665,7 +684,7 @@ async fn handle_connection(
             Ok(summary) => {
                 let (enabled, https_mitm) = {
                     let cfg = config.read().await;
-                    (cfg.enabled, cfg.https_mitm_enabled)
+                    (cfg.enabled, cfg.https_mitm_effective())
                 };
                 crate::config::update_module_prop_status(
                     true,
@@ -1224,6 +1243,76 @@ pub(crate) fn trigger_iptables_reload() {
             .args(["/data/adb/modules/ihateads/scripts/iptables.sh", "reload"])
             .output()
             .await;
+    });
+}
+
+const CACERT_SCRIPT: &str = "/data/adb/modules/ihateads/scripts/cacert.sh";
+const IPTABLES_SCRIPT_PATH: &str = "/data/adb/modules/ihateads/scripts/iptables.sh";
+
+/// Issue #17: did this config change flip `system_ca_trust`?
+pub(crate) fn ca_trust_changed(prev: bool, updated: &Config) -> bool {
+    prev != updated.system_ca_trust
+}
+
+/// The ordered steps for a `system_ca_trust` change (issue #17), as (script, arg) pairs.
+/// Off: drop the HTTPS MITM redirect FIRST (iptables.sh reads the new setting), then remove
+/// the IHateAds CA, its tmpfs overlays and the CT changes. On: install the CA first, then
+/// reload the redirect, so a browser is never sent to the MITM proxy without trusting it.
+pub(crate) fn ca_trust_change_steps(enabled: bool) -> [(&'static str, &'static str); 2] {
+    if enabled {
+        [(CACERT_SCRIPT, ""), (IPTABLES_SCRIPT_PATH, "reload")]
+    } else {
+        [(IPTABLES_SCRIPT_PATH, "reload"), (CACERT_SCRIPT, "--remove")]
+    }
+}
+
+/// Serializes live CA trust changes (issue #17). Without it a quick OFF -> ON could run the
+/// ON injection before the OFF `--remove`, leaving trust "on" with the MITM redirect live but
+/// no CA installed (broken TLS in browsers).
+fn ca_trust_change_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+/// Generation of the newest requested CA trust change; an older queued change is skipped
+/// because the newer one (which runs after it, under the same lock) supersedes it.
+static CA_TRUST_CHANGE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Apply a `system_ca_trust` change live (no reboot), in the background, as root only.
+pub(crate) fn apply_ca_trust_change(enabled: bool) {
+    if unsafe { libc::geteuid() } != 0 {
+        return;
+    }
+    let my_gen = CA_TRUST_CHANGE_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    tokio::spawn(async move {
+        let _guard = ca_trust_change_lock().lock().await;
+        if CA_TRUST_CHANGE_GEN.load(std::sync::atomic::Ordering::SeqCst) != my_gen {
+            // A newer change was requested meanwhile; it runs next and sets the final state.
+            return;
+        }
+        for (script, arg) in ca_trust_change_steps(enabled) {
+            if !Path::new(script).exists() {
+                continue;
+            }
+            let mut cmd = tokio::process::Command::new("sh");
+            cmd.arg(script);
+            if !arg.is_empty() {
+                cmd.arg(arg);
+            }
+            cmd.stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            // cacert.sh waits up to 3 min for a running injection; never hang here forever.
+            match tokio::time::timeout(Duration::from_secs(240), cmd.status()).await {
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => eprintln!("[ca] could not run {} {}: {}", script, arg, e),
+                Err(_) => eprintln!("[ca] {} {} timed out", script, arg),
+            }
+        }
+        eprintln!(
+            "[ca] system CA trust {} (issue #17)",
+            if enabled { "enabled: IHateAds CA installed" } else { "disabled: IHateAds CA and CT changes removed" }
+        );
     });
 }
 
@@ -4262,5 +4351,27 @@ mod tests {
         webp[27] = 143; // h - 1
         assert_eq!(image_dimensions(&webp), Some((144, 144)));
     }
-}
 
+    // ---- issue #17: system CA trust toggle ----
+
+    #[test]
+    fn ca_trust_change_detection() {
+        let mut cfg = Config::default();
+        assert!(!ca_trust_changed(true, &cfg));
+        cfg.system_ca_trust = false;
+        assert!(ca_trust_changed(true, &cfg));
+        assert!(!ca_trust_changed(false, &cfg));
+    }
+
+    #[test]
+    fn ca_trust_change_steps_are_ordered_safely() {
+        // Off: redirect removed before the CA goes away; then the explicit full removal.
+        let off = ca_trust_change_steps(false);
+        assert!(off[0].0.ends_with("/iptables.sh") && off[0].1 == "reload");
+        assert!(off[1].0.ends_with("/cacert.sh") && off[1].1 == "--remove");
+        // On: CA installed before the redirect is put back.
+        let on = ca_trust_change_steps(true);
+        assert!(on[0].0.ends_with("/cacert.sh") && on[0].1.is_empty());
+        assert!(on[1].0.ends_with("/iptables.sh") && on[1].1 == "reload");
+    }
+}

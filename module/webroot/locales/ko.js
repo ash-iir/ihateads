@@ -685,6 +685,14 @@
  "Statistics reset": "통계 초기화됨",
  "Statistics kept for {n} days": "통계를 {n}일 동안 보관합니다",
  "Statistics kept until you reset them": "통계를 직접 초기화할 때까지 보관합니다",
- "Auto (device language)": "자동(기기 언어)"
+ "Auto (device language)": "자동(기기 언어)",
+ "DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.": "DNS 전용 모드: 인증서를 설치하지 않으며 Certificate Transparency도 변경하지 않습니다. '시스템에 루트 CA 설치'를 켤 때까지 HTTPS 필터링이 일시 중지됩니다.",
+ "Install Root CA in System": "시스템에 루트 CA 설치",
+ "Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.": "IHateAds 루트 CA를 시스템 신뢰 저장소에 추가하고 Certificate Transparency 검사를 끕니다. HTTPS 필터링에 필요합니다. DNS 필터링만 원하면 끄세요.",
+ "Forced off by the file /data/adb/ihateads/disable_ca. Delete it to use this switch.": "/data/adb/ihateads/disable_ca 파일 때문에 강제로 꺼져 있습니다. 이 스위치를 사용하려면 파일을 삭제하세요.",
+ "Toggle Install Root CA in System": "'시스템에 루트 CA 설치' 전환",
+ "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "시스템 루트 CA를 끌까요? IHateAds가 인증서와 Certificate Transparency 변경 사항을 지금 제거합니다. HTTPS 필터링은 중지되고 DNS 필터링, 방화벽, VPN은 계속 작동합니다.",
+ "Root CA is being installed. Open browsers restart to load it.": "루트 CA를 설치하는 중입니다. 열려 있는 브라우저는 인증서를 불러오기 위해 다시 시작됩니다.",
+ "Root CA and Certificate Transparency changes are being removed": "루트 CA와 Certificate Transparency 변경 사항을 제거하는 중"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

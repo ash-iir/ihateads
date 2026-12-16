@@ -439,7 +439,7 @@ async fn handle_client(
     let orig_dst = get_original_dst(&client);
     let (enabled, mitm_enabled, http_port, api_port) = {
         let cfg = config.read().await;
-        (cfg.enabled, cfg.https_mitm_enabled, cfg.http_port, cfg.api_port)
+        (cfg.enabled, cfg.https_mitm_effective(), cfg.http_port, cfg.api_port)
     };
 
     // Guard against redirect loops back into our own ports.

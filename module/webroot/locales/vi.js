@@ -685,6 +685,14 @@
  "Statistics reset": "Đã đặt lại thống kê",
  "Statistics kept for {n} days": "Giữ thống kê trong {n} ngày",
  "Statistics kept until you reset them": "Giữ thống kê đến khi bạn đặt lại",
- "Auto (device language)": "Tự động (ngôn ngữ thiết bị)"
+ "Auto (device language)": "Tự động (ngôn ngữ thiết bị)",
+ "DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.": "Chế độ chỉ DNS: không cài chứng chỉ nào và không thay đổi Certificate Transparency. Lọc HTTPS tạm dừng cho đến khi bạn bật “Cài CA gốc vào hệ thống”.",
+ "Install Root CA in System": "Cài CA gốc vào hệ thống",
+ "Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.": "Thêm CA gốc của IHateAds vào kho tin cậy của hệ thống và tắt kiểm tra Certificate Transparency. Cần cho lọc HTTPS. Tắt nếu bạn chỉ muốn lọc DNS.",
+ "Forced off by the file /data/adb/ihateads/disable_ca. Delete it to use this switch.": "Bị tắt cưỡng bức bởi tệp /data/adb/ihateads/disable_ca. Xóa tệp để dùng công tắc này.",
+ "Toggle Install Root CA in System": "Bật/tắt “Cài CA gốc vào hệ thống”",
+ "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "Tắt CA gốc của hệ thống? IHateAds sẽ gỡ chứng chỉ và các thay đổi Certificate Transparency ngay bây giờ. Lọc HTTPS dừng lại; lọc DNS, tường lửa và VPN vẫn hoạt động.",
+ "Root CA is being installed. Open browsers restart to load it.": "Đang cài CA gốc. Các trình duyệt đang mở sẽ khởi động lại để nạp CA.",
+ "Root CA and Certificate Transparency changes are being removed": "Đang gỡ CA gốc và các thay đổi Certificate Transparency"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

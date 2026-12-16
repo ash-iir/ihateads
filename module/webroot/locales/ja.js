@@ -685,6 +685,14 @@
  "Statistics reset": "統計をリセットしました",
  "Statistics kept for {n} days": "統計を {n} 日間保存します",
  "Statistics kept until you reset them": "統計はリセットするまで保存されます",
- "Auto (device language)": "自動（デバイスの言語）"
+ "Auto (device language)": "自動（デバイスの言語）",
+ "DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.": "DNS のみモード：証明書はインストールされず、Certificate Transparency も変更されません。「システムにルート CA をインストール」をオンにするまで HTTPS フィルタリングは一時停止します。",
+ "Install Root CA in System": "システムにルート CA をインストール",
+ "Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.": "IHateAds のルート CA をシステムの信頼ストアに追加し、Certificate Transparency のチェックをオフにします。HTTPS フィルタリングに必要です。DNS フィルタリングだけでよい場合はオフにしてください。",
+ "Forced off by the file /data/adb/ihateads/disable_ca. Delete it to use this switch.": "ファイル /data/adb/ihateads/disable_ca により強制的にオフになっています。このスイッチを使うにはファイルを削除してください。",
+ "Toggle Install Root CA in System": "「システムにルート CA をインストール」を切り替え",
+ "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "システムのルート CA をオフにしますか？IHateAds は証明書と Certificate Transparency の変更を今すぐ削除します。HTTPS フィルタリングは停止し、DNS フィルタリング・ファイアウォール・VPN はそのまま動作します。",
+ "Root CA is being installed. Open browsers restart to load it.": "ルート CA をインストールしています。開いているブラウザは読み込みのため再起動されます。",
+ "Root CA and Certificate Transparency changes are being removed": "ルート CA と Certificate Transparency の変更を削除しています"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

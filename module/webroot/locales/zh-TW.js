@@ -685,6 +685,14 @@
  "Statistics reset": "統計已重設",
  "Statistics kept for {n} days": "統計保留 {n} 天",
  "Statistics kept until you reset them": "統計保留到你手動重設",
- "Auto (device language)": "自動（裝置語言）"
+ "Auto (device language)": "自動（裝置語言）",
+ "DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.": "僅 DNS 模式：不安裝任何憑證，也不變更憑證透明度（CT）設定。HTTPS 過濾已暫停，開啟「在系統中安裝根憑證」後恢復。",
+ "Install Root CA in System": "在系統中安裝根憑證",
+ "Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.": "將 IHateAds 根憑證（CA）加入系統信任儲存區，並關閉憑證透明度（CT）檢查。HTTPS 過濾需要此項。若只需要 DNS 過濾，請關閉。",
+ "Forced off by the file /data/adb/ihateads/disable_ca. Delete it to use this switch.": "已被檔案 /data/adb/ihateads/disable_ca 強制關閉。刪除該檔案後才能使用此開關。",
+ "Toggle Install Root CA in System": "切換「在系統中安裝根憑證」",
+ "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "要關閉系統根憑證嗎？IHateAds 將立即移除其憑證與憑證透明度（CT）變更。HTTPS 過濾會停止；DNS 過濾、防火牆與 VPN 照常運作。",
+ "Root CA is being installed. Open browsers restart to load it.": "正在安裝根憑證。已開啟的瀏覽器會重新啟動以載入憑證。",
+ "Root CA and Certificate Transparency changes are being removed": "正在移除根憑證與憑證透明度（CT）變更"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

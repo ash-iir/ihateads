@@ -685,6 +685,14 @@
  "Statistics reset": "İstatistikler sıfırlandı",
  "Statistics kept for {n} days": "İstatistikler {n} gün saklanır",
  "Statistics kept until you reset them": "İstatistikler siz sıfırlayana kadar saklanır",
- "Auto (device language)": "Otomatik (cihaz dili)"
+ "Auto (device language)": "Otomatik (cihaz dili)",
+ "DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.": "Yalnızca DNS modu: hiçbir sertifika yüklenmez ve Certificate Transparency değiştirilmez. “Kök CA’yı sisteme yükle” yeniden açılana kadar HTTPS filtreleme duraklatıldı.",
+ "Install Root CA in System": "Kök CA’yı sisteme yükle",
+ "Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.": "IHateAds kök CA’sını sistem güven deposuna ekler ve Certificate Transparency denetimlerini kapatır. HTTPS filtreleme için gereklidir. Yalnızca DNS filtreleme istiyorsan kapat.",
+ "Forced off by the file /data/adb/ihateads/disable_ca. Delete it to use this switch.": "/data/adb/ihateads/disable_ca dosyası tarafından zorla kapatıldı. Bu anahtarı kullanmak için dosyayı sil.",
+ "Toggle Install Root CA in System": "“Kök CA’yı sisteme yükle” anahtarını değiştir",
+ "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "Sistem kök CA’sı kapatılsın mı? IHateAds sertifikasını ve Certificate Transparency değişikliklerini hemen kaldırır. HTTPS filtreleme durur; DNS filtreleme, güvenlik duvarı ve VPN çalışmaya devam eder.",
+ "Root CA is being installed. Open browsers restart to load it.": "Kök CA yükleniyor. Açık tarayıcılar yüklemek için yeniden başlatılır.",
+ "Root CA and Certificate Transparency changes are being removed": "Kök CA ve Certificate Transparency değişiklikleri kaldırılıyor"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

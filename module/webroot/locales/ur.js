@@ -715,6 +715,14 @@
   "other": "اعداد و شمار {n} دن رکھے جائیں گے"
  },
  "Statistics kept until you reset them": "اعداد و شمار آپ کے ری سیٹ کرنے تک رکھے جائیں گے",
- "Auto (device language)": "آٹو (ڈیوائس کی زبان)"
+ "Auto (device language)": "آٹو (ڈیوائس کی زبان)",
+ "DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.": "صرف DNS موڈ: کوئی سرٹیفکیٹ انسٹال نہیں ہوتا اور Certificate Transparency میں کوئی تبدیلی نہیں ہوتی۔ جب تک آپ “سسٹم میں روٹ CA انسٹال کریں” آن نہیں کرتے، HTTPS فلٹرنگ رکی رہے گی۔",
+ "Install Root CA in System": "سسٹم میں روٹ CA انسٹال کریں",
+ "Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.": "IHateAds کا روٹ CA سسٹم ٹرسٹ اسٹور میں شامل کرتا ہے اور Certificate Transparency کی جانچ بند کرتا ہے۔ HTTPS فلٹرنگ کے لیے ضروری ہے۔ اگر آپ کو صرف DNS فلٹرنگ چاہیے تو اسے بند کریں۔",
+ "Forced off by the file /data/adb/ihateads/disable_ca. Delete it to use this switch.": "فائل /data/adb/ihateads/disable_ca نے اسے زبردستی بند کیا ہوا ہے۔ یہ سوئچ استعمال کرنے کے لیے فائل حذف کریں۔",
+ "Toggle Install Root CA in System": "“سسٹم میں روٹ CA انسٹال کریں” ٹوگل کریں",
+ "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "سسٹم روٹ CA بند کریں؟ IHateAds ابھی اپنا سرٹیفکیٹ اور Certificate Transparency کی تبدیلیاں ہٹا دے گا۔ HTTPS فلٹرنگ رک جائے گی؛ DNS فلٹرنگ، فائر وال اور VPN چلتے رہیں گے۔",
+ "Root CA is being installed. Open browsers restart to load it.": "روٹ CA انسٹال ہو رہا ہے۔ کھلے براؤزر اسے لوڈ کرنے کے لیے دوبارہ شروع ہوں گے۔",
+ "Root CA and Certificate Transparency changes are being removed": "روٹ CA اور Certificate Transparency کی تبدیلیاں ہٹائی جا رہی ہیں"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

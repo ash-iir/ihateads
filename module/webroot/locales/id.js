@@ -685,6 +685,14 @@
  "Statistics reset": "Statistik direset",
  "Statistics kept for {n} days": "Statistik disimpan selama {n} hari",
  "Statistics kept until you reset them": "Statistik disimpan sampai Anda meresetnya",
- "Auto (device language)": "Otomatis (bahasa perangkat)"
+ "Auto (device language)": "Otomatis (bahasa perangkat)",
+ "DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.": "Mode hanya DNS: tidak ada sertifikat yang dipasang dan Certificate Transparency tidak diubah. Penyaringan HTTPS dijeda sampai Anda menyalakan “Pasang Root CA di Sistem”.",
+ "Install Root CA in System": "Pasang Root CA di Sistem",
+ "Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.": "Menambahkan Root CA IHateAds ke penyimpanan tepercaya sistem dan mematikan pemeriksaan Certificate Transparency. Diperlukan untuk penyaringan HTTPS. Matikan jika Anda hanya ingin penyaringan DNS.",
+ "Forced off by the file /data/adb/ihateads/disable_ca. Delete it to use this switch.": "Dimatikan paksa oleh file /data/adb/ihateads/disable_ca. Hapus file itu untuk memakai sakelar ini.",
+ "Toggle Install Root CA in System": "Alihkan “Pasang Root CA di Sistem”",
+ "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "Matikan Root CA sistem? IHateAds akan menghapus sertifikatnya dan perubahan Certificate Transparency sekarang. Penyaringan HTTPS berhenti; penyaringan DNS, firewall, dan VPN tetap berjalan.",
+ "Root CA is being installed. Open browsers restart to load it.": "Root CA sedang dipasang. Browser yang terbuka dimulai ulang untuk memuatnya.",
+ "Root CA and Certificate Transparency changes are being removed": "Root CA dan perubahan Certificate Transparency sedang dihapus"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

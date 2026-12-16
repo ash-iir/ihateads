@@ -2109,7 +2109,7 @@ impl DnsContext {
                 cfg.cache_size,
                 cfg.dns_rebinding_protection,
                 cfg.safe_search_enabled,
-                cfg.https_mitm_enabled,
+                cfg.https_mitm_effective(),
                 block_mode_static(&cfg.dns_block_mode),
                 cfg.block_doh_bypass,
             )

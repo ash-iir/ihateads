@@ -336,6 +336,15 @@ pub struct Config {
     pub fallback_dns: String,
     #[serde(default = "default_true")]
     pub https_mitm_enabled: bool,
+    /// Issue #17: install the IHateAds Root CA into the system trust store (system /
+    /// Conscrypt APEX tmpfs overlays + user store) and relax Certificate Transparency.
+    /// Default on (existing behaviour). Off = DNS-only: the module scripts skip every CA
+    /// injection, tmpfs mount and CT change, remove what IHateAds injected earlier, and
+    /// HTTPS MITM is ineffective (`https_mitm_effective()`), while `https_mitm_enabled`
+    /// keeps the user's choice for when trust is turned back on.
+    /// Shell scripts read it from config.json; `<data_dir>/disable_ca` forces it off.
+    #[serde(default = "default_true")]
+    pub system_ca_trust: bool,
     #[serde(default = "default_true")]
     pub anti_adblock_enabled: bool,
     #[serde(default = "default_true")]
@@ -778,6 +787,7 @@ impl Default for Config {
             upstream_dns: default_upstream_dns(),
             fallback_dns: default_fallback_dns(),
             https_mitm_enabled: default_true(),
+            system_ca_trust: default_true(),
             anti_adblock_enabled: default_true(),
             privacy_shield_enabled: default_true(),
             strip_tracking_params: default_true(),
@@ -905,7 +915,43 @@ pub fn data_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_DIR))
 }
 
+/// File flag that forces `system_ca_trust` off for the module scripts and the daemon (issue
+/// #17). Lets a user opt out before the first start (no config.json yet) or without the WebUI.
+pub const CA_DISABLE_FLAG: &str = "disable_ca";
+
+/// True when `<data_dir>/disable_ca` exists. Cached for a few seconds: it is consulted on
+/// hot paths (every DNS query / TLS connection), so the file is stat'ed at most every 5 s.
+pub fn ca_disable_flag_present() -> bool {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    static CHECKED_AT: AtomicU64 = AtomicU64::new(0);
+    static PRESENT: AtomicBool = AtomicBool::new(false);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let last = CHECKED_AT.load(Ordering::Relaxed);
+    if last != 0 && now.saturating_sub(last) < 5 {
+        return PRESENT.load(Ordering::Relaxed);
+    }
+    let present = data_dir().join(CA_DISABLE_FLAG).exists();
+    PRESENT.store(present, Ordering::Relaxed);
+    CHECKED_AT.store(now.max(1), Ordering::Relaxed);
+    present
+}
+
 impl Config {
+    /// Issue #17: HTTPS MITM only works while the IHateAds CA is trusted by the system.
+    /// With CA trust off every MITM decision (iptables redirect, TLS interception, HTTPS/SVCB
+    /// DNS suppression, status line) treats MITM as off.
+    pub fn https_mitm_effective(&self) -> bool {
+        self.https_mitm_enabled && self.ca_trust_effective()
+    }
+
+    /// `system_ca_trust`, unless the `disable_ca` file flag forces it off.
+    pub fn ca_trust_effective(&self) -> bool {
+        self.system_ca_trust && !ca_disable_flag_present()
+    }
+
     pub fn load() -> Self {
         Self::load_or_recover(&config_path())
     }
@@ -1188,8 +1234,13 @@ impl Config {
         let old_profiles = self.proxy_profiles.clone();
         let old_active_id = self.active_proxy_id.clone();
         let old_proxy = self.proxy.clone();
+        // Issue #17: a reset never silently re-installs the CA for a user who opted out.
+        let old_ca_trust = self.system_ca_trust;
 
-        let mut fresh = Config::default();
+        let mut fresh = Config {
+            system_ca_trust: old_ca_trust,
+            ..Config::default()
+        };
         // Preserve downloaded rule counts & timestamps for matching default lists
         for item in &mut fresh.filter_lists {
             if let Some(prev) = old_lists
@@ -2172,5 +2223,63 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert_eq!(t1, t2);
         assert_eq!(t1.len(), 32);
         assert!(t1.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    // ---- issue #17: system CA trust toggle ----
+
+    #[test]
+    fn test_system_ca_trust_defaults_on_for_existing_configs() {
+        // A config written before #17 has no key: existing users keep CA injection + MITM.
+        let cfg: Config = serde_json::from_str(r#"{"enabled": true, "https_mitm_enabled": true}"#).unwrap();
+        assert!(cfg.system_ca_trust);
+        assert!(cfg.https_mitm_effective());
+        assert!(Config::default().system_ca_trust);
+        let v = serde_json::to_value(Config::default()).unwrap();
+        assert_eq!(v["system_ca_trust"], serde_json::json!(true));
+    }
+
+    #[test]
+    fn test_system_ca_trust_off_disables_mitm_but_keeps_choice() {
+        let mut cfg = Config::default();
+        cfg.https_mitm_enabled = true;
+        cfg.merge_json(&serde_json::json!({ "system_ca_trust": false })).unwrap();
+        assert!(!cfg.system_ca_trust);
+        assert!(!cfg.ca_trust_effective());
+        assert!(!cfg.https_mitm_effective(), "MITM must be off without a trusted CA");
+        assert!(cfg.https_mitm_enabled, "the user's MITM choice is kept for later");
+        // DNS / firewall settings are untouched.
+        assert!(cfg.enabled);
+        cfg.merge_json(&serde_json::json!({ "system_ca_trust": true })).unwrap();
+        assert!(cfg.https_mitm_effective());
+        cfg.https_mitm_enabled = false;
+        assert!(!cfg.https_mitm_effective());
+    }
+
+    #[test]
+    fn test_system_ca_trust_round_trip_and_top_level_key() {
+        let dir = tmp_cfg_dir("catrust");
+        let path = dir.join("config.json");
+        let mut cfg = Config::default();
+        cfg.system_ca_trust = false;
+        cfg.save_to(&path).unwrap();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        // The shell scripts read it as a top-level JSON scalar (no jq on Android).
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(v["system_ca_trust"], serde_json::json!(false));
+        assert!(raw.contains("\"system_ca_trust\": false"));
+        let back = Config::load_from(&path).unwrap();
+        assert!(!back.system_ca_trust);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_reset_keeps_system_ca_trust_opt_out() {
+        let mut cfg = Config::default();
+        cfg.system_ca_trust = false;
+        cfg.https_mitm_enabled = false;
+        cfg.reset_to_defaults(true);
+        assert!(!cfg.system_ca_trust, "reset must not silently re-install the CA");
+        assert!(cfg.https_mitm_enabled);
+        assert!(!cfg.https_mitm_effective());
     }
 }

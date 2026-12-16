@@ -613,6 +613,30 @@
     renderProxyProfiles();
   }
 
+  // Issue #17: "Install Root CA in System" (config `system_ca_trust`). Off = DNS-only: the
+  // HTTPS MITM switches show the effective state (off) and cannot be turned on.
+  function renderCaTrust(trustSetting, forcedOff, mitmPref) {
+    const trustOn = trustSetting && !forcedOff;
+    const sw = $('settings-ca-trust-toggle');
+    if (sw) {
+      sw.checked = trustOn;
+      sw.disabled = forcedOff;
+    }
+    ['https-toggle', 'settings-https-toggle'].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.checked = trustOn && mitmPref;
+      el.disabled = !trustOn;
+    });
+    ['ca-trust-hint', 'settings-ca-trust-hint'].forEach((id) => {
+      const el = $(id);
+      if (el) el.classList.toggle('hidden', trustOn);
+    });
+    const flagHint = $('settings-ca-flag-hint');
+    if (flagHint) flagHint.classList.toggle('hidden', !forcedOff);
+    updateHttpsSummaryPill();
+  }
+
   function updateHttpsSummaryPill() {
     const pill = $('acc-https-pill');
     if (!pill) return;
@@ -766,7 +790,8 @@
     }
 
     const mode = (s.upstream_mode || 'doh').toUpperCase();
-    const mitm = s.https_mitm_enabled ? t('MITM On') : t('DNS Only');
+    const mitmOn = s.https_mitm_effective !== undefined ? !!s.https_mitm_effective : !!s.https_mitm_enabled;
+    const mitm = mitmOn ? t('MITM On') : t('DNS Only');
     const modeLabel = mode === 'DOH' ? 'DoH' : mode === 'DOT' ? 'DoT' : mode;
     $('hero-mode-line').textContent = `${modeLabel} · ${mitm}`;
     // Orbit chips show live state instead of static labels
@@ -780,8 +805,10 @@
       $('orbit-vpn-label').textContent = on ? t('VPN On') : t('VPN Off');
     }
 
-    const caTxt = s.ca_installed ? t('CA Installed') : t('Not Installed');
-    const caCls = `pill ${s.ca_installed ? 'pill-on' : 'pill-warn'}`;
+    // Issue #17: with system CA trust off the CA is not installed on purpose (DNS-only).
+    const trustOn = s.ca_trust_effective !== undefined ? !!s.ca_trust_effective : true;
+    const caTxt = !trustOn ? t('Off') : s.ca_installed ? t('CA Installed') : t('Not Installed');
+    const caCls = `pill ${!trustOn ? 'pill-off' : s.ca_installed ? 'pill-on' : 'pill-warn'}`;
     const ca = $('ca-badge');
     ca.textContent = caTxt;
     ca.className = caCls;
@@ -789,8 +816,7 @@
     sca.textContent = caTxt;
     sca.className = caCls;
 
-    $('https-toggle').checked = !!s.https_mitm_enabled;
-    $('settings-https-toggle').checked = !!s.https_mitm_enabled;
+    renderCaTrust(s.system_ca_trust !== false, !!s.ca_disable_flag, !!s.https_mitm_enabled);
     if (s.anti_adblock_enabled !== undefined) {
       $('settings-anti-adblock-toggle').checked = !!s.anti_adblock_enabled;
     }
@@ -1201,8 +1227,7 @@
     renderFilterLists();
     $('custom-block').value = (cfg.custom_block || []).join('\n');
     $('custom-allow').value = (cfg.custom_allow || []).join('\n');
-    $('https-toggle').checked = !!cfg.https_mitm_enabled;
-    $('settings-https-toggle').checked = !!cfg.https_mitm_enabled;
+    renderCaTrust(cfg.system_ca_trust !== false, !!(state.status && state.status.ca_disable_flag), !!cfg.https_mitm_enabled);
     $('settings-anti-adblock-toggle').checked = cfg.anti_adblock_enabled !== false;
     $('settings-collapse-ads-toggle').checked = cfg.collapse_empty_ads !== false;
     $('settings-privacy-shield-toggle').checked = cfg.privacy_shield_enabled !== false;
@@ -2454,6 +2479,23 @@
     const want = e.target.checked;
     try {
       await savePartialConfig({ https_mitm_enabled: want }, want ? t('HTTPS MITM enabled') : t('HTTPS MITM disabled'));
+    } catch (err) {
+      e.target.checked = !want;
+      toast(t('Save failed: {msg}', { msg: err.message }));
+    }
+  });
+
+  $('settings-ca-trust-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    if (!want && !window.confirm(t('Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.'))) {
+      e.target.checked = true;
+      return;
+    }
+    try {
+      await savePartialConfig(
+        { system_ca_trust: want },
+        want ? t('Root CA is being installed. Open browsers restart to load it.') : t('Root CA and Certificate Transparency changes are being removed')
+      );
     } catch (err) {
       e.target.checked = !want;
       toast(t('Save failed: {msg}', { msg: err.message }));

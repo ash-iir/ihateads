@@ -1143,7 +1143,7 @@ impl FilterEngine {
                     let failed = summary.lists.iter().filter(|r| !r.ok).count();
                     let (enabled, https_mitm) = {
                         let c = config.read().await;
-                        (c.enabled, c.https_mitm_enabled)
+                        (c.enabled, c.https_mitm_effective())
                     };
                     crate::config::update_module_prop_status(
                         true,

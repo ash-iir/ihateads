@@ -721,6 +721,14 @@
   "other": "Estadísticas conservadas {n} días"
  },
  "Statistics kept until you reset them": "Estadísticas conservadas hasta que las restablezcas",
- "Auto (device language)": "Automático (idioma del dispositivo)"
+ "Auto (device language)": "Automático (idioma del dispositivo)",
+ "DNS-only mode: no certificate is installed and Certificate Transparency is left unchanged. HTTPS filtering is paused until you turn on Install Root CA in System.": "Modo solo DNS: no se instala ningún certificado y Certificate Transparency no se modifica. El filtrado HTTPS está en pausa hasta que actives «Instalar CA raíz en el sistema».",
+ "Install Root CA in System": "Instalar CA raíz en el sistema",
+ "Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.": "Añade la CA raíz de IHateAds al almacén de confianza del sistema y desactiva las comprobaciones de Certificate Transparency. Necesario para el filtrado HTTPS. Desactívalo si solo quieres filtrado DNS.",
+ "Forced off by the file /data/adb/ihateads/disable_ca. Delete it to use this switch.": "Desactivado forzosamente por el archivo /data/adb/ihateads/disable_ca. Elimínalo para usar este interruptor.",
+ "Toggle Install Root CA in System": "Alternar «Instalar CA raíz en el sistema»",
+ "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "¿Desactivar la CA raíz del sistema? IHateAds elimina ahora su certificado y los cambios de Certificate Transparency. El filtrado HTTPS se detiene; el filtrado DNS, el firewall y la VPN siguen funcionando.",
+ "Root CA is being installed. Open browsers restart to load it.": "Instalando la CA raíz. Los navegadores abiertos se reinician para cargarla.",
+ "Root CA and Certificate Transparency changes are being removed": "Eliminando la CA raíz y los cambios de Certificate Transparency"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('es');
