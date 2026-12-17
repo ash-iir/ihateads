@@ -4,7 +4,7 @@
 Repo github.com/ash-iir/ihateads (PUBLIC). Owner writes Roman Urdu. EVERY change updates CHANGELOG.md. Release only via v* tag; keep tag / module.prop (root + module/) / update.json / Cargo.toml + Cargo.lock / README badge version in sync; push tag, wait for CI, verify assets, then move main (update.json on main must only point at a release that exists). Test phone CPH2653 (owner's daily phone): no reboot/uninstall/config edits without asking.
 
 ## State
-- main = v1.0.118 until v1.0.119 is verified. v1.0.119 (versionCode 219) = uninstall backup via `module/scripts/backup.sh`, Zygisk-Next zygote CA injection (opt-out file `skip_zygisk_ns`), TCP/443 redirect gated on the CA really being in the zygote trust store, CT overlay named `ihateads_ct` and only our own mount unmounted, clippy clean + strict in CI, home-screen WebUI shortcut (module.prop `webuiIcon`/`actionIcon`, `webroot/config.mmrl.json`, MMRL `window.$ihateads.createShortcut()`).
+- main = v1.0.120 (versionCode 220; same code as v1.0.119, released 2026-12-17 with the #19 fix + all v1.0.119-canary.1 fixes; device-checked on CPH2653 via hark-bridge VPS relay `vps/hark_rt.py`). Bump versionCode for every stable that follows a canary with the same code.
 - v1.0.119-canary.1 is the pre-release for on-device checks; see CHANGELOG [1.0.119] and the release notes for what still needs a device test.
 - Off-device tests: `cargo test`, `cargo clippy --all-targets -- -D warnings`, `sh tests/sh/ca_trust.test.sh`, `sh tests/sh/backup.test.sh`, `node tests/js/*.test.js` (needs jsdom@24).
 
