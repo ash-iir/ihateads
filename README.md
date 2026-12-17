@@ -20,7 +20,7 @@
 <br/>
 
 <a href="https://github.com/ash-iir/ihateads/releases/latest">
-  <img src="https://img.shields.io/badge/⬇%20%20Download%20Universal%20ZIP%20(v1.0.119)-10b981?style=for-the-badge&logoColor=white" alt="Download the latest universal ZIP" height="44">
+  <img src="https://img.shields.io/badge/⬇%20%20Download%20Universal%20ZIP%20(v1.0.120)-10b981?style=for-the-badge&logoColor=white" alt="Download the latest universal ZIP" height="44">
 </a>
 
 <br/>
