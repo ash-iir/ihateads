@@ -78,6 +78,18 @@ if iptables -w 5 -L -n >/dev/null 2>&1; then
     IPT_WAIT="-w 5"
 fi
 
+# True if /proc/<pid>/cmdline contains <text>. Uses `cat` in a command substitution
+# (NUL bytes are dropped, so "sh\0/x/supervise.sh" reads "sh/x/supervise.sh").
+# Never `tr '\0' ' ' < /proc/<pid>/cmdline`: if <pid> exits after the redirect opened
+# the file, every read() returns ESRCH and toybox tr (Android's /system/bin/tr) loops
+# on read() == -1 forever at 100% CPU (seen on CPH2653: 10 h CPU under iptables.sh sync).
+pid_cmdline_has() {
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    _pch_c="$(cat "/proc/$1/cmdline" 2>/dev/null)"
+    case "$_pch_c" in *"$2"*) return 0 ;; esac
+    return 1
+}
+
 ipt4() {
     iptables $IPT_WAIT "$@"
 }
@@ -579,7 +591,7 @@ is_daemon_pid() {
     _p="$1"
     case "$_p" in ''|*[!0-9]*) return 1 ;; esac
     kill -0 "$_p" 2>/dev/null || return 1
-    tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null | grep -q 'ihateadsd' || return 1
+    pid_cmdline_has "$_p" ihateadsd || return 1
     # A zombie owns no sockets
     _st="$(sed -n 's/^[0-9]* (.*) \([A-Za-z]\) .*/\1/p' "/proc/$_p/stat" 2>/dev/null)"
     [ "$_st" != "Z" ]
