@@ -1,4 +1,4 @@
-## [Unreleased]
+## [1.0.121] - 2026-12-17 — Fresh update check + popup every time the WebUI opens
 - **Update check every time the WebUI opens (`module/webroot/app.js`, `src/api.rs`, `?v=1129`)**: Opening the WebUI already asked `/api/update`, but the daemon answered from a cache up to 30 minutes old, so a release published in that window showed "Up to date" and no popup. The open-time check now sends `/api/update?open=1`, which accepts a cached answer only if it is at most 2 minutes old (`UPDATE_OPEN_MAX_AGE_SECS`), else asks GitHub fresh; the popup appears whenever an update is available. Closing the popup now hides it only for that WebUI session (memory, not `sessionStorage`), so the next open asks again. A failed check (GitHub unreachable / rate limit, `ok:false`) is no longer shown as "Up to date": the manual button shows the error and the open-time check retries once after 15 s. Test `webui_open_update_check_uses_short_cache`.
 
 ## [1.0.120] - 2026-12-17 — versionCode bump so v1.0.119-canary.1 users get the stable update
