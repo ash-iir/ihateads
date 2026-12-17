@@ -25,6 +25,8 @@ const MAX_SMALL_BODY_BYTES: usize = 16 * 1024;
 const MAX_API_CONNECTIONS: usize = 48;
 const MAX_CACHED_ICONS: usize = 256;
 const UPDATE_CACHE_TTL_SECS: u64 = 1800;
+/// Max cache age for the check the WebUI runs each time it is opened.
+const UPDATE_OPEN_MAX_AGE_SECS: u64 = 120;
 
 static APK_PATH_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
 static UID_APP_CACHE: OnceLock<Mutex<HashMap<u32, (String, String)>>> = OnceLock::new();
@@ -1005,8 +1007,11 @@ async fn handle_connection(
         }
         ("GET", "/api/update") => {
             let force = parse_query_str(query, "force").as_deref() == Some("1");
+            // `open=1`: the WebUI was just opened. Use a cached answer only if it is
+            // at most UPDATE_OPEN_MAX_AGE_SECS old, so a fresh release shows up at once.
+            let opened = parse_query_str(query, "open").as_deref() == Some("1");
             let channel = config.read().await.update_channel.clone();
-            let info = check_github_update(force, &channel).await;
+            let info = check_github_update_max_age(update_cache_max_age(force, opened), &channel).await;
             write_json(&mut stream, 200, &info).await?;
         }
         ("GET", "/api/update/status") => {
@@ -2991,14 +2996,30 @@ fn update_offer(current: &str, latest: &str, canary: bool) -> (bool, bool) {
     (false, false)
 }
 
+/// How old a cached update answer may be: 0 (always fetch) when forced,
+/// UPDATE_OPEN_MAX_AGE_SECS when the WebUI was just opened, else UPDATE_CACHE_TTL_SECS.
+fn update_cache_max_age(force: bool, opened: bool) -> u64 {
+    if force {
+        0
+    } else if opened {
+        UPDATE_OPEN_MAX_AGE_SECS
+    } else {
+        UPDATE_CACHE_TTL_SECS
+    }
+}
+
 async fn check_github_update(force: bool, channel: &str) -> UpdateInfo {
+    check_github_update_max_age(update_cache_max_age(force, false), channel).await
+}
+
+async fn check_github_update_max_age(max_age_secs: u64, channel: &str) -> UpdateInfo {
     let canary = channel == "canary";
     let current_version = read_installed_module_version();
     let cache = UPDATE_CACHE.get_or_init(|| Mutex::new(None));
-    if !force {
+    if max_age_secs > 0 {
         if let Ok(guard) = cache.lock() {
             if let Some((ts, ref cached_channel, ref cached)) = *guard {
-                if cached_channel == channel && ts.elapsed().as_secs() < UPDATE_CACHE_TTL_SECS {
+                if cached_channel == channel && ts.elapsed().as_secs() < max_age_secs {
                     let mut out = cached.clone();
                     out.current_version = current_version.clone();
                     let (avail, switch) = update_offer(&current_version, &out.latest_version, canary);
@@ -4095,6 +4116,14 @@ mod tests {
         assert!(h.chunked);
         assert!(parse_http_head("HTTP/1.1 200 OK\r\nContent-Length: nope").is_err());
         assert_eq!(resolve_redirect("https://a.b/c/d", "/e").unwrap(), "https://a.b/e");
+    }
+
+    #[test]
+    fn webui_open_update_check_uses_short_cache() {
+        assert_eq!(update_cache_max_age(true, true), 0);
+        assert_eq!(update_cache_max_age(true, false), 0);
+        assert_eq!(update_cache_max_age(false, true), UPDATE_OPEN_MAX_AGE_SECS);
+        assert_eq!(update_cache_max_age(false, false), UPDATE_CACHE_TTL_SECS);
     }
 
     #[test]
