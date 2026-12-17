@@ -37,6 +37,18 @@ HEALTH_FAILS_MAX=2     # consecutive failed probes before failing open (~60 s)
 RESPAWN_MAX=3
 RESPAWN_WINDOW=600
 
+# True if /proc/<pid>/cmdline contains <text>. Uses `cat` in a command substitution
+# (NUL bytes are dropped, so "sh\0/x/supervise.sh" reads "sh/x/supervise.sh").
+# Never `tr '\0' ' ' < /proc/<pid>/cmdline`: if <pid> exits after the redirect opened
+# the file, every read() returns ESRCH and toybox tr (Android's /system/bin/tr) loops
+# on read() == -1 forever at 100% CPU (seen on CPH2653: 10 h CPU under iptables.sh sync).
+pid_cmdline_has() {
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    _pch_c="$(cat "/proc/$1/cmdline" 2>/dev/null)"
+    case "$_pch_c" in *"$2"*) return 0 ;; esac
+    return 1
+}
+
 log() {
     echo "[ihateads-supervisor] $*" >&2
 }
@@ -66,7 +78,7 @@ daemon_alive() {
     _p="$1"
     case "$_p" in ''|*[!0-9]*) return 1 ;; esac
     kill -0 "$_p" 2>/dev/null || return 1
-    tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null | grep -q 'ihateadsd' || return 1
+    pid_cmdline_has "$_p" ihateadsd || return 1
     _st="$(sed -n 's/^[0-9]* (.*) \([A-Za-z]\) .*/\1/p' "/proc/$_p/stat" 2>/dev/null)"
     [ "$_st" != "Z" ]
 }
@@ -287,7 +299,7 @@ reactivate() {
 
 # ---------------------------------------------------------------------------
 old="$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null)"
-if [ -n "$old" ] && [ "$old" != "$$" ] && tr '\0' ' ' < "/proc/$old/cmdline" 2>/dev/null | grep -q 'supervise'; then
+if [ -n "$old" ] && [ "$old" != "$$" ] && pid_cmdline_has "$old" supervise; then
     exit 0
 fi
 echo $$ > "$SUPERVISOR_PID_FILE"

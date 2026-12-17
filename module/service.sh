@@ -15,6 +15,18 @@ SUPERVISOR_PID_FILE="/dev/.ihateads_supervisor.pid"
 START_FAILED_MARKER="/dev/.ihateads_start_failed"
 DEACTIVATED_MARKER="/dev/.ihateads_deactivated"
 
+# True if /proc/<pid>/cmdline contains <text>. Uses `cat` in a command substitution
+# (NUL bytes are dropped, so "sh\0/x/supervise.sh" reads "sh/x/supervise.sh").
+# Never `tr '\0' ' ' < /proc/<pid>/cmdline`: if <pid> exits after the redirect opened
+# the file, every read() returns ESRCH and toybox tr (Android's /system/bin/tr) loops
+# on read() == -1 forever at 100% CPU (seen on CPH2653: 10 h CPU under iptables.sh sync).
+pid_cmdline_has() {
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    _pch_c="$(cat "/proc/$1/cmdline" 2>/dev/null)"
+    case "$_pch_c" in *"$2"*) return 0 ;; esac
+    return 1
+}
+
 # Supervisor: moved to scripts/supervise.sh in v1.0.103 (a zero-reboot update replaces
 # scripts/ as a new directory, so the long-running loop never reads a rewritten file).
 # `service.sh --supervise` is kept as a shim for anything that still calls it.
@@ -35,7 +47,7 @@ set_prop_desc() {
 # so the one started at the end of this run is always the code of the installed version.
 stop_supervisor() {
     sup="$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null)"
-    if [ -n "$sup" ] && [ "$sup" != "$$" ] && tr '\0' ' ' < "/proc/$sup/cmdline" 2>/dev/null | grep -q 'supervise'; then
+    if [ -n "$sup" ] && [ "$sup" != "$$" ] && pid_cmdline_has "$sup" supervise; then
         kill "$sup" 2>/dev/null || true
         _w=0
         while [ "$_w" -lt 10 ] && kill -0 "$sup" 2>/dev/null; do

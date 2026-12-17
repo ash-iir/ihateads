@@ -11,6 +11,19 @@ PID_FILE="${DATA_DIR}/ihateadsd.pid"
 # /data/adb/ihateads-backup-<time>.tar.gz (2 newest kept); service.sh restores it on the first
 # start after a reinstall. The data dir is deleted at the end ONLY when that backup succeeded.
 BACKUP_OK=0
+
+# True if /proc/<pid>/cmdline contains <text>. Uses `cat` in a command substitution
+# (NUL bytes are dropped, so "sh\0/x/supervise.sh" reads "sh/x/supervise.sh").
+# Never `tr '\0' ' ' < /proc/<pid>/cmdline`: if <pid> exits after the redirect opened
+# the file, every read() returns ESRCH and toybox tr (Android's /system/bin/tr) loops
+# on read() == -1 forever at 100% CPU (seen on CPH2653: 10 h CPU under iptables.sh sync).
+pid_cmdline_has() {
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    _pch_c="$(cat "/proc/$1/cmdline" 2>/dev/null)"
+    case "$_pch_c" in *"$2"*) return 0 ;; esac
+    return 1
+}
+
 if [ -f "$MODDIR/scripts/backup.sh" ]; then
     sh "$MODDIR/scripts/backup.sh" backup && BACKUP_OK=1
 fi
@@ -18,7 +31,7 @@ fi
 # 0. Stop the supervisor first so it does not respawn the daemon we are stopping
 SUP="$(cat /dev/.ihateads_supervisor.pid 2>/dev/null)"
 # (matches the old `service.sh --supervise` loop and scripts/supervise.sh)
-if [ -n "$SUP" ] && tr '\0' ' ' < "/proc/$SUP/cmdline" 2>/dev/null | grep -q 'supervise'; then
+if [ -n "$SUP" ] && pid_cmdline_has "$SUP" supervise; then
     kill "$SUP" 2>/dev/null || true
 fi
 rm -f /dev/.ihateads_supervisor.pid /dev/.ihateads_start_failed /dev/.ihateads_deactivated \
