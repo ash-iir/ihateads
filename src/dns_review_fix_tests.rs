@@ -531,3 +531,31 @@ async fn issue15_per_app_rules() {
     assert!(rows.iter().any(|r| r.domain == "m.shop.example" && r.stat.blocked == 1 && r.stat.reason.as_deref() == Some("app_rule")));
     assert!(rows.iter().any(|r| r.domain == "tracker.example" && r.stat.blocked == 0));
 }
+
+/// Issue #19: an allowlisted resolver is really allowed with "Block DoH bypass" on (not
+/// answered NXDOMAIN and counted as `doh_bypass`), and a Direct DNS app is answered unfiltered.
+#[tokio::test]
+async fn issue19_allowlist_beats_doh_bypass_and_dns_direct_is_unfiltered() {
+    let (port, _) = udp_server(Arc::new(|qq: &[u8]| Some(resp(qq, None, [93, 184, 216, 34], 0)))).await;
+    let mut cfg = plain_cfg(port, "127.0.0.1:9");
+    cfg.block_doh_bypass = true;
+    cfg.custom_allow.push("dns.alidns.com".into());
+    cfg.custom_block.push("ads.example".into());
+    cfg.dns_direct_uids.push(10777);
+    let c = ctx(cfg);
+    // allowlisted DoH host resolves and is recorded as allowed
+    let r = c.handle_query_with_uid(&q(1, "dns.alidns.com", QTYPE_A, None), false, Some(10123)).await.unwrap();
+    assert_eq!(first_a(&r), Some(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))));
+    let rows = c.stats.app_domains(10123);
+    assert!(rows.iter().any(|r| r.domain == "dns.alidns.com" && r.stat.blocked == 0));
+    assert!(!rows.iter().any(|r| r.stat.reason.as_deref() == Some("doh_bypass")));
+    // a DoH host the user did not allow is still blocked
+    let r = c.handle_query_with_uid(&q(2, "dns.google", QTYPE_A, None), false, Some(10123)).await.unwrap();
+    assert_ne!(first_a(&r), Some(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))));
+    // Direct DNS app: its lookups that still reach IHateAds are not filtered
+    let r = c.handle_query_with_uid(&q(3, "ads.example", QTYPE_A, None), false, Some(10777)).await.unwrap();
+    assert_eq!(first_a(&r), Some(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))));
+    // other apps still filtered
+    let r = c.handle_query_with_uid(&q(4, "ads.example", QTYPE_A, None), false, Some(10123)).await.unwrap();
+    assert_eq!(first_a(&r), Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
+}

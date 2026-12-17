@@ -2004,7 +2004,11 @@ impl DnsContext {
             if cfg.enabled {
                 (
                     true,
-                    cfg.excluded_uids.iter().map(|u| u % 100_000).collect::<Vec<u32>>(),
+                    cfg.excluded_uids
+                        .iter()
+                        .chain(cfg.dns_direct_uids.iter())
+                        .map(|u| u % 100_000)
+                        .collect::<Vec<u32>>(),
                     cfg.app_rules.clone(),
                     block_mode_static(&cfg.dns_block_mode),
                 )
@@ -2124,13 +2128,26 @@ impl DnsContext {
             // 0. Firefox DoH canary (review module #6): NXDOMAIN tells Firefox not to switch
             // on its own DNS-over-HTTPS by default, so its lookups keep coming through here.
             // A user who turned DoH on by hand in Firefox is not affected (Firefox rule).
-            if is_doh_canary(&parsed.qname) {
+            // The user's own allowlist (and allow rules) win over the DoH canary and the opt-in
+            // DoH bypass block, so an allowlisted resolver is really allowed and never counted
+            // as blocked (issue #19).
+            let user_allows = |name: &str| {
+                matches!(
+                    self.filter.check_domain(name).reason,
+                    Some("custom_allow") | Some("allow_rule")
+                )
+            };
+            if is_doh_canary(&parsed.qname) && !user_allows(&parsed.qname) {
                 let resp = build_blocked_response_with_ttl(query, &parsed, "nxdomain", blocked_ttl_val);
                 self.record(&parsed.qname, true, false, Some("doh_canary"), started, client_uid);
                 return Some(resp);
             }
             // 0b. Opt-in DoH/DoT bypass block (review module #6b, default off).
-            if block_doh_bypass && is_known_doh_host(&parsed.qname) && !is_private_dns_host(&parsed.qname) {
+            if block_doh_bypass
+                && is_known_doh_host(&parsed.qname)
+                && !is_private_dns_host(&parsed.qname)
+                && !user_allows(&parsed.qname)
+            {
                 let resp = build_blocked_response_with_ttl(query, &parsed, "nxdomain", blocked_ttl_val);
                 self.record(&parsed.qname, true, false, Some("doh_bypass"), started, client_uid);
                 return Some(resp);

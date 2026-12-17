@@ -412,6 +412,7 @@ async fn handle_connection(
                 "total": total,
                 "blocked": blocked,
                 "excluded": cfg.excluded_uids.contains(&uid),
+                "dns_direct": cfg.dns_direct_uids.contains(&uid),
                 "block_wifi": fw.map(|f| f.block_wifi).unwrap_or(false),
                 "block_mobile": fw.map(|f| f.block_mobile).unwrap_or(false),
                 "app_rules": app_rules,
@@ -1084,6 +1085,8 @@ const CONFIG_OP_KEYS: &[&str] = &[
     "app_rule_remove",
     "excluded_add",
     "excluded_remove",
+    "dns_direct_add",
+    "dns_direct_remove",
     "firewall_set",
 ];
 
@@ -1166,6 +1169,13 @@ fn apply_config_ops(
                 cfg.excluded_uids.retain(|u| *u != uid);
                 if key == "excluded_add" && uid >= 10_000 {
                     cfg.excluded_uids.push(uid);
+                }
+            }
+            "dns_direct_add" | "dns_direct_remove" => {
+                let uid = v.as_u64().ok_or(format!("{} must be a uid", key))? as u32;
+                cfg.dns_direct_uids.retain(|u| *u != uid);
+                if key == "dns_direct_add" && uid >= 10_000 {
+                    cfg.dns_direct_uids.push(uid);
                 }
             }
             "firewall_set" => {
