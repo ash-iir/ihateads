@@ -55,6 +55,7 @@ CA_DISABLE_FLAG="${DATA_DIR}/disable_ca"
 BLOCK_DOH_BYPASS="false"
 HTTPS_UIDS=""
 EXCLUDED_UIDS=""
+DNS_DIRECT_UIDS=""
 GAMING_UIDS=""
 FIREWALL_RULES=""
 # Dedicated daemon GID bypassed to prevent redirect loops without bypassing netd (UID 0 / GID 0)
@@ -308,6 +309,7 @@ load_config() {
         HTTPS_UIDS="$(json_get_uint_array https_uids)"
         SNI_PROXY_UIDS="$(json_get_sni_proxy_uids)"
         EXCLUDED_UIDS="$(expand_uids_all_users "$(json_get_uint_array excluded_uids)")"
+        DNS_DIRECT_UIDS="$(expand_uids_all_users "$(json_get_uint_array dns_direct_uids)")"
         GAMING_UIDS="$(expand_uids_all_users "$(json_get_uint_array gaming_uids)")"
         FIREWALL_RULES="$(json_get_firewall_rules)"
     fi
@@ -406,6 +408,20 @@ add_excluded_returns() {
     table="$2"
     chain="$3"
     for uid in $EXCLUDED_UIDS; do
+        case "$uid" in ''|*[!0-9]*) continue ;; esac
+        $cmd -t "$table" -A "$chain" -m owner --uid-owner "$uid" -j RETURN
+    done
+}
+
+# Helper to add RETURN rules for the port-53 DNS redirect (issue #19). Bypass apps
+# (excluded_uids) are NOT skipped here any more: their DNS still resolves through ihateadsd,
+# which answers them unfiltered (no ad blocking) via the fast DoH/DoT upstream. Only apps on
+# the separate "DNS direct" list send their own DNS straight to the network's DNS server.
+add_dns_direct_returns() {
+    cmd="$1"
+    table="$2"
+    chain="$3"
+    for uid in $DNS_DIRECT_UIDS; do
         case "$uid" in ''|*[!0-9]*) continue ;; esac
         $cmd -t "$table" -A "$chain" -m owner --uid-owner "$uid" -j RETURN
     done
@@ -793,7 +809,7 @@ start_dns_v4() {
 
     # Bypass ihateadsd daemon GID (19999) so netd (UID 0 / GID 0) IS intercepted
     ipt4 -t nat -A "$DNS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
-    add_excluded_returns ipt4 nat "$DNS_CHAIN"
+    add_dns_direct_returns ipt4 nat "$DNS_CHAIN"
 
     # Redirect UDP & TCP DNS (port 53) to ihateadsd IPv4 DNS port, per verified listener
     [ "$1" -eq 1 ] && ipt4 -t nat -A "$DNS_CHAIN" -p udp --dport 53 -j REDIRECT --to-ports "$DNS_PORT"
@@ -830,7 +846,7 @@ start_dns_v6() {
 
         # Bypass ihateadsd daemon GID (19999)
         ipt6 -t nat -A "$DNS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
-        add_excluded_returns ipt6 nat "$DNS_CHAIN"
+        add_dns_direct_returns ipt6 nat "$DNS_CHAIN"
 
         # Redirect UDP & TCP DNS (port 53) to ihateadsd IPv6 DNS port
         [ "$1" -eq 1 ] && ipt6 -t nat -A "$DNS_CHAIN" -p udp --dport 53 -j REDIRECT --to-ports "$DNS6_PORT"
@@ -869,7 +885,7 @@ start_dns_v6() {
         ipt6 -t mangle -A "$DNS6M_CHAIN" -d ::1/128 -j RETURN
         add_vpn_returns ipt6 mangle "$DNS6M_CHAIN"
         ipt6 -t mangle -A "$DNS6M_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
-        add_excluded_returns ipt6 mangle "$DNS6M_CHAIN"
+        add_dns_direct_returns ipt6 mangle "$DNS6M_CHAIN"
         [ "$1" -eq 1 ] && ipt6 -t mangle -A "$DNS6M_CHAIN" -p udp --dport 53 -j MARK --set-mark "$TPROXY_MARK"
         # TCP 53 too: ihateadsd binds its TCP IPv6 listener with IPV6_TRANSPARENT, so TPROXY TCP works
         [ "$2" -eq 1 ] && ipt6 -t mangle -A "$DNS6M_CHAIN" -p tcp --dport 53 -j MARK --set-mark "$TPROXY_MARK"
@@ -920,6 +936,7 @@ start_dot_block() {
     add_vpn_returns ipt4 filter "$DOT_CHAIN"
     ipt4 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_excluded_returns ipt4 filter "$DOT_CHAIN"
+    add_dns_direct_returns ipt4 filter "$DOT_CHAIN"
     for _ip in $PDNS_IPS4; do
         ipt4 -t filter -A "$DOT_CHAIN" -d "$_ip" -j RETURN
     done
@@ -935,6 +952,7 @@ start_dot_block() {
         add_vpn_returns ipt6 filter "$DOT_CHAIN"
         ipt6 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 filter "$DOT_CHAIN"
+        add_dns_direct_returns ipt6 filter "$DOT_CHAIN"
         for _ip in $PDNS_IPS6; do
             ipt6 -t filter -A "$DOT_CHAIN" -d "$_ip" -j RETURN
         done

@@ -403,6 +403,7 @@
     selectedUids: new Set(),
     excludedUids: new Set(),
     gamingUids: new Set(),
+    dnsDirectUids: new Set(),
     vpnIncludeUids: new Set(),
     vpnMode: 'exclude',
     firewallMap: new Map(),
@@ -1234,6 +1235,7 @@
     state.selectedUids = new Set((cfg.https_uids || []).map(Number));
     state.excludedUids = new Set((cfg.excluded_uids || []).map(Number));
     state.gamingUids = new Set((cfg.gaming_uids || []).map(Number));
+    state.dnsDirectUids = new Set((cfg.dns_direct_uids || []).map(Number));
     state.firewallMap = new Map();
     (cfg.firewall_rules || []).forEach((r) => {
       if (r.block_wifi || r.block_mobile) {
@@ -1527,12 +1529,14 @@
       .map((a) => {
         const isExcl = state.excludedUids.has(a.uid);
         const isGame = state.gamingUids.has(a.uid);
+        const isDns = state.dnsDirectUids.has(a.uid);
         const isVpn = state.vpnIncludeUids.has(a.uid);
         return `<div class="app-row${isExcl ? ' excluded-checked' : ''}">
           <input type="checkbox" data-excl-uid="${a.uid}" ${isExcl ? 'checked' : ''} aria-label="${esc(t('Bypass {app}', { app: a.label || a.package }))}">
           ${renderAppIconHTML(a)}
           <div class="fw-toggles">
             <button type="button" class="fw-chip${isGame ? ' game-on' : ''}" data-game-uid="${a.uid}">${esc(t('Game'))}</button>
+            <button type="button" class="fw-chip${isDns ? ' game-on' : ''}" data-dnsdirect-uid="${a.uid}" title="${esc(t('Its own DNS goes straight to the network'))}">DNS</button>
             ${showVpn ? `<button type="button" class="fw-chip${isVpn ? ' vpn-on' : ''}" data-vpn-uid="${a.uid}">VPN</button>` : ''}
           </div>
         </div>`;
@@ -2910,6 +2914,7 @@
 
   let exclSaveTimer = null;
   let gameSaveTimer = null;
+  let dnsDirectSaveTimer = null;
   let vpnSaveTimer = null;
   $('excl-list').addEventListener('change', (e) => {
     const uid = e.target.dataset.exclUid;
@@ -2951,6 +2956,30 @@
           await savePartialConfig(
             { gaming_uids: [...state.gamingUids].sort((a, b) => a - b) },
             t('Gaming bypass: {n} apps', { n: state.gamingUids.size })
+          );
+          $('excl-save-badge').textContent = t('Saved');
+        } catch (err) {
+          $('excl-save-badge').textContent = t('Save Failed');
+          toast(t('Save failed: {msg}', { msg: err.message }));
+        }
+      }, 350);
+      return;
+    }
+
+    const dBtn = e.target.closest('[data-dnsdirect-uid]');
+    if (dBtn) {
+      // Issue #19: apps whose own DNS skips the IHateAds resolver (separate from Bypass).
+      const uid = Number(dBtn.dataset.dnsdirectUid);
+      if (state.dnsDirectUids.has(uid)) state.dnsDirectUids.delete(uid);
+      else state.dnsDirectUids.add(uid);
+      renderExcludedApps();
+      $('excl-save-badge').textContent = t('Saving…');
+      clearTimeout(dnsDirectSaveTimer);
+      dnsDirectSaveTimer = setTimeout(async () => {
+        try {
+          await savePartialConfig(
+            { dns_direct_uids: [...state.dnsDirectUids].sort((a, b) => a - b) },
+            t('Direct DNS apps: {n}', { n: state.dnsDirectUids.size })
           );
           $('excl-save-badge').textContent = t('Saved');
         } catch (err) {
@@ -4726,6 +4755,7 @@
     if (labelHint && app.label.startsWith('UID ')) app.label = labelHint;
     const cfg = state.config || {};
     const excluded = (cfg.excluded_uids || []).map(Number).includes(uid);
+    const dnsDirect = (cfg.dns_direct_uids || []).map(Number).includes(uid);
     const fw = (cfg.firewall_rules || []).find((r) => Number(r.uid) === uid) || {};
     const setFw = (wifi, mobile, msg) => configOps({ firewall_set: { uid, block_wifi: wifi, block_mobile: mobile } }, msg);
     openActionMenu({
@@ -4737,6 +4767,9 @@
         excluded
           ? { icon: AM_ICO.shield, label: t('Remove from Bypass'), hint: t('IHateAds filters this app again'), run: () => configOps({ excluded_remove: uid }, t('{app} removed from Bypass', { app: app.label })) }
           : { icon: AM_ICO.shield, tone: 'warn', label: t('Add to Bypass'), hint: t('This app skips all IHateAds filtering'), run: () => configOps({ excluded_add: uid }, t('{app} added to Bypass', { app: app.label })) },
+        dnsDirect
+          ? { icon: AM_ICO.filter, label: t('Remove from Direct DNS'), hint: t('IHateAds resolves its DNS again'), run: () => configOps({ dns_direct_remove: uid }, t('{app} removed from Direct DNS', { app: app.label })) }
+          : { icon: AM_ICO.filter, tone: 'warn', label: t('Add to Direct DNS'), hint: t('Its own DNS goes straight to the network'), run: () => configOps({ dns_direct_add: uid }, t('{app} added to Direct DNS', { app: app.label })) },
         fw.block_wifi
           ? { icon: AM_ICO.wifi, label: t('Firewall: allow Wi-Fi'), run: () => setFw(false, !!fw.block_mobile, t('Wi-Fi allowed for {app}', { app: app.label })) }
           : { icon: AM_ICO.wifi, tone: 'bad', label: t('Firewall: block Wi-Fi'), run: () => setFw(true, !!fw.block_mobile, t('Wi-Fi blocked for {app}', { app: app.label })) },

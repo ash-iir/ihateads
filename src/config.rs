@@ -382,9 +382,16 @@ pub struct Config {
     pub dns_block_mode: String,
     #[serde(default)]
     pub https_uids: Vec<u32>,
-    /// App UIDs completely excluded from IHateAds (bypass DNS, HTTPS MITM & WireGuard VPN).
+    /// App UIDs on the Bypass list: no ad filtering (DNS answers unfiltered, no HTTPS MITM,
+    /// no QUIC/DoT reject) and outside the WireGuard VPN. Their DNS still resolves through
+    /// IHateAds's fast upstream (issue #19); see `dns_direct_uids` to skip the resolver too.
     #[serde(default)]
     pub excluded_uids: Vec<u32>,
+    /// App UIDs whose own port-53 DNS is never redirected to IHateAds and goes straight to the
+    /// network's DNS server (issue #19). Lookups Android sends through netd still reach
+    /// IHateAds, where these apps are answered unfiltered.
+    #[serde(default)]
+    pub dns_direct_uids: Vec<u32>,
     /// Per-app Wi-Fi / Mobile firewall rules.
     #[serde(default)]
     pub firewall_rules: Vec<FirewallRule>,
@@ -802,6 +809,7 @@ impl Default for Config {
             dns_block_mode: default_dns_block_mode(),
             https_uids: Vec::new(),
             excluded_uids: Vec::new(),
+            dns_direct_uids: Vec::new(),
             firewall_rules: Vec::new(),
             app_rules: Vec::new(),
             stats_retention_days: 0,
