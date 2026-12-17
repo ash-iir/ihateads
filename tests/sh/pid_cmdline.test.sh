@@ -21,7 +21,11 @@ for f in module/scripts/iptables.sh module/scripts/supervise.sh module/service.s
 done
 
 eval "$(sed -n '/^pid_cmdline_has() {/,/^}/p' module/scripts/supervise.sh)"
-sleep 30 & SP=$!
+# busybox ash (KernelSU/Magisk standalone mode) runs a bare `sleep` as an in-process applet,
+# so its /proc cmdline stays "busybox sh <script>". Use a real binary when there is one.
+SLEEP=sleep; [ -x /system/bin/sleep ] && SLEEP=/system/bin/sleep
+"$SLEEP" 30 & SP=$!
+sleep 0.2
 pid_cmdline_has "$SP" sleep && ok "live pid matches its argv" || bad "live pid did not match"
 pid_cmdline_has "$SP" 30 && ok "match in a later argv entry" || bad "later argv entry not matched"
 pid_cmdline_has "$SP" ihateadsd && bad "wrong name matched" || ok "other name does not match"
