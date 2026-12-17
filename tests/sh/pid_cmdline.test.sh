@@ -8,12 +8,15 @@ fail=0
 ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1"; fail=1; }
 
-for f in module/scripts/iptables.sh module/scripts/supervise.sh module/service.sh module/uninstall.sh; do
-    if grep -v '^[[:space:]]*#' "$f" | grep -Eq "tr[[:space:]].*<[[:space:]]*\"?/proc/"; then
-        bad "$f still feeds /proc/<pid>/... into tr"
+for f in module/*.sh module/scripts/*.sh; do
+    # v1.0.123: toybox tr loops forever on a read error, so it may only read a pipe
+    if grep -v '^[[:space:]]*#' "$f" | grep -Eq "(^|[^a-z_])tr[[:space:]][^|]*<[[:space:]]*[\"\$/]"; then
+        bad "$f feeds a file straight into tr (use: cat file | tr ...)"
     else
-        ok "$f has no tr reading /proc"
+        ok "$f has no tr reading a file"
     fi
+done
+for f in module/scripts/iptables.sh module/scripts/supervise.sh module/service.sh module/uninstall.sh; do
     grep -q '^pid_cmdline_has() {' "$f" && ok "$f defines pid_cmdline_has" || bad "$f lacks pid_cmdline_has"
 done
 

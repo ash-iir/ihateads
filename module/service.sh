@@ -95,12 +95,10 @@ acquire_svc_lock() {
     while ! mkdir "$SVC_LOCK_DIR" 2>/dev/null; do
         _lpid="$(cat "$SVC_LOCK_DIR/pid" 2>/dev/null)"
         if [ -n "$_lpid" ] && ! kill -0 "$_lpid" 2>/dev/null; then
-            rm -rf "$SVC_LOCK_DIR" 2>/dev/null
-            continue
+            rm -rf "$SVC_LOCK_DIR" 2>/dev/null && [ ! -d "$SVC_LOCK_DIR" ] && continue
         fi
         if [ -n "$(find "$SVC_LOCK_DIR" -maxdepth 0 -mmin +2 2>/dev/null)" ]; then
-            rm -rf "$SVC_LOCK_DIR" 2>/dev/null
-            continue
+            rm -rf "$SVC_LOCK_DIR" 2>/dev/null && [ ! -d "$SVC_LOCK_DIR" ] && continue
         fi
         _n=$((_n + 1))
         [ "$_n" -ge 60 ] && return 1

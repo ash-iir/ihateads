@@ -57,6 +57,7 @@ jobs:
           sh tests/sh/ca_trust.test.sh
           sh tests/sh/backup.test.sh
           sh tests/sh/pid_cmdline.test.sh
+          sh tests/sh/bounded.test.sh
 
   build-universal:
     name: Build 4-ABI Universal Android Module

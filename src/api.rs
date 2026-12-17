@@ -1252,10 +1252,7 @@ pub(crate) fn trigger_iptables_reload() {
         return;
     }
     tokio::spawn(async move {
-        let _ = tokio::process::Command::new("sh")
-            .args(["/data/adb/modules/ihateads/scripts/iptables.sh", "reload"])
-            .output()
-            .await;
+        let _ = crate::proc_run::output(crate::proc_run::cmd("sh", ["/data/adb/modules/ihateads/scripts/iptables.sh", "reload"]), crate::proc_run::SCRIPT_TIMEOUT).await;
     });
 }
 
@@ -1312,14 +1309,10 @@ pub(crate) fn apply_ca_trust_change(enabled: bool) {
             if !arg.is_empty() {
                 cmd.arg(arg);
             }
-            cmd.stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null());
             // cacert.sh waits up to 3 min for a running injection; never hang here forever.
-            match tokio::time::timeout(Duration::from_secs(240), cmd.status()).await {
-                Ok(Ok(_)) => {}
-                Ok(Err(e)) => eprintln!("[ca] could not run {} {}: {}", script, arg, e),
-                Err(_) => eprintln!("[ca] {} {} timed out", script, arg),
+            // On timeout the whole process group is killed (proc_run), never left orphaned.
+            if let Err(e) = crate::proc_run::status(cmd, Duration::from_secs(240)).await {
+                eprintln!("[ca] {} {} failed: {}", script, arg, e);
             }
         }
         eprintln!(
@@ -1436,12 +1429,14 @@ async fn list_android_apps(cfg: &Config) -> Vec<AppInfo> {
         .collect();
 
     let (output, output_3p) = tokio::join!(
-        tokio::process::Command::new("pm")
-            .args(["list", "packages", "-f", "-U"])
-            .output(),
-        tokio::process::Command::new("pm")
-            .args(["list", "packages", "-3"])
-            .output()
+        crate::proc_run::output(
+            crate::proc_run::cmd("pm", ["list", "packages", "-f", "-U"]),
+            crate::proc_run::TOOL_TIMEOUT
+        ),
+        crate::proc_run::output(
+            crate::proc_run::cmd("pm", ["list", "packages", "-3"]),
+            crate::proc_run::TOOL_TIMEOUT
+        )
     );
 
     let mut third_party: HashSet<String> = HashSet::new();
@@ -2446,10 +2441,7 @@ async fn check_firewall_state() -> (bool, bool, bool, String) {
     } else {
         false
     };
-    let pdns = tokio::process::Command::new("settings")
-        .args(["get", "global", "private_dns_mode"])
-        .output()
-        .await
+    let pdns = crate::proc_run::output(crate::proc_run::cmd("settings", ["get", "global", "private_dns_mode"]), crate::proc_run::TOOL_TIMEOUT).await
         .ok()
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -2459,10 +2451,7 @@ async fn check_firewall_state() -> (bool, bool, bool, String) {
 }
 
 async fn cmd_ok(bin: &str, args: &[&str]) -> bool {
-    tokio::process::Command::new(bin)
-        .args(args)
-        .output()
-        .await
+    crate::proc_run::output(crate::proc_run::cmd(bin, args), crate::proc_run::TOOL_TIMEOUT).await
         .map(|o| o.status.success())
         .unwrap_or(false)
 }
@@ -2612,10 +2601,7 @@ async fn get_app_icon_bytes(pkg: &str) -> Option<(Vec<u8>, &'static str)> {
             }
         }
     }
-    if let Ok(out) = tokio::process::Command::new("pm")
-        .args(["path", pkg])
-        .output()
-        .await
+    if let Ok(out) = crate::proc_run::output(crate::proc_run::cmd("pm", ["path", pkg]), crate::proc_run::TOOL_TIMEOUT).await
     {
         if out.status.success() {
             let s = String::from_utf8_lossy(&out.stdout);
@@ -3550,11 +3536,11 @@ async fn executable_at(path: &str) -> bool {
 }
 
 async fn command_exists(bin: &str) -> bool {
-    tokio::process::Command::new("sh")
-        .arg("-c")
-        .arg(format!("command -v {} >/dev/null 2>&1", bin))
-        .status()
-        .await
+    crate::proc_run::status(
+        crate::proc_run::cmd("sh", ["-c".to_string(), format!("command -v {} >/dev/null 2>&1", bin)]),
+        crate::proc_run::TOOL_TIMEOUT,
+    )
+    .await
         .map(|s| s.success())
         .unwrap_or(false)
 }

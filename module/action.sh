@@ -66,7 +66,7 @@ open_webui_magisk() {
         sleep 1
         i=$((i + 1))
     done
-    TOKEN="$(tr -dc '0-9a-fA-F' < "$TOKEN_FILE" 2>/dev/null)"
+    TOKEN="$(cat "$TOKEN_FILE" 2>/dev/null | tr -dc '0-9a-fA-F')"
     PORT="$(sed -n 's/.*"api_port"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "${DATA_DIR}/config.json" 2>/dev/null | head -n 1)"
     [ -n "$PORT" ] || PORT=15380
     if [ -z "$TOKEN" ]; then

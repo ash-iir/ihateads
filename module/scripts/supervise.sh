@@ -64,8 +64,40 @@ set_prop_desc() {
     done
 }
 
+# run_bounded <secs> <cmd...>: run a child with a deadline (v1.0.123). The supervisor is the
+# last-resort watchdog, so it must never block forever on a hung script. The child runs in
+# its own session (setsid) and on timeout the WHOLE group is killed, grandchildren included
+# (a plain `timeout` kills only the direct child and would orphan e.g. a stuck `tr`). The
+# daemon started by service.sh uses its own `setsid`, so it is never in this group.
+# Returns the child's exit code, or 124 on timeout.
+run_bounded() {
+    _rb_t="$1"; shift
+    case "$_rb_t" in ''|*[!0-9]*) _rb_t=120 ;; esac
+    if command -v setsid >/dev/null 2>&1; then
+        setsid "$@" </dev/null >/dev/null 2>&1 &
+    else
+        "$@" </dev/null >/dev/null 2>&1 &
+    fi
+    _rb_p=$!
+    _rb_i=0
+    _rb_max=$((_rb_t * 2))
+    while kill -0 "$_rb_p" 2>/dev/null; do
+        # A finished child that is not yet reaped is a zombie: stop polling, wait reaps it.
+        case "$(sed -n 's/^[0-9]* (.*) \([A-Za-z]\) .*/\1/p' "/proc/$_rb_p/stat" 2>/dev/null)" in Z|'') break ;; esac
+        if [ "$_rb_i" -ge "$_rb_max" ]; then
+            log "$1 ${2:-} ${3:-} timed out after ${_rb_t}s; killing its process group"
+            kill -KILL "-$_rb_p" 2>/dev/null || kill -KILL "$_rb_p" 2>/dev/null
+            wait "$_rb_p" 2>/dev/null
+            return 124
+        fi
+        sleep 0.5 2>/dev/null || sleep 1
+        _rb_i=$((_rb_i + 1))
+    done
+    wait "$_rb_p" 2>/dev/null
+}
+
 ipt() {
-    [ -f "$MODDIR/scripts/iptables.sh" ] && sh "$MODDIR/scripts/iptables.sh" "$@" </dev/null >/dev/null 2>&1
+    [ -f "$MODDIR/scripts/iptables.sh" ] && run_bounded 120 sh "$MODDIR/scripts/iptables.sh" "$@"
 }
 
 fail_open() {
@@ -159,7 +191,7 @@ deactivate() {
     stop_daemon "$(cat "$PID_FILE" 2>/dev/null)"
     rm -f "$PID_FILE" "$BOOT_FILE" 2>/dev/null
     fail_open
-    [ -f "$MODDIR/scripts/wireguard.sh" ] && sh "$MODDIR/scripts/wireguard.sh" stop </dev/null >/dev/null 2>&1
+    [ -f "$MODDIR/scripts/wireguard.sh" ] && run_bounded 90 sh "$MODDIR/scripts/wireguard.sh" stop
     if [ -d "$DATA_DIR/cacerts" ] && [ -d "$USER_CACERTS" ]; then
         for cert in "$DATA_DIR"/cacerts/*.0; do
             [ -f "$cert" ] || continue
@@ -294,7 +326,7 @@ $_ca_cleanup_ns" sh "$_iha_certs" "$_apex_stock" "$_other_certs" 2>/dev/null || 
 reactivate() {
     log "module re-enabled: starting IHateAds again"
     rm -f "$DEACTIVATED_MARKER" 2>/dev/null
-    IHATEADS_IMMEDIATE=1 IHATEADS_FROM_SUPERVISOR=1 sh "$MODDIR/service.sh" </dev/null >/dev/null 2>&1
+    run_bounded 300 env IHATEADS_IMMEDIATE=1 IHATEADS_FROM_SUPERVISOR=1 sh "$MODDIR/service.sh"
 }
 
 # ---------------------------------------------------------------------------
@@ -373,7 +405,7 @@ while true; do
     if [ "$respawns" -lt "$RESPAWN_MAX" ]; then
         respawns=$((respawns + 1))
         log "respawning daemon (${respawns}/${RESPAWN_MAX})"
-        IHATEADS_IMMEDIATE=1 IHATEADS_FROM_SUPERVISOR=1 sh "$MODDIR/service.sh" </dev/null >/dev/null 2>&1
+        run_bounded 300 env IHATEADS_IMMEDIATE=1 IHATEADS_FROM_SUPERVISOR=1 sh "$MODDIR/service.sh"
     elif [ "$gave_up" -eq 0 ]; then
         gave_up=1
         # Retry after the window even though there is no pid file any more.

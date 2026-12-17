@@ -71,8 +71,8 @@ acquire_lock() {
         # A run that was killed leaves the lock behind; phase 2 touches it while it works,
         # so a lock untouched for 3 minutes is stale.
         if [ -n "$(find "$LOCK_DIR" -maxdepth 0 -mmin +3 2>/dev/null)" ]; then
-            rmdir "$LOCK_DIR" 2>/dev/null
-            continue
+            # continue only when the break worked: never spin without sleep
+            rmdir "$LOCK_DIR" 2>/dev/null && continue
         fi
         _n=$((_n + 1))
         [ "$_n" -ge "$_max" ] && return 1
