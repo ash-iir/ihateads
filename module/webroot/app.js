@@ -1885,7 +1885,9 @@
   }
 
   let updateInfo = null;
-  const DISMISSED_UPDATE_KEY = 'ihateads_dismissed_update_ver';
+  // Version whose popup was closed in THIS WebUI session (memory only), so every
+  // new WebUI open asks again while a reload within the session does not nag.
+  let dismissedUpdateVer = '';
 
   function openUpdateModal(res) {
     if (!res || !res.update_available || !res.latest_version) return;
@@ -1908,9 +1910,7 @@
   function closeUpdateModal(rememberDismiss = false, fromPop = false) {
     $('update-modal').classList.add('hidden');
     if (rememberDismiss && updateInfo && updateInfo.latest_version) {
-      try {
-        sessionStorage.setItem(DISMISSED_UPDATE_KEY, updateInfo.latest_version);
-      } catch {}
+      dismissedUpdateVer = updateInfo.latest_version;
     }
     if (!fromPop) {
       try {
@@ -1922,7 +1922,7 @@
     }
   }
 
-  async function checkForUpdates(force = false) {
+  async function checkForUpdates(force = false, onOpen = false) {
     const btn = $('btn-check-update');
     const lbl = $('check-update-label');
     const pill = $('update-status-pill');
@@ -1932,7 +1932,9 @@
       lbl.textContent = t('Checking…');
     }
     try {
-      const res = await api(`/api/update${force ? '?force=1' : ''}`, { timeout: 8000 });
+      const res = await api(`/api/update${force ? '?force=1' : (onOpen ? '?open=1' : '')}`, { timeout: 12000 });
+      // ok:false = GitHub unreachable or rate-limited: never show that as "Up to date".
+      if (res && res.ok === false) throw new Error(res.notes || res.error || 'GitHub unreachable');
       updateInfo = res;
       const banner = $('update-banner');
       if (res.update_available && res.latest_version) {
@@ -1949,11 +1951,7 @@
         pill.textContent = t('{v} available', { v: res.latest_version });
         pill.className = 'badge badge-glow';
         pill.classList.remove('hidden');
-        let dismissed = '';
-        try {
-          dismissed = sessionStorage.getItem(DISMISSED_UPDATE_KEY) || '';
-        } catch {}
-        if (force || dismissed !== res.latest_version) {
+        if (force || dismissedUpdateVer !== res.latest_version) {
           openUpdateModal(res);
         }
         if (force) toast(res.channel_switch ? t('Release build {v} available', { v: res.latest_version }) : t('Update available: {v}', { v: res.latest_version }), 3200);
@@ -1967,6 +1965,7 @@
       }
     } catch (err) {
       if (force) toast(t('Update check failed: {msg}', { msg: err.message }));
+      else if (onOpen) setTimeout(() => checkForUpdates(false, false).catch(() => {}), 15000);
     } finally {
       if (force && btn) {
         btn.disabled = false;
@@ -5035,5 +5034,6 @@
   renderDnsBlockModes();
   syncProxyPanels();
   Promise.all([refreshDashboard(), loadConfig()]).catch(() => {});
-  checkForUpdates(false);
+  // Every WebUI open: one fresh update check (daemon cache <= 2 min); popup if one is available.
+  checkForUpdates(false, true);
 })();
