@@ -4,7 +4,7 @@
 Repo github.com/ash-iir/ihateads (PUBLIC). Owner writes Roman Urdu. EVERY change updates CHANGELOG.md. Release only via v* tag; keep tag / module.prop (root + module/) / update.json / Cargo.toml + Cargo.lock / README badge version in sync; push tag, wait for CI, verify assets, then move main (update.json on main must only point at a release that exists). Test phone CPH2653 (owner's daily phone): no reboot/uninstall/config edits without asking.
 
 ## State
-- main = v1.0.120 (versionCode 220; same code as v1.0.119, released 2026-12-17 with the #19 fix + all v1.0.119-canary.1 fixes; device-checked on CPH2653 via hark-bridge VPS relay `vps/hark_rt.py`). Bump versionCode for every stable that follows a canary with the same code.
+- main = v1.0.121 (versionCode 221, 2026-12-17): fresh update check + popup on every WebUI open (`/api/update?open=1`, cache <= 120 s). v1.0.120 = same code as v1.0.119 (#19 fix + all v1.0.119-canary.1 fixes; device-checked on CPH2653 via hark-bridge VPS relay `vps/hark_rt.py`). Bump versionCode for every stable that follows a canary with the same code.
 - v1.0.119-canary.1 is the pre-release for on-device checks; see CHANGELOG [1.0.119] and the release notes for what still needs a device test.
 - Off-device tests: `cargo test`, `cargo clippy --all-targets -- -D warnings`, `sh tests/sh/ca_trust.test.sh`, `sh tests/sh/backup.test.sh`, `node tests/js/*.test.js` (needs jsdom@24).
 
