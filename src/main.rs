@@ -4,6 +4,7 @@ mod config;
 mod dns;
 mod filter;
 mod https;
+mod proc_run;
 mod proxy;
 mod requester;
 mod stats;
@@ -130,11 +131,7 @@ fn request_iptables_sync() {
 /// `iptables.sh sync`: re-checks listeners, Private DNS mode, config and every hook jump,
 /// and re-applies on drift. Returns the script's exit code (0 ok, 3 re-applied, 2 busy).
 async fn run_iptables_sync() -> Option<i32> {
-    tokio::process::Command::new("sh")
-        .args([IPTABLES_SCRIPT, "sync"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .await
+    crate::proc_run::output(crate::proc_run::cmd("sh", [IPTABLES_SCRIPT, "sync"]), crate::proc_run::SCRIPT_TIMEOUT).await
         .ok()
         .and_then(|o| o.status.code())
 }
@@ -419,16 +416,14 @@ async fn async_main() {
                     last = None;
                     continue;
                 }
-                let raw = match tokio::time::timeout(
+                // proc_run: on timeout the child is killed (was: dropped and left running).
+                let raw = match proc_run::output(
+                    proc_run::cmd("cmd", ["settings", "get", "global", "private_dns_mode"]),
                     std::time::Duration::from_secs(3),
-                    tokio::process::Command::new("cmd")
-                        .args(["settings", "get", "global", "private_dns_mode"])
-                        .stdin(std::process::Stdio::null())
-                        .output(),
                 )
                 .await
                 {
-                    Ok(Ok(o)) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
+                    Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
                     _ => continue,
                 };
                 let Some(mode) = normalize_pdns_mode(&raw) else { continue };
@@ -437,12 +432,9 @@ async fn async_main() {
                 if pdns_cfg.read().await.block_doh_bypass
                     && (spec_tick % 10 == 1 || pdns_mode_needs_sync(last, mode))
                 {
-                    if let Ok(Ok(o)) = tokio::time::timeout(
+                    if let Ok(o) = proc_run::output(
+                        proc_run::cmd("cmd", ["settings", "get", "global", "private_dns_specifier"]),
                         std::time::Duration::from_secs(3),
-                        tokio::process::Command::new("cmd")
-                            .args(["settings", "get", "global", "private_dns_specifier"])
-                            .stdin(std::process::Stdio::null())
-                            .output(),
                     )
                     .await
                     {
@@ -504,13 +496,10 @@ async fn async_main() {
                             );
                             if wg_active_cfg && proxy::is_wg_active() {
                                 eprintln!("[net] refreshing WireGuard routes after network change");
-                                let _ = tokio::process::Command::new("sh")
-                                    .args([
+                                let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [
                                         "/data/adb/modules/ihateads/scripts/wireguard.sh",
                                         "reload-exclude",
-                                    ])
-                                    .output()
-                                    .await;
+                                    ]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
                             }
                         }
                     }
@@ -593,13 +582,9 @@ fn remove_redirect_rules_on_shutdown() {
     if !std::path::Path::new(IPTABLES_SCRIPT).exists() {
         return;
     }
-    match std::process::Command::new("sh")
-        .args([IPTABLES_SCRIPT, "stop"])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-    {
+    let mut stop = std::process::Command::new("sh");
+    stop.args([IPTABLES_SCRIPT, "stop"]);
+    match proc_run::blocking_output(stop, proc_run::SCRIPT_TIMEOUT, false) {
         Ok(_) => eprintln!("[ihateadsd] redirect rules removed (fail open)"),
         Err(e) => eprintln!("[ihateadsd] could not remove redirect rules: {}", e),
     }

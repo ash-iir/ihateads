@@ -98,7 +98,7 @@ wg_conf_get() {
 # Strip "userscripts":[...] from single-line JSON so embedded JS/strings cannot shadow top-level keys.
 json_strip_userscripts() {
     [ -f "$CONFIG_FILE" ] || return 0
-    tr -d '\r\n' < "$CONFIG_FILE" | awk '
+    cat "$CONFIG_FILE" 2>/dev/null | tr -d '\r\n' | awk '
     {
         s = $0
         if (!match(s, /"userscripts"[[:space:]]*:[[:space:]]*\[/)) {
@@ -748,18 +748,34 @@ WG_LOCK_DIR="/dev/.ihateads_wg.lock"
 wg_acquire_lock() {
     n=0
     while ! mkdir "$WG_LOCK_DIR" 2>/dev/null; do
-        # Break a lock left by a killed run (older than 60 s)
-        if [ -n "$(find "$WG_LOCK_DIR" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
-            rmdir "$WG_LOCK_DIR" 2>/dev/null
-            continue
+        # Break a stale lock: its owner (pid in $WG_LOCK_DIR.pid, v1.0.123) is gone, or it is older
+        # than 60 s (killed run / pre-1.0.123 owner). `continue` only when the break really
+        # happened, so a lock that cannot be removed waits (and times out) instead of
+        # spinning without sleep.
+        _lo="$(cat "$WG_LOCK_DIR.pid" 2>/dev/null)"
+        case "$_lo" in ''|*[!0-9]*) _lo="" ;; esac
+        if { [ -n "$_lo" ] && [ "$_lo" != "$$" ] && ! kill -0 "$_lo" 2>/dev/null; } \
+            || [ -n "$(find "$WG_LOCK_DIR" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+            rmdir "$WG_LOCK_DIR" 2>/dev/null && continue
         fi
         n=$((n + 1))
         [ "$n" -ge 60 ] && return 1
         sleep 0.5 2>/dev/null || sleep 1
     done
-    trap 'rmdir "$WG_LOCK_DIR" 2>/dev/null' EXIT
-    trap 'rmdir "$WG_LOCK_DIR" 2>/dev/null; exit 1' INT TERM
+    # Owner pid lives NEXT to the dir (a file inside it would make older scripts' `rmdir`
+    # fail). Release removes the lock only while it is still ours: a run whose lock was
+    # broken never deletes the next owner's lock on exit.
+    echo "$$" > "$WG_LOCK_DIR.pid" 2>/dev/null
+    trap 'wg_acquire_lock_release' EXIT
+    trap 'wg_acquire_lock_release; exit 1' INT TERM
     return 0
+}
+
+wg_acquire_lock_release() {
+    if [ "$(cat "$WG_LOCK_DIR.pid" 2>/dev/null)" = "$$" ]; then
+        rm -f "$WG_LOCK_DIR.pid" 2>/dev/null
+        rmdir "$WG_LOCK_DIR" 2>/dev/null
+    fi
 }
 
 case "${1:-status}" in

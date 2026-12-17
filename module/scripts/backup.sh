@@ -108,7 +108,7 @@ do_restore() {
          done) > "$tmp/.restored"
         chown -R 0:0 "$DATA_DIR" 2>/dev/null
         chmod 0600 "$DATA_DIR"/wg*.conf "$DATA_DIR/ca.key" 2>/dev/null
-        restored="$(tr '\n' ' ' < "$tmp/.restored")"
+        restored="$(cat "$tmp/.restored" 2>/dev/null | tr '\n' ' ')"
         log "restored from ${newest}: ${restored:-nothing}"
     fi
     rm -rf "$tmp"

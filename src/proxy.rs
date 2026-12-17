@@ -581,17 +581,11 @@ pub async fn is_wg_supported() -> bool {
     let supported = if Path::new("/sys/module/wireguard").exists() || is_wg_active() {
         true
     } else if unsafe { libc::geteuid() } == 0 {
-        let add_ok = tokio::process::Command::new("ip")
-            .args(["link", "add", "dev", "wg_ih_probe", "type", "wireguard"])
-            .output()
-            .await
+        let add_ok = crate::proc_run::output(crate::proc_run::cmd("ip", ["link", "add", "dev", "wg_ih_probe", "type", "wireguard"]), crate::proc_run::TOOL_TIMEOUT).await
             .map(|o| o.status.success())
             .unwrap_or(false);
         if add_ok {
-            let _ = tokio::process::Command::new("ip")
-                .args(["link", "del", "wg_ih_probe"])
-                .output()
-                .await;
+            let _ = crate::proc_run::output(crate::proc_run::cmd("ip", ["link", "del", "wg_ih_probe"]), crate::proc_run::TOOL_TIMEOUT).await;
             true
         } else {
             false
@@ -719,15 +713,9 @@ async fn sync_wireguard_locked(cfg: &ProxyConfig) -> Result<(), String> {
     let want_wg = cfg.enabled && cfg.protocol.eq_ignore_ascii_case("wireguard");
     if !want_wg {
         if script.exists() {
-            let _ = tokio::process::Command::new("sh")
-                .args([WIREGUARD_SCRIPT, "stop"])
-                .output()
-                .await;
+            let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "stop"]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
         } else {
-            let _ = tokio::process::Command::new("ip")
-                .args(["link", "del", WIREGUARD_IFACE])
-                .output()
-                .await;
+            let _ = crate::proc_run::output(crate::proc_run::cmd("ip", ["link", "del", WIREGUARD_IFACE]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
         }
         return Ok(());
     }
@@ -761,12 +749,9 @@ async fn sync_wireguard_locked(cfg: &ProxyConfig) -> Result<(), String> {
         } else {
             &[WIREGUARD_SCRIPT, "stop"]
         };
-        let _ = tokio::process::Command::new("sh").args(stop_args).output().await;
+        let _ = crate::proc_run::output(crate::proc_run::cmd("sh", stop_args), crate::proc_run::TOOL_TIMEOUT).await;
     }
-    let _ = tokio::process::Command::new("ip")
-        .args(["link", "del", WIREGUARD_IFACE])
-        .output()
-        .await;
+    let _ = crate::proc_run::output(crate::proc_run::cmd("ip", ["link", "del", WIREGUARD_IFACE]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
 
     // 4. Endpoint IP (prefer IPv4). For NordVPN round-robin hostnames the exact server IP is
     // matched by WireGuard PublicKey so handshakes never hit a mismatched server. If the
@@ -775,10 +760,7 @@ async fn sync_wireguard_locked(cfg: &ProxyConfig) -> Result<(), String> {
     let res = bring_up_wg(cfg, &parsed, pre_resolved, script).await;
     if res.is_err() && keep_ks && script.exists() {
         // Never leave a kill switch hooked without a tunnel.
-        let _ = tokio::process::Command::new("sh")
-            .args([WIREGUARD_SCRIPT, "stop"])
-            .output()
-            .await;
+        let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "stop"]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
     }
     res
 }
@@ -794,10 +776,7 @@ async fn bring_up_wg(
         None => resolve_wg_endpoint(parsed).await?,
     };
 
-    let add_out = tokio::process::Command::new("ip")
-        .args(["link", "add", "dev", WIREGUARD_IFACE, "type", "wireguard"])
-        .output()
-        .await
+    let add_out = crate::proc_run::output(crate::proc_run::cmd("ip", ["link", "add", "dev", WIREGUARD_IFACE, "type", "wireguard"]), crate::proc_run::WG_SCRIPT_TIMEOUT).await
         .map_err(|e| format!("failed to run ip link add: {}", e))?;
     if !add_out.status.success() {
         return Err(format!(
@@ -809,26 +788,17 @@ async fn bring_up_wg(
 
     // 5. Configure WireGuard interface directly in kernel via Generic Netlink (NO `wg` binary needed!)
     if let Err(e) = configure_wg_netlink(WIREGUARD_IFACE, parsed, endpoint_addr) {
-        let _ = tokio::process::Command::new("ip")
-            .args(["link", "del", WIREGUARD_IFACE])
-            .output()
-            .await;
+        let _ = crate::proc_run::output(crate::proc_run::cmd("ip", ["link", "del", WIREGUARD_IFACE]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
         return Err(format!("WireGuard netlink configuration failed: {}", e));
     }
 
     // 6. Persist wg0.conf (0600) and invoke wireguard.sh up (assigns IP/MTU + policy routing)
     write_wg_config(&cfg.wg_config).map_err(|e| format!("failed to write wg0.conf: {}", e))?;
     if script.exists() {
-        let up_out = tokio::process::Command::new("sh")
-            .args([WIREGUARD_SCRIPT, "up", &endpoint_addr.ip().to_string()])
-            .output()
-            .await
+        let up_out = crate::proc_run::output(crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "up", &endpoint_addr.ip().to_string()]), crate::proc_run::WG_SCRIPT_TIMEOUT).await
             .map_err(|e| format!("failed to run wireguard.sh up: {}", e))?;
         if !up_out.status.success() {
-            let _ = tokio::process::Command::new("sh")
-                .args([WIREGUARD_SCRIPT, "stop"])
-                .output()
-                .await;
+            let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "stop"]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
             return Err(format!(
                 "wireguard.sh up failed: {}",
                 String::from_utf8_lossy(&up_out.stderr).trim()
@@ -859,19 +829,13 @@ pub async fn reload_wireguard_exclude(cfg: &ProxyConfig) {
         .and_then(|s| s.trim().parse::<IpAddr>().ok());
 
     if let Some(ip) = cached_ip {
-        let _ = tokio::process::Command::new("sh")
-            .args([WIREGUARD_SCRIPT, "up", &ip.to_string()])
-            .output()
-            .await;
+        let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "up", &ip.to_string()]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
         return;
     }
 
     if let Ok(parsed) = parse_wg_config(&cfg.wg_config) {
         if let Ok(ep) = resolve_endpoint_addr(&parsed.endpoint_host, parsed.endpoint_port).await {
-            let _ = tokio::process::Command::new("sh")
-                .args([WIREGUARD_SCRIPT, "up", &ep.ip().to_string()])
-                .output()
-                .await;
+            let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "up", &ep.ip().to_string()]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
         }
     }
 }

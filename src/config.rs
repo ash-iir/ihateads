@@ -1342,18 +1342,18 @@ pub const DEFAULT_BROWSER_PACKAGES: &[&str] = &[
 
 pub fn discover_default_browser_uids() -> Vec<(String, u32)> {
     let mut query_pkgs: Vec<String> = Vec::new();
-    if let Ok(out) = std::process::Command::new("cmd")
-        .args([
-            "package",
-            "query-activities",
-            "--brief",
-            "-a",
-            "android.intent.action.VIEW",
-            "-d",
-            "https://example.com",
-        ])
-        .output()
-    {
+    let mut query = std::process::Command::new("cmd");
+    query.args([
+        "package",
+        "query-activities",
+        "--brief",
+        "-a",
+        "android.intent.action.VIEW",
+        "-d",
+        "https://example.com",
+    ]);
+    // Bounded (v1.0.123): a busy system_server must never stall config handling forever.
+    if let Ok(out) = crate::proc_run::blocking_output(query, crate::proc_run::TOOL_TIMEOUT, true) {
         if out.status.success() {
             let stdout = String::from_utf8_lossy(&out.stdout);
             for line in stdout.lines() {
@@ -1367,10 +1367,9 @@ pub fn discover_default_browser_uids() -> Vec<(String, u32)> {
         }
     }
 
-    let pm_out = match std::process::Command::new("pm")
-        .args(["list", "packages", "-U"])
-        .output()
-    {
+    let mut pm = std::process::Command::new("pm");
+    pm.args(["list", "packages", "-U"]);
+    let pm_out = match crate::proc_run::blocking_output(pm, crate::proc_run::TOOL_TIMEOUT, true) {
         Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).into_owned(),
         _ => return Vec::new(),
     };
@@ -1591,9 +1590,9 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
             for ent in entries.flatten() {
                 if let Some(dev) = ent.file_name().to_str() {
                     if dev.starts_with("rmnet_data") {
-                        let _ = std::process::Command::new("tc")
-                            .args(["qdisc", "replace", "dev", dev, "root", "pfifo_fast"])
-                            .output();
+                        let mut tc = std::process::Command::new("tc");
+                        tc.args(["qdisc", "replace", "dev", dev, "root", "pfifo_fast"]);
+                        let _ = crate::proc_run::blocking_output(tc, crate::proc_run::TOOL_TIMEOUT, false);
                     }
                 }
             }
