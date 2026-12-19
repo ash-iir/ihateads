@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="324" viewBox="0 0 800 324" role="img" aria-labelledby="t">
+<title id="t">The four WebUI themes: Spatial Glass, Swiss OLED, Material Expressive and Aurora Alive (colour swatches)</title>
+<defs><radialGradient id="sp" cx="0.8" cy="0.2" r="0.85" gradientTransform="translate(0.8 0.2) scale(0.39 1) translate(-0.8 -0.2)"><stop offset="0" stop-color="#0a2518"/><stop offset="0.75" stop-color="#050609"/></radialGradient>
+<pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="1.3" fill="#ffffff" fill-opacity="0.14"/></pattern>
+<radialGradient id="au1" cx="0.2" cy="0.2" r="0.6" gradientTransform="translate(0.2 0.2) scale(0.39 1) translate(-0.2 -0.2)"><stop offset="0" stop-color="#22d3ee" stop-opacity="0.32"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/></radialGradient>
+<radialGradient id="au2" cx="0.85" cy="0.8" r="0.7" gradientTransform="translate(0.85 0.8) scale(0.39 1) translate(-0.85 -0.8)"><stop offset="0" stop-color="#3f365e"/><stop offset="0.7" stop-color="#090b0e"/></radialGradient>
+<linearGradient id="aud" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22c55e"/><stop offset="1" stop-color="#a78bfa"/></linearGradient><clipPath id="cl0"><rect x="0.0" y="0" width="388" height="150" rx="18"/></clipPath><clipPath id="cl1"><rect x="412.0" y="0" width="388" height="150" rx="18"/></clipPath><clipPath id="cl2"><rect x="0.0" y="174" width="388" height="150" rx="18"/></clipPath><clipPath id="cl3"><rect x="412.0" y="174" width="388" height="150" rx="18"/></clipPath></defs>
+<g font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, &quot;Noto Sans&quot;, &quot;Helvetica Neue&quot;, Arial, sans-serif">
+<g clip-path="url(#cl0)">
+<rect x="0.0" y="0" width="388" height="150" fill="#050609"/><rect x="0.0" y="0" width="388" height="150" fill="url(#sp)"/>
+</g>
+<rect x="1.0" y="1" width="386" height="148" rx="17" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="2"/>
+<circle cx="358.0" cy="30" r="11" fill="#22c55e"/>
+<text x="22.0" y="124" font-size="34" font-weight="700" fill="#f5f7fa">Spatial Glass</text>
+<g clip-path="url(#cl1)">
+<rect x="412.0" y="0" width="388" height="150" fill="#000000"/><rect x="412.0" y="0" width="388" height="150" fill="url(#dots)"/>
+</g>
+<rect x="413.0" y="1" width="386" height="148" rx="17" fill="none" stroke="#ffffff" stroke-opacity="0.2" stroke-width="2"/>
+<circle cx="770.0" cy="30" r="11" fill="#22c55e"/>
+<text x="434.0" y="124" font-size="34" font-weight="700" fill="#f5f7fa">Swiss OLED</text>
+<g clip-path="url(#cl2)">
+<rect x="0.0" y="174" width="388" height="150" fill="#111318"/><rect x="18.0" y="192" width="298" height="44" rx="14" fill="#25413c"/>
+</g>
+<rect x="1.0" y="175" width="386" height="148" rx="17" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="2"/>
+<circle cx="358.0" cy="204" r="11" fill="#22c55e"/>
+<text x="22.0" y="298" font-size="34" font-weight="700" fill="#f5f7fa">Material Expressive</text>
+<g clip-path="url(#cl3)">
+<rect x="412.0" y="174" width="388" height="150" fill="#090b0e"/><rect x="412.0" y="174" width="388" height="150" fill="url(#au2)"/><rect x="412.0" y="174" width="388" height="150" fill="url(#au1)"/>
+</g>
+<rect x="413.0" y="175" width="386" height="148" rx="17" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="2"/>
+<circle cx="770.0" cy="204" r="11" fill="url(#aud)"/>
+<text x="434.0" y="298" font-size="34" font-weight="700" fill="#f5f7fa">Aurora Alive</text>
+</g>
+</svg>
