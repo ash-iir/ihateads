@@ -13,8 +13,8 @@ A root module for KernelSU, Magisk and APatch: DNS and in-page HTTPS filtering, 
 
 <sub>One ZIP for every phone · Android 10–17+ · signed, verified updates · <a href="https://github.com/ash-iir/ihateads/releases">all releases</a></sub>
 
-[![Latest release](https://img.shields.io/github/v/release/ash-iir/ihateads?style=flat&color=10b981&label=release)](https://github.com/ash-iir/ihateads/releases/latest)
-[![MIT License](https://img.shields.io/badge/license-MIT-6366f1?style=flat)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/ash-iir/ihateads?style=flat&color=047857&label=release)](https://github.com/ash-iir/ihateads/releases/latest)
+[![MIT License](https://img.shields.io/badge/license-MIT-4f46e5?style=flat)](LICENSE)
 
 [Install](#install) · [Features](#features) · [Compare](#compare) · [FAQ](#faq)
 
@@ -138,7 +138,7 @@ Languages (auto-detected): English, 简体中文, 繁體中文, हिन्द�
 
 </details>
 
-## <a name="️-how-it-works"></a>Under the hood
+## <a name="️-how-it-works"></a><a id="️-how-it-works"></a>Under the hood
 
 One Rust binary (`ihateadsd`) sits behind iptables / ip6tables rules, so it never needs Android's VPN slot. A watchdog (`supervise.sh`) fails open if it ever stops.
 
@@ -156,7 +156,7 @@ One Rust binary (`ihateadsd`) sits behind iptables / ip6tables rules, so it neve
 <details>
 <summary><b>Security and building from source</b></summary>
 
-- Written in memory-safe **Rust**, with 300+ automated Rust tests plus JS and shell tests, and **4-ABI GitHub Actions CI** (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`).
+- Written in memory-safe **Rust**, with 290+ automated Rust tests plus JS and shell tests, and **4-ABI GitHub Actions CI** (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`).
 - Every release publishes an **Ed25519-signed `SHA256SUMS.txt`**, which the in-app updater checks before installing.
 - Logs stay in RAM only. Settings live in `/data/adb/ihateads/` and are backed up automatically on uninstall.
 - CA removal is non-destructive: TrustAnyCert, ProxyPin and other user certificates stay on disable or uninstall.
