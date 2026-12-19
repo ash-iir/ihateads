@@ -737,6 +737,23 @@
  "Add to Home Screen": "ہوم اسکرین پر شامل کریں",
  "Shortcut already on your home screen": "شارٹ کٹ پہلے سے ہوم اسکرین پر ہے",
  "Shortcut sent to your launcher": "شارٹ کٹ لانچر کو بھیج دیا گیا",
- "Could not create the shortcut": "شارٹ کٹ نہیں بن سکا"
+ "Could not create the shortcut": "شارٹ کٹ نہیں بن سکا",
+ "Automatic updates": "خودکار اپ ڈیٹس",
+ "Off (manual only)": "بند (صرف دستی)",
+ "Every 6 hours": "ہر 6 گھنٹے",
+ "Every 12 hours": "ہر 12 گھنٹے",
+ "Every 24 hours": "ہر 24 گھنٹے",
+ "Every 3 days": "ہر 3 دن",
+ "Every 7 days": "ہر 7 دن",
+ "Preferred time": "پسندیدہ وقت",
+ "Any time": "کسی بھی وقت",
+ "Only on Wi-Fi": "صرف Wi-Fi پر",
+ "On mobile data, automatic updates wait for Wi-Fi.": "موبائل ڈیٹا پر خودکار اپ ڈیٹس Wi-Fi کا انتظار کرتی ہیں۔",
+ "Last updated": "آخری اپ ڈیٹ",
+ "Next automatic update": "اگلی خودکار اپ ڈیٹ",
+ "No lists enabled": "کوئی فہرست فعال نہیں",
+ "Waiting for Wi-Fi": "Wi-Fi کا انتظار",
+ "Due now": "ابھی ہونی ہے",
+ "{time} (retrying after an error)": "{time} (خرابی کے بعد دوبارہ کوشش)"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

@@ -743,6 +743,23 @@
  "Add to Home Screen": "Ajouter à l'écran d'accueil",
  "Shortcut already on your home screen": "Le raccourci est déjà sur l'écran d'accueil",
  "Shortcut sent to your launcher": "Raccourci envoyé au lanceur",
- "Could not create the shortcut": "Impossible de créer le raccourci"
+ "Could not create the shortcut": "Impossible de créer le raccourci",
+ "Automatic updates": "Mises à jour automatiques",
+ "Off (manual only)": "Désactivées (manuel uniquement)",
+ "Every 6 hours": "Toutes les 6 heures",
+ "Every 12 hours": "Toutes les 12 heures",
+ "Every 24 hours": "Toutes les 24 heures",
+ "Every 3 days": "Tous les 3 jours",
+ "Every 7 days": "Tous les 7 jours",
+ "Preferred time": "Heure préférée",
+ "Any time": "N'importe quand",
+ "Only on Wi-Fi": "Wi-Fi uniquement",
+ "On mobile data, automatic updates wait for Wi-Fi.": "Sur données mobiles, les mises à jour automatiques attendent le Wi-Fi.",
+ "Last updated": "Dernière mise à jour",
+ "Next automatic update": "Prochaine mise à jour automatique",
+ "No lists enabled": "Aucune liste activée",
+ "Waiting for Wi-Fi": "En attente du Wi-Fi",
+ "Due now": "À faire maintenant",
+ "{time} (retrying after an error)": "{time} (nouvel essai après une erreur)"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('fr');

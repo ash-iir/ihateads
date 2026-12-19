@@ -756,6 +756,23 @@
  "Add to Home Screen": "إضافة إلى الشاشة الرئيسية",
  "Shortcut already on your home screen": "الاختصار موجود بالفعل على الشاشة الرئيسية",
  "Shortcut sent to your launcher": "تم إرسال الاختصار إلى المشغّل",
- "Could not create the shortcut": "تعذّر إنشاء الاختصار"
+ "Could not create the shortcut": "تعذّر إنشاء الاختصار",
+ "Automatic updates": "التحديثات التلقائية",
+ "Off (manual only)": "متوقف (يدوي فقط)",
+ "Every 6 hours": "كل 6 ساعات",
+ "Every 12 hours": "كل 12 ساعة",
+ "Every 24 hours": "كل 24 ساعة",
+ "Every 3 days": "كل 3 أيام",
+ "Every 7 days": "كل 7 أيام",
+ "Preferred time": "الوقت المفضل",
+ "Any time": "أي وقت",
+ "Only on Wi-Fi": "عبر Wi-Fi فقط",
+ "On mobile data, automatic updates wait for Wi-Fi.": "على بيانات الجوال تنتظر التحديثات التلقائية اتصال Wi-Fi.",
+ "Last updated": "آخر تحديث",
+ "Next automatic update": "التحديث التلقائي التالي",
+ "No lists enabled": "لا توجد قوائم مفعّلة",
+ "Waiting for Wi-Fi": "بانتظار Wi-Fi",
+ "Due now": "مستحق الآن",
+ "{time} (retrying after an error)": "{time} (إعادة المحاولة بعد خطأ)"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

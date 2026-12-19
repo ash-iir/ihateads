@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
   <script>(function(){try{var t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';document.documentElement.setAttribute('data-ui-theme',t);}catch(e){document.documentElement.setAttribute('data-ui-theme','spatial');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1130">
+  <link rel="stylesheet" href="style.css?v=1131">
   <link rel="stylesheet" href="i18n.css?v=5">
 </head>
 <body class="state-on on-dashboard">
@@ -697,6 +697,40 @@
               <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
               <span id="update-lists-label" data-i18n>Update Lists</span>
             </button>
+          </div>
+          <!-- Issue #26: automatic filter-list update schedule -->
+          <div id="list-schedule-card" class="sheet-subcard list-sched-card">
+            <div class="row-between list-sched-row">
+              <label for="list-update-interval" class="subrow-title" data-i18n>Automatic updates</label>
+              <select id="list-update-interval" class="select-sm list-sched-select">
+                <option value="0" data-i18n>Off (manual only)</option>
+                <option value="6" data-i18n>Every 6 hours</option>
+                <option value="12" data-i18n>Every 12 hours</option>
+                <option value="24" data-i18n>Every 24 hours</option>
+                <option value="72" data-i18n>Every 3 days</option>
+                <option value="168" data-i18n>Every 7 days</option>
+              </select>
+            </div>
+            <div class="row-between list-sched-row">
+              <label for="list-update-time" class="muted" data-i18n>Preferred time</label>
+              <select id="list-update-time" class="select-sm list-sched-select">
+                <option value="" data-i18n>Any time</option>
+              </select>
+            </div>
+            <div class="row-between list-sched-row">
+              <div class="card-title-block">
+                <span class="muted" data-i18n>Only on Wi-Fi</span>
+                <p class="muted small" data-i18n>On mobile data, automatic updates wait for Wi-Fi.</p>
+              </div>
+              <label class="switch" aria-label="Only on Wi-Fi" data-i18n-aria>
+                <input type="checkbox" id="list-update-wifi-only">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="meta-card">
+              <div class="row-between"><span class="muted" data-i18n>Last updated</span><span id="list-last-updated" class="list-sched-val">—</span></div>
+              <div class="row-between"><span class="muted" data-i18n>Next automatic update</span><span id="list-next-update" class="list-sched-val">—</span></div>
+            </div>
           </div>
           <div id="filter-cat-bar" class="chips" role="tablist" aria-label="Filter Categories" data-i18n-aria></div>
           <div id="filter-lists" class="filter-groups">
@@ -1557,6 +1591,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="i18n.js?v=4"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1130"></script>
+  <script src="app.js?v=1131"></script>
 </body>
 </html>

@@ -62,7 +62,7 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 - LRU cache with DoH and DoT connection pooling, flushed automatically on Wi-Fi / Mobile / Dual-SIM switches.
 - 4 block modes: `Null IP (0.0.0.0)`, `NXDOMAIN`, `NODATA`, `REFUSED`.
 - Built-in DNS Speed Test, DNS Leak Test, DNS Rebinding Protection and optional SafeSearch (Google, YouTube, Bing, DuckDuckGo).
-- Curated lists from HaGeZi, OISD, AdGuard, StevenBlack, EasyList and Brave Shields, refreshed every 24 h.
+- Curated lists from HaGeZi, OISD, AdGuard, StevenBlack, EasyList and Brave Shields, refreshed automatically on your schedule (every 6 h to 7 days, default 24 h, optional time of day and Wi-Fi only) or by hand.
 
 **Selective HTTPS filtering**
 - Runs only on the browsers and apps you choose (Chrome, DuckDuckGo and Brave set up automatically; Firefox/Gecko excluded by default). Banking, payments, video streams and downloads always pass straight through.

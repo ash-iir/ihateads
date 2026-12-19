@@ -707,6 +707,23 @@
  "Add to Home Screen": "加入主畫面",
  "Shortcut already on your home screen": "捷徑已在主畫面上",
  "Shortcut sent to your launcher": "已將捷徑傳送到桌面",
- "Could not create the shortcut": "無法建立捷徑"
+ "Could not create the shortcut": "無法建立捷徑",
+ "Automatic updates": "自動更新",
+ "Off (manual only)": "關閉（僅手動）",
+ "Every 6 hours": "每 6 小時",
+ "Every 12 hours": "每 12 小時",
+ "Every 24 hours": "每 24 小時",
+ "Every 3 days": "每 3 天",
+ "Every 7 days": "每 7 天",
+ "Preferred time": "偏好時間",
+ "Any time": "任意時間",
+ "Only on Wi-Fi": "僅限 Wi-Fi",
+ "On mobile data, automatic updates wait for Wi-Fi.": "使用行動數據時，自動更新會等到連上 Wi-Fi 後再進行。",
+ "Last updated": "上次更新",
+ "Next automatic update": "下次自動更新",
+ "No lists enabled": "未啟用任何清單",
+ "Waiting for Wi-Fi": "正在等待 Wi-Fi",
+ "Due now": "即將更新",
+ "{time} (retrying after an error)": "{time}（發生錯誤後重試）"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

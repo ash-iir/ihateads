@@ -707,6 +707,23 @@
  "Add to Home Screen": "Ana ekrana ekle",
  "Shortcut already on your home screen": "Kısayol zaten ana ekranda",
  "Shortcut sent to your launcher": "Kısayol başlatıcıya gönderildi",
- "Could not create the shortcut": "Kısayol oluşturulamadı"
+ "Could not create the shortcut": "Kısayol oluşturulamadı",
+ "Automatic updates": "Otomatik güncellemeler",
+ "Off (manual only)": "Kapalı (yalnızca elle)",
+ "Every 6 hours": "6 saatte bir",
+ "Every 12 hours": "12 saatte bir",
+ "Every 24 hours": "24 saatte bir",
+ "Every 3 days": "3 günde bir",
+ "Every 7 days": "7 günde bir",
+ "Preferred time": "Tercih edilen saat",
+ "Any time": "Herhangi bir saat",
+ "Only on Wi-Fi": "Yalnızca Wi-Fi'da",
+ "On mobile data, automatic updates wait for Wi-Fi.": "Mobil veride otomatik güncellemeler Wi-Fi'ı bekler.",
+ "Last updated": "Son güncelleme",
+ "Next automatic update": "Sonraki otomatik güncelleme",
+ "No lists enabled": "Etkin liste yok",
+ "Waiting for Wi-Fi": "Wi-Fi bekleniyor",
+ "Due now": "Şimdi yapılacak",
+ "{time} (retrying after an error)": "{time} (hatadan sonra yeniden deneme)"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

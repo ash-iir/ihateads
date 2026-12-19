@@ -707,6 +707,23 @@
  "Add to Home Screen": "Tambah ke layar utama",
  "Shortcut already on your home screen": "Pintasan sudah ada di layar utama",
  "Shortcut sent to your launcher": "Pintasan dikirim ke launcher",
- "Could not create the shortcut": "Tidak dapat membuat pintasan"
+ "Could not create the shortcut": "Tidak dapat membuat pintasan",
+ "Automatic updates": "Pembaruan otomatis",
+ "Off (manual only)": "Mati (hanya manual)",
+ "Every 6 hours": "Setiap 6 jam",
+ "Every 12 hours": "Setiap 12 jam",
+ "Every 24 hours": "Setiap 24 jam",
+ "Every 3 days": "Setiap 3 hari",
+ "Every 7 days": "Setiap 7 hari",
+ "Preferred time": "Waktu pilihan",
+ "Any time": "Kapan saja",
+ "Only on Wi-Fi": "Hanya lewat Wi-Fi",
+ "On mobile data, automatic updates wait for Wi-Fi.": "Saat memakai data seluler, pembaruan otomatis menunggu Wi-Fi.",
+ "Last updated": "Terakhir diperbarui",
+ "Next automatic update": "Pembaruan otomatis berikutnya",
+ "No lists enabled": "Tidak ada daftar yang aktif",
+ "Waiting for Wi-Fi": "Menunggu Wi-Fi",
+ "Due now": "Jatuh tempo sekarang",
+ "{time} (retrying after an error)": "{time} (coba lagi setelah galat)"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

@@ -737,6 +737,23 @@
  "Add to Home Screen": "होम स्क्रीन पर जोड़ें",
  "Shortcut already on your home screen": "शॉर्टकट पहले से होम स्क्रीन पर है",
  "Shortcut sent to your launcher": "शॉर्टकट लॉन्चर को भेजा गया",
- "Could not create the shortcut": "शॉर्टकट नहीं बन सका"
+ "Could not create the shortcut": "शॉर्टकट नहीं बन सका",
+ "Automatic updates": "स्वचालित अपडेट",
+ "Off (manual only)": "बंद (केवल मैन्युअल)",
+ "Every 6 hours": "हर 6 घंटे",
+ "Every 12 hours": "हर 12 घंटे",
+ "Every 24 hours": "हर 24 घंटे",
+ "Every 3 days": "हर 3 दिन",
+ "Every 7 days": "हर 7 दिन",
+ "Preferred time": "पसंदीदा समय",
+ "Any time": "कोई भी समय",
+ "Only on Wi-Fi": "केवल Wi-Fi पर",
+ "On mobile data, automatic updates wait for Wi-Fi.": "मोबाइल डेटा पर स्वचालित अपडेट Wi-Fi का इंतज़ार करते हैं।",
+ "Last updated": "पिछला अपडेट",
+ "Next automatic update": "अगला स्वचालित अपडेट",
+ "No lists enabled": "कोई सूची चालू नहीं",
+ "Waiting for Wi-Fi": "Wi-Fi का इंतज़ार",
+ "Due now": "अभी होना है",
+ "{time} (retrying after an error)": "{time} (त्रुटि के बाद दोबारा कोशिश)"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

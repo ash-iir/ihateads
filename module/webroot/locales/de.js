@@ -743,6 +743,23 @@
  "Add to Home Screen": "Zum Startbildschirm",
  "Shortcut already on your home screen": "Verknüpfung ist schon auf dem Startbildschirm",
  "Shortcut sent to your launcher": "Verknüpfung an den Launcher gesendet",
- "Could not create the shortcut": "Verknüpfung konnte nicht erstellt werden"
+ "Could not create the shortcut": "Verknüpfung konnte nicht erstellt werden",
+ "Automatic updates": "Automatische Updates",
+ "Off (manual only)": "Aus (nur manuell)",
+ "Every 6 hours": "Alle 6 Stunden",
+ "Every 12 hours": "Alle 12 Stunden",
+ "Every 24 hours": "Alle 24 Stunden",
+ "Every 3 days": "Alle 3 Tage",
+ "Every 7 days": "Alle 7 Tage",
+ "Preferred time": "Bevorzugte Uhrzeit",
+ "Any time": "Jederzeit",
+ "Only on Wi-Fi": "Nur über WLAN",
+ "On mobile data, automatic updates wait for Wi-Fi.": "Bei mobilen Daten warten automatische Updates auf WLAN.",
+ "Last updated": "Zuletzt aktualisiert",
+ "Next automatic update": "Nächstes automatisches Update",
+ "No lists enabled": "Keine Liste aktiviert",
+ "Waiting for Wi-Fi": "Wartet auf WLAN",
+ "Due now": "Jetzt fällig",
+ "{time} (retrying after an error)": "{time} (neuer Versuch nach einem Fehler)"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');
