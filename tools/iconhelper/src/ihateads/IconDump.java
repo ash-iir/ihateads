@@ -5,6 +5,9 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.AssetManager;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
@@ -112,9 +115,58 @@ public final class IconDump {
         Field cur = at.getDeclaredField("sCurrentActivityThread");
         cur.setAccessible(true);
         cur.set(null, thread);
+        // Android 12+: ActivityThread.getConfiguration() goes through a ConfigurationController
+        // that is only created in attach(); without it every resource load of another package
+        // throws a NullPointerException.
+        Object controller = fillConfigurationController(at, thread);
         Method getCtx = at.getDeclaredMethod("getSystemContext");
         getCtx.setAccessible(true);
-        return (Context) getCtx.invoke(thread);
+        Context ctx = (Context) getCtx.invoke(thread);
+        if (controller != null) {
+            fillConfiguration(controller, ctx);
+        }
+        return ctx;
+    }
+
+    private static Object fillConfigurationController(Class<?> at, Object thread) {
+        try {
+            Class<?> cc = Class.forName("android.app.ConfigurationController");
+            Class<?> internal = Class.forName("android.app.ActivityThreadInternal");
+            Constructor<?> c = cc.getDeclaredConstructor(internal);
+            c.setAccessible(true);
+            Object controller = c.newInstance(thread);
+            Field f = at.getDeclaredField("mConfigurationController");
+            f.setAccessible(true);
+            f.set(thread, controller);
+            return controller;
+        } catch (Throwable t) {
+            // Android < 12 has no ConfigurationController.
+            return null;
+        }
+    }
+
+    private static void fillConfiguration(Object controller, Context ctx) {
+        Configuration cfg;
+        try {
+            cfg = new Configuration(ctx.getResources().getConfiguration());
+        } catch (Throwable t) {
+            cfg = new Configuration(Resources.getSystem().getConfiguration());
+        }
+        try {
+            Method m = controller.getClass().getDeclaredMethod("setConfiguration", Configuration.class);
+            m.setAccessible(true);
+            m.invoke(controller, cfg);
+            return;
+        } catch (Throwable ignored) {
+            // fall through to the field
+        }
+        try {
+            Field f = controller.getClass().getDeclaredField("mConfiguration");
+            f.setAccessible(true);
+            f.set(controller, cfg);
+        } catch (Throwable t) {
+            System.err.println("ihateads-icons: configuration: " + t);
+        }
     }
 
     static boolean validPackage(String pkg) {
@@ -136,30 +188,92 @@ public final class IconDump {
         } catch (PackageManager.NameNotFoundException e) {
             return null;
         }
-        Drawable d = null;
-        // 1. The icon of the app's launcher activity: what the home screen shows.
+        // The app's launcher activity: its icon is what the home screen shows.
+        ResolveInfo launcher = null;
         try {
-            Intent launcher = new Intent(Intent.ACTION_MAIN)
+            Intent main = new Intent(Intent.ACTION_MAIN)
                     .addCategory(Intent.CATEGORY_LAUNCHER)
                     .setPackage(pkg);
-            List<ResolveInfo> ris = pm.queryIntentActivities(launcher, MATCH_FLAGS);
+            List<ResolveInfo> ris = pm.queryIntentActivities(main, MATCH_FLAGS);
             if (ris != null) {
                 for (ResolveInfo ri : ris) {
-                    if (ri.activityInfo == null) continue;
-                    d = ri.activityInfo.loadIcon(pm);
-                    if (d != null) break;
+                    if (ri.activityInfo != null) {
+                        launcher = ri;
+                        break;
+                    }
                 }
             }
         } catch (Throwable t) {
-            System.err.println("ihateads-icons: " + pkg + ": activity icon: " + t);
-            d = null;
+            System.err.println("ihateads-icons: " + pkg + ": launcher query: " + t);
         }
-        // 2. The application icon (system default icon when the app has none).
+        Drawable d = null;
+        // 1. PackageManager (handles adaptive icons, OEM icon handling, default icon).
+        try {
+            d = launcher != null ? launcher.activityInfo.loadIcon(pm) : ai.loadIcon(pm);
+        } catch (Throwable t) {
+            System.err.println("ihateads-icons: " + pkg + ": loadIcon: " + t);
+        }
+        int res = launcher != null ? launcher.activityInfo.getIconResource() : ai.icon;
+        // PackageManager quietly returns the generic default icon when it cannot load the
+        // app's resources; the app does declare an icon, so try loading it directly then.
+        if (d != null && res != 0 && isDefaultIcon(pm, d)) {
+            System.err.println("ihateads-icons: " + pkg + ": got the default icon, loading directly");
+            Drawable direct = loadDirect(ai, res);
+            if (direct != null) d = direct;
+        }
+        // 2. Our own Resources for the app's APKs, if the framework path failed.
         if (d == null) {
-            d = ai.loadIcon(pm);
+            d = loadDirect(ai, res);
+            if (d == null && ai.icon != 0 && ai.icon != res) {
+                d = loadDirect(ai, ai.icon);
+            }
         }
         if (d == null) return null;
         return toPng(d, size);
+    }
+
+    private static boolean isDefaultIcon(PackageManager pm, Drawable d) {
+        try {
+            Drawable def = pm.getDefaultActivityIcon();
+            return def != null && d.getConstantState() != null
+                    && d.getConstantState() == def.getConstantState();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static Drawable loadDirect(ApplicationInfo ai, int res) {
+        if (res == 0 || ai.sourceDir == null) return null;
+        try {
+            Constructor<AssetManager> c = AssetManager.class.getDeclaredConstructor();
+            c.setAccessible(true);
+            AssetManager am = c.newInstance();
+            Method add = AssetManager.class.getDeclaredMethod("addAssetPath", String.class);
+            add.setAccessible(true);
+            add.invoke(am, ai.sourceDir);
+            if (ai.splitSourceDirs != null) {
+                for (String split : ai.splitSourceDirs) {
+                    add.invoke(am, split);
+                }
+            }
+            if (ai.sharedLibraryFiles != null) {
+                try {
+                    Method addLib = AssetManager.class.getDeclaredMethod("addAssetPathAsSharedLibrary", String.class);
+                    addLib.setAccessible(true);
+                    for (String lib : ai.sharedLibraryFiles) {
+                        if (lib != null && lib.endsWith(".apk")) addLib.invoke(am, lib);
+                    }
+                } catch (Throwable ignored) {
+                    // optional
+                }
+            }
+            Resources sys = Resources.getSystem();
+            Resources r = new Resources(am, sys.getDisplayMetrics(), sys.getConfiguration());
+            return r.getDrawableForDensity(res, sys.getDisplayMetrics().densityDpi, null);
+        } catch (Throwable t) {
+            System.err.println("ihateads-icons: " + ai.packageName + ": direct: " + t);
+            return null;
+        }
     }
 
     private static byte[] toPng(Drawable d, int size) {
