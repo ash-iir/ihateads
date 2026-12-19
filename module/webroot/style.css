@@ -2792,3 +2792,21 @@ html[data-ui-theme="material"] .us-subtab.active { box-shadow: none; }
 .list-sched-select { flex: 0 1 auto; width: auto; min-width: 120px; max-width: 58%; }
 .list-sched-val { text-align: end; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
 .list-sched-select:disabled, .list-sched-row .switch input:disabled + .slider { opacity: .5; }
+
+/* v1.0.126: Settings -> Filter updates page */
+.list-sched-card h3 { margin: 0; }
+.list-sched-hero { display: flex; flex-direction: column; gap: 3px; }
+.list-sched-next { font-size: 19px; font-weight: 650; letter-spacing: -0.01em; color: var(--text); overflow-wrap: anywhere; }
+.list-sched-progress { display: flex; flex-direction: column; gap: 6px; }
+.list-sched-bar { height: 6px; border-radius: 9999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.list-sched-bar > span { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent, #10b981); transition: width .4s ease; }
+.list-sched-net { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.list-sched-seg { align-self: flex-start; max-width: 100%; flex-wrap: wrap; }
+.list-sched-net .small { margin: 0; }
+.list-sched-bad { color: #f87171; }
+.list-sched-failed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.list-sched-failed li { color: #f87171; overflow-wrap: anywhere; }
+.list-sched-failed li .muted { color: var(--muted); }
+.list-sched-mini { gap: 10px; margin: 2px 0 10px; }
+.list-sched-mini-text { min-width: 0; overflow-wrap: anywhere; }
+.list-fail { color: #f87171; }

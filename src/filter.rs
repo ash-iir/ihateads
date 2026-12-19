@@ -412,6 +412,128 @@ pub struct FilterEngine {
     auto: Mutex<AutoUpdateState>,
     /// Wakes the automatic update loop when its settings change.
     auto_wake: tokio::sync::Notify,
+    /// Live progress of the running list update (v1.0.126, Settings -> Filter updates).
+    progress: Arc<RunProgress>,
+    /// Result of the last finished list update (manual or automatic), since the daemon started.
+    last_result: Mutex<Option<RunRecord>>,
+}
+
+/// Who started a list update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateTrigger {
+    /// WebUI "Update now" / "Update Lists", the module Action button, `ihateadsd --update-lists`.
+    Manual,
+    /// The automatic schedule (issue #26).
+    Auto,
+    /// First download of lists that were never fetched or whose file is missing.
+    Missing,
+}
+
+impl UpdateTrigger {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UpdateTrigger::Manual => "manual",
+            UpdateTrigger::Auto => "auto",
+            UpdateTrigger::Missing => "missing",
+        }
+    }
+}
+
+/// Live progress of a list update: lists finished / lists to download.
+#[derive(Debug, Default)]
+pub struct RunProgress {
+    running: std::sync::atomic::AtomicBool,
+    started: std::sync::atomic::AtomicU64,
+    done: std::sync::atomic::AtomicUsize,
+    total: std::sync::atomic::AtomicUsize,
+    trigger: Mutex<Option<UpdateTrigger>>,
+}
+
+/// One list that failed in the last update.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct FailedList {
+    pub name: String,
+    pub error: String,
+}
+
+/// Outcome of the last finished list update, for `/api/lists/schedule`.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct RunRecord {
+    pub trigger: &'static str,
+    pub started: u64,
+    pub finished: u64,
+    /// Lists that were downloaded (enabled lists, or only the missing ones).
+    pub total: usize,
+    pub ok: usize,
+    pub failed: usize,
+    /// At most `MAX_FAILED_REPORTED` entries.
+    pub failed_lists: Vec<FailedList>,
+    /// Set when the whole run failed (e.g. lists dir not writable).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+const MAX_FAILED_REPORTED: usize = 20;
+
+impl RunRecord {
+    pub fn from_result(
+        trigger: UpdateTrigger,
+        started: u64,
+        finished: u64,
+        res: &Result<UpdateSummary, String>,
+    ) -> Self {
+        match res {
+            Ok(sum) => {
+                let failed: Vec<&ListUpdateResult> = sum.lists.iter().filter(|r| !r.ok).collect();
+                RunRecord {
+                    trigger: trigger.as_str(),
+                    started,
+                    finished,
+                    total: sum.lists.len(),
+                    ok: sum.lists.len() - failed.len(),
+                    failed: failed.len(),
+                    failed_lists: failed
+                        .iter()
+                        .take(MAX_FAILED_REPORTED)
+                        .map(|r| FailedList {
+                            name: r.name.clone(),
+                            error: truncate_chars(r.error.as_deref().unwrap_or("error"), 160),
+                        })
+                        .collect(),
+                    error: None,
+                }
+            }
+            Err(e) => RunRecord {
+                trigger: trigger.as_str(),
+                started,
+                finished,
+                total: 0,
+                ok: 0,
+                failed: 0,
+                failed_lists: Vec::new(),
+                error: Some(truncate_chars(e, 200)),
+            },
+        }
+    }
+}
+
+fn truncate_chars(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        let mut t: String = s.chars().take(max).collect();
+        t.push('…');
+        t
+    }
+}
+
+/// Marks a run as finished when dropped (also on early return / error / panic).
+struct RunningGuard<'a>(&'a RunProgress);
+
+impl Drop for RunningGuard<'_> {
+    fn drop(&mut self) {
+        self.0.running.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 /// What the automatic update loop is waiting for (issue #26).
@@ -446,6 +568,8 @@ impl FilterEngine {
             last_update: Mutex::new(None),
             auto: Mutex::new(AutoUpdateState::default()),
             auto_wake: tokio::sync::Notify::new(),
+            progress: Arc::new(RunProgress::default()),
+            last_result: Mutex::new(None),
         })
     }
 
@@ -923,6 +1047,15 @@ impl FilterEngine {
     /// that had to wait for an update which *started after its own request* gets that
     /// update's result instead of downloading everything again.
     pub async fn update_lists(self: &Arc<Self>, config: &SharedConfig) -> Result<UpdateSummary, String> {
+        self.update_lists_by(config, UpdateTrigger::Manual).await
+    }
+
+    /// `update_lists`, recording who started it (shown in Settings -> Filter updates).
+    pub async fn update_lists_by(
+        self: &Arc<Self>,
+        config: &SharedConfig,
+        trigger: UpdateTrigger,
+    ) -> Result<UpdateSummary, String> {
         let requested_at = Instant::now();
         let _guard = self.update_lock.lock().await;
         if let Ok(last) = self.last_update.lock() {
@@ -933,7 +1066,7 @@ impl FilterEngine {
             }
         }
         let started = Instant::now();
-        let res = self.update_lists_inner(config, false).await;
+        let res = self.run_recorded(config, false, trigger).await;
         if let Ok(summary) = &res {
             if let Ok(mut last) = self.last_update.lock() {
                 *last = Some((started, summary.clone()));
@@ -960,7 +1093,56 @@ impl FilterEngine {
         config: &SharedConfig,
     ) -> Result<UpdateSummary, String> {
         let _guard = self.update_lock.lock().await;
-        self.update_lists_inner(config, true).await
+        self.run_recorded(config, true, UpdateTrigger::Missing).await
+    }
+
+    /// Runs one update (caller holds `update_lock`) with live progress and keeps its result.
+    async fn run_recorded(
+        self: &Arc<Self>,
+        config: &SharedConfig,
+        only_missing: bool,
+        trigger: UpdateTrigger,
+    ) -> Result<UpdateSummary, String> {
+        use std::sync::atomic::Ordering;
+        let started = unix_now();
+        self.progress.done.store(0, Ordering::SeqCst);
+        self.progress.total.store(0, Ordering::SeqCst);
+        self.progress.started.store(started, Ordering::SeqCst);
+        if let Ok(mut t) = self.progress.trigger.lock() {
+            *t = Some(trigger);
+        }
+        self.progress.running.store(true, Ordering::SeqCst);
+        let _running = RunningGuard(&self.progress);
+        let res = self.update_lists_inner(config, only_missing).await;
+        // A first download of nothing (all lists present) is not worth reporting.
+        let nothing = matches!(&res, Ok(s) if s.lists.is_empty()) && trigger == UpdateTrigger::Missing;
+        if !nothing {
+            let rec = RunRecord::from_result(trigger, started, unix_now(), &res);
+            if let Ok(mut l) = self.last_result.lock() {
+                *l = Some(rec);
+            }
+        }
+        res
+    }
+
+    /// Result of the last finished list update, if any since the daemon started.
+    pub fn last_result(&self) -> Option<RunRecord> {
+        self.last_result.lock().ok().and_then(|l| l.clone())
+    }
+
+    /// `(running, done, total, started, trigger)` of the current list update.
+    pub fn progress(&self) -> (bool, usize, usize, u64, Option<&'static str>) {
+        use std::sync::atomic::Ordering;
+        let p = &self.progress;
+        let running = p.running.load(Ordering::SeqCst);
+        let trig = p.trigger.lock().ok().and_then(|t| *t).map(|t| t.as_str());
+        (
+            running,
+            p.done.load(Ordering::SeqCst),
+            p.total.load(Ordering::SeqCst),
+            p.started.load(Ordering::SeqCst),
+            if running { trig } else { None },
+        )
     }
 
     async fn update_lists_inner(
@@ -980,6 +1162,11 @@ impl FilterEngine {
         }
 
         let slots = Arc::new(tokio::sync::Semaphore::new(LIST_DOWNLOAD_CONCURRENCY));
+        let to_fetch = lists_snapshot
+            .iter()
+            .filter(|l| l.enabled && (!only_missing || Self::list_needs_download_in(&dir, l)))
+            .count();
+        self.progress.total.store(to_fetch, std::sync::atomic::Ordering::SeqCst);
         let mut handles = Vec::new();
         for list in lists_snapshot.into_iter() {
             if !list.enabled {
@@ -993,8 +1180,17 @@ impl FilterEngine {
             let all_names = all_names.clone();
             let name = list.name.clone();
             let url = list.url.clone();
+            let progress = Arc::clone(&self.progress);
             let h = tokio::spawn(async move {
                 let _permit = slots.acquire_owned().await.ok();
+                // Counted as done when this task ends, whatever the outcome.
+                struct Done(Arc<RunProgress>);
+                impl Drop for Done {
+                    fn drop(&mut self) {
+                        self.0.done.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
+                let _done = Done(progress);
                 let path = dir_c.join(sanitize_filename(&list.name));
                 // Streamed straight to disk (review filter #12); the old file stays on any error.
                 match fetch_list_to_file(&list.url, &path, 5).await {
@@ -1136,6 +1332,8 @@ impl FilterEngine {
         use crate::list_schedule as ls;
         let off = ls::local_offset_secs;
         let st = self.auto_state();
+        let (running, done, total, run_started, run_trigger) = self.progress();
+        let run_started = if running { run_started } else { 0 };
         let enabled: Vec<_> = c.filter_lists.iter().filter(|l| l.enabled).collect();
         let last_updated = enabled.iter().map(|l| l.last_updated).max().unwrap_or(0);
         let oldest_updated = enabled.iter().map(|l| l.last_updated).min().unwrap_or(0);
@@ -1168,7 +1366,7 @@ impl FilterEngine {
                 None => (None, "off"),
             }
         };
-        serde_json::json!({
+        let mut v = serde_json::json!({
             "ok": true,
             "now": now,
             "interval_hours": interval,
@@ -1185,7 +1383,15 @@ impl FilterEngine {
             "last_auto_failed": st.last_failed,
             "network": st.last_net,
             "utc_offset_secs": off(now as i64),
-        })
+        });
+        // v1.0.126: live progress and the last finished run (Settings -> Filter updates).
+        v["running"] = serde_json::json!(running);
+        v["running_trigger"] = serde_json::json!(run_trigger);
+        v["progress_done"] = serde_json::json!(done);
+        v["progress_total"] = serde_json::json!(total);
+        v["run_started"] = serde_json::json!(run_started);
+        v["last_result"] = serde_json::json!(self.last_result());
+        v
     }
 
     /// Background refresh (issue #26: user-configurable schedule). Downloads missing lists
@@ -1265,7 +1471,7 @@ impl FilterEngine {
                 if missing { "missing" } else { "due for refresh" }
             );
             self.with_auto_state(|a| a.last_run = now);
-            let failed = match self.update_lists(&config).await {
+            let failed = match self.update_lists_by(&config, UpdateTrigger::Auto).await {
                 Ok(summary) => {
                     let failed = summary.lists.iter().filter(|r| !r.ok).count();
                     let (enabled, https_mitm) = {
@@ -4620,6 +4826,84 @@ nyteknik.se##html:style(overflow: visible !important)
         let v = engine.schedule_status(&cfg, 1_800_000_000);
         assert_eq!(v["next_reason"], "missing");
         assert_eq!(v["next_update"], 1_800_000_000u64);
+    }
+
+    fn lur(name: &str, ok: bool, err: Option<&str>) -> ListUpdateResult {
+        ListUpdateResult {
+            name: name.into(),
+            url: format!("https://example.invalid/{}", name),
+            ok,
+            rule_count: if ok { 10 } else { 0 },
+            error: err.map(|e| e.to_string()),
+        }
+    }
+
+    #[test]
+    fn run_record_counts_ok_and_failed_lists() {
+        let sum = UpdateSummary {
+            lists: vec![lur("A", true, None), lur("B", false, Some("HTTP 404")), lur("C", true, None)],
+            stats: FilterStats::default(),
+            userscripts: Vec::new(),
+        };
+        let r = RunRecord::from_result(UpdateTrigger::Auto, 100, 130, &Ok(sum));
+        assert_eq!((r.trigger, r.started, r.finished), ("auto", 100, 130));
+        assert_eq!((r.total, r.ok, r.failed), (3, 2, 1));
+        assert_eq!(r.failed_lists, vec![FailedList { name: "B".into(), error: "HTTP 404".into() }]);
+        assert!(r.error.is_none());
+        let r = RunRecord::from_result(UpdateTrigger::Manual, 1, 2, &Err("disk full".into()));
+        assert_eq!((r.trigger, r.total, r.ok, r.failed), ("manual", 0, 0, 0));
+        assert_eq!(r.error.as_deref(), Some("disk full"));
+        let v = serde_json::to_value(&r).unwrap();
+        assert_eq!(v["error"], "disk full");
+        // Long errors and long failure lists are bounded.
+        let many: Vec<ListUpdateResult> = (0..30).map(|i| lur(&format!("L{}", i), false, Some(&"x".repeat(500)))).collect();
+        let sum = UpdateSummary { lists: many, stats: FilterStats::default(), userscripts: Vec::new() };
+        let r = RunRecord::from_result(UpdateTrigger::Missing, 0, 0, &Ok(sum));
+        assert_eq!((r.trigger, r.failed, r.failed_lists.len()), ("missing", 30, MAX_FAILED_REPORTED));
+        assert!(r.failed_lists[0].error.chars().count() <= 161);
+        assert_eq!(UpdateTrigger::Manual.as_str(), "manual");
+    }
+
+    #[test]
+    fn schedule_status_reports_progress_and_last_result() {
+        use std::sync::atomic::Ordering;
+        let engine = FilterEngine::new();
+        let cfg = crate::config::Config::default();
+        let v = engine.schedule_status(&cfg, 1_800_000_000);
+        assert_eq!(v["running"], false);
+        assert!(v["last_result"].is_null());
+        assert!(v["running_trigger"].is_null());
+        assert_eq!(v["run_started"], 0);
+        // While a run is going, done / total and who started it are reported.
+        engine.progress.started.store(1_799_999_990, Ordering::SeqCst);
+        engine.progress.total.store(17, Ordering::SeqCst);
+        engine.progress.done.store(5, Ordering::SeqCst);
+        *engine.progress.trigger.lock().unwrap() = Some(UpdateTrigger::Manual);
+        engine.progress.running.store(true, Ordering::SeqCst);
+        let v = engine.schedule_status(&cfg, 1_800_000_000);
+        assert_eq!(v["running"], true);
+        assert_eq!(v["running_trigger"], "manual");
+        assert_eq!((v["progress_done"].as_u64(), v["progress_total"].as_u64()), (Some(5), Some(17)));
+        assert_eq!(v["run_started"], 1_799_999_990u64);
+        {
+            let _g = RunningGuard(&engine.progress);
+        }
+        assert!(!engine.progress().0, "guard clears running on drop");
+        *engine.last_result.lock().unwrap() = Some(RunRecord {
+            trigger: "auto",
+            started: 10,
+            finished: 20,
+            total: 2,
+            ok: 1,
+            failed: 1,
+            failed_lists: vec![FailedList { name: "B".into(), error: "timeout".into() }],
+            error: None,
+        });
+        let v = engine.schedule_status(&cfg, 1_800_000_000);
+        assert_eq!(v["running"], false);
+        assert_eq!(v["last_result"]["trigger"], "auto");
+        assert_eq!(v["last_result"]["failed_lists"][0]["name"], "B");
+        assert_eq!(v["last_result"]["ok"], 1);
     }
 
     fn engine_from(sample: &str) -> Arc<FilterEngine> {
