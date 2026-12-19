@@ -1091,6 +1091,12 @@
     }
   }
 
+  // Issue #26 / v1.0.126: lists that failed in the last update (from /api/lists/schedule).
+  function listFailure(name) {
+    const r = state.listSched && state.listSched.last_result;
+    return (r && (r.failed_lists || []).find((f) => f.name === name)) || null;
+  }
+
   function renderFilterLists() {
     const el = $('filter-lists');
     const bar = $('filter-cat-bar');
@@ -1157,6 +1163,8 @@
         .map(({ list: l, idx }) => {
           const rulesTxt = esc(l.rule_count ? t('{n} rules', { n: Number(l.rule_count) }) : (l.last_updated ? t('0 rules (list empty)') : t('Not downloaded')));
           const updTxt = fmtRelative(l.last_updated);
+          const fail = l.enabled ? listFailure(l.name) : null;
+          const failTxt = fail ? ` · <span class="list-fail" title="${esc(fail.error || '')}">${esc(t('Last update failed'))}</span>` : '';
           const delBtn =
             c.id === 'custom'
               ? `<button type="button" class="btn btn-danger btn-icon" data-list-del="${idx}" aria-label="${esc(t('Remove list'))}">${TRASH_SVG}</button>`
@@ -1164,7 +1172,7 @@
           return `<div class="list-item">
             <div class="list-info">
               <div class="list-name">${esc(l.name)}</div>
-              <div class="list-sub" title="${esc(l.url)}">${rulesTxt} · ${updTxt}</div>
+              <div class="list-sub" title="${esc(l.url)}">${rulesTxt} · ${updTxt}${failTxt}</div>
             </div>
             <div class="list-actions">
               <label class="switch switch-sm">
@@ -1222,12 +1230,43 @@
     if (hint) hint.textContent = ch === 'canary' ? t('Early test builds, may be unstable') : t('Official releases only');
   }
 
-  // Issue #26: automatic filter-list update schedule (Filters -> Filter Lists).
+  // Issue #26: automatic filter-list update schedule. v1.0.126: Settings -> Filter updates (own sheet).
   const LIST_INTERVALS = [0, 6, 12, 24, 72, 168];
+  function intervalLabel(h) {
+    switch (Number(h)) {
+      case 0: return t('Off (manual only)');
+      case 6: return t('Every 6 hours');
+      case 12: return t('Every 12 hours');
+      case 24: return t('Every 24 hours');
+      case 72: return t('Every 3 days');
+      case 168: return t('Every 7 days');
+      default: return `${h} h`;
+    }
+  }
   function fmtWhen(ts) {
     const d = new Date(ts * 1000);
     const opts = { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' };
     return window.I18N ? window.I18N.date(d, opts) : d.toLocaleString(LOCALE || undefined, opts);
+  }
+  function fmtClock(d) {
+    const opts = { hour: '2-digit', minute: '2-digit' };
+    return window.I18N ? window.I18N.date(d, opts) : d.toLocaleTimeString(LOCALE || undefined, opts);
+  }
+  // "today 04:00" / "tomorrow 04:00" / "Mon 04:00" (within a week) / full date, in local time.
+  function fmtWhenHuman(ts, nowMs) {
+    const d = new Date(ts * 1000);
+    const now = new Date(nowMs || Date.now());
+    const day0 = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const days = Math.round((day0(d) - day0(now)) / 86400000);
+    const time = fmtClock(d);
+    if (days === 0) return t('today {time}', { time });
+    if (days === 1) return t('tomorrow {time}', { time });
+    if (days === -1) return t('yesterday {time}', { time });
+    if (days > 1 && days < 7) {
+      const wd = window.I18N ? window.I18N.date(d, { weekday: 'short' }) : d.toLocaleDateString(LOCALE || undefined, { weekday: 'short' });
+      return `${wd} ${time}`;
+    }
+    return fmtWhen(ts);
   }
   function fillListTimeOptions(current) {
     const sel = $('list-update-time');
@@ -1243,6 +1282,15 @@
     };
     sel.innerHTML = wanted.map((v) => `<option value="${esc(v)}">${esc(label(v))}</option>`).join('');
   }
+  function setListNetUI(wifiOnly, disabled) {
+    document.querySelectorAll('#list-update-net [data-list-net]').forEach((b) => {
+      const on = (b.dataset.listNet === 'wifi') === !!wifiOnly;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      b.disabled = !!disabled;
+    });
+    $('list-update-net-hint')?.classList.toggle('hidden', !wifiOnly);
+  }
   function renderListScheduleControls(cfg) {
     const iv = $('list-update-interval');
     if (!iv || !cfg) return;
@@ -1251,31 +1299,162 @@
     const time = cfg.list_update_time || '';
     fillListTimeOptions(time);
     $('list-update-time').value = time;
-    $('list-update-wifi-only').checked = !!cfg.list_update_wifi_only;
     $('list-update-time').disabled = hours === 0;
-    $('list-update-wifi-only').disabled = hours === 0;
+    setListNetUI(!!cfg.list_update_wifi_only, hours === 0);
+  }
+  // Text for "when is the next automatic update", or null when there is none.
+  function listNextText(st) {
+    switch (st.next_reason) {
+      case 'off': return t('Off (manual only)');
+      case 'no_lists': return t('No lists enabled');
+      case 'waiting_wifi': return t('Waiting for Wi-Fi');
+      default: {
+        const now = st.now || Date.now() / 1000;
+        if (!st.next_update || st.next_update <= now + 30) return t('Due now');
+        const when = fmtWhenHuman(st.next_update, now * 1000);
+        return st.next_reason === 'retry' ? t('{time} (retrying after an error)', { time: when }) : when;
+      }
+    }
+  }
+  function listTriggerLabel(tr) {
+    if (tr === 'auto') return t('Automatic');
+    if (tr === 'missing') return t('First download');
+    return t('Manual');
+  }
+  function renderListProgress(st) {
+    const box = $('list-update-progress');
+    if (!box) return;
+    const running = !!(st && st.running);
+    box.classList.toggle('hidden', !running);
+    if (!running) return;
+    const done = Number(st.progress_done) || 0;
+    const total = Number(st.progress_total) || 0;
+    const pct = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
+    const fill = $('list-update-progress-fill');
+    if (fill) fill.style.width = `${pct}%`;
+    const txt = total && done >= total
+      ? t('Loading rules…')
+      : t('Downloading {done}/{total} lists', { done, total });
+    $('list-update-progress-text').textContent = `${txt} · ${listTriggerLabel(st.running_trigger)}`;
+  }
+  function renderListLastRun(st) {
+    const box = $('list-last-run');
+    if (!box) return;
+    const r = st && st.last_result;
+    $('list-last-run-empty')?.classList.toggle('hidden', !!r);
+    box.classList.toggle('hidden', !r);
+    const ul = $('list-last-run-failed');
+    if (!r) { if (ul) { ul.classList.add('hidden'); ul.innerHTML = ''; } return; }
+    $('list-last-run-when').textContent = `${fmtWhenHuman(r.finished)} · ${listTriggerLabel(r.trigger)}`;
+    const res = $('list-last-run-result');
+    res.classList.toggle('list-sched-bad', !!(r.error || r.failed));
+    if (r.error) res.textContent = t('Update failed: {msg}', { msg: r.error });
+    else if (!r.total) res.textContent = t('No lists enabled');
+    else if (r.failed) res.textContent = t('{ok}/{total} lists OK, {failed} failed', { ok: r.ok, total: r.total, failed: r.failed });
+    else res.textContent = t('All {total} lists OK', { total: r.total });
+    if (ul) {
+      const items = r.failed_lists || [];
+      ul.classList.toggle('hidden', !items.length);
+      ul.innerHTML = items.map((f) => `<li><strong>${esc(f.name)}</strong> <span class="muted small">${esc(f.error || '')}</span></li>`).join('');
+    }
   }
   function renderListScheduleStatus(st) {
-    const last = $('list-last-updated');
+    if (!st) return;
+    state.listSched = st;
+    const nextTxt = listNextText(st);
     const next = $('list-next-update');
-    if (!last || !next || !st) return;
-    last.textContent = st.last_updated ? `${fmtWhen(st.last_updated)} · ${fmtRelative(st.last_updated)}` : t('Never updated');
-    let txt;
-    switch (st.next_reason) {
-      case 'off': txt = t('Off (manual only)'); break;
-      case 'no_lists': txt = t('No lists enabled'); break;
-      case 'waiting_wifi': txt = t('Waiting for Wi-Fi'); break;
-      default:
-        if (!st.next_update || st.next_update <= (st.now || Date.now() / 1000) + 30) txt = t('Due now');
-        else if (st.next_reason === 'retry') txt = t('{time} (retrying after an error)', { time: fmtWhen(st.next_update) });
-        else txt = fmtWhen(st.next_update);
+    if (next) next.textContent = nextTxt;
+    const last = $('list-last-updated-line');
+    if (last) {
+      last.textContent = st.last_updated
+        ? t('Lists last updated {when}', { when: `${fmtWhenHuman(st.last_updated)} (${fmtRelative(st.last_updated)})` })
+        : t('Never updated');
     }
-    next.textContent = txt;
+    const mini = $('list-next-update-mini');
+    if (mini) mini.textContent = t('Next automatic update: {when}', { when: nextTxt });
+    // Settings row subtitle, e.g. "Every 24 hours · next tomorrow 04:00".
+    const sum = $('list-sched-summary');
+    if (sum) {
+      const iv = Number(st.interval_hours);
+      if (st.running) sum.textContent = t('Updating…');
+      else if (iv === 0 || st.next_reason === 'off') sum.textContent = t('Off (manual only)');
+      else if (st.next_reason === 'scheduled' || st.next_reason === 'retry' || st.next_reason === 'missing')
+        sum.textContent = t('{interval} · next {when}', { interval: intervalLabel(iv), when: nextTxt });
+      else sum.textContent = `${intervalLabel(iv)} · ${nextTxt}`;
+    }
+    const pill = $('list-sched-pill');
+    if (pill) {
+      const failed = st.last_result && (st.last_result.failed || st.last_result.error);
+      pill.classList.toggle('hidden', !failed);
+      pill.classList.toggle('badge-warn', !!failed);
+      pill.textContent = failed ? t('Failed') : '';
+    }
+    renderListProgress(st);
+    renderListLastRun(st);
+    setListUpdateBusy(!!st.running || state.listUpdating);
+    // Re-draw the lists only when the set of failed lists changed (keeps open groups / scroll).
+    const failKey = ((st.last_result && st.last_result.failed_lists) || []).map((f) => `${f.name}\u0000${f.error}`).join('\u0001');
+    if (failKey !== state.listFailKey) {
+      state.listFailKey = failKey;
+      if (state.config && $('filter-lists')) renderFilterLists();
+    }
+    if (st.running) scheduleListPoll();
+  }
+  let listPollTimer = 0;
+  function scheduleListPoll() {
+    if (listPollTimer) return;
+    listPollTimer = setTimeout(() => {
+      listPollTimer = 0;
+      const sheet = $('category-sheet');
+      const visible = sheet && !sheet.classList.contains('hidden');
+      if (visible || state.listUpdating) loadListSchedule();
+    }, 1000);
   }
   async function loadListSchedule() {
     try {
       renderListScheduleStatus(await api('/api/lists/schedule'));
     } catch {}
+  }
+  function setListUpdateBusy(busy) {
+    const b = $('btn-list-update-now');
+    if (b) {
+      b.disabled = busy;
+      b.classList.toggle('spinning', busy);
+      const l = $('list-update-now-label');
+      if (l) l.textContent = busy ? t('Updating…') : t('Update now');
+    }
+  }
+  // One list update at a time from the WebUI; both "Update Lists" and "Update now" use it.
+  async function runListUpdate() {
+    if (state.listUpdating) return null;
+    state.listUpdating = true;
+    setListUpdateBusy(true);
+    scheduleListPoll();
+    try {
+      const res = await api('/api/lists/update', { method: 'POST', timeout: 180000 });
+      const items = (res.summary && res.summary.lists) || [];
+      const okCount = items.filter((i) => i.ok).length;
+      const totalRules = res.summary && res.summary.stats ? res.summary.stats.total_rules : null;
+      const failed = items.filter((i) => !i.ok);
+      const base = totalRules !== null
+        ? t('Updated {ok}/{total} lists ({rules} rules)', { ok: okCount, total: items.length, rules: fmt(totalRules) })
+        : t('Updated {ok}/{total} lists', { ok: okCount, total: items.length });
+      toast(
+        failed.length
+          ? `${base}. ${t('Failed: {list}', { list: failed.map((i) => `${i.name} (${i.error || t('error')})`).join('; ') })}`
+          : base,
+        failed.length ? 8000 : 3500
+      );
+      await Promise.all([loadConfig(), refreshDashboard()]);
+      return res;
+    } catch (err) {
+      toast(t('Update failed: {msg}', { msg: err.message }), 3500);
+      return null;
+    } finally {
+      state.listUpdating = false;
+      setListUpdateBusy(false);
+      loadListSchedule();
+    }
   }
   async function saveListSchedule(patch) {
     try {
@@ -1287,6 +1466,11 @@
     // The daemon re-plans a moment after a save.
     setTimeout(loadListSchedule, 2500);
     loadListSchedule();
+  }
+  // Filters -> Filter Lists "Change schedule": show Settings underneath and open its Filter updates page.
+  function openListSchedulePage() {
+    switchTab('settings');
+    openSheet('list-updates', t('Filter updates'));
   }
 
   function applyConfigUI(cfg) {
@@ -2152,6 +2336,7 @@
     if (tab === 'applog') window.scrollTo(0, 0);
     if (tab === 'dashboard') refreshDashboard().catch(() => {});
     if (tab === 'filters' || tab === 'settings') loadConfig().catch(() => {});
+    if (tab === 'settings') loadListSchedule();
     if (tab === 'https') {
       loadConfig().then(() => (state.apps ? renderApps() : loadApps())).catch(() => {});
     }
@@ -2276,35 +2461,32 @@
   $('btn-update-lists').addEventListener('click', async () => {
     const btn = $('btn-update-lists');
     const lbl = $('update-lists-label');
+    if (state.listUpdating) return;
     btn.disabled = true;
     btn.classList.add('spinning');
     lbl.textContent = t('Updating…');
     toast(t('Downloading filter lists…'), 15000);
     try {
-      const res = await api('/api/lists/update', { method: 'POST', timeout: 90000 });
-      const items = (res.summary && res.summary.lists) || [];
-      const okCount = items.filter((i) => i.ok).length;
-      const totalRules = res.summary && res.summary.stats ? res.summary.stats.total_rules : null;
-      const failed = items.filter((i) => !i.ok);
-      const base = totalRules !== null
-        ? t('Updated {ok}/{total} lists ({rules} rules)', { ok: okCount, total: items.length, rules: fmt(totalRules) })
-        : t('Updated {ok}/{total} lists', { ok: okCount, total: items.length });
-      toast(
-        failed.length
-          ? `${base}. ${t('Failed: {list}', { list: failed.map((i) => `${i.name} (${i.error || t('error')})`).join('; ') })}`
-          : base,
-        failed.length ? 8000 : 3500
-      );
-      await Promise.all([loadConfig(), refreshDashboard()]);
-    } catch (err) {
-      toast(t('Update failed: {msg}', { msg: err.message }), 3500);
+      await runListUpdate();
     } finally {
       btn.disabled = false;
       btn.classList.remove('spinning');
       lbl.textContent = t('Update Lists');
-      loadListSchedule();
     }
   });
+  $('btn-list-update-now')?.addEventListener('click', () => {
+    if (state.listUpdating) return;
+    runListUpdate();
+  });
+  $('btn-open-list-schedule')?.addEventListener('click', openListSchedulePage);
+  document.querySelectorAll('#list-update-net [data-list-net]').forEach((b) =>
+    b.addEventListener('click', () => {
+      if (b.disabled || b.classList.contains('active')) return;
+      const wifi = b.dataset.listNet === 'wifi';
+      setListNetUI(wifi, false);
+      saveListSchedule({ list_update_wifi_only: wifi });
+    })
+  );
 
   $('list-update-interval')?.addEventListener('change', (e) => {
     const hours = Number(e.target.value);
@@ -2312,7 +2494,6 @@
     saveListSchedule({ list_update_interval_hours: hours });
   });
   $('list-update-time')?.addEventListener('change', (e) => saveListSchedule({ list_update_time: e.target.value || '' }));
-  $('list-update-wifi-only')?.addEventListener('change', (e) => saveListSchedule({ list_update_wifi_only: !!e.target.checked }));
 
   $('qa-update-lists')?.addEventListener('click', async () => {
     const qa = $('qa-update-lists');
@@ -3922,7 +4103,7 @@
     if (body) body.scrollTop = 0;
     if (panelId === 'dns') setDnsSubTab('server');
     if (panelId === 'userscripts') setUsSubTab('installed');
-    if (panelId === 'filter-lists') loadListSchedule();
+    if (panelId === 'filter-lists' || panelId === 'list-updates') loadListSchedule();
     sheet.classList.remove('hidden');
     if (panelId === 'vpn' && !state.apps) {
       loadApps().catch(() => {});

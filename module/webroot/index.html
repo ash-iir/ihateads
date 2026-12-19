@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
   <script>(function(){try{var t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';document.documentElement.setAttribute('data-ui-theme',t);}catch(e){document.documentElement.setAttribute('data-ui-theme','spatial');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1131">
+  <link rel="stylesheet" href="style.css?v=1132">
   <link rel="stylesheet" href="i18n.css?v=5">
 </head>
 <body class="state-on on-dashboard">
@@ -555,6 +555,24 @@
         </button>
       </div>
 
+      <!-- Issue #26: filter-list update schedule. v1.0.126: its own page (sheet), opened from this row. -->
+      <div class="cat-section-label" data-i18n>Filter updates</div>
+      <div class="card cat-group-card">
+        <button type="button" id="row-list-updates" class="cat-row" data-open-sheet="list-updates" data-sheet-title="Filter updates" data-i18n-sheet-title>
+          <span class="cat-row-left">
+            <span class="cat-ico ico-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/></svg></span>
+            <span class="cat-row-text">
+              <strong data-i18n>Filter updates</strong>
+              <span id="list-sched-summary" class="muted muted-wrap" data-i18n>Automatic filter-list updates</span>
+            </span>
+          </span>
+          <span class="cat-row-right">
+            <span id="list-sched-pill" class="badge hidden"></span>
+            <svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+          </span>
+        </button>
+      </div>
+
       <div class="cat-section-label" data-i18n>Network</div>
       <div class="card cat-group-card">
         <button type="button" class="cat-row" data-open-sheet="vpn" data-sheet-title="Proxy &amp; WireGuard VPN" data-i18n-sheet-title>
@@ -698,39 +716,10 @@
               <span id="update-lists-label" data-i18n>Update Lists</span>
             </button>
           </div>
-          <!-- Issue #26: automatic filter-list update schedule -->
-          <div id="list-schedule-card" class="sheet-subcard list-sched-card">
-            <div class="row-between list-sched-row">
-              <label for="list-update-interval" class="subrow-title" data-i18n>Automatic updates</label>
-              <select id="list-update-interval" class="select-sm list-sched-select">
-                <option value="0" data-i18n>Off (manual only)</option>
-                <option value="6" data-i18n>Every 6 hours</option>
-                <option value="12" data-i18n>Every 12 hours</option>
-                <option value="24" data-i18n>Every 24 hours</option>
-                <option value="72" data-i18n>Every 3 days</option>
-                <option value="168" data-i18n>Every 7 days</option>
-              </select>
-            </div>
-            <div class="row-between list-sched-row">
-              <label for="list-update-time" class="muted" data-i18n>Preferred time</label>
-              <select id="list-update-time" class="select-sm list-sched-select">
-                <option value="" data-i18n>Any time</option>
-              </select>
-            </div>
-            <div class="row-between list-sched-row">
-              <div class="card-title-block">
-                <span class="muted" data-i18n>Only on Wi-Fi</span>
-                <p class="muted small" data-i18n>On mobile data, automatic updates wait for Wi-Fi.</p>
-              </div>
-              <label class="switch" aria-label="Only on Wi-Fi" data-i18n-aria>
-                <input type="checkbox" id="list-update-wifi-only">
-                <span class="slider"></span>
-              </label>
-            </div>
-            <div class="meta-card">
-              <div class="row-between"><span class="muted" data-i18n>Last updated</span><span id="list-last-updated" class="list-sched-val">—</span></div>
-              <div class="row-between"><span class="muted" data-i18n>Next automatic update</span><span id="list-next-update" class="list-sched-val">—</span></div>
-            </div>
+          <!-- Issue #26: the schedule lives in Settings -> Filter updates; this line only shows the next run. -->
+          <div id="list-sched-mini" class="row-between list-sched-mini">
+            <span id="list-next-update-mini" class="muted small list-sched-mini-text">—</span>
+            <button type="button" id="btn-open-list-schedule" class="btn btn-subtle btn-xs nowrap" data-i18n>Change schedule</button>
           </div>
           <div id="filter-cat-bar" class="chips" role="tablist" aria-label="Filter Categories" data-i18n-aria></div>
           <div id="filter-lists" class="filter-groups">
@@ -1468,6 +1457,65 @@
           </div>
         </div>
 
+        <!-- Sheet: Filter updates (issue #26; v1.0.126 moved here from Filters -> Filter Lists) -->
+        <div id="sheet-list-updates" class="sheet-panel" data-sheet-panel="list-updates">
+          <div id="list-schedule-card" class="sheet-subcard list-sched-card">
+            <div class="list-sched-hero">
+              <span class="muted small" data-i18n>Next automatic update</span>
+              <strong id="list-next-update" class="list-sched-next">—</strong>
+              <span id="list-last-updated-line" class="muted small">—</span>
+            </div>
+            <button type="button" id="btn-list-update-now" class="btn btn-primary btn-block btn-sm">
+              <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+              <span id="list-update-now-label" data-i18n>Update now</span>
+            </button>
+            <div id="list-update-progress" class="list-sched-progress hidden" role="status" aria-live="polite">
+              <div class="list-sched-bar"><span id="list-update-progress-fill"></span></div>
+              <span id="list-update-progress-text" class="muted small">—</span>
+            </div>
+          </div>
+
+          <div class="sheet-subcard list-sched-card">
+            <h3 data-i18n>Last run</h3>
+            <div id="list-last-run-empty" class="muted small" data-i18n>No update since the module started.</div>
+            <div id="list-last-run" class="meta-card hidden">
+              <div class="row-between"><span class="muted" data-i18n>Finished</span><span id="list-last-run-when" class="list-sched-val">—</span></div>
+              <div class="row-between"><span class="muted" data-i18n>Result</span><span id="list-last-run-result" class="list-sched-val">—</span></div>
+            </div>
+            <ul id="list-last-run-failed" class="list-sched-failed hidden"></ul>
+          </div>
+
+          <div class="sheet-subcard list-sched-card">
+            <h3 data-i18n>Schedule</h3>
+            <div class="row-between list-sched-row">
+              <label for="list-update-interval" class="muted" data-i18n>Automatic updates</label>
+              <select id="list-update-interval" class="select-sm list-sched-select">
+                <option value="0" data-i18n>Off (manual only)</option>
+                <option value="6" data-i18n>Every 6 hours</option>
+                <option value="12" data-i18n>Every 12 hours</option>
+                <option value="24" data-i18n>Every 24 hours</option>
+                <option value="72" data-i18n>Every 3 days</option>
+                <option value="168" data-i18n>Every 7 days</option>
+              </select>
+            </div>
+            <div class="row-between list-sched-row">
+              <label for="list-update-time" class="muted" data-i18n>Preferred time</label>
+              <select id="list-update-time" class="select-sm list-sched-select">
+                <option value="" data-i18n>Any time</option>
+              </select>
+            </div>
+            <div class="list-sched-row list-sched-net">
+              <span class="muted" data-i18n>Network</span>
+              <div id="list-update-net" class="seg-toggle list-sched-seg" role="radiogroup" aria-label="Network" data-i18n-aria>
+                <button type="button" class="seg-opt active" role="radio" aria-checked="true" data-list-net="any" data-i18n>Any network</button>
+                <button type="button" class="seg-opt" role="radio" aria-checked="false" data-list-net="wifi" data-i18n>Only on Wi-Fi</button>
+              </div>
+              <p id="list-update-net-hint" class="muted small" data-i18n>On mobile data, automatic updates wait for Wi-Fi.</p>
+            </div>
+            <p class="muted small" data-i18n>Lists that are missing are always downloaded at once. "Update now" ignores the schedule and the network setting.</p>
+          </div>
+        </div>
+
         <!-- Sheet: Backup & Restore -->
         <div id="sheet-backup" class="sheet-panel" data-sheet-panel="backup">
           <p class="muted" data-i18n>Export your full configuration (custom rules, VPN profiles, SNI spoof rules, DNS &amp; MITM apps) as JSON or restore from a saved backup.</p>
@@ -1591,6 +1639,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="i18n.js?v=4"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1131"></script>
+  <script src="app.js?v=1132"></script>
 </body>
 </html>
