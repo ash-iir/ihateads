@@ -4,6 +4,7 @@ mod config;
 mod dns;
 mod filter;
 mod https;
+mod icon_helper;
 mod proc_run;
 mod proxy;
 mod requester;

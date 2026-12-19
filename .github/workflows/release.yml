@@ -150,6 +150,25 @@ jobs:
             cargo build --release --locked --target "${target}"
           done
 
+      - name: Build app icon helper (PackageManager icons, #25)
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          PLATFORM="$(ls -d "$SDK"/platforms/android-[0-9]* | sort -V | tail -n 1)"
+          BT="$(ls -d "$SDK"/build-tools/[0-9]* | sort -V | tail -n 1)"
+          echo "android.jar: ${PLATFORM}  build-tools: ${BT}"
+          java -version
+          rm -rf build/iconhelper
+          mkdir -p build/iconhelper/classes
+          javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
+            -bootclasspath "${PLATFORM}/android.jar" -d build/iconhelper/classes \
+            $(find tools/iconhelper/src -name '*.java')
+          "${BT}/d8" --release --min-api 24 --lib "${PLATFORM}/android.jar" \
+            --output build/iconhelper/ihateads-icons.jar \
+            $(find build/iconhelper/classes -name '*.class')
+          unzip -l build/iconhelper/ihateads-icons.jar
+          unzip -l build/iconhelper/ihateads-icons.jar | grep -q 'classes.dex'
+
       - name: Strip binaries & package 4-ABI Universal ZIP
         env:
           TAG: ${{ steps.meta.outputs.tag }}
@@ -162,6 +181,15 @@ jobs:
           # Stamp the release tag into module.prop so canary builds (e.g. v1.0.92-canary.1)
           # report their own version to the in-app updater.
           sed -i "s/^version=.*/version=${TAG}/" stage_module/module.prop
+          # A canary ships versionCode - 1 so the stable tag on the SAME commit is still offered
+          # as an update to phones on that canary (managers compare versionCode only).
+          case "$TAG" in
+            *-*)
+              CODE="$(sed -n 's/^versionCode=//p' stage_module/module.prop | head -n 1 | tr -d '\r')"
+              sed -i "s/^versionCode=.*/versionCode=$((CODE - 1))/" stage_module/module.prop
+              ;;
+          esac
+          grep -E '^version(Code)?=' stage_module/module.prop
           rm -rf stage_module/bin
           mkdir -p \
             stage_module/bin/arm64-v8a \
@@ -181,6 +209,10 @@ jobs:
             file "$bin"
             ls -lh "$bin"
           done
+
+          # App icon helper run by ihateadsd via app_process (#25)
+          cp build/iconhelper/ihateads-icons.jar stage_module/bin/ihateads-icons.jar
+          chmod 0644 stage_module/bin/ihateads-icons.jar
 
           chmod 0755 stage_module/*.sh stage_module/scripts/*.sh
 
@@ -251,7 +283,7 @@ jobs:
           cat dist/RELEASE_NOTES.md
 
       - name: Publish Universal ZIP to GitHub Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: IHateAds ${{ steps.meta.outputs.tag }}
