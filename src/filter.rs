@@ -408,6 +408,25 @@ pub struct FilterEngine {
     update_lock: tokio::sync::Mutex<()>,
     /// Start time and result of the last completed update, for coalescing waiters.
     last_update: Mutex<Option<(Instant, UpdateSummary)>>,
+    /// State of the automatic update loop, for `/api/lists/schedule` (issue #26).
+    auto: Mutex<AutoUpdateState>,
+    /// Wakes the automatic update loop when its settings change.
+    auto_wake: tokio::sync::Notify,
+}
+
+/// What the automatic update loop is waiting for (issue #26).
+#[derive(Debug, Clone, Default)]
+pub struct AutoUpdateState {
+    /// No automatic attempt before this (failure back-off), unix secs.
+    pub retry_after: u64,
+    /// Wi-Fi-only is on and the default network was mobile data; re-checked at this time.
+    pub wifi_wait_until: u64,
+    /// When the last automatic update started (0 = none since the daemon started).
+    pub last_run: u64,
+    /// Lists that failed in the last automatic update.
+    pub last_failed: usize,
+    /// Network type at the last Wi-Fi-only check.
+    pub last_net: Option<crate::list_schedule::NetType>,
 }
 
 /// When a host's stylesheet was built, and the stylesheet (`None`: nothing to inject).
@@ -425,6 +444,8 @@ impl FilterEngine {
             cosmetic_cache: Mutex::new(HashMap::new()),
             update_lock: tokio::sync::Mutex::new(()),
             last_update: Mutex::new(None),
+            auto: Mutex::new(AutoUpdateState::default()),
+            auto_wake: tokio::sync::Notify::new(),
         })
     }
 
@@ -1094,50 +1115,156 @@ impl FilterEngine {
         })
     }
 
-    /// True when an enabled list's last successful download is older than `max_age_secs`
-    /// (wall clock, so it survives restarts and deep sleep), or was never downloaded.
-    pub fn lists_due(config: &Config, now: u64, max_age_secs: u64) -> bool {
-        config
-            .filter_lists
-            .iter()
-            .filter(|l| l.enabled)
-            .any(|l| l.last_updated == 0 || now.saturating_sub(l.last_updated) >= max_age_secs || l.last_updated > now + 86_400)
+    /// Tell the automatic update loop that its schedule may have changed (settings saved,
+    /// manual update, reset), so it recomputes the next update time at once.
+    pub fn wake_auto_update(&self) {
+        self.auto_wake.notify_one();
     }
 
-    /// Background refresh: downloads missing lists at start, then checks every 30 min
-    /// (plus jitter) whether any enabled list is older than 24 h by the wall clock and
-    /// updates when it is due, backing off after failures. Replaces the old monotonic
-    /// 24 h sleep, which restarted on every daemon start and paused in deep sleep.
+    fn auto_state(&self) -> AutoUpdateState {
+        self.auto.lock().map(|a| a.clone()).unwrap_or_default()
+    }
+
+    fn with_auto_state(&self, f: impl FnOnce(&mut AutoUpdateState)) {
+        if let Ok(mut a) = self.auto.lock() {
+            f(&mut a);
+        }
+    }
+
+    /// Schedule, last / next automatic update, for the WebUI (issue #26).
+    pub fn schedule_status(&self, c: &Config, now: u64) -> serde_json::Value {
+        use crate::list_schedule as ls;
+        let off = ls::local_offset_secs;
+        let st = self.auto_state();
+        let enabled: Vec<_> = c.filter_lists.iter().filter(|l| l.enabled).collect();
+        let last_updated = enabled.iter().map(|l| l.last_updated).max().unwrap_or(0);
+        let oldest_updated = enabled.iter().map(|l| l.last_updated).min().unwrap_or(0);
+        let interval = crate::config::normalize_list_update_interval(c.list_update_interval_hours);
+        let missing = self.needs_initial_download(c);
+        let due = ls::next_due(c, now, &off);
+        let not_before = st.retry_after.max(st.wifi_wait_until).max(st.last_run.saturating_add(AUTO_MIN_GAP));
+        let waiting_wifi = c.list_update_wifi_only && st.wifi_wait_until > now;
+        let (next, reason) = if enabled.is_empty() {
+            (None, "no_lists")
+        } else if missing {
+            (Some(now.max(st.retry_after)), "missing")
+        } else if interval == 0 {
+            (None, "off")
+        } else {
+            match due {
+                Some(d) => {
+                    let n = d.max(not_before);
+                    let why = if n == d {
+                        "scheduled"
+                    } else if waiting_wifi && n == st.wifi_wait_until {
+                        "waiting_wifi"
+                    } else if n == st.retry_after {
+                        "retry"
+                    } else {
+                        "scheduled"
+                    };
+                    (Some(n), why)
+                }
+                None => (None, "off"),
+            }
+        };
+        serde_json::json!({
+            "ok": true,
+            "now": now,
+            "interval_hours": interval,
+            "time": c.list_update_time,
+            "wifi_only": c.list_update_wifi_only,
+            "intervals": crate::config::LIST_UPDATE_INTERVALS,
+            "enabled_lists": enabled.len(),
+            "last_updated": last_updated,
+            "oldest_updated": oldest_updated,
+            "next_update": next,
+            "next_reason": reason,
+            "retry_after": st.retry_after,
+            "last_auto_update": st.last_run,
+            "last_auto_failed": st.last_failed,
+            "network": st.last_net,
+            "utc_offset_secs": off(now as i64),
+        })
+    }
+
+    /// Background refresh (issue #26: user-configurable schedule). Downloads missing lists
+    /// at start; then sleeps until the next list is due by the wall clock (at most 30 min at
+    /// a time, so it survives deep sleep, where the monotonic clock pauses) or until the
+    /// settings change, and updates when due. Off = manual only (missing lists are still
+    /// downloaded). With Wi-Fi only, an update due on mobile data waits for Wi-Fi.
+    /// Failures back off (doubling, 15 min .. 12 h), and two automatic runs are at least
+    /// `AUTO_MIN_GAP` apart.
     pub async fn auto_update_loop(self: Arc<Self>, config: SharedConfig) {
+        use crate::list_schedule as ls;
         const CHECK_EVERY: u64 = 30 * 60;
-        const MAX_AGE: u64 = 24 * 60 * 60;
-        // After a refresh with failures, wait this long (doubling, capped) before the next
-        // attempt, so one dead list URL does not re-download every list every 30 min.
+        const WIFI_RECHECK: u64 = 10 * 60;
         const RETRY_MIN: u64 = 15 * 60;
         const RETRY_MAX: u64 = 12 * 60 * 60;
         let mut retry_backoff: u64 = 0;
-        let mut retry_after: u64 = 0;
         let mut first = true;
         loop {
             let wait = if first {
                 2
             } else {
-                CHECK_EVERY + (std::process::id() as u64 * 7919 + unix_now()) % 300
+                let now = unix_now();
+                let st = self.auto_state();
+                let next = {
+                    let c = config.read().await;
+                    ls::next_due(&c, now, &ls::local_offset_secs)
+                };
+                let not_before = st.retry_after.max(st.wifi_wait_until).max(st.last_run.saturating_add(AUTO_MIN_GAP));
+                let w = ls::sleep_secs(now, next, not_before, CHECK_EVERY);
+                if w >= CHECK_EVERY {
+                    w + (std::process::id() as u64 * 7919 + now) % 300
+                } else {
+                    w
+                }
             };
             first = false;
-            tokio::time::sleep(Duration::from_secs(wait)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(wait)) => {}
+                _ = self.auto_wake.notified() => {
+                    // Settings changed: give a burst of saves a moment, then re-evaluate.
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            }
             let now = unix_now();
-            if now < retry_after {
-                continue;
-            }
-            let due = {
+            let st = self.auto_state();
+            let (missing, due, wifi_only) = {
                 let c = config.read().await;
-                self.needs_initial_download(&c) || Self::lists_due(&c, now, MAX_AGE)
+                let missing = self.needs_initial_download(&c);
+                let due = ls::next_due(&c, now, &ls::local_offset_secs).is_some_and(|d| d <= now);
+                (missing, due, c.list_update_wifi_only)
             };
-            if !due {
+            if !missing && !due {
+                self.with_auto_state(|a| a.wifi_wait_until = 0);
                 continue;
             }
-            eprintln!("[filter] filter lists due for refresh, updating...");
+            if now < st.retry_after || (!missing && now < st.last_run.saturating_add(AUTO_MIN_GAP)) {
+                continue;
+            }
+            if !missing && wifi_only {
+                let net = ls::active_net_type().await;
+                let on_mobile = net == ls::NetType::Mobile;
+                if on_mobile && st.wifi_wait_until == 0 {
+                    eprintln!("[filter] filter lists due, waiting for Wi-Fi (Wi-Fi only is on)");
+                }
+                self.with_auto_state(|a| {
+                    a.last_net = Some(net);
+                    a.wifi_wait_until = if on_mobile { now + WIFI_RECHECK } else { 0 };
+                });
+                if on_mobile {
+                    continue;
+                }
+            } else {
+                self.with_auto_state(|a| a.wifi_wait_until = 0);
+            }
+            eprintln!(
+                "[filter] filter lists {}, updating...",
+                if missing { "missing" } else { "due for refresh" }
+            );
+            self.with_auto_state(|a| a.last_run = now);
             let failed = match self.update_lists(&config).await {
                 Ok(summary) => {
                     let failed = summary.lists.iter().filter(|r| !r.ok).count();
@@ -1156,23 +1283,34 @@ impl FilterEngine {
                         "[filter] list refresh done: {} rules loaded, {} list(s) failed",
                         summary.stats.total_rules, failed
                     );
-                    failed > 0
+                    failed
                 }
                 Err(e) => {
                     eprintln!("[filter] list refresh failed: {}", e);
-                    true
+                    1
                 }
             };
-            if failed {
+            if failed > 0 {
                 retry_backoff = (retry_backoff * 2).clamp(RETRY_MIN, RETRY_MAX);
-                retry_after = unix_now() + retry_backoff;
+                let until = unix_now() + retry_backoff;
+                self.with_auto_state(|a| {
+                    a.retry_after = until;
+                    a.last_failed = failed;
+                });
             } else {
                 retry_backoff = 0;
-                retry_after = 0;
+                self.with_auto_state(|a| {
+                    a.retry_after = 0;
+                    a.last_failed = 0;
+                });
             }
         }
     }
 }
+
+/// Minimum gap between two automatic update runs (a list whose stamp cannot advance, e.g.
+/// one whose URL changed mid-download, must never cause back-to-back downloads).
+const AUTO_MIN_GAP: u64 = 15 * 60;
 
 /// How many lists are downloaded at the same time (memory bound, review filter #12).
 const LIST_DOWNLOAD_CONCURRENCY: usize = 3;
@@ -4459,17 +4597,28 @@ nyteknik.se##html:style(overflow: visible !important)
     }
 
     #[test]
-    fn lists_due_uses_wall_clock_age() {
+    fn schedule_status_reports_settings_and_next_update() {
+        let engine = FilterEngine::new();
         let mut cfg = crate::config::Config::default();
+        cfg.list_update_interval_hours = 6;
+        cfg.list_update_time = "04:00".into();
+        cfg.list_update_wifi_only = true;
         for l in &mut cfg.filter_lists {
-            l.last_updated = 1_000_000;
+            l.enabled = false;
         }
-        assert!(!FilterEngine::lists_due(&cfg, 1_000_000 + 3600, 86_400));
-        assert!(FilterEngine::lists_due(&cfg, 1_000_000 + 86_400, 86_400));
-        // Clock far in the past relative to a stamp (wrong RTC at boot) also refreshes.
-        assert!(FilterEngine::lists_due(&cfg, 1_000, 86_400));
+        let v = engine.schedule_status(&cfg, 1_800_000_000);
+        assert_eq!(v["interval_hours"], 6);
+        assert_eq!(v["time"], "04:00");
+        assert_eq!(v["wifi_only"], true);
+        assert_eq!(v["next_reason"], "no_lists");
+        assert!(v["next_update"].is_null());
+        // An enabled list that was never downloaded is fetched at once, even when off.
+        cfg.filter_lists[0].enabled = true;
+        cfg.list_update_interval_hours = 0;
+        let v = engine.schedule_status(&cfg, 1_800_000_000);
+        assert_eq!(v["next_reason"], "missing");
+        assert_eq!(v["next_update"], 1_800_000_000u64);
     }
-
 
     fn engine_from(sample: &str) -> Arc<FilterEngine> {
         let engine = FilterEngine::new();

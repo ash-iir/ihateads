@@ -707,6 +707,23 @@
  "Add to Home Screen": "ホーム画面に追加",
  "Shortcut already on your home screen": "ショートカットは既にホーム画面にあります",
  "Shortcut sent to your launcher": "ショートカットをランチャーに送信しました",
- "Could not create the shortcut": "ショートカットを作成できませんでした"
+ "Could not create the shortcut": "ショートカットを作成できませんでした",
+ "Automatic updates": "自動更新",
+ "Off (manual only)": "オフ（手動のみ）",
+ "Every 6 hours": "6 時間ごと",
+ "Every 12 hours": "12 時間ごと",
+ "Every 24 hours": "24 時間ごと",
+ "Every 3 days": "3 日ごと",
+ "Every 7 days": "7 日ごと",
+ "Preferred time": "希望の時刻",
+ "Any time": "いつでも",
+ "Only on Wi-Fi": "Wi-Fi 接続時のみ",
+ "On mobile data, automatic updates wait for Wi-Fi.": "モバイルデータ通信中は、自動更新は Wi-Fi に接続するまで待機します。",
+ "Last updated": "最終更新",
+ "Next automatic update": "次回の自動更新",
+ "No lists enabled": "有効なリストがありません",
+ "Waiting for Wi-Fi": "Wi-Fi を待機中",
+ "Due now": "まもなく更新",
+ "{time} (retrying after an error)": "{time}（エラー後に再試行）"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

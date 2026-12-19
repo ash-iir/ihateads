@@ -767,6 +767,23 @@
  "Add to Home Screen": "На главный экран",
  "Shortcut already on your home screen": "Ярлык уже на главном экране",
  "Shortcut sent to your launcher": "Ярлык отправлен в лаунчер",
- "Could not create the shortcut": "Не удалось создать ярлык"
+ "Could not create the shortcut": "Не удалось создать ярлык",
+ "Automatic updates": "Автообновление",
+ "Off (manual only)": "Выкл. (только вручную)",
+ "Every 6 hours": "Каждые 6 часов",
+ "Every 12 hours": "Каждые 12 часов",
+ "Every 24 hours": "Каждые 24 часа",
+ "Every 3 days": "Каждые 3 дня",
+ "Every 7 days": "Каждые 7 дней",
+ "Preferred time": "Предпочтительное время",
+ "Any time": "В любое время",
+ "Only on Wi-Fi": "Только по Wi-Fi",
+ "On mobile data, automatic updates wait for Wi-Fi.": "В мобильной сети автообновление ждёт подключения к Wi-Fi.",
+ "Last updated": "Последнее обновление",
+ "Next automatic update": "Следующее автообновление",
+ "No lists enabled": "Нет включённых списков",
+ "Waiting for Wi-Fi": "Ожидание Wi-Fi",
+ "Due now": "Пора обновить",
+ "{time} (retrying after an error)": "{time} (повтор после ошибки)"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

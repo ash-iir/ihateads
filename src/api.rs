@@ -571,6 +571,13 @@ async fn handle_connection(
                             }
                         });
                     }
+                    if needs_filter_reload
+                        || val.get("list_update_interval_hours").is_some()
+                        || val.get("list_update_time").is_some()
+                        || val.get("list_update_wifi_only").is_some()
+                    {
+                        filter.wake_auto_update();
+                    }
                     if val.get("tuning").is_some() {
                         crate::config::apply_network_tuning(&updated.tuning);
                     }
@@ -646,6 +653,7 @@ async fn handle_connection(
                     .unwrap_or_else(|_| filter.stats())
             };
             crate::config::apply_network_tuning(&updated.tuning);
+            filter.wake_auto_update();
             crate::config::update_module_prop_status(
                 true,
                 updated.enabled,
@@ -697,12 +705,21 @@ async fn handle_connection(
                     summary.stats.total_rules,
                     process_rss_kb(),
                 );
+                filter.wake_auto_update();
                 write_json(&mut stream, 200, &json!({ "ok": true, "summary": summary })).await?;
             }
             Err(e) => {
                 write_json(&mut stream, 500, &json!({ "ok": false, "error": e })).await?;
             }
         },
+        ("GET", "/api/lists/schedule") => {
+            // Issue #26: update schedule, last and next automatic update.
+            let sched = {
+                let cfg = config.read().await;
+                filter.schedule_status(&cfg, crate::stats::unix_now())
+            };
+            write_json(&mut stream, 200, &sched).await?;
+        }
         ("POST", "/api/dns/benchmark") => {
             let requested_mode = serde_json::from_slice::<serde_json::Value>(body)
                 .ok()

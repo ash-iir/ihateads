@@ -1222,8 +1222,76 @@
     if (hint) hint.textContent = ch === 'canary' ? t('Early test builds, may be unstable') : t('Official releases only');
   }
 
+  // Issue #26: automatic filter-list update schedule (Filters -> Filter Lists).
+  const LIST_INTERVALS = [0, 6, 12, 24, 72, 168];
+  function fmtWhen(ts) {
+    const d = new Date(ts * 1000);
+    const opts = { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' };
+    return window.I18N ? window.I18N.date(d, opts) : d.toLocaleString(LOCALE || undefined, opts);
+  }
+  function fillListTimeOptions(current) {
+    const sel = $('list-update-time');
+    if (!sel) return;
+    const wanted = ['', ...Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`)];
+    if (current && !wanted.includes(current)) wanted.push(current);
+    wanted.sort();
+    const label = (v) => {
+      if (!v) return t('Any time');
+      const [h, m] = v.split(':').map(Number);
+      const d = new Date(2000, 0, 1, h, m);
+      try { return new Intl.DateTimeFormat((window.I18N && window.I18N.lang) || LOCALE || undefined, { hour: '2-digit', minute: '2-digit' }).format(d); } catch { return v; }
+    };
+    sel.innerHTML = wanted.map((v) => `<option value="${esc(v)}">${esc(label(v))}</option>`).join('');
+  }
+  function renderListScheduleControls(cfg) {
+    const iv = $('list-update-interval');
+    if (!iv || !cfg) return;
+    const hours = LIST_INTERVALS.includes(Number(cfg.list_update_interval_hours)) ? Number(cfg.list_update_interval_hours) : 24;
+    iv.value = String(hours);
+    const time = cfg.list_update_time || '';
+    fillListTimeOptions(time);
+    $('list-update-time').value = time;
+    $('list-update-wifi-only').checked = !!cfg.list_update_wifi_only;
+    $('list-update-time').disabled = hours === 0;
+    $('list-update-wifi-only').disabled = hours === 0;
+  }
+  function renderListScheduleStatus(st) {
+    const last = $('list-last-updated');
+    const next = $('list-next-update');
+    if (!last || !next || !st) return;
+    last.textContent = st.last_updated ? `${fmtWhen(st.last_updated)} · ${fmtRelative(st.last_updated)}` : t('Never updated');
+    let txt;
+    switch (st.next_reason) {
+      case 'off': txt = t('Off (manual only)'); break;
+      case 'no_lists': txt = t('No lists enabled'); break;
+      case 'waiting_wifi': txt = t('Waiting for Wi-Fi'); break;
+      default:
+        if (!st.next_update || st.next_update <= (st.now || Date.now() / 1000) + 30) txt = t('Due now');
+        else if (st.next_reason === 'retry') txt = t('{time} (retrying after an error)', { time: fmtWhen(st.next_update) });
+        else txt = fmtWhen(st.next_update);
+    }
+    next.textContent = txt;
+  }
+  async function loadListSchedule() {
+    try {
+      renderListScheduleStatus(await api('/api/lists/schedule'));
+    } catch {}
+  }
+  async function saveListSchedule(patch) {
+    try {
+      await savePartialConfig(patch, t('Saved'));
+    } catch (err) {
+      toast(t('Save failed: {msg}', { msg: err.message }));
+      if (state.config) renderListScheduleControls(state.config);
+    }
+    // The daemon re-plans a moment after a save.
+    setTimeout(loadListSchedule, 2500);
+    loadListSchedule();
+  }
+
   function applyConfigUI(cfg) {
     if (cfg) renderUpdateChannel(cfg.update_channel);
+    if (cfg) renderListScheduleControls(cfg);
     state.config = cfg;
     renderFilterLists();
     $('custom-block').value = (cfg.custom_block || []).join('\n');
@@ -2234,8 +2302,17 @@
       btn.disabled = false;
       btn.classList.remove('spinning');
       lbl.textContent = t('Update Lists');
+      loadListSchedule();
     }
   });
+
+  $('list-update-interval')?.addEventListener('change', (e) => {
+    const hours = Number(e.target.value);
+    if (!LIST_INTERVALS.includes(hours)) return;
+    saveListSchedule({ list_update_interval_hours: hours });
+  });
+  $('list-update-time')?.addEventListener('change', (e) => saveListSchedule({ list_update_time: e.target.value || '' }));
+  $('list-update-wifi-only')?.addEventListener('change', (e) => saveListSchedule({ list_update_wifi_only: !!e.target.checked }));
 
   $('qa-update-lists')?.addEventListener('click', async () => {
     const qa = $('qa-update-lists');
@@ -3845,6 +3922,7 @@
     if (body) body.scrollTop = 0;
     if (panelId === 'dns') setDnsSubTab('server');
     if (panelId === 'userscripts') setUsSubTab('installed');
+    if (panelId === 'filter-lists') loadListSchedule();
     sheet.classList.remove('hidden');
     if (panelId === 'vpn' && !state.apps) {
       loadApps().catch(() => {});

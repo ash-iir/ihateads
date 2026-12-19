@@ -707,6 +707,23 @@
  "Add to Home Screen": "홈 화면에 추가",
  "Shortcut already on your home screen": "바로가기가 이미 홈 화면에 있습니다",
  "Shortcut sent to your launcher": "바로가기를 런처로 보냈습니다",
- "Could not create the shortcut": "바로가기를 만들 수 없습니다"
+ "Could not create the shortcut": "바로가기를 만들 수 없습니다",
+ "Automatic updates": "자동 업데이트",
+ "Off (manual only)": "끄기(수동만)",
+ "Every 6 hours": "6시간마다",
+ "Every 12 hours": "12시간마다",
+ "Every 24 hours": "24시간마다",
+ "Every 3 days": "3일마다",
+ "Every 7 days": "7일마다",
+ "Preferred time": "선호 시간",
+ "Any time": "언제든지",
+ "Only on Wi-Fi": "Wi-Fi에서만",
+ "On mobile data, automatic updates wait for Wi-Fi.": "모바일 데이터 사용 중에는 자동 업데이트가 Wi-Fi 연결을 기다립니다.",
+ "Last updated": "마지막 업데이트",
+ "Next automatic update": "다음 자동 업데이트",
+ "No lists enabled": "사용 중인 목록 없음",
+ "Waiting for Wi-Fi": "Wi-Fi 대기 중",
+ "Due now": "지금 예정",
+ "{time} (retrying after an error)": "{time} (오류 후 재시도)"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

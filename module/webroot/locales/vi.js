@@ -707,6 +707,23 @@
  "Add to Home Screen": "Thêm vào màn hình chính",
  "Shortcut already on your home screen": "Lối tắt đã có trên màn hình chính",
  "Shortcut sent to your launcher": "Đã gửi lối tắt tới trình khởi chạy",
- "Could not create the shortcut": "Không thể tạo lối tắt"
+ "Could not create the shortcut": "Không thể tạo lối tắt",
+ "Automatic updates": "Tự động cập nhật",
+ "Off (manual only)": "Tắt (chỉ thủ công)",
+ "Every 6 hours": "Mỗi 6 giờ",
+ "Every 12 hours": "Mỗi 12 giờ",
+ "Every 24 hours": "Mỗi 24 giờ",
+ "Every 3 days": "Mỗi 3 ngày",
+ "Every 7 days": "Mỗi 7 ngày",
+ "Preferred time": "Giờ ưu tiên",
+ "Any time": "Bất kỳ lúc nào",
+ "Only on Wi-Fi": "Chỉ qua Wi-Fi",
+ "On mobile data, automatic updates wait for Wi-Fi.": "Khi dùng dữ liệu di động, cập nhật tự động sẽ chờ Wi-Fi.",
+ "Last updated": "Cập nhật lần cuối",
+ "Next automatic update": "Lần tự động cập nhật tiếp theo",
+ "No lists enabled": "Chưa bật danh sách nào",
+ "Waiting for Wi-Fi": "Đang chờ Wi-Fi",
+ "Due now": "Đến hạn ngay",
+ "{time} (retrying after an error)": "{time} (thử lại sau lỗi)"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');
