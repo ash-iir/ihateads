@@ -10,25 +10,25 @@
 <rect x="0.0" y="0" width="388" height="150" fill="#050609"/><rect x="0.0" y="0" width="388" height="150" fill="url(#sp)"/>
 </g>
 <rect x="1.0" y="1" width="386" height="148" rx="17" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="2"/>
-<circle cx="358.0" cy="30" r="11" fill="#22c55e"/>
+<circle cx="360.0" cy="28" r="7" fill="#22c55e"/>
 <text x="22.0" y="124" font-size="34" font-weight="700" fill="#f5f7fa">Spatial Glass</text>
 <g clip-path="url(#cl1)">
 <rect x="412.0" y="0" width="388" height="150" fill="#000000"/><rect x="412.0" y="0" width="388" height="150" fill="url(#dots)"/>
 </g>
 <rect x="413.0" y="1" width="386" height="148" rx="17" fill="none" stroke="#ffffff" stroke-opacity="0.2" stroke-width="2"/>
-<circle cx="770.0" cy="30" r="11" fill="#22c55e"/>
+<circle cx="772.0" cy="28" r="7" fill="#22c55e"/>
 <text x="434.0" y="124" font-size="34" font-weight="700" fill="#f5f7fa">Swiss OLED</text>
 <g clip-path="url(#cl2)">
 <rect x="0.0" y="174" width="388" height="150" fill="#111318"/><rect x="18.0" y="192" width="298" height="44" rx="14" fill="#25413c"/>
 </g>
 <rect x="1.0" y="175" width="386" height="148" rx="17" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="2"/>
-<circle cx="358.0" cy="204" r="11" fill="#22c55e"/>
+<circle cx="360.0" cy="202" r="7" fill="#22c55e"/>
 <text x="22.0" y="298" font-size="34" font-weight="700" fill="#f5f7fa">Material Expressive</text>
 <g clip-path="url(#cl3)">
 <rect x="412.0" y="174" width="388" height="150" fill="#090b0e"/><rect x="412.0" y="174" width="388" height="150" fill="url(#au2)"/><rect x="412.0" y="174" width="388" height="150" fill="url(#au1)"/>
 </g>
 <rect x="413.0" y="175" width="386" height="148" rx="17" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="2"/>
-<circle cx="770.0" cy="204" r="11" fill="url(#aud)"/>
+<circle cx="772.0" cy="202" r="7" fill="url(#aud)"/>
 <text x="434.0" y="298" font-size="34" font-weight="700" fill="#f5f7fa">Aurora Alive</text>
 </g>
 </svg>
