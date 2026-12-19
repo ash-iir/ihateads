@@ -7,7 +7,7 @@
 </picture>
 
 <p><b>The Android ad blocker that's more than a hosts file.</b><br>
-A root module for KernelSU, Magisk and APatch: DNS and in-page HTTPS filtering, a per-app firewall and hotspot ad blocking in one Rust daemon. Your VPN slot stays free.</p>
+A root module for KernelSU, Magisk and APatch: DNS and in-page HTTPS filtering, a per-app firewall and network-level blocking for your hotspot devices, in one Rust daemon. Your VPN slot stays free.</p>
 
 <a href="https://github.com/ash-iir/ihateads/releases/latest"><img src=".github/assets/design/cta-download.svg" width="300" alt="Download the latest IHateAds ZIP"></a>
 
@@ -15,6 +15,7 @@ A root module for KernelSU, Magisk and APatch: DNS and in-page HTTPS filtering, 
 
 [![Latest release](https://img.shields.io/github/v/release/ash-iir/ihateads?style=flat&color=047857&label=release)](https://github.com/ash-iir/ihateads/releases/latest)
 [![MIT License](https://img.shields.io/badge/license-MIT-4f46e5?style=flat)](LICENSE)
+[![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
 [Install](#install) · [Features](#features) · [Compare](#compare) · [FAQ](#faq)
 
@@ -34,7 +35,7 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 
 ## <a name="-1-click-experience--everything-in-one-tap"></a>Features
 
-<p><a href="#all-features"><img src=".github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Ads blocked everywhere.</b> Every app on your phone, plus laptops and TVs on your hotspot.</p>
+<p><a href="#all-features"><img src=".github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Ads gone on your phone and hotspot.</b> Every app on the phone, plus the laptops and TVs you share it with.</p>
 
 <p><a href="#all-features"><img src=".github/assets/design/icon-play.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Clean web and YouTube.</b> Removes YouTube ads, cookie banners, popups and anti-adblock walls.</p>
 
@@ -49,7 +50,7 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/design/hotspot-dark.svg">
-  <img src=".github/assets/design/hotspot-light.svg" width="640" alt="Your phone shares its hotspot with a TV, a laptop and a tablet. IHateAds blocks ads by DNS on the way to each one, with nothing to install on them.">
+  <img src=".github/assets/design/hotspot-light.svg" width="640" alt="Your phone shares its hotspot with a TV, a laptop and a tablet. IHateAds blocks ads, trackers, pop-up ads and most cookie banners at the network level for each one, with nothing to install on them.">
 </picture>
 </div>
 
@@ -82,6 +83,7 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 - Per-app firewall (Wi-Fi / Mobile / Both), Gaming Bypass and a full App Bypass list. SNI/DPI bypass rules per domain or app.
 
 **5G and Dual-SIM hotspot**
+- Hotspot devices get ads, trackers, pop-up ads and most cookie banners blocked at the network level, with nothing to install on them.
 - Fast recovery after a network or SIM switch flushes stale sockets and DNS automatically.
 - IPv4 + IPv6 MSS clamping, so hotspot video streaming does not stall.
 
@@ -94,27 +96,40 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 
 ## <a name="-how-ihateads-compares"></a>Compare
 
-IHateAds does all eight, free under MIT. How the others compare:
+IHateAds does all eight, free under MIT. Here is how a hosts-file blocker, a VPN-based app and Private DNS compare.
 
-| Capability | AdAway · AdGuard · DNS |
-| :--- | :---: |
-| Zero-reboot install & update | ⚠️¹ · ✅ · ✅ |
-| VPN slot stays free | ✅ · ⚠️² · ✅ |
-| Hotspot ad blocking | ⚠️³ · ❌ · ❌ |
-| In-page cosmetic, cookie & YouTube filtering | ❌ · ✅⁴ · ❌ |
-| Per-app Wi-Fi / Mobile firewall | ❌ · ✅⁴ · ❌ |
-| Live per-app DNS log, 1-tap allow/block | ❌ · ✅ · ⚠️⁵ |
-| Root WireGuard, proxy & DPI bypass | ❌ · ❌ · ❌ |
-| Open source & free | ✅ · ❌ · ⚠️⁶ |
+<picture>
+  <source media="(max-width: 767px) and (prefers-color-scheme: dark)" srcset=".github/assets/design/compare-dark.svg">
+  <source media="(max-width: 767px)" srcset=".github/assets/design/compare-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/design/compare-wide-dark.svg">
+  <source media="(min-width: 768px)" srcset=".github/assets/design/compare-wide-light.svg">
+  <img src=".github/assets/design/compare-light.svg" width="100%" alt="Comparison chart: IHateAds has all eight capabilities. AdAway, AdGuard and Private DNS each miss several or have a catch. The full table is in the text version below.">
+</picture>
 
-<sub>¹ may need a reboot · ² depends on mode; root proxy mode avoids the VPN · ³ partial · ⁴ paid · ⁵ no app ID · ⁶ hosted service.<br>AdAway = hosts-file blocking in root mode · AdGuard = the Android app · DNS = Android's built-in Private DNS.</sub>
+<details>
+<summary><b>Text version of the comparison</b></summary>
+
+| Capability | IHateAds | AdAway (hosts, root) | AdGuard (Android app) | Private DNS (built in) |
+| :--- | :---: | :---: | :---: | :---: |
+| Install & update without a reboot | ✅ Yes, about 2 s | ⚠️ May need a reboot | ✅ Yes | ✅ Yes |
+| Leaves the VPN slot free | ✅ Yes | ✅ Yes | ⚠️ Depends on mode; root proxy mode avoids the VPN | ✅ Yes |
+| Ad, tracker & pop-up blocking for hotspot devices | ✅ Yes, plus most cookie banners | ⚠️ Partial | ❌ No | ❌ No |
+| In-page cosmetic, cookie & YouTube filtering | ✅ Yes | ❌ No | ✅ Yes, paid | ❌ No |
+| Per-app Wi-Fi / Mobile firewall | ✅ Yes | ❌ No | ✅ Yes, paid | ❌ No |
+| Live per-app DNS log, 1-tap allow/block | ✅ Yes | ❌ No | ✅ Yes | ⚠️ No app ID |
+| Root WireGuard, proxy & DPI bypass | ✅ Yes | ❌ No | ❌ No | ❌ No |
+| Open source & free | ✅ Yes, MIT | ✅ Yes | ❌ No | ⚠️ Hosted service |
+
+<sub>AdAway = hosts-file blocking in root mode · AdGuard = the Android app · Private DNS = Android's built-in setting.</sub>
+
+</details>
 
 <details>
 <summary><b>In one line each</b></summary>
 
-- **vs AdAway (root):** no reboot to install or update, hotspot DNS ad blocking, plus HTTPS cosmetic filtering, a per-app firewall and a live per-app DNS log.
-- **vs AdGuard (app):** the per-app firewall and in-page HTTPS filtering are free and open source here (paid in AdGuard), plus hotspot DNS ad blocking and root WireGuard.
-- **vs Private DNS:** blocks per app with an app-labeled log, filters inside pages and adds a firewall and hotspot DNS ad blocking.
+- **vs AdAway (root):** no reboot to install or update, ad, tracker and pop-up blocking for hotspot devices, plus HTTPS cosmetic filtering, a per-app firewall and a live per-app DNS log.
+- **vs AdGuard (app):** the per-app firewall and in-page HTTPS filtering are free and open source here (paid in AdGuard), plus ad, tracker and pop-up blocking for hotspot devices and root WireGuard.
+- **vs Private DNS:** blocks per app with an app-labeled log, filters inside pages and adds a firewall and blocking for hotspot devices.
 
 </details>
 
@@ -201,7 +216,7 @@ Yes. IHateAds never takes Android's VPN slot, so any VPN app runs alongside it. 
 <details>
 <summary><b>Does it block ads on devices connected to my hotspot?</b></summary>
 
-Yes. Laptops, tablets and smart TVs on your hotspot use IHateAds for DNS blocking with nothing to install on them, with IPv4 + IPv6 MSS clamping and fast Dual-SIM switch recovery. In-page HTTPS filtering applies only to apps on the phone itself, and devices that use their own hard-coded "Secure DNS" bypass the phone's DNS.
+Yes. Laptops, tablets and smart TVs on your hotspot get ads, trackers, pop-up ads and most cookie banners blocked at the network level, with nothing to install on them, plus IPv4 + IPv6 MSS clamping and fast Dual-SIM switch recovery. In-page cleanup, such as hiding empty ad slots and filtering YouTube, is for apps on the phone itself. Devices with their own hard-coded "Secure DNS" skip the phone's DNS.
 
 </details>
 
