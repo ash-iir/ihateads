@@ -118,6 +118,9 @@ impl IconService {
         for (k, v) in &self.env {
             cmd.env(k, v);
         }
+        // The daemon's own cwd is often a deleted installer dir (`/dev/tmp (deleted)` after a
+        // zero-reboot install), and ART's app_process segfaults on start in a deleted cwd.
+        cmd.current_dir("/");
         cmd.stdin(Stdio::piped());
         cmd.stdout(Stdio::piped());
         cmd.stderr(Stdio::null());
@@ -276,7 +279,9 @@ mod tests {
 
     // A stand-in for IconDump: handshake, then "good" -> 8-byte PNG signature,
     // "bad" -> 4 non-PNG bytes, "hang" -> never answers, anything else -> no icon.
-    const FAKE: &str = r#"printf 'IHAI1\n'
+    // It only shakes hands when started in `/` (app_process crashes in a deleted cwd).
+    const FAKE: &str = r#"[ "$(pwd)" = / ] || exit 3
+printf 'IHAI1\n'
 while read p s; do
   case "$p" in
     good) printf '\000\000\000\010\211PNG\r\n\032\n' ;;
