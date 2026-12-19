@@ -4599,10 +4599,12 @@ nyteknik.se##html:style(overflow: visible !important)
     #[test]
     fn schedule_status_reports_settings_and_next_update() {
         let engine = FilterEngine::new();
-        let mut cfg = crate::config::Config::default();
-        cfg.list_update_interval_hours = 6;
-        cfg.list_update_time = "04:00".into();
-        cfg.list_update_wifi_only = true;
+        let mut cfg = crate::config::Config {
+            list_update_interval_hours: 6,
+            list_update_time: "04:00".into(),
+            list_update_wifi_only: true,
+            ..Default::default()
+        };
         for l in &mut cfg.filter_lists {
             l.enabled = false;
         }
