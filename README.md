@@ -13,7 +13,7 @@ A root module for KernelSU, Magisk and APatch: DNS and in-page HTTPS filtering, 
 
 <sub>One ZIP for every phone · Android 10–17+ · signed, verified updates · <a href="https://github.com/ash-iir/ihateads/releases">all releases</a></sub>
 
-[![Latest release](https://img.shields.io/github/v/release/ash-iir/ihateads?style=flat&color=047857&label=release)](https://github.com/ash-iir/ihateads/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/ash-iir/ihateads?style=flat&color=0969da&label=release)](https://github.com/ash-iir/ihateads/releases/latest)
 [![MIT License](https://img.shields.io/badge/license-MIT-4f46e5?style=flat)](LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 

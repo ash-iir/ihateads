@@ -3,7 +3,7 @@
 <desc id="d">Traffic from apps and hotspot devices goes through iptables and ip6tables rules (no VPN slot) to the ihateadsd Rust daemon, which runs the DNS engine (DoH, DoT), HTTPS filtering for opt-in apps and WireGuard or proxy routing, giving clean internet. A watchdog, supervise.sh, removes the rules (fails open) if the daemon stops.</desc>
 <defs>
 <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker>
-<marker id="ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#be123c"/></marker>
+<marker id="ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6e7781"/></marker>
 </defs>
 <rect x="1" y="1" width="478" height="614" rx="20" fill="#f6f8fa" stroke="#d0d7de" stroke-width="2"/>
 <g font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, &quot;Noto Sans&quot;, &quot;Helvetica Neue&quot;, Arial, sans-serif">
@@ -14,7 +14,7 @@
 <text x="256.0" y="143.0" text-anchor="middle" font-size="19" font-weight="700" fill="#0f172a">iptables / ip6tables</text>
 <text x="256.0" y="168.0" text-anchor="middle" font-size="17" fill="#475569">redirect rules · no VPN slot</text>
 <line x1="256.0" y1="184" x2="256.0" y2="210" stroke="#475569" stroke-width="2" marker-end="url(#ah)"/>
-<rect x="56" y="212" width="400" height="74" rx="12" fill="#e8f5ef" stroke="#047857" stroke-width="2"/>
+<rect x="56" y="212" width="400" height="74" rx="12" fill="#ffffff" stroke="#1a7f5a" stroke-width="2"/>
 <text x="256.0" y="245.0" text-anchor="middle" font-size="19" font-weight="700" fill="#0f172a">ihateadsd (Rust)</text>
 <text x="256.0" y="270.0" text-anchor="middle" font-size="17" fill="#475569">one daemon, settings in WebUI</text>
 <line x1="120.0" y1="286" x2="120.0" y2="314" stroke="#475569" stroke-width="2" marker-end="url(#ah)"/>
@@ -32,13 +32,13 @@
 <text x="392.0" y="353.0" text-anchor="middle" font-size="19" font-weight="700" fill="#0f172a">WireGuard</text>
 <text x="392.0" y="378.0" text-anchor="middle" font-size="17" fill="#475569">+ proxy</text>
 <line x1="392.0" y1="398" x2="392.0" y2="428" stroke="#475569" stroke-width="2" marker-end="url(#ah)"/>
-<rect x="56" y="430" width="400" height="56" rx="12" fill="#e8f5ef" stroke="#047857" stroke-width="2"/>
+<rect x="56" y="430" width="400" height="56" rx="12" fill="#ffffff" stroke="#475569" stroke-width="2"/>
 <text x="256.0" y="465.0" text-anchor="middle" font-size="19" font-weight="700" fill="#0f172a">Clean internet</text>
 <rect x="56" y="520" width="400" height="74" rx="12" fill="#ffffff" stroke="#d0d7de" stroke-width="2" stroke-dasharray="7 6"/>
 <text x="256.0" y="553.0" text-anchor="middle" font-size="19" font-weight="700" fill="#0f172a">Watchdog (supervise.sh)</text>
 <text x="256.0" y="578.0" text-anchor="middle" font-size="17" fill="#475569">fails open if the daemon stops</text>
-<path d="M56 557 H30 V147 H52" fill="none" stroke="#be123c" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#ahd)"/>
+<path d="M56 557 H30 V147 H52" fill="none" stroke="#6e7781" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#ahd)"/>
 <rect x="12" y="300" width="36" height="104" fill="#f6f8fa"/>
-<text x="36" y="352" transform="rotate(-90 36 352)" text-anchor="middle" font-size="17" font-weight="600" fill="#be123c">fail-open</text>
+<text x="36" y="352" transform="rotate(-90 36 352)" text-anchor="middle" font-size="17" font-weight="600" fill="#475569">fail-open</text>
 </g>
 </svg>
