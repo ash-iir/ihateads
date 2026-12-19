@@ -988,7 +988,7 @@
         const hue = appAvatarHue(pkg);
         const initial = (label.trim()[0] || '?').toUpperCase();
         const iconUrl = a.package
-          ? `${API_BASE}/api/app-icon?pkg=${encodeURIComponent(a.package)}&t=${encodeURIComponent(window.__WEBUI_TOKEN || '')}`
+          ? appIconUrl(a.package)
           : '';
         const icoHtml = iconUrl
           ? `<img class="top-app-ico" loading="lazy" src="${iconUrl}" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="top-app-ico letter hidden" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>`
@@ -1373,7 +1373,7 @@
     const checked = isExcl ? state.excludedUids.has(a.uid) : state.selectedUids.has(a.uid);
     const rowCls = checked ? (isExcl ? ' excluded-checked' : ' checked') : '';
     const dataAttr = isExcl ? `data-excl-uid="${a.uid}"` : `data-uid="${a.uid}"`;
-    const iconUrl = `${API_BASE}/api/app-icon?pkg=${encodeURIComponent(a.package)}&t=${encodeURIComponent(window.__WEBUI_TOKEN || '')}`;
+    const iconUrl = appIconUrl(a.package);
     return `<label class="app-row${rowCls}">
       <input type="checkbox" ${dataAttr} ${checked ? 'checked' : ''}>
       <span class="app-ico-wrap">
@@ -1444,7 +1444,7 @@
     const label = a.label || a.package;
     const initial = (label.trim()[0] || '?').toUpperCase();
     const hue = appAvatarHue(a.package);
-    const iconUrl = `${API_BASE}/api/app-icon?pkg=${encodeURIComponent(a.package)}&t=${encodeURIComponent(window.__WEBUI_TOKEN || '')}`;
+    const iconUrl = appIconUrl(a.package);
     return `<span class="app-ico-wrap">
       <img class="app-ico" src="${iconUrl}" loading="lazy" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')">
       <span class="app-avatar hidden" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>
@@ -4645,11 +4645,17 @@
     return { uid: Number(uid), label, package: pkg.startsWith('uid.') ? '' : pkg };
   }
 
+  // `iv` = icon source version: bumped when the daemon's icons change (#25: icons now come
+  // from Android's PackageManager), so the WebView does not keep a cached wrong image.
+  function appIconUrl(pkg) {
+    return `${API_BASE}/api/app-icon?pkg=${encodeURIComponent(pkg)}&iv=2&t=${encodeURIComponent(window.__WEBUI_TOKEN || '')}`;
+  }
+
   function appIconHtml(info, cls = 'top-app-ico') {
     const hue = appAvatarHue(info.package || String(info.uid));
     const initial = esc((info.label.trim()[0] || '?').toUpperCase());
     if (!info.package) return `<span class="${cls} letter" style="background:hsl(${hue},58%,42%)">${initial}</span>`;
-    const url = `${API_BASE}/api/app-icon?pkg=${encodeURIComponent(info.package)}&t=${encodeURIComponent(window.__WEBUI_TOKEN || '')}`;
+    const url = appIconUrl(info.package);
     return `<img class="${cls}" loading="lazy" src="${url}" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="${cls} letter hidden" style="background:hsl(${hue},58%,42%)">${initial}</span>`;
   }
 

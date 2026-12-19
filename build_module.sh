@@ -28,6 +28,20 @@ mkdir -p "${MODULE_DIR}/bin"
 cp -f "$BINARY_SRC" "$BINARY_DST"
 chmod 0755 "$BINARY_DST"
 
+# App icon helper (#25): optional for local builds. Without it the daemon falls back to
+# scanning APK files for icons. CI builds it with javac + d8 (see .github/workflows/release.yml).
+if [ -n "${ANDROID_JAR:-}" ] && [ -n "${D8:-}" ] && command -v javac >/dev/null 2>&1; then
+    echo "==> Building bin/ihateads-icons.jar"
+    ICON_TMP="$(mktemp -d)"
+    javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 -bootclasspath "$ANDROID_JAR" \
+        -d "$ICON_TMP" $(find "${SCRIPT_DIR}/tools/iconhelper/src" -name '*.java')
+    "$D8" --release --min-api 24 --lib "$ANDROID_JAR" --output "${MODULE_DIR}/bin/ihateads-icons.jar" \
+        $(find "$ICON_TMP" -name '*.class')
+    rm -rf "$ICON_TMP"
+else
+    echo "==> Skipping icon helper (set ANDROID_JAR=<sdk>/platforms/android-NN/android.jar and D8=<build-tools>/d8)"
+fi
+
 echo "==> Ensuring script permissions (0755)"
 for f in "${MODULE_DIR}"/*.sh "${MODULE_DIR}"/scripts/*.sh; do
     [ -f "$f" ] && chmod 0755 "$f"
