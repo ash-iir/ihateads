@@ -28,7 +28,7 @@
 <text x="256.0" y="378.0" text-anchor="middle" font-size="17" fill="#475569">opt-in apps</text>
 <line x1="256.0" y1="398" x2="256.0" y2="428" stroke="#475569" stroke-width="2" marker-end="url(#ah)"/>
 <line x1="392.0" y1="286" x2="392.0" y2="314" stroke="#475569" stroke-width="2" marker-end="url(#ah)"/>
-<rect x="328.0" y="316" width="128" height="82" rx="12" fill="#ffffff" stroke="#d0d7de" stroke-width="2"/>
+<rect x="328.0" y="316" width="128" height="82" rx="12" fill="#ffffff" stroke="#8250df" stroke-width="2"/>
 <text x="392.0" y="353.0" text-anchor="middle" font-size="19" font-weight="700" fill="#0f172a">WireGuard</text>
 <text x="392.0" y="378.0" text-anchor="middle" font-size="17" fill="#475569">+ proxy</text>
 <line x1="392.0" y1="398" x2="392.0" y2="428" stroke="#475569" stroke-width="2" marker-end="url(#ah)"/>

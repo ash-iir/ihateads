@@ -6,10 +6,11 @@
 </style>
 <defs>
 <radialGradient id="g" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#1a7f5a" stop-opacity="0.07"/><stop offset="1" stop-color="#1a7f5a" stop-opacity="0"/></radialGradient>
+<linearGradient id="tl" x1="60" y1="0" x2="740" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1a7f5a" stop-opacity="0"/><stop offset=".3" stop-color="#1a7f5a" stop-opacity=".9"/><stop offset=".7" stop-color="#8250df" stop-opacity=".9"/><stop offset="1" stop-color="#8250df" stop-opacity="0"/></linearGradient>
 <linearGradient id="bgg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6f8fa"/><stop offset="1" stop-color="#eef1f4"/></linearGradient>
 </defs>
 <rect x="1" y="1" width="798" height="358" rx="24" fill="url(#bgg)" stroke="#d0d7de" stroke-width="2"/>
-
+<path d="M60 2 H740" stroke="url(#tl)" stroke-width="2.5" stroke-linecap="round"/>
 <circle class="pulse" cx="185" cy="112" r="104" fill="url(#g)"/>
 <g transform="translate(121 48) scale(0.2500)">
 <defs><clipPath id="iclight"><rect width="512" height="512" rx="112"/></clipPath>
@@ -23,6 +24,6 @@
 <g font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, &quot;Noto Sans&quot;, &quot;Helvetica Neue&quot;, Arial, sans-serif">
 <text x="275" y="146" font-size="94" font-weight="800" textLength="404" lengthAdjust="spacingAndGlyphs" fill="#0f172a">IHate<tspan fill="#1a7f5a">Ads</tspan></text>
 <text x="400" y="226" text-anchor="middle" font-size="36" font-weight="500" fill="#475569">Root ad blocker for Android</text>
-<rect x="48" y="258" width="200" height="62" rx="31" fill="#ffffff" stroke="#d0d7de" stroke-width="2"/><text x="148" y="301" text-anchor="middle" font-size="34" font-weight="600" fill="#0f172a">No reboot</text><rect x="264" y="258" width="236" height="62" rx="31" fill="#ffffff" stroke="#d0d7de" stroke-width="2"/><text x="382" y="301" text-anchor="middle" font-size="34" font-weight="600" fill="#0f172a">No VPN slot</text><rect x="516" y="258" width="236" height="62" rx="31" fill="#ffffff" stroke="#d0d7de" stroke-width="2"/><text x="634" y="301" text-anchor="middle" font-size="34" font-weight="600" fill="#0f172a">Hotspot too</text>
+<rect x="48" y="258" width="200" height="62" rx="31" fill="#ffffff" stroke="#8250df" stroke-opacity=".35" stroke-width="2"/><text x="148" y="301" text-anchor="middle" font-size="34" font-weight="600" fill="#0f172a">No reboot</text><rect x="264" y="258" width="236" height="62" rx="31" fill="#ffffff" stroke="#8250df" stroke-opacity=".35" stroke-width="2"/><text x="382" y="301" text-anchor="middle" font-size="34" font-weight="600" fill="#0f172a">No VPN slot</text><rect x="516" y="258" width="236" height="62" rx="31" fill="#ffffff" stroke="#8250df" stroke-opacity=".35" stroke-width="2"/><text x="634" y="301" text-anchor="middle" font-size="34" font-weight="600" fill="#0f172a">Hotspot too</text>
 </g>
 </svg>
