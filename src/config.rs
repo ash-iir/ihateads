@@ -2241,11 +2241,11 @@ mod tests {
             .any(|l| l.url.contains("hagezi/dns-blocklists@latest/adblock/ultimate.txt") && l.enabled));
         for (url, on) in [
             ("uAssets/master/filters/filters.txt", true),
-            ("uAssets/master/filters/quick-fixes.txt", true),
-            ("easylist.to/easylist/easylist.txt", true),
-            ("easylist.to/easylist/easyprivacy.txt", true),
+            ("uAssets/master/filters/quick-fixes.txt", false),
+            ("easylist.to/easylist/easylist.txt", false),
+            ("easylist.to/easylist/easyprivacy.txt", false),
             ("annoyances-cookies.txt", true),
-            ("annoyances-others.txt", false),
+            ("annoyances-others.txt", true),
             ("brave-cookie-specific.txt", true),
             ("master/brave-unbreak.txt", true),
         ] {
