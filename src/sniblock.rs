@@ -473,10 +473,12 @@ where
 /// connection is open in both directions; an error on either side resets both (so the app
 /// sees a server reset as a reset); after one side closed, the other gets
 /// `HALF_CLOSE_GRACE` of inactivity.
-async fn splice(client: TcpStream, upstream: TcpStream) {
+async fn splice(mut client: TcpStream, mut upstream: TcpStream) {
     let (cfd, ufd) = (client.as_raw_fd(), upstream.as_raw_fd());
-    let (mut cr, mut cw) = client.into_split();
-    let (mut ur, mut uw) = upstream.into_split();
+    // Borrowed halves: unlike owned halves they send no FIN when dropped, so a reset below
+    // reaches the peer as a reset and not as an orderly close.
+    let (mut cr, mut cw) = client.split();
+    let (mut ur, mut uw) = upstream.split();
     let start = tokio::time::Instant::now();
     let last = AtomicU64::new(0);
     let up = pump(&mut cr, &mut uw, &last, start);
@@ -516,7 +518,7 @@ async fn splice(client: TcpStream, upstream: TcpStream) {
         }
     };
     if !ok {
-        // The fds stay open until the halves drop at the end of this function.
+        // The sockets stay open until `client` / `upstream` drop at the end of this function.
         set_zero_linger(cfd);
         set_zero_linger(ufd);
     }
