@@ -1,3 +1,6 @@
+// The status payload in api.rs is one large json! literal.
+#![recursion_limit = "256"]
+
 mod api;
 mod ca;
 mod certparse;
