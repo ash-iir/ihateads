@@ -647,9 +647,11 @@
   "many": "{n} приложений идут через VPN",
   "other": "{n} приложения идут через VPN"
  },
- "No apps selected for Include Mode yet.": "Для режима включения ещё не выбраны приложения.",
+ "No apps included yet — no app uses the VPN": "Пока нет включённых приложений — ни одно приложение не использует VPN",
  "All apps except {n} excluded use VPN": "Все приложения, кроме исключённых ({n}), используют VPN",
- "All apps use VPN": "Все приложения используют VPN",
+ "No apps excluded — all apps use the VPN": "Нет исключённых приложений — все приложения используют VPN",
+ "Excluded apps kept for Exclude mode: {n}": "Исключённые приложения сохранены для режима исключения: {n}",
+ "Included apps kept for Include mode: {n}": "Включённые приложения сохранены для режима включения: {n}",
  "{name} pre-filled — enter Target SNI Proxy IP": "{name} подставлен — введите IP целевого SNI-прокси",
  "{name} pre-filled ({pkg} not found, set to All Apps)": "{name} подставлен ({pkg} не найден, выбраны все приложения)",
  "YouTube SNI Proxy": "YouTube SNI-прокси",
@@ -878,6 +880,7 @@
  "Removed": "Удалено",
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "Доверять во всех приложениях всем CA-сертификатам из настроек Android? Доверенный CA может читать HTTPS-трафик, для которого он используется.",
  "User certificates are now trusted by apps": "Теперь приложения доверяют пользовательским сертификатам",
- "User certificates are no longer trusted by apps": "Приложения больше не доверяют пользовательским сертификатам"
+ "User certificates are no longer trusted by apps": "Приложения больше не доверяют пользовательским сертификатам",
+ "Routing mode not changed: {msg}": "Режим маршрутизации не изменён: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

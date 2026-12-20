@@ -597,9 +597,11 @@
  "Import failed: {msg}": "Nhập thất bại: {msg}",
  "No matching apps.": "Không có ứng dụng phù hợp.",
  "{n} apps routed via VPN": "{n} ứng dụng đi qua VPN",
- "No apps selected for Include Mode yet.": "Chưa chọn ứng dụng nào cho chế độ Bao gồm.",
+ "No apps included yet — no app uses the VPN": "Chưa có ứng dụng nào được bao gồm — không ứng dụng nào dùng VPN",
  "All apps except {n} excluded use VPN": "Mọi ứng dụng dùng VPN trừ {n} ứng dụng bị loại trừ",
- "All apps use VPN": "Mọi ứng dụng dùng VPN",
+ "No apps excluded — all apps use the VPN": "Không có ứng dụng bị loại trừ — mọi ứng dụng dùng VPN",
+ "Excluded apps kept for Exclude mode: {n}": "Ứng dụng bị loại trừ vẫn được giữ cho chế độ Loại trừ: {n}",
+ "Included apps kept for Include mode: {n}": "Ứng dụng được bao gồm vẫn được giữ cho chế độ Bao gồm: {n}",
  "{name} pre-filled — enter Target SNI Proxy IP": "Đã điền sẵn {name} — nhập IP proxy SNI đích",
  "{name} pre-filled ({pkg} not found, set to All Apps)": "Đã điền sẵn {name} (không tìm thấy {pkg}, đặt thành Tất cả ứng dụng)",
  "YouTube SNI Proxy": "Proxy SNI YouTube",
@@ -818,6 +820,7 @@
  "Removed": "Đã gỡ",
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "Tin cậy mọi chứng chỉ CA đã cài trong Cài đặt Android, trong tất cả ứng dụng? CA được tin cậy có thể đọc lưu lượng HTTPS mà nó được dùng.",
  "User certificates are now trusted by apps": "Ứng dụng giờ tin cậy chứng chỉ người dùng",
- "User certificates are no longer trusted by apps": "Ứng dụng không còn tin cậy chứng chỉ người dùng"
+ "User certificates are no longer trusted by apps": "Ứng dụng không còn tin cậy chứng chỉ người dùng",
+ "Routing mode not changed: {msg}": "Chưa đổi chế độ định tuyến: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

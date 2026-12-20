@@ -697,6 +697,66 @@
     }
   }
 
+  // Latest-wins background saver (v1.0.129). set(v) shows nothing itself; it schedules a save
+  // of v after `delay` ms of quiet. Only one save runs at a time and nothing is aborted: when
+  // a save returns and a newer value was chosen meanwhile, that one is sent next; values
+  // chosen in between are never sent. A failure is reported (onError) only when no newer
+  // choice is waiting, and the saver then goes back to the last confirmed value.
+  function createLatestSaver(send, opts = {}) {
+    const delay = opts.delay == null ? 200 : opts.delay;
+    let confirmed = opts.initial;
+    let wanted = opts.initial;
+    let busy = false;
+    let timer = null;
+    const notify = () => { try { (opts.onState || (() => {}))(); } catch {} };
+    async function pump() {
+      timer = null;
+      if (busy) return;
+      busy = true;
+      notify();
+      try {
+        while (wanted !== confirmed) {
+          const value = wanted;
+          let res;
+          try {
+            res = await send(value);
+          } catch (err) {
+            if (wanted !== value) continue; // a newer choice is waiting: send that one
+            wanted = confirmed;
+            busy = false;
+            notify();
+            if (opts.onError) opts.onError(err, confirmed);
+            return;
+          }
+          confirmed = value;
+          if (wanted === value && opts.onSaved) {
+            busy = false;
+            try { opts.onSaved(value, res); } catch {}
+            busy = true;
+          }
+        }
+      } finally {
+        busy = false;
+        notify();
+      }
+    }
+    return {
+      set(value) {
+        wanted = value;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(pump, delay);
+        notify();
+      },
+      // The daemon reported its value (config load): adopt it when nothing is pending.
+      confirm(value) {
+        if (!busy && !timer) { confirmed = value; wanted = value; }
+      },
+      get pending() { return busy || !!timer || wanted !== confirmed; },
+      get wanted() { return wanted; },
+      get confirmed() { return confirmed; },
+    };
+  }
+
   async function api(path, opts = {}) {
     if (!window.__WEBUI_TOKEN) await ensureToken();
     const ctrl = new AbortController();
@@ -1907,7 +1967,12 @@
       const isWg = !p.protocol || String(p.protocol).toLowerCase() === 'wireguard';
       if ($('ks-row')) $('ks-row').classList.toggle('hidden', !isWg && !p.kill_switch);
       if ($('ks-proxy-note')) $('ks-proxy-note').classList.toggle('hidden', isWg);
-      state.vpnMode = p.vpn_mode === 'include' ? 'include' : 'exclude';
+      // While a Routing Mode change is still being saved, the page keeps showing the
+      // user's latest choice instead of an older answer from the daemon.
+      const savedMode = p.vpn_mode === 'include' ? 'include' : 'exclude';
+      const modeSaver = state.vpnModeSaver;
+      if (modeSaver) modeSaver.confirm(savedMode);
+      state.vpnMode = modeSaver && modeSaver.pending ? modeSaver.wanted : savedMode;
       state.vpnIncludeUids = new Set((p.vpn_include_uids || []).map(Number));
       const vmRadio = document.querySelector(`input[name="proxy_vpn_mode"][value="${state.vpnMode}"]`);
       if (vmRadio) vmRadio.checked = true;
@@ -3252,19 +3317,33 @@
     }
   });
 
+  // v1.0.129: Routing Mode switches at once and saves in the background. Rapid taps never
+  // abort or pile up requests: one save is in flight at a time, and when it returns only the
+  // latest choice is sent (if it still differs from what the daemon has). A real failure
+  // puts the control back to the daemon's mode with a clear message.
+  const vpnModeSaver = createLatestSaver(
+    (mode) => api('/api/config', { method: 'POST', body: { proxy: { vpn_mode: mode } }, timeout: 20000 }),
+    {
+      initial: state.vpnMode || 'exclude',
+      onState: () => renderVpnScopeUI(),
+      onSaved: (mode, res) => {
+        if (res && res.config) applyConfigUI(res.config);
+        toast(mode === 'include' ? t('VPN Include Mode active') : t('VPN Exclude Mode active'));
+        refreshDashboard().catch(() => {});
+      },
+      onError: (err, confirmed) => {
+        setVpnModeUI(confirmed);
+        toast(t('Routing mode not changed: {msg}', { msg: err.message }));
+      },
+    }
+  );
+  state.vpnModeSaver = vpnModeSaver;
+
   document.querySelectorAll('input[name="proxy_vpn_mode"]').forEach((r) =>
-    r.addEventListener('change', async () => {
+    r.addEventListener('change', () => {
       const mode = document.querySelector('input[name="proxy_vpn_mode"]:checked')?.value || 'exclude';
-      state.vpnMode = mode;
-      if (state.apps) renderExcludedApps();
-      try {
-        await savePartialConfig(
-          { proxy: { vpn_mode: mode } },
-          mode === 'include' ? t('VPN Include Mode active') : t('VPN Exclude Mode active')
-        );
-      } catch (err) {
-        toast(t('Save failed: {msg}', { msg: err.message }));
-      }
+      setVpnModeUI(mode);
+      vpnModeSaver.set(mode);
     })
   );
 
@@ -4544,18 +4623,42 @@
       .join('');
   }
 
+  // Shows a Routing Mode on the page right away (radio, app list chips, summary), without
+  // saving it. Each mode keeps its own app list: excluded_uids for Exclude, vpn_include_uids
+  // for Include; switching never touches either list.
+  function setVpnModeUI(mode) {
+    state.vpnMode = mode === 'include' ? 'include' : 'exclude';
+    const radio = document.querySelector(`input[name="proxy_vpn_mode"][value="${state.vpnMode}"]`);
+    if (radio) radio.checked = true;
+    $('chip-vpn-include-filter')?.classList.toggle('hidden', state.vpnMode !== 'include');
+    if (state.apps) renderExcludedApps();
+    renderVpnScopeUI();
+  }
+
   function renderVpnScopeUI() {
     const sumEl = $('vpn-scope-summary');
     if (!sumEl) return;
+    const inclCnt = countInstalledUids(state.vpnIncludeUids);
+    const exclCnt = countInstalledUids(state.excludedUids);
+    let main;
+    let kept = '';
     if (state.vpnMode === 'include') {
-      const cnt = countInstalledUids(state.vpnIncludeUids);
-      sumEl.innerHTML = cnt > 0
-        ? `<span class="vpn-scope-pill">${esc(t('{n} apps routed via VPN', { n: cnt }))}</span>`
-        : `<span class="muted">${esc(t('No apps selected for Include Mode yet.'))}</span>`;
+      main = inclCnt > 0
+        ? `<span class="vpn-scope-pill">${esc(t('{n} apps routed via VPN', { n: inclCnt }))}</span>`
+        : `<span class="vpn-scope-empty">${esc(t('No apps included yet — no app uses the VPN'))}</span>`;
+      if (exclCnt > 0) kept = t('Excluded apps kept for Exclude mode: {n}', { n: exclCnt });
     } else {
-      const exclCnt = countInstalledUids(state.excludedUids);
-      sumEl.innerHTML = `<span class="vpn-scope-pill">${esc(exclCnt ? t('All apps except {n} excluded use VPN', { n: exclCnt }) : t('All apps use VPN'))}</span>`;
+      main = exclCnt > 0
+        ? `<span class="vpn-scope-pill">${esc(t('All apps except {n} excluded use VPN', { n: exclCnt }))}</span>`
+        : `<span class="vpn-scope-empty">${esc(t('No apps excluded — all apps use the VPN'))}</span>`;
+      if (inclCnt > 0) kept = t('Included apps kept for Include mode: {n}', { n: inclCnt });
     }
+    const saving = state.vpnModeSaver && state.vpnModeSaver.pending
+      ? `<span class="vpn-scope-saving muted" role="status">${esc(t('Saving…'))}</span>`
+      : '';
+    sumEl.innerHTML = main + saving + (kept ? `<span class="vpn-scope-kept muted">${esc(kept)}</span>` : '');
+    const seg = sumEl.parentElement && sumEl.parentElement.querySelector('.segmented');
+    if (seg) seg.setAttribute('aria-busy', saving ? 'true' : 'false');
   }
 
   $('vpn-subtab-bar')?.addEventListener('click', (e) => {
