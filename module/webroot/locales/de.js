@@ -867,6 +867,19 @@
  "Block ads in apps that skip DNS": "Werbung in Apps blockieren, die DNS umgehen",
  "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "Manche Apps nutzen eigenes DNS oder feste Serveradressen, sodass die DNS-Filterung sie nie sieht. Diese Option liest den Servernamen jeder neuen Verbindung und trennt sie sofort, wenn er auf deinen Sperrlisten steht. Nichts wird entschlüsselt, und Apps, die du über HTTPS filterst oder auf die Umgehen-Liste gesetzt hast, bleiben unberührt.",
  "Ad blocking for apps that skip DNS enabled": "Werbeblockierung für Apps, die DNS umgehen, aktiviert",
- "Ad blocking for apps that skip DNS disabled": "Werbeblockierung für Apps, die DNS umgehen, deaktiviert"
+ "Ad blocking for apps that skip DNS disabled": "Werbeblockierung für Apps, die DNS umgehen, deaktiviert",
+ "Web Filters (HTTPS)": "Web-Filter (HTTPS)",
+ "Web": "Web",
+ "Engine loaded: {n} rules": {
+  "one": "Engine geladen: {n} Regel",
+  "other": "Engine geladen: {n} Regeln"
+ },
+ "Engine not loaded yet": "Engine noch nicht geladen",
+ "{n} scriptlets": {
+  "one": "{n} Scriptlet",
+  "other": "{n} Scriptlets"
+ },
+ "Scriptlet library not downloaded yet": "Scriptlet-Bibliothek noch nicht heruntergeladen",
+ "library updated {when}": "Bibliothek aktualisiert {when}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

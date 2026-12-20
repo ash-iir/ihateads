@@ -880,6 +880,27 @@
  "Block ads in apps that skip DNS": "حظر الإعلانات في التطبيقات التي تتجاوز DNS",
  "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "تستخدم بعض التطبيقات DNS خاصًا بها أو عناوين خوادم ثابتة، فلا تراها فلترة DNS أبدًا. يقرأ هذا الخيار اسم الخادم في كل اتصال جديد ويقطعه فورًا إذا كان في قوائم الحظر لديك. لا يُفك تشفير أي شيء، ولا تتأثر التطبيقات التي تفلترها عبر HTTPS أو التي أضفتها إلى قائمة التجاوز.",
  "Ad blocking for apps that skip DNS enabled": "تم تفعيل حظر الإعلانات في التطبيقات التي تتجاوز DNS",
- "Ad blocking for apps that skip DNS disabled": "تم تعطيل حظر الإعلانات في التطبيقات التي تتجاوز DNS"
+ "Ad blocking for apps that skip DNS disabled": "تم تعطيل حظر الإعلانات في التطبيقات التي تتجاوز DNS",
+ "Web Filters (HTTPS)": "فلاتر الويب (HTTPS)",
+ "Web": "الويب",
+ "Engine loaded: {n} rules": {
+  "zero": "المحرك جاهز: {n} قاعدة",
+  "one": "المحرك جاهز: قاعدة واحدة",
+  "two": "المحرك جاهز: قاعدتان",
+  "few": "المحرك جاهز: {n} قواعد",
+  "many": "المحرك جاهز: {n} قاعدة",
+  "other": "المحرك جاهز: {n} قاعدة"
+ },
+ "Engine not loaded yet": "لم يتم تحميل المحرك بعد",
+ "{n} scriptlets": {
+  "zero": "{n} سكربت",
+  "one": "سكربت واحد",
+  "two": "سكربتان",
+  "few": "{n} سكربتات",
+  "many": "{n} سكربتًا",
+  "other": "{n} سكربت"
+ },
+ "Scriptlet library not downloaded yet": "لم يتم تنزيل مكتبة السكربتات بعد",
+ "library updated {when}": "تم تحديث المكتبة {when}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

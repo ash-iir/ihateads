@@ -398,8 +398,6 @@ struct FilterState {
     domain_cosmetic_style: HashMap<String, Vec<String>>,
     domain_cosmetic_except: HashMap<String, HashSet<String>>,
     has_entity_cosmetic: bool,
-    /// `##+js(...)` / `#%#//scriptlet(...)` rules (injected into HTML pages by src/https.rs).
-    scriptlets: crate::scriptlets::ScriptletStore,
     /// Normalized rules cancelled by `$badfilter` (cleared after loading).
     badfilters: HashSet<String>,
     stats: FilterStats,
@@ -407,6 +405,8 @@ struct FilterState {
 
 pub struct FilterEngine {
     state: RwLock<FilterState>,
+    /// HTTPS filter engine for the web lists (`src/webfilter.rs`), rebuilt with this one.
+    web: crate::webfilter::WebFilter,
     /// Per-host cosmetic CSS cache (net-mitm audit F9). Cleared on every reload.
     cosmetic_cache: Mutex<HashMap<String, CosmeticCacheEntry>>,
     /// Serializes `update_lists` (review filter #10).
@@ -579,6 +579,7 @@ impl FilterEngine {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             state: RwLock::new(FilterState::default()),
+            web: crate::webfilter::WebFilter::new(),
             cosmetic_cache: Mutex::new(HashMap::new()),
             update_lock: tokio::sync::Mutex::new(()),
             last_update: Mutex::new(None),
@@ -593,12 +594,30 @@ impl FilterEngine {
         data_dir().join("lists")
     }
 
+    /// The HTTPS filter engine (web lists, cosmetic filters, scriptlets).
+    pub fn web(&self) -> &crate::webfilter::WebFilter {
+        &self.web
+    }
+
+    /// Reloads both engines: this one (DNS and the HTTPS domain / URL rules of the non-web
+    /// lists) and the HTTPS filter engine (web lists + custom lists + custom rules).
     pub fn load_from_disk(&self, config: &Config) -> FilterStats {
+        let stats = self.load_dns_from_disk(config);
+        self.web.load(config, &Self::lists_dir(), &crate::web_resources::cache_path());
+        stats
+    }
+
+    fn load_dns_from_disk(&self, config: &Config) -> FilterStats {
         let mut next = FilterState::default();
         let dir = Self::lists_dir();
 
         // Pass 1: `$badfilter` rules from every enabled list and the custom rules (#4).
-        for list in config.filter_lists.iter().filter(|l| l.enabled) {
+        // The web lists only feed the HTTPS filter engine.
+        for list in config
+            .filter_lists
+            .iter()
+            .filter(|l| l.enabled && !crate::webfilter::is_web_only_list(l))
+        {
             if let Ok(content) = std::fs::read_to_string(list_cache_path(&dir, &list.name)) {
                 collect_badfilters(&content, &mut next.badfilters);
             }
@@ -607,7 +626,7 @@ impl FilterEngine {
 
         // Pass 2: the rules.
         for list in &config.filter_lists {
-            if !list.enabled {
+            if !list.enabled || crate::webfilter::is_web_only_list(list) {
                 continue;
             }
             let path = list_cache_path(&dir, &list.name);
@@ -660,10 +679,8 @@ impl FilterEngine {
         }
         next.domain_cosmetic_style.shrink_to_fit();
         next.domain_cosmetic_except.shrink_to_fit();
-        next.scriptlets.finalize();
 
         let cosmetic_count = next.generic.len()
-            + next.scriptlets.len()
             + next.domain_cosmetic.values().map(|v| v.len()).sum::<usize>()
             + next.domain_cosmetic_style.values().map(|v| v.len()).sum::<usize>();
         let domain_rules = next.blocked_domains.len()
@@ -738,16 +755,18 @@ impl FilterEngine {
         if enabled_lists.is_empty() {
             return false;
         }
-        if self.stats().total_rules == 0 {
+        if self.stats().total_rules == 0 && !self.web.is_loaded() {
             return true;
         }
         let dir = Self::lists_dir();
-        for list in enabled_lists {
+        for list in &enabled_lists {
             if list.last_updated == 0 || !list_cache_path(&dir, &list.name).is_file() {
                 return true;
             }
         }
-        false
+        // The HTTPS filter engine's scriptlet library is fetched with the lists.
+        enabled_lists.iter().any(|l| crate::webfilter::is_web_only_list(l))
+            && !crate::web_resources::cache_path().is_file()
     }
 
     #[allow(dead_code)]
@@ -1012,21 +1031,6 @@ impl FilterEngine {
         } else {
             Some(out)
         }
-    }
-
-    /// The scriptlet calls (a JSON array, see `scriptlets::script_tag`) the lists attach to
-    /// `domain`, or `None`.
-    pub fn scriptlet_calls(&self, domain: &str) -> Option<String> {
-        let norm = normalize_domain(domain);
-        if norm.is_empty() {
-            return None;
-        }
-        let guard = self.state.read().ok()?;
-        if guard.scriptlets.is_empty() {
-            return None;
-        }
-        let keys = cosmetic_keys(&norm, guard.has_entity_cosmetic);
-        guard.scriptlets.select(&keys)
     }
 
     /// The stylesheet for one HTML page: `host_css` (from `cosmetic_css_cached`) plus the
@@ -1318,7 +1322,7 @@ impl FilterEngine {
             handles.push((name, url, h));
         }
 
-        if handles.is_empty() {
+        if handles.is_empty() && crate::web_resources::cache_path().is_file() {
             return Ok(UpdateSummary {
                 lists: Vec::new(),
                 stats: self.stats(),
@@ -1349,7 +1353,36 @@ impl FilterEngine {
             }
         }
 
-        let downloaded_any = updates.iter().any(|u| u.3);
+        // The scriptlet library of the HTTPS filter engine is refreshed with the lists (and
+        // fetched at once when it is missing). A failed refresh keeps the cached copy.
+        let res_path = crate::web_resources::cache_path();
+        let mut resources_changed = false;
+        if !only_missing || !res_path.is_file() {
+            let r = crate::web_resources::refresh(&res_path).await;
+            if let Ok(ok) = &r {
+                resources_changed = ok.changed;
+            }
+            results.push(match r {
+                Ok(ok) => ListUpdateResult {
+                    name: crate::web_resources::LIBRARY_NAME.to_string(),
+                    url: crate::web_resources::SCRIPTLET_LIBRARY_BASE.to_string(),
+                    ok: true,
+                    rule_count: ok.count,
+                    error: None,
+                    unchanged: !ok.changed,
+                },
+                Err(e) => ListUpdateResult {
+                    name: crate::web_resources::LIBRARY_NAME.to_string(),
+                    url: crate::web_resources::SCRIPTLET_LIBRARY_BASE.to_string(),
+                    ok: false,
+                    rule_count: 0,
+                    error: Some(e),
+                    unchanged: false,
+                },
+            });
+        }
+
+        let downloaded_any = updates.iter().any(|u| u.3) || resources_changed;
         let cfg_clone = {
             let mut cfg = config.write().await;
             // Metadata is matched by URL: lists may have been removed / reordered meanwhile.
@@ -1662,7 +1695,7 @@ fn legacy_sanitize_stem(name: &str) -> String {
 }
 
 /// The cached file of a list: the current name, or the legacy name until the next update.
-fn list_cache_path(dir: &std::path::Path, name: &str) -> PathBuf {
+pub(crate) fn list_cache_path(dir: &std::path::Path, name: &str) -> PathBuf {
     let p = dir.join(sanitize_filename(name));
     if p.is_file() {
         return p;
@@ -2228,12 +2261,8 @@ fn add_generic_cosmetic(state: &mut FilterState, sel: &str) {
 /// exceptions and URL exceptions are accepted; nothing in the allow list can ever
 /// block or hide anything.
 fn parse_custom_allow(line: &str, state: &mut FilterState) {
-    // Scriptlet entries only ever switch scriptlets off (`dom##+js(x)` = do not run x on dom).
-    if let Some(mut rule) = crate::scriptlets::parse_rule(line) {
-        rule.exception = true;
-        if state.scriptlets.add(rule) {
-            state.has_entity_cosmetic = true;
-        }
+    // Scriptlet entries (`dom##+js(x)`) are exceptions for the HTTPS filter engine only.
+    if is_scriptlet_rule(line) {
         return;
     }
     // Cosmetic: `dom##sel` / `dom#@#sel` both mean "do not hide sel on dom".
@@ -2344,6 +2373,11 @@ fn insert_cosmetic_style(state: &mut FilterState, domains_part: &str, formatted:
     }
 }
 
+/// `dom##+js(...)`, `dom#@#+js(...)`, `dom#%#//scriptlet(...)`, `dom#@%#//scriptlet(...)`.
+fn is_scriptlet_rule(line: &str) -> bool {
+    line.contains("##+js(") || line.contains("#@#+js(") || line.contains("#%#") || line.contains("#@%#")
+}
+
 fn parse_rule_line(
     raw: &str,
     state: &mut FilterState,
@@ -2367,11 +2401,8 @@ fn parse_rule_line(
         return;
     }
 
-    // Scriptlets: `dom##+js(...)`, `dom#%#//scriptlet(...)` and their exceptions.
-    if let Some(rule) = crate::scriptlets::parse_rule(line) {
-        if state.scriptlets.add(rule) {
-            state.has_entity_cosmetic = true;
-        }
+    // Scriptlets (`dom##+js(...)`, `dom#%#//scriptlet(...)`) run in the HTTPS filter engine.
+    if is_scriptlet_rule(line) {
         return;
     }
 
@@ -4734,50 +4765,6 @@ example.com##.bad{color:red}
         assert!(!css.contains("xpath"));
         assert!(!css.contains("scriptlet"));
         assert!(!css.contains(".bad"));
-    }
-
-    #[test]
-    fn scriptlet_rules_are_parsed_scoped_and_excepted() {
-        let engine = FilterEngine::new();
-        let mut state = FilterState::default();
-        let sample = "\
-example.com##+js(aopr, adblock)
-example.com#%#//scriptlet('set-constant', 'ads.on', 'false')
-example.*##+js(nostif, adb, 2000)
-~ok.example.com,example.com##+js(aeld, scroll)
-example.com##+js(not-a-real-scriptlet, x)
-##+js(set, generic, 1)
-example.com#%#window.raw = 1
-quiet.example.com#@#+js()
-nope.example.com#@%#//scriptlet('abort-on-property-read', 'adblock')
-";
-        parse_filter_content(sample, &mut state, false, false);
-        // Custom allow entries can only switch scriptlets off.
-        parse_rule_line("allowed.example.com##+js(set, ads.on, false)", &mut state, true, true, false);
-        state.scriptlets.finalize();
-        *engine.state.write().unwrap() = state;
-
-        let calls = engine.scriptlet_calls("www.example.com").unwrap();
-        assert!(calls.contains(r#"["abort-on-property-read","adblock"]"#));
-        assert!(calls.contains(r#"["set-constant","ads.on","false"]"#));
-        assert!(calls.contains(r#"["prevent-setTimeout","adb","2000"]"#), "entity rule: {calls}");
-        assert!(calls.contains(r#"["prevent-addEventListener","scroll"]"#));
-        assert!(!calls.contains("not-a-real") && !calls.contains("generic") && !calls.contains("raw"));
-        // Entity rule on another TLD only.
-        assert_eq!(
-            engine.scriptlet_calls("example.de").unwrap(),
-            r#"[["prevent-setTimeout","adb","2000"]]"#
-        );
-        let ok = engine.scriptlet_calls("ok.example.com").unwrap();
-        assert!(!ok.contains("prevent-addEventListener"));
-        assert!(engine.scriptlet_calls("quiet.example.com").is_none());
-        let nope = engine.scriptlet_calls("nope.example.com").unwrap();
-        assert!(!nope.contains("abort-on-property-read") && nope.contains("set-constant"));
-        let allowed = engine.scriptlet_calls("allowed.example.com").unwrap();
-        assert!(!allowed.contains("set-constant") && allowed.contains("abort-on-property-read"));
-        assert!(engine.scriptlet_calls("other.org").is_none());
-        // Scriptlets never end up in the stylesheet.
-        assert!(!engine.cosmetic_css("example.com").unwrap_or_default().contains("+js"));
     }
 
     #[test]

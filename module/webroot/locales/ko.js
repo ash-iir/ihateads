@@ -831,6 +831,13 @@
  "Block ads in apps that skip DNS": "DNS를 거치지 않는 앱의 광고 차단",
  "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "일부 앱은 자체 DNS나 고정된 서버 주소를 사용하므로 DNS 필터링이 이를 볼 수 없습니다. 이 기능은 새 연결마다 서버 이름을 읽고, 차단 목록에 있으면 즉시 연결을 끊습니다. 아무것도 복호화하지 않으며, HTTPS로 필터링하는 앱이나 우회 목록에 넣은 앱은 건드리지 않습니다.",
  "Ad blocking for apps that skip DNS enabled": "DNS를 거치지 않는 앱의 광고 차단 켜짐",
- "Ad blocking for apps that skip DNS disabled": "DNS를 거치지 않는 앱의 광고 차단 꺼짐"
+ "Ad blocking for apps that skip DNS disabled": "DNS를 거치지 않는 앱의 광고 차단 꺼짐",
+ "Web Filters (HTTPS)": "웹 필터 (HTTPS)",
+ "Web": "웹",
+ "Engine loaded: {n} rules": "엔진 로드됨: 규칙 {n}개",
+ "Engine not loaded yet": "엔진이 아직 로드되지 않았습니다",
+ "{n} scriptlets": "스크립틀릿 {n}개",
+ "Scriptlet library not downloaded yet": "스크립틀릿 라이브러리를 아직 다운로드하지 않았습니다",
+ "library updated {when}": "라이브러리 업데이트: {when}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

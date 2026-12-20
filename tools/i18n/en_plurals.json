@@ -10,5 +10,7 @@
   "Gaming bypass: {n} apps": { "one": "Gaming bypass: {n} app", "other": "Gaming bypass: {n} apps" },
   "{n} apps routed via VPN": { "one": "{n} app routed via VPN", "other": "{n} apps routed via VPN" },
   "Statistics kept for {n} days": { "one": "Statistics kept for {n} day", "other": "Statistics kept for {n} days" },
-  "Remove all {n} rules for this domain": { "one": "Remove the {n} rule for this domain", "other": "Remove all {n} rules for this domain" }
+  "Remove all {n} rules for this domain": { "one": "Remove the {n} rule for this domain", "other": "Remove all {n} rules for this domain" },
+  "Engine loaded: {n} rules": { "one": "Engine loaded: {n} rule", "other": "Engine loaded: {n} rules" },
+  "{n} scriptlets": { "one": "{n} scriptlet", "other": "{n} scriptlets" }
 }

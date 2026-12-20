@@ -16,10 +16,11 @@ mod list_schedule;
 mod proc_run;
 mod proxy;
 mod requester;
-mod scriptlets;
 mod sniblock;
 mod stats;
 mod userscripts;
+mod web_resources;
+mod webfilter;
 
 use crate::ca::CaAuthority;
 use crate::config::Config;

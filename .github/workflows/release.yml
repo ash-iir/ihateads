@@ -49,7 +49,6 @@ jobs:
           node tests/js/list_updates.test.js
           node tests/js/certs.test.js
           node tests/js/vpn_mode.test.js
-          node tests/js/scriptlets.test.js
 
       - name: Validate module shell scripts
         run: |

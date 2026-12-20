@@ -831,6 +831,13 @@
  "Block ads in apps that skip DNS": "Chặn quảng cáo trong ứng dụng bỏ qua DNS",
  "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "Một số ứng dụng dùng DNS riêng hoặc địa chỉ máy chủ cố định nên bộ lọc DNS không bao giờ thấy chúng. Tính năng này đọc tên máy chủ của mỗi kết nối mới và cắt ngay nếu tên đó nằm trong danh sách chặn của bạn. Không có gì bị giải mã, và các ứng dụng bạn lọc qua HTTPS hoặc đưa vào danh sách Bỏ qua sẽ không bị ảnh hưởng.",
  "Ad blocking for apps that skip DNS enabled": "Đã bật chặn quảng cáo cho ứng dụng bỏ qua DNS",
- "Ad blocking for apps that skip DNS disabled": "Đã tắt chặn quảng cáo cho ứng dụng bỏ qua DNS"
+ "Ad blocking for apps that skip DNS disabled": "Đã tắt chặn quảng cáo cho ứng dụng bỏ qua DNS",
+ "Web Filters (HTTPS)": "Bộ lọc web (HTTPS)",
+ "Web": "Web",
+ "Engine loaded: {n} rules": "Đã tải công cụ: {n} quy tắc",
+ "Engine not loaded yet": "Công cụ chưa được tải",
+ "{n} scriptlets": "{n} scriptlet",
+ "Scriptlet library not downloaded yet": "Chưa tải thư viện scriptlet",
+ "library updated {when}": "thư viện cập nhật {when}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

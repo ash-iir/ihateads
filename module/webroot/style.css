@@ -617,6 +617,7 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12
 .list-info { min-width: 0; flex: 1; }
 .list-name { font-weight: 600; font-size: 13.5px; }
 .list-sub { font-size: 11.5px; color: var(--muted-2); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-engine-note { white-space: normal; margin: 0 0 8px; }
 .list-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 
 .filter-toolbar-card { padding: 14px 16px; }

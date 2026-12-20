@@ -1,6 +1,6 @@
 [package]
 name = "ihateadsd"
-version = "1.0.130"
+version = "1.0.131"
 edition = "2021"
 
 [dependencies]
@@ -17,6 +17,11 @@ ring = { version = "0.17", default-features = false }
 time = "0.3"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 brotli-decompressor = "4"
+# Filter engine for HTTPS filtering (network rules, cosmetic filters, scriptlet injection).
+# Only the features we use: the embedded public-suffix resolver and full regex support
+# (no single-thread mode, so one engine is shared by every connection).
+adblock = { version = "0.13.10", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+base64 = "0.23"
 
 [profile.release]
 opt-level = "z"

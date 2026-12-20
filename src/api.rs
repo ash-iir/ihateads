@@ -364,6 +364,7 @@ async fn handle_connection(
             });
             let mut payload = payload;
             payload["trust_user_certs"] = json!(cfg.trust_user_certs);
+            payload["web_filter"] = json!(filter.web().info());
             write_json(&mut stream, 200, &payload).await?;
         }
         ("GET", "/api/stats") => {

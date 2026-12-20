@@ -361,6 +361,7 @@
   }
 
   const FILTER_CATS = [
+    { id: 'web', label: t('Web Filters (HTTPS)'), pill: t('Web'), defaultOpen: false, icon: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm6.93 6h-2.95c-.32-1.25-.78-2.45-1.38-3.56 1.84.63 3.37 1.91 4.33 3.56zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2s.06 1.34.14 2H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56-1.84-.63-3.37-1.9-4.33-3.56zM8.03 8H5.08c.96-1.66 2.49-2.93 4.33-3.56C8.81 5.55 8.35 6.75 8.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2s.07-1.35.16-2h4.68c.09.65.16 1.32.16 2s-.07 1.34-.16 2zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95c-.96 1.65-2.49 2.93-4.33 3.56zM16.36 14c.08-.66.14-1.32.14-2s-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z"/>' },
     { id: 'dns', label: t('DNS & Ad Blocking'), pill: 'DNS', defaultOpen: false, icon: '<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.58L17 10l-6 6z"/>' },
     { id: 'cosmetic', label: t('Cosmetic & Mobile'), pill: t('Cosmetic'), defaultOpen: false, icon: '<path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8z"/>' },
     { id: 'annoyances', label: t('Annoyances & Popups'), pill: t('Annoyances'), defaultOpen: false, icon: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>' },
@@ -845,9 +846,11 @@
 
   function updateStatusUI(s) {
     state.status = s;
+    const webNote = $('web-engine-note');
+    if (webNote) webNote.textContent = webEngineText();
     setProtectionUI(s.enabled);
 
-    const totalRules = s.rules ? s.rules.total_rules : 0;
+    const totalRules = (s.rules ? s.rules.total_rules : 0) + (s.web_filter ? Number(s.web_filter.rules || 0) : 0);
     $('rules-badge').textContent = t('{n} rules', { n: totalRules });
     if ($('stat-rules')) $('stat-rules').textContent = fmt(totalRules);
     if ($('orbit-rules-count')) {
@@ -1129,7 +1132,7 @@
   function syncFilterSectionVisibility() {
     const cat = state.filterCat;
     const isAll = cat === 'all';
-    const isListCat = ['all', 'dns', 'cosmetic', 'annoyances', 'privacy', 'custom'].includes(cat);
+    const isListCat = ['all', 'web', 'dns', 'cosmetic', 'annoyances', 'privacy', 'custom'].includes(cat);
 
     const listsEl = $('filter-lists');
     const shieldsEl = $('shields-acc');
@@ -1166,6 +1169,22 @@
     return (r && (r.failed_lists || []).find((f) => f.name === name)) || null;
   }
 
+  // v1.0.131: one line on the HTTPS filter engine (web lists + scriptlet library).
+  function webEngineText() {
+    const w = state.status && state.status.web_filter;
+    if (!w) return '';
+    const parts = [
+      w.loaded ? t('Engine loaded: {n} rules', { n: Number(w.rules || 0) }) : t('Engine not loaded yet'),
+      w.resources ? t('{n} scriptlets', { n: Number(w.resources) }) : t('Scriptlet library not downloaded yet'),
+    ];
+    if (w.resources_updated) parts.push(t('library updated {when}', { when: fmtRelative(Number(w.resources_updated) * 1000) }));
+    return parts.join(' · ');
+  }
+
+  function webEngineNote() {
+    return `<p class="list-sub web-engine-note" id="web-engine-note">${esc(webEngineText())}</p>`;
+  }
+
   function renderFilterLists() {
     const el = $('filter-lists');
     const bar = $('filter-cat-bar');
@@ -1183,7 +1202,7 @@
       const pills = [
         `<button type="button" class="chip${state.filterCat === 'all' ? ' active' : ''}" data-fcat="all">${esc(t('All'))} (${totalEnabled}/${lists.length})</button>`,
       ];
-      ['dns', 'cosmetic', 'annoyances', 'privacy'].forEach((id) => {
+      ['web', 'dns', 'cosmetic', 'annoyances', 'privacy'].forEach((id) => {
         const c = FILTER_CATS.find((x) => x.id === id);
         const items = grouped.get(id) || [];
         if (!c || !items.length) return;
@@ -1267,6 +1286,7 @@
           </div>
         </summary>
         <div class="acc-body">
+          ${c.id === 'web' ? webEngineNote() : ''}
           <div class="filter-group-list">${rowsHtml}</div>
         </div>
       </details>`);
