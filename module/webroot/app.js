@@ -1545,8 +1545,15 @@
       pill.textContent = expired ? t('Expired') : '';
     }
   }
+  // An Apply that still reports "applying" this long after it was started is shown as failed
+  // (the daemon kills a run after 120 s), so the page never stays on "Applying…".
+  const CERT_APPLY_MAX_MS = 150000;
   function renderCerts(st) {
     if (!st || st.ok === false) return;
+    if (st.applying && state.certApplyAt && Date.now() - state.certApplyAt > CERT_APPLY_MAX_MS) {
+      st = { ...st, applying: false, progress: null, last_apply: { at: Math.floor(Date.now() / 1000), ok: false } };
+    }
+    if (!st.applying) state.certApplyAt = 0;
     state.certs = st;
     renderCertsSummary(st);
     const custom = st.custom || [];
@@ -1561,10 +1568,11 @@
     if (tg && !state.certToggleBusy) tg.checked = !!st.trust_user_certs;
     const inj = $('certs-injected');
     if (inj) inj.textContent = String((st.injected || []).length);
+    const pr = st.applying && st.progress && st.progress.total ? ` ${Math.min(st.progress.done, st.progress.total)}/${st.progress.total}` : '';
     const la = $('certs-last-apply');
     if (la) {
       la.classList.toggle('list-sched-bad', !!(st.last_apply && !st.last_apply.ok));
-      if (st.applying) la.textContent = t('Applying…');
+      if (st.applying) la.textContent = t('Applying…') + pr;
       else if (st.last_apply) la.textContent = st.last_apply.ok ? fmtWhenHuman(st.last_apply.at) : t('Failed at {when}', { when: fmtWhenHuman(st.last_apply.at) });
       else la.textContent = t('Not since the module started');
     }
@@ -1780,8 +1788,9 @@
   }
   async function applyCertsNow() {
     try {
+      state.certApplyAt = Date.now();
       await api('/api/certs/apply', { method: 'POST' });
-      if (state.certs) renderCerts({ ...state.certs, applying: true });
+      if (state.certs) renderCerts({ ...state.certs, applying: true, progress: null });
       watchCertApply();
     } catch (err) {
       toast(t('Failed: {msg}', { msg: err.message }));

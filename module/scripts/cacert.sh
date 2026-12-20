@@ -60,9 +60,8 @@ is_zn_zygote_comm() {
 
 # PIDs of Zygisk-Next style zygotes (their names are not fixed, so pidof cannot find them).
 zn_zygote_pids() {
-    for _zc in /proc/[0-9]*/comm; do
-        _zcomm="$(cat "$_zc" 2>/dev/null)" || continue
-        is_zn_zygote_comm "$_zcomm" || continue
+    # One grep over every comm (was: a cat per process).
+    for _zc in $(grep -lE 'zygote_next|_zygote_native' /proc/[0-9]*/comm 2>/dev/null); do
         _zpid="${_zc#/proc/}"
         echo "${_zpid%/comm}"
     done
@@ -74,7 +73,16 @@ log() {
 
 release_lock() {
     [ "$LOCK_HANDED" -eq 1 ] && return 0
+    rm -f "$LOCK_DIR.pid" 2>/dev/null
     rmdir "$LOCK_DIR" 2>/dev/null
+}
+
+# v1.0.128: the lock owner's pid lives next to the lock dir, so a run that was killed (e.g. the
+# daemon's timeout) never makes the next Apply wait for the 3-minute stale-lock rule.
+lock_owner_gone() {
+    _lo="$(cat "$LOCK_DIR.pid" 2>/dev/null)"
+    case "$_lo" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$_lo" != "$$" ] && ! kill -0 "$_lo" 2>/dev/null
 }
 
 # $1 = max tries (0.5 s each); default 90 (45 s).
@@ -84,15 +92,40 @@ acquire_lock() {
     while ! mkdir "$LOCK_DIR" 2>/dev/null; do
         # A run that was killed leaves the lock behind; phase 2 touches it while it works,
         # so a lock untouched for 3 minutes is stale.
-        if [ -n "$(find "$LOCK_DIR" -maxdepth 0 -mmin +3 2>/dev/null)" ]; then
+        if lock_owner_gone || [ -n "$(find "$LOCK_DIR" -maxdepth 0 -mmin +3 2>/dev/null)" ]; then
             # continue only when the break worked: never spin without sleep
+            rm -f "$LOCK_DIR.pid" 2>/dev/null
             rmdir "$LOCK_DIR" 2>/dev/null && continue
         fi
         _n=$((_n + 1))
         [ "$_n" -ge "$_max" ] && return 1
         sleep 0.5 2>/dev/null || sleep 1
     done
+    echo "$$" > "$LOCK_DIR.pid" 2>/dev/null
     return 0
+}
+
+# v1.0.128: progress of a run for the WebUI (GET /api/certs): "<done> <total>" namespaces.
+PROGRESS_FILE="${RUN_DIR}/.ihateads_ca_progress"
+set_progress() {
+    echo "$1 $2" > "$PROGRESS_FILE.$$" 2>/dev/null && mv -f "$PROGRESS_FILE.$$" "$PROGRESS_FILE" 2>/dev/null
+}
+
+# v1.0.128: one PID per distinct mount namespace, as "<inode> <pid>" lines, from ONE stat call
+# (was: a readlink + cat per process, ~1000 processes, which made Apply take minutes).
+# Falls back to readlink when stat cannot print inodes.
+unique_ns_pids() {
+    _ul="$(stat -L -c '%i %n' /proc/[0-9]*/ns/mnt 2>/dev/null)"
+    if [ -n "$_ul" ]; then
+        echo "$_ul" | awk '{ p = $2; sub("^/proc/", "", p); sub("/ns/mnt$", "", p); if ($1 ~ /^[0-9]+$/ && p ~ /^[0-9]+$/ && !seen[$1]++) print $1, p }'
+        return 0
+    fi
+    for _np in /proc/[0-9]*/ns/mnt; do
+        _l="$(readlink "$_np" 2>/dev/null)" || continue
+        _l="${_l#mnt:[}"; _l="${_l%]}"
+        _p="${_np#/proc/}"; _p="${_p%/ns/mnt}"
+        echo "$_l $_p"
+    done | awk '!seen[$1]++'
 }
 
 # Issue: the CT overlay cleanup must never take off another module's mount on the CT dir.
@@ -564,7 +597,7 @@ if [ "$1" != "--phase2" ] && [ "$WANT_IHA" -eq 0 ]; then
         log "Another CA run is still working (lock busy); could not remove the IHateAds CA now."
         exit 1
     fi
-    trap 'rmdir "$LOCK_DIR" 2>/dev/null' EXIT
+    trap 'rm -f "$LOCK_DIR.pid" 2>/dev/null; rmdir "$LOCK_DIR" 2>/dev/null' EXIT
     trap 'exit 1' INT TERM HUP
     if extras_wanted; then
         [ "$NO_IHA_YET" -eq 1 ] || remove_ca_trust "$_full" 0
@@ -583,10 +616,11 @@ if [ "$1" = "--phase2" ]; then
     PHASE2=1
     TMP_STAGE="$2"
     case "$TMP_STAGE" in "$STAGE_BASE".[0-9]*) ;; *) exit 1 ;; esac
-    [ -d "$TMP_STAGE" ] || { rmdir "$LOCK_DIR" 2>/dev/null; exit 1; }
+    [ -d "$TMP_STAGE" ] || { rm -f "$LOCK_DIR.pid" 2>/dev/null; rmdir "$LOCK_DIR" 2>/dev/null; exit 1; }
     HAS_APEX="$3"
     SEEN_NS="$4"
-    trap 'rm -rf "$TMP_STAGE" 2>/dev/null; rmdir "$LOCK_DIR" 2>/dev/null' EXIT
+    echo "$$" > "$LOCK_DIR.pid" 2>/dev/null
+    trap 'rm -rf "$TMP_STAGE" 2>/dev/null; rm -f "$LOCK_DIR.pid" 2>/dev/null; rmdir "$LOCK_DIR" 2>/dev/null' EXIT
     trap 'exit 1' INT TERM HUP
     WANT_IHA="$(cat "$TMP_STAGE/iha.flag" 2>/dev/null || echo 1)"
     WANT_NAMES="$(cat "$TMP_STAGE/want.list" 2>/dev/null)"
@@ -597,8 +631,10 @@ if [ "$1" = "--phase2" ]; then
     fi
 else
     if [ "$LOCK_HELD" -eq 0 ]; then
-        if ! acquire_lock; then
+        if ! acquire_lock "${IHATEADS_CA_LOCK_TRIES:-90}"; then
             log "Another CA injection run is still working (lock busy 45s); skipping this run."
+            # The daemon's Apply must not report success for a run that did nothing.
+            [ -n "${IHATEADS_CA_SYNC:-}" ] && exit 75
             exit 0
         fi
         # Trust may have been turned off while this run waited for the lock.
@@ -819,23 +855,28 @@ ns_has_any_cert_file() {
 # $5 names IHateAds injected earlier and no longer wants (dropped unless the stage has them).
 # Keeps every other file the namespace trusts now, mounts a fresh tmpfs, puts back kept files,
 # then the stage on top (union; never fewer entries than before, except our dropped ones).
+# v1.0.128: only the files the stage does not have are kept aside (the stage wins on a name
+# clash anyway), so a normal namespace copies nothing twice.
 NS_INJECT_SCRIPT='
 stage="$1"; dir="$2"; ctx="$3"; keep="$4"; drop="$5"
 rm -rf "$keep"; mkdir -p "$keep" || exit 1
-cp -af "$dir/." "$keep/" 2>/dev/null
+for f in "$dir"/*; do
+    [ -f "$f" ] || continue
+    n="${f##*/}"
+    [ -e "$stage/$n" ] && continue
+    case " $drop " in *" $n "*) continue ;; esac
+    cp -af "$f" "$keep/" 2>/dev/null
+done
 while grep -q " $dir " /proc/self/mountinfo 2>/dev/null; do
     umount -l "$dir" 2>/dev/null || break
 done
 if ! mount -t tmpfs -o mode=0755,uid=0,gid=0 tmpfs "$dir" 2>/dev/null; then
     rm -rf "$keep"; exit 1
 fi
-cp -af "$keep/." "$dir/" 2>/dev/null
-for c in $drop; do
-    [ -e "$stage/$c" ] || rm -f "$dir/$c" 2>/dev/null
-done
 if ! cp -af "$stage/." "$dir/" 2>/dev/null; then
     rm -rf "$keep"; exit 1
 fi
+cp -af "$keep/." "$dir/" 2>/dev/null
 rm -rf "$keep"
 chown -R 0:0 "$dir" 2>/dev/null
 chmod 0755 "$dir"
@@ -924,24 +965,75 @@ inject_pid_if_unseen() {
     return 0
 }
 
-# Phase 2: every remaining app namespace. Keeps the run lock fresh while it works.
-inject_remaining_ns() {
-    for ns_path in /proc/[0-9]*/ns/mnt; do
-        [ -r "$ns_path" ] || continue
-        pid="${ns_path#/proc/}"
-        pid="${pid%/ns/mnt}"
-        touch "$LOCK_DIR" 2>/dev/null
-        # Stop early when trust was turned off meanwhile (a --remove run waits on this lock).
-        _p2n=$((${_p2n:-0} + 1))
-        if [ $((_p2n % 25)) -eq 0 ] && ! stage_still_wanted; then
-            log "Phase 2 stopped: the CA settings changed."
-            return 0
+# How many namespaces phase 2 works on at the same time (v1.0.128; each one is a check and, only
+# when something is missing, one nsenter + tmpfs mount in its own namespace).
+NS_PARALLEL="${IHATEADS_CA_PARALLEL:-8}"
+case "$NS_PARALLEL" in ''|*[!0-9]*|0) NS_PARALLEL=8 ;; esac
+
+# One namespace of phase 2 (runs as a background job; reports a change through a marker file).
+phase2_one() {
+    _pid="$1"
+    _zn=0
+    case " $ZN_PIDS " in *" $_pid "*) _zn=1 ;; esac
+    if [ "$_zn" -eq 1 ]; then
+        [ -e "$ZN_SKIP_FLAG" ] && return 0
+        if [ "$HAS_APEX" -eq 1 ]; then
+            [ -d "/proc/${_pid}/root${APEX_CACERTS}" ] || return 0
+        else
+            [ -d "/proc/${_pid}/root${SYS_CACERTS}" ] || return 0
         fi
-        inject_pid_if_unseen "$pid" || true
+    fi
+    CHANGED=0
+    inject_ns "$_pid" || return 0
+    [ "$CHANGED" -eq 1 ] && : > "$TMP_STAGE/changed.$_pid" 2>/dev/null
+    return 0
+}
+
+# Phase 2: every remaining app namespace, each distinct mount namespace once (deduplicated by
+# its inode in one stat call), NS_PARALLEL at a time. A namespace that already has everything is
+# only checked (no nsenter, no copy). Keeps the run lock fresh and writes progress while it works.
+inject_remaining_ns() {
+    ZN_PIDS=" $(zn_zygote_pids | tr '\n' ' ') "
+    _todo=""
+    _total=0
+    _list="$(unique_ns_pids)"
+    while read -r _ino _pid; do
+        [ -n "$_pid" ] || continue
+        case " $SEEN_NS " in *" mnt:[$_ino] "*) continue ;; esac
+        SEEN_NS="$SEEN_NS mnt:[$_ino]"
+        _todo="$_todo $_pid"
+        _total=$((_total + 1))
+    done <<UNSEEN_EOF
+$_list
+UNSEEN_EOF
+    _done=0
+    _jobs=0
+    set_progress 0 "$_total"
+    for _pid in $_todo; do
+        phase2_one "$_pid" &
+        _jobs=$((_jobs + 1))
+        _done=$((_done + 1))
+        if [ "$_jobs" -ge "$NS_PARALLEL" ]; then
+            wait
+            _jobs=0
+            touch "$LOCK_DIR" 2>/dev/null
+            set_progress "$_done" "$_total"
+            # Stop early when trust was turned off meanwhile (a --remove run waits on this lock).
+            if [ $((_done % (NS_PARALLEL * 4))) -eq 0 ] && ! stage_still_wanted; then
+                wait
+                rm -f "$PROGRESS_FILE" 2>/dev/null
+                log "Phase 2 stopped: the CA settings changed."
+                return 0
+            fi
+        fi
     done
+    wait
+    rm -f "$PROGRESS_FILE" 2>/dev/null
+    _nchg="$(ls "$TMP_STAGE" 2>/dev/null | grep -c '^changed\.')"
+    NS_COUNT=$((NS_COUNT + _total))
     # Every namespace now lacks the dropped names; nothing to remember for them any more.
     rm -f "$DROPPED_LIST" 2>/dev/null
-    log "Phase 2 completed (${NS_COUNT} total unique mount namespaces)."
+    log "Phase 2 completed (${NS_COUNT} total unique mount namespaces, ${_nchg:-0} updated)."
 }
 
 CHANGED="${CHANGED:-0}"
@@ -953,12 +1045,8 @@ fi
 
 if command -v nsenter >/dev/null 2>&1; then
     # Phase 1 (synchronous, <2s): init + zygotes + system_server + running browsers
-    CRIT_PIDS="1"
-    for proc_name in zygote zygote64 webview_zygote usap32 usap64 zn-nsdaemon system_server $BROWSER_PKGS; do
-        for p in $(pidof "$proc_name" 2>/dev/null || true); do
-            CRIT_PIDS="$CRIT_PIDS $p"
-        done
-    done
+    # One pidof for every name (was: one per name, each scanning all of /proc).
+    CRIT_PIDS="1 $(pidof zygote zygote64 webview_zygote usap32 usap64 zn-nsdaemon system_server $BROWSER_PKGS 2>/dev/null || true)"
     # Zygisk-Next zygotes are where apps get forked from, so they belong to phase 1 too.
     [ -e "$ZN_SKIP_FLAG" ] || CRIT_PIDS="$CRIT_PIDS $(zn_zygote_pids)"
     for pid in $CRIT_PIDS; do
@@ -970,12 +1058,16 @@ if command -v nsenter >/dev/null 2>&1; then
 
     # Phase 2 detached after boot so service.sh never stalls; it inherits the lock and the
     # per-run stage and removes both when done.
-    if [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ] && command -v setsid >/dev/null 2>&1 && [ -f "$0" ]; then
+    # IHATEADS_CA_SYNC=1 (the daemon's Apply / sync): phase 2 runs right here, so the caller
+    # knows when every app has the new store and can show progress and a real result.
+    if [ -z "${IHATEADS_CA_SYNC:-}" ] && [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ] && command -v setsid >/dev/null 2>&1 && [ -f "$0" ]; then
         LOCK_HANDED=1
         touch "$LOCK_DIR" 2>/dev/null
         (
             for fd in 3 4 5 6 7 8 9; do eval "exec ${fd}>&-" 2>/dev/null || true; done
             setsid sh "$0" --phase2 "$TMP_STAGE" "$HAS_APEX" "$SEEN_NS" </dev/null >/dev/null 2>&1 &
+            # phase 2 owns the lock from now on (it writes its own pid too)
+            echo "$!" > "$LOCK_DIR.pid" 2>/dev/null
         )
         # The stage now belongs to phase 2: do not delete it on exit.
         trap 'true' EXIT

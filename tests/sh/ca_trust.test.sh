@@ -188,6 +188,37 @@ check "all off: injected list removed" "$([ -e "$D/cacerts_injected.list" ] && e
 check "all off: dropped list removed" "$([ -e "$D/cacerts_dropped.list" ] && echo present || echo gone)" "gone"
 check "all off: user certs kept" "$(ls "$X/0/cacerts-added" "$X/10/cacerts-added" | grep -c '\.0$')" "3"
 
+# --- v1.0.128: fast Apply ---
+# one PID per distinct mount namespace, from one stat call
+L="$(IHATEADS_CACERT_LIB=1 sh -c '. "$1"; unique_ns_pids' sh "$CACERT")"
+check "unique_ns_pids: lines are '<inode> <pid>'" "$(echo "$L" | grep -cvE '^[0-9]+ [0-9]+$')" "0"
+check "unique_ns_pids: each namespace once" "$(echo "$L" | awk '{print $1}' | sort | uniq -d | wc -l | tr -d ' ')" "0"
+own="$(stat -L -c %i /proc/self/ns/mnt 2>/dev/null)"
+if [ -n "$own" ]; then
+    check "unique_ns_pids: own namespace listed" "$(echo "$L" | awk -v i="$own" '$1 == i' | wc -l | tr -d ' ')" "1"
+fi
+# a lock left by a killed run (owner pid gone) is broken at once, not after 3 minutes
+mkdir -p "$R/.ihateads_ca.lock"
+sh -c 'sleep 0' & dead=$!; wait "$dead" 2>/dev/null
+echo "$dead" > "$R/.ihateads_ca.lock.pid"
+res="$(IHATEADS_CACERT_LIB=1 sh -c '. "$1"; acquire_lock 2 && echo got && cat "$LOCK_DIR.pid" && release_lock' sh "$CACERT")"
+check "dead lock owner: lock taken at once" "$(echo "$res" | head -n 1)" "got"
+check "dead lock owner: new owner recorded" "$([ "$(echo "$res" | sed -n 2p)" != "$dead" ] && echo new || echo old)" "new"
+check "dead lock owner: released" "$(ls -A "$R" | tr -d '\n')" ""
+# a live owner keeps its lock (the waiter gives up after its tries)
+mkdir -p "$R/.ihateads_ca.lock"; echo "$$" > "$R/.ihateads_ca.lock.pid"
+res="$(IHATEADS_CACERT_LIB=1 sh -c '. "$1"; acquire_lock 2 && echo got || echo busy' sh "$CACERT")"
+check "live lock owner: lock kept" "$res" "busy"
+rm -f "$R/.ihateads_ca.lock.pid"; rmdir "$R/.ihateads_ca.lock"
+# the daemon's Apply (IHATEADS_CA_SYNC=1) never reports success for a run that skipped
+printf '{"system_ca_trust":true}' > "$D/config.json"
+printf 'x' > "$D/cacerts/abcdef12.0"
+mkdir -p "$R/.ihateads_ca.lock"; echo "$$" > "$R/.ihateads_ca.lock.pid"; touch "$R/.ihateads_ca.lock"
+IHATEADS_CA_SYNC=1 IHATEADS_CA_LOCK_TRIES=2 sh "$CACERT" >/dev/null 2>&1
+check "sync run with the lock busy: exit 75" "$?" "75"
+rm -f "$R/.ihateads_ca.lock.pid"; rmdir "$R/.ihateads_ca.lock"; rm -f "$D/cacerts/abcdef12.0"
+rm -rf "$R"/.ihateads_cacerts_stage* "$R/.ihateads_ca_progress"
+
 if [ "$FAILED" -ne 0 ]; then
     echo "$FAILED check(s) failed"
     exit 1

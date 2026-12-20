@@ -10,7 +10,7 @@
 # - Per-UID split-tunneling (`excluded_uids`)
 # Usage: wireguard.sh {up|reload-exclude|stop|status|check}
 
-DATA_DIR="/data/adb/ihateads"
+DATA_DIR="${IHATEADS_DATA_DIR:-/data/adb/ihateads}"   # overridable for off-device tests only
 CONFIG_FILE="${DATA_DIR}/config.json"
 WG_CONF="${DATA_DIR}/wg0.conf"
 WG_EP_FILE="${DATA_DIR}/.wg_endpoint_ip"
@@ -269,6 +269,19 @@ apply_daemon_gid_rules() {
     fi
 }
 
+# Issue #27: the include-mode chains end without a catch-all, and the daemon is a GID, not one
+# of vpn_include_uids, so its upstream DNS queries (and everything else it fetches) were never
+# marked and left through the normal network while the included apps went through the tunnel.
+# This tail gives the daemon in include mode exactly what the exclude-mode catch-all gives it:
+# whatever apply_daemon_gid_rules did not RETURN goes through the tunnel, so route_dns and
+# route_https decide the daemon's way out the same way in both modes.
+# include_daemon_tail <cmd> <table> <chain> <target args...>
+include_daemon_tail() {
+    _it_cmd="$1"; _it_table="$2"; _it_chain="$3"; shift 3
+    [ "$route_dns" = "false" ] && [ "$route_https" = "false" ] && return 0
+    $_it_cmd -t "$_it_table" -A "$_it_chain" -m owner --gid-owner "$BYPASS_GID" "$@"
+}
+
 # Kill switch exemption for the daemon's own traffic (review https #13): when the user routes
 # the daemon's DNS or HTTPS outside the tunnel on purpose, the whole GID stays exempt (old
 # behaviour). Otherwise only its DNS ports (53/853) are exempt, so MITM'd HTTPS that the daemon
@@ -444,6 +457,7 @@ apply_firewall_rules() {
                 case "$uid" in ''|*[!0-9]*) continue ;; esac
                 ipt4 -t mangle -A "$WG_CHAIN" -m owner --uid-owner "$uid" -j MARK --set-mark "$WG_ROUTE_MARK"
             done
+            include_daemon_tail ipt4 mangle "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
         else
             ipt4 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
         fi
@@ -491,6 +505,7 @@ apply_firewall_rules() {
                 case "$uid" in ''|*[!0-9]*) continue ;; esac
                 ipt6 -t mangle -A "$WG_CHAIN" -m owner --uid-owner "$uid" -j MARK --set-mark "$WG_ROUTE_MARK"
             done
+            include_daemon_tail ipt6 mangle "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
         else
             ipt6 -t mangle -A "$WG_CHAIN" -j MARK --set-mark "$WG_ROUTE_MARK"
         fi
@@ -526,6 +541,8 @@ apply_firewall_rules() {
                 ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
                 ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m owner --uid-owner "$uid" -j REJECT
             done
+            include_daemon_tail ipt6 filter "$WG_V6BLK_CHAIN" -p tcp -j REJECT --reject-with tcp-reset
+            include_daemon_tail ipt6 filter "$WG_V6BLK_CHAIN" -j REJECT
         else
             ipt6 -t filter -A "$WG_V6BLK_CHAIN" -p tcp -j REJECT --reject-with tcp-reset
             ipt6 -t filter -A "$WG_V6BLK_CHAIN" -j REJECT
@@ -741,6 +758,11 @@ show_status() {
         return 1
     fi
 }
+
+# Off-device tests source this file for its functions only.
+if [ -n "${IHATEADS_WG_LIB:-}" ]; then
+    return 0 2>/dev/null || exit 0
+fi
 
 # Serialize runs (finding 9 / NET #10): `reload-exclude` from the daemon's network watcher
 # used to tear down and rebuild the kill switch concurrently with `up` from the API.
