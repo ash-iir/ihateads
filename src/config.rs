@@ -573,13 +573,13 @@ pub fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "HaGeZi Multi Normal",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/multi.txt",
-            true,
+            false,
             "dns",
         ),
         mk(
             "HaGeZi Multi Pro",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt",
-            true,
+            false,
             "dns",
         ),
         mk(
@@ -591,43 +591,43 @@ pub fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "OISD Small",
             "https://small.oisd.nl/domainswild2",
-            true,
+            false,
             "dns",
         ),
         mk(
             "OISD Big",
             "https://big.oisd.nl/domainswild2",
-            true,
+            false,
             "dns",
         ),
         mk(
             "StevenBlack Unified Hosts",
             "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
-            true,
+            false,
             "dns",
         ),
         mk(
             "HaGeZi Threat Intelligence Feeds (TIF)",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt",
-            true,
+            false,
             "privacy",
         ),
         mk(
             "Peter Lowe Ad & Tracking",
             "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
-            true,
+            false,
             "privacy",
         ),
         mk(
             "HaGeZi Light",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/light.txt",
-            true,
+            false,
             "dns",
         ),
         mk(
             "HaGeZi Pro++",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.plus.txt",
-            true,
+            false,
             "dns",
         ),
         mk(
@@ -639,19 +639,19 @@ pub fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "HaGeZi Badware Hoster",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/hoster.txt",
-            true,
+            false,
             "privacy",
         ),
         mk(
             "HaGeZi Native Tracker: Xiaomi",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.xiaomi.txt",
-            true,
+            false,
             "privacy",
         ),
         mk(
             "HaGeZi Native Tracker: Samsung",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.samsung.txt",
-            true,
+            false,
             "privacy",
         ),
         mk(
@@ -725,25 +725,25 @@ pub fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "uBO Resource Abuse",
             "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt",
-            true,
+            false,
             "web",
         ),
         mk(
             "uBO Unbreak",
             "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt",
-            true,
+            false,
             "web",
         ),
         mk(
             "uBO Quick Fixes",
             "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt",
-            true,
+            false,
             "web",
         ),
         mk(
             "uBO Link Shorteners",
             "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/ubo-link-shorteners.txt",
-            true,
+            false,
             "web",
         ),
         mk(
@@ -761,19 +761,19 @@ pub fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "uBO Annoyances – Popups/Overlays",
             "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-others.txt",
-            false,
+            true,
             "web",
         ),
         mk(
             "EasyList",
             "https://easylist.to/easylist/easylist.txt",
-            true,
+            false,
             "web",
         ),
         mk(
             "EasyPrivacy",
             "https://easylist.to/easylist/easyprivacy.txt",
-            true,
+            false,
             "web",
         ),
         mk(
@@ -785,7 +785,7 @@ pub fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "Fanboy Mobile Notifications",
             "https://secure.fanboy.co.nz/fanboy-mobile-notifications.txt",
-            true,
+            false,
             "web",
         ),
         mk(
@@ -797,7 +797,7 @@ pub fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "URLhaus Malicious URLs",
             "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt",
-            true,
+            false,
             "web",
         ),
         mk(
@@ -809,37 +809,37 @@ pub fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "Brave Specific",
             "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-specific.txt",
-            true,
+            false,
             "web",
         ),
         mk(
             "Brave Social",
             "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-social.txt",
-            true,
+            false,
             "web",
         ),
         mk(
             "Brave Android Specific",
             "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-android-specific.txt",
-            true,
+            false,
             "web",
         ),
         mk(
             "Brave SugarCoat",
             "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-sugarcoat.txt",
-            true,
+            false,
             "web",
         ),
         mk(
             "Brave First Party",
             "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty.txt",
-            true,
+            false,
             "web",
         ),
         mk(
             "Brave First Party Regional",
             "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-regional.txt",
-            true,
+            false,
             "web",
         ),
         mk(
@@ -851,19 +851,19 @@ pub fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "Brave Cookie Notice Resources",
             "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-elc-resources.txt",
-            true,
+            false,
             "web",
         ),
         mk(
             "Brave Cookie Notice Exceptions",
             "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-cookie-notice-blocker-exceptions.txt",
-            true,
+            false,
             "web",
         ),
         mk(
             "IndianList (regional)",
             "https://easylist-downloads.adblockplus.org/indianlist.txt",
-            true,
+            false,
             "web",
         ),
     ]
@@ -2256,6 +2256,17 @@ mod tests {
     }
 
     #[test]
+    fn v131_default_lists_match_the_old_defaults() {
+        let on: Vec<String> = default_filter_lists().into_iter().filter(|l| l.enabled).map(|l| l.name).collect();
+        for n in ["AdGuard DNS Filter", "HaGeZi Multi Ultimate", "HaGeZi Pop-Up Ads", "uBO Filters", "uBO Privacy", "Brave Unbreak"] {
+            assert!(on.iter().any(|x| x == n), "{n} should be on");
+        }
+        for n in ["HaGeZi Multi Normal", "HaGeZi Multi Pro", "OISD Small", "OISD Big", "StevenBlack Unified Hosts", "HaGeZi Pro++", "HaGeZi Light", "EasyList", "EasyPrivacy", "uBO Quick Fixes", "Brave Specific"] {
+            assert!(!on.iter().any(|x| x == n), "{n} should be off");
+        }
+    }
+
+    #[test]
     fn v131_old_browser_presets_move_to_the_web_filters_once() {
         let old = |url: &str, enabled: bool, category: &str| FilterList {
             name: url.rsplit('/').next().unwrap().to_string(),
@@ -2304,8 +2315,8 @@ mod tests {
         assert_eq!(get(&cfg, "ublockorigin.github.io/uAssets/filters/quick-fixes"), None);
         assert_eq!(get(&cfg, "/14_optimized"), Some((false, "web".into())));
         assert_eq!(get(&cfg, "/4_optimized"), Some((true, "web".into())));
-        assert_eq!(get(&cfg, "easylist.txt"), Some((true, "web".into())));
-        assert_eq!(get(&cfg, "annoyances-others"), Some((false, "web".into())));
+        assert_eq!(get(&cfg, "easylist.txt"), Some((false, "web".into())));
+        assert_eq!(get(&cfg, "annoyances-others"), Some((true, "web".into())));
         assert_eq!(get(&cfg, "easyprivacy"), Some((true, "web".into())));
         assert_eq!(get(&cfg, "oisd"), Some((true, "dns".into())));
         assert_eq!(get(&cfg, "mine.txt"), Some((true, "custom".into())));
@@ -2314,7 +2325,7 @@ mod tests {
         assert!(cfg.userscripts.iter().find(|u| u.id == "yt-downloader").unwrap().enabled);
         // The web filter presets are offered next.
         assert!(cfg.merge_default_lists());
-        assert!(cfg.filter_lists.iter().any(|l| l.url.contains("uAssets/master/filters/quick-fixes.txt") && l.enabled));
+        assert!(cfg.filter_lists.iter().any(|l| l.url.contains("uAssets/master/filters/quick-fixes.txt") && !l.enabled));
         // A fresh config needs no move.
         assert!(!Config::default().migrate_web_filters());
     }
