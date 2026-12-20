@@ -51,6 +51,7 @@ jobs:
           node tests/js/vpn_mode.test.js
           node tests/js/yt_fast_start.test.js
           node tests/js/first_run.test.js
+          node tests/js/startup_grace.test.js
 
       - name: Validate module shell scripts
         run: |

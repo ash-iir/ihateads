@@ -656,13 +656,13 @@
   }
 
   function applyThemeState() {
-    document.body.classList.remove('state-on', 'state-off', 'state-offline');
-    if (!state.online) document.body.classList.add('state-offline');
+    document.body.classList.remove('state-on', 'state-off', 'state-offline', 'state-starting');
+    if (!state.online) document.body.classList.add(state.starting ? 'state-starting' : 'state-offline');
     else document.body.classList.add(state.enabled ? 'state-on' : 'state-off');
     const pwr = $('master-power');
     if (pwr) {
       pwr.dataset.stateLabel = !state.online
-        ? t('Daemon Offline')
+        ? (state.starting ? t('Starting…') : t('Daemon Offline'))
         : state.enabled
           ? t('Protected')
           : t('Paused');
@@ -811,10 +811,28 @@
     }
   }
 
+  // Startup grace: right after an install or update the WebUI can open while the daemon is
+  // still starting. For the first 30 s, until the daemon has answered once, an unreachable
+  // daemon shows a calm "Starting…" state (no red banner) and is polled every second.
+  var PAGE_T0 = Date.now();
+  var STARTUP_GRACE_MS = 30000;
+  var everOnline = false;
+
   function setOnline(ok, msg) {
+    if (ok) everOnline = true;
+    const unreachable = !msg || msg === t('Cannot reach ihateadsd API.') || msg === t('Request timed out.');
+    state.starting = !ok && unreachable && !everOnline && Date.now() - PAGE_T0 < STARTUP_GRACE_MS;
     state.online = ok;
-    $('offline-banner').classList.toggle('hidden', ok);
-    if (!ok) {
+    $('offline-banner').classList.toggle('hidden', ok || state.starting);
+    if (state.starting) {
+      const st = t('Starting…');
+      $('status-pill').textContent = st;
+      $('status-pill').className = 'pill pill-warn';
+      $('hero-status-badge').textContent = st;
+      $('hero-status-badge').className = 'pill pill-warn pill-pulse';
+      if ($('status-title')) $('status-title').textContent = st;
+      if ($('status-sub')) $('status-sub').textContent = t('IHateAds is starting. This takes a few seconds.');
+    } else if (!ok) {
       $('offline-msg').textContent = msg || t('Cannot reach ihateadsd API. Make sure the service is running.');
       $('status-pill').textContent = t('Offline');
       $('status-pill').className = 'pill pill-offline';
@@ -4116,7 +4134,7 @@
         // Errors handled inside refreshDashboard/refreshLogs via setOnline(false)
       } finally {
         pollInFlight = false;
-        pollDelayMs = state.online ? 2500 : Math.min(20000, pollDelayMs * 2);
+        pollDelayMs = state.online ? 2500 : state.starting ? 1000 : Math.min(20000, pollDelayMs * 2);
       }
     }
     if (!document.hidden) pollTimer = setTimeout(runPoll, pollDelayMs);
@@ -4130,6 +4148,13 @@
     }
   });
   pollTimer = setTimeout(runPoll, pollDelayMs);
+  // Grace ended with the daemon still down: show the real offline state at once.
+  setTimeout(() => {
+    if (!state.online && state.starting) {
+      state.starting = false;
+      setOnline(false);
+    }
+  }, STARTUP_GRACE_MS + 500);
 
   // Root VPN / Proxy & Saved Profiles bindings
   document.querySelectorAll('input[name="proxy_protocol"]').forEach((r) =>
