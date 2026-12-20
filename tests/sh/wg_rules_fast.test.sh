@@ -81,7 +81,7 @@ LIVE4_BASE='*mangle
 :OUTPUT ACCEPT [0:0]
 -A OUTPUT -j IHATEADS_WG
 -A POSTROUTING -j IHATEADS_WG_MSS
--A IHATEADS_WG -j MARK --set-xmark 0x1af/0xffffffff
+-A IHATEADS_WG -j MARK --set-xmark 0x35e00000/0xffffffff
 COMMIT
 *nat
 -A POSTROUTING -j IHATEADS_WG_NAT
@@ -101,7 +101,7 @@ cfg exclude false
 printf '%s\n' "$LIVE4_BASE" > "$T/live4"; printf '%s\n' "$LIVE6_V4ONLY" > "$T/live6"
 check "exclude: in place" "$(fast 1 0)" "0"
 check "exclude: v4 chains declared (replaced atomically)" "$(grep -c '^:IHATEADS_WG\(_MSS\|_NAT\)\? - \[0:0\]$' "$T/r4")" "3"
-check "exclude: catch-all mark" "$(grep -c '^-A IHATEADS_WG -j MARK --set-mark 0x1af$' "$T/r4")" "1"
+check "exclude: catch-all mark" "$(grep -c '^-A IHATEADS_WG -j MARK --set-mark 0x35e00000$' "$T/r4")" "1"
 check "exclude: excluded apps return first" "$(grep -c '^-A IHATEADS_WG -m owner --uid-owner 1030[01] -j RETURN$' "$T/r4")" "2"
 check "exclude: no hook lines in the restore" "$(grep -c '^-A \(OUTPUT\|POSTROUTING\)\|^-I ' "$T/r4" "$T/r6" | awk -F: '{s+=$2} END {print s}')" "0"
 check "exclude: each table committed" "$(grep -c '^COMMIT$' "$T/r4") $(grep -c '^\*' "$T/r4")" "2 2"
@@ -113,8 +113,8 @@ check "exclude: same IHATEADS_WG rules as the classic rebuild" "$(grep '^-A IHAT
 # 3) include: included apps + daemon tail, no catch-all
 cfg include false
 check "include: in place" "$(fast 1 0)" "0"
-check "include: included apps marked" "$(grep -c '^-A IHATEADS_WG -m owner --uid-owner 10\(189\|190\) -j MARK --set-mark 0x1af$' "$T/r4")" "2"
-check "include: daemon tail" "$(grep -c '^-A IHATEADS_WG -m owner --gid-owner 19999 -j MARK --set-mark 0x1af$' "$T/r4")" "1"
+check "include: included apps marked" "$(grep -c '^-A IHATEADS_WG -m owner --uid-owner 10\(189\|190\) -j MARK --set-mark 0x35e00000$' "$T/r4")" "2"
+check "include: daemon tail" "$(grep -c '^-A IHATEADS_WG -m owner --gid-owner 19999 -j MARK --set-mark 0x35e00000$' "$T/r4")" "1"
 check "include: no catch-all" "$(grep -c '^-A IHATEADS_WG -j MARK' "$T/r4")" "0"
 check "include: other apps' IPv6 untouched (no blanket reject)" "$(grep -c '^-A IHATEADS_WG6_BLK -j REJECT$' "$T/r6")" "0"
 
@@ -145,7 +145,7 @@ check "restore fails: classic rebuild" "$(RS_FAIL=1 fast 1 0)" "1"
 
 # 7) policy rules only when their inputs change
 rm -f "$T/sig" "$T/iplog"
-printf '9997:\tfrom all fwmark 0x1ae lookup wlan0\n9998:\tfrom all fwmark 0x1af lookup 198\n' > "$T/iprules"
+printf '9997:\tfrom all fwmark 0x35c00000 lookup wlan0\n9998:\tfrom all fwmark 0x35e00000 lookup 198\n' > "$T/iprules"
 lib 'load_json_cache; apply_policy_rules_if_changed 1 0 203.0.113.7'
 check "policy: first run builds (v4 + v6)" "$(grep -c 'uidrange 1030[01]-1030[01]' "$T/iplog")" "4"
 rm -f "$T/iplog"
@@ -162,7 +162,7 @@ check "policy: rules gone (netd flush) rebuilds" "$([ -s "$T/iplog" ] && echo re
 [ "$FAILED" -ne 0 ] && cat "$T/err"
 # 8) after `up` / `reload-exclude` (apply_policy_rules) the first `rules` keeps the policy rules
 rm -f "$T/sig" "$T/iplog"
-printf '9997:\tfrom all fwmark 0x1ae lookup wlan0\n9998:\tfrom all fwmark 0x1af lookup 198\n' > "$T/iprules"
+printf '9997:\tfrom all fwmark 0x35c00000 lookup wlan0\n9998:\tfrom all fwmark 0x35e00000 lookup 198\n' > "$T/iprules"
 lib 'load_json_cache; apply_policy_rules 1 0 203.0.113.7'
 rm -f "$T/iplog"
 cfg exclude false

@@ -567,6 +567,10 @@ pub struct AutoUpdateState {
     pub last_net: Option<crate::list_schedule::NetType>,
 }
 
+/// Rule reloads run one at a time: two at once (settings save + list update) doubled the
+/// peak memory and could finish in the wrong order, leaving the older config's rules loaded.
+static RELOAD_LOCK: Mutex<()> = Mutex::new(());
+
 /// When a host's stylesheet was built, and the stylesheet (`None`: nothing to inject).
 type CosmeticCacheEntry = (Instant, Option<Arc<str>>);
 
@@ -602,6 +606,20 @@ impl FilterEngine {
     /// Reloads both engines: this one (DNS and the HTTPS domain / URL rules of the non-web
     /// lists) and the HTTPS filter engine (web lists + custom lists + custom rules).
     pub fn load_from_disk(&self, config: &Config) -> FilterStats {
+        let _one_at_a_time = RELOAD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        self.load_from_disk_locked(config)
+    }
+
+    /// `load_from_disk` with the config read from `config` once this reload's turn comes, so
+    /// a reload that waited (or a list update that started before a settings change) never
+    /// puts back the lists of an older config. Call from a blocking thread.
+    pub fn load_from_shared(&self, config: &SharedConfig) -> FilterStats {
+        let _one_at_a_time = RELOAD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let cfg = config.blocking_read().clone();
+        self.load_from_disk_locked(&cfg)
+    }
+
+    fn load_from_disk_locked(&self, config: &Config) -> FilterStats {
         let stats = self.load_dns_from_disk(config);
         self.web.load(config, &Self::lists_dir(), &crate::web_resources::cache_path());
         stats
@@ -1077,7 +1095,7 @@ impl FilterEngine {
         merge_hide_selectors(host_css, &extra)
     }
 
-    /// Downloads enabled filter lists (at most `list_download_concurrency` at a time, default 3),
+    /// Downloads enabled filter lists (at most `list_download_concurrency` at a time, default 3; 6 while several lists have no cached copy yet),
     /// saves them atomically, updates config metadata (by URL) and reloads rules. A list whose
     /// server answers "not modified" (ETag / Last-Modified of the cached copy) keeps its file.
     ///
@@ -1202,6 +1220,21 @@ impl FilterEngine {
             return Err(format!("failed to create lists dir {}: {}", dir.display(), e));
         }
 
+        // First fill (several lists have no cached copy yet, e.g. a clean install): the
+        // downloads stream to disk, so more of them at once costs little memory and shortens
+        // the time the phone runs on built-in rules only. A setting other than the default
+        // is the user's choice and is kept.
+        let missing_now = lists_snapshot
+            .iter()
+            .filter(|l| Self::list_needs_download_in(&dir, l))
+            .count();
+        let concurrency = if missing_now >= FIRST_FILL_MIN_MISSING
+            && concurrency == crate::config::DEFAULT_LIST_DOWNLOAD_CONCURRENCY
+        {
+            FIRST_FILL_CONCURRENCY
+        } else {
+            concurrency
+        };
         let slots = Arc::new(tokio::sync::Semaphore::new(concurrency as usize));
         let to_fetch = lists_snapshot
             .iter()
@@ -1330,35 +1363,46 @@ impl FilterEngine {
             });
         }
 
-        let mut results = Vec::with_capacity(handles.len());
-        // (url, checked at, rule count, downloaded again)
-        let mut updates: Vec<(String, u64, usize, bool)> = Vec::new();
-        for (name, url, h) in handles {
-            match h.await {
-                Ok((upd, res)) => {
-                    if let Some(u) = upd {
-                        updates.push(u);
-                    }
-                    results.push(res);
-                }
-                // A panicked download task is reported, not silently dropped.
-                Err(e) => results.push(ListUpdateResult {
-                    name,
-                    url,
-                    ok: false,
-                    rule_count: 0,
-                    error: Some(format!("download task failed: {}", e)),
-                    unchanged: false,
-                }),
-            }
-        }
-
         // The scriptlet library of the HTTPS filter engine is refreshed with the lists (and
-        // fetched at once when it is missing). A failed refresh keeps the cached copy.
+        // fetched at once when it is missing), at the same time as the list downloads rather
+        // than after them. A failed refresh keeps the cached copy.
         let res_path = crate::web_resources::cache_path();
+        let want_resources = !only_missing || !res_path.is_file();
+        let resources_fut = async {
+            if want_resources {
+                Some(crate::web_resources::refresh(&res_path).await)
+            } else {
+                None
+            }
+        };
+        let lists_fut = async {
+            let mut results = Vec::with_capacity(handles.len() + 1);
+            // (url, checked at, rule count, downloaded again)
+            let mut updates: Vec<(String, u64, usize, bool)> = Vec::new();
+            for (name, url, h) in handles {
+                match h.await {
+                    Ok((upd, res)) => {
+                        if let Some(u) = upd {
+                            updates.push(u);
+                        }
+                        results.push(res);
+                    }
+                    // A panicked download task is reported, not silently dropped.
+                    Err(e) => results.push(ListUpdateResult {
+                        name,
+                        url,
+                        ok: false,
+                        rule_count: 0,
+                        error: Some(format!("download task failed: {}", e)),
+                        unchanged: false,
+                    }),
+                }
+            }
+            (results, updates)
+        };
+        let ((mut results, updates), resources) = tokio::join!(lists_fut, resources_fut);
         let mut resources_changed = false;
-        if !only_missing || !res_path.is_file() {
-            let r = crate::web_resources::refresh(&res_path).await;
+        if let Some(r) = resources {
             if let Ok(ok) = &r {
                 resources_changed = ok.changed;
             }
@@ -1383,7 +1427,7 @@ impl FilterEngine {
         }
 
         let downloaded_any = updates.iter().any(|u| u.3) || resources_changed;
-        let cfg_clone = {
+        {
             let mut cfg = config.write().await;
             // Metadata is matched by URL: lists may have been removed / reordered meanwhile.
             for (url, ts, cnt, _) in updates {
@@ -1393,8 +1437,7 @@ impl FilterEngine {
                 }
             }
             let _ = cfg.save();
-            cfg.clone()
-        };
+        }
 
         // Nothing new on disk (every list unchanged or failed) and rules already loaded: the
         // engine already holds these files, so the full re-parse is skipped.
@@ -1403,7 +1446,8 @@ impl FilterEngine {
             current
         } else {
             let flt = Arc::clone(self);
-            tokio::task::spawn_blocking(move || flt.load_from_disk(&cfg_clone))
+            let shared = Arc::clone(config);
+            tokio::task::spawn_blocking(move || flt.load_from_shared(&shared))
                 .await
                 .map_err(|e| format!("filter reload task failed: {}", e))?
         };
@@ -1515,6 +1559,7 @@ impl FilterEngine {
         const CHECK_EVERY: u64 = 30 * 60;
         const WIFI_RECHECK: u64 = 10 * 60;
         const RETRY_MIN: u64 = 15 * 60;
+        const RETRY_MIN_MISSING: u64 = 60;
         const RETRY_MAX: u64 = 12 * 60 * 60;
         let mut retry_backoff: u64 = 0;
         let mut first = true;
@@ -1524,11 +1569,14 @@ impl FilterEngine {
             } else {
                 let now = unix_now();
                 let st = self.auto_state();
-                let next = {
+                let (next, missing) = {
                     let c = config.read().await;
-                    ls::next_due(&c, now, &ls::local_offset_secs)
+                    (ls::next_due(&c, now, &ls::local_offset_secs), self.needs_initial_download(&c))
                 };
-                let not_before = st.retry_after.max(st.wifi_wait_until).max(st.last_run.saturating_add(AUTO_MIN_GAP));
+                // Lists still missing are retried after a minute (and the failure back-off),
+                // not after the 15-minute gap between scheduled refreshes.
+                let gap = if missing { RETRY_MIN_MISSING } else { AUTO_MIN_GAP };
+                let not_before = st.retry_after.max(st.wifi_wait_until).max(st.last_run.saturating_add(gap));
                 let w = ls::sleep_secs(now, next, not_before, CHECK_EVERY);
                 if w >= CHECK_EVERY {
                     w + (std::process::id() as u64 * 7919 + now) % 300
@@ -1546,17 +1594,21 @@ impl FilterEngine {
             }
             let now = unix_now();
             let st = self.auto_state();
-            let (missing, due, wifi_only) = {
+            let (missing, due, refresh_due, wifi_only) = {
                 let c = config.read().await;
                 let missing = self.needs_initial_download(&c);
                 let due = ls::next_due(&c, now, &ls::local_offset_secs).is_some_and(|d| d <= now);
-                (missing, due, c.list_update_wifi_only)
+                // Due for its scheduled refresh, not counting lists never downloaded (those are
+                // "due" at once and are what `missing` covers).
+                let refresh_due = ls::next_refresh_due(&c, now, &ls::local_offset_secs).is_some_and(|d| d <= now);
+                (missing, due, refresh_due, c.list_update_wifi_only)
             };
             if !missing && !due {
                 self.with_auto_state(|a| a.wifi_wait_until = 0);
                 continue;
             }
-            if now < st.retry_after || (!missing && now < st.last_run.saturating_add(AUTO_MIN_GAP)) {
+            let gap = if missing { RETRY_MIN_MISSING } else { AUTO_MIN_GAP };
+            if now < st.retry_after || now < st.last_run.saturating_add(gap) {
                 continue;
             }
             if !missing && wifi_only {
@@ -1580,7 +1632,14 @@ impl FilterEngine {
                 if missing { "missing" } else { "due for refresh" }
             );
             self.with_auto_state(|a| a.last_run = now);
-            let failed = match self.update_lists_by(&config, UpdateTrigger::Auto).await {
+            // Only missing lists (first start, a list just switched on): fetch just those, not
+            // every list again, and never ignore Wi-Fi only for lists that are already there.
+            let run = if missing && !refresh_due {
+                self.download_missing_lists(&config).await
+            } else {
+                self.update_lists_by(&config, UpdateTrigger::Auto).await
+            };
+            let failed = match run {
                 Ok(summary) => {
                     let failed = summary.lists.iter().filter(|r| !r.ok).count();
                     let (enabled, https_mitm) = {
@@ -1606,7 +1665,10 @@ impl FilterEngine {
                 }
             };
             if failed > 0 {
-                retry_backoff = (retry_backoff * 2).clamp(RETRY_MIN, RETRY_MAX);
+                // Lists still missing (first start, network not up yet): retry within a minute,
+                // backing off from there, instead of running on built-in rules for 15 minutes.
+                let min = if missing { RETRY_MIN_MISSING } else { RETRY_MIN };
+                retry_backoff = (retry_backoff * 2).clamp(min, RETRY_MAX);
                 let until = unix_now() + retry_backoff;
                 self.with_auto_state(|a| {
                     a.retry_after = until;
@@ -1622,6 +1684,10 @@ impl FilterEngine {
         }
     }
 }
+
+/// Lists downloaded at once while at least `FIRST_FILL_MIN_MISSING` lists have no cached copy.
+const FIRST_FILL_CONCURRENCY: u32 = 6;
+const FIRST_FILL_MIN_MISSING: usize = 4;
 
 /// Minimum gap between two automatic update runs (a list whose stamp cannot advance, e.g.
 /// one whose URL changed mid-download, must never cause back-to-back downloads).

@@ -13,8 +13,9 @@ use tokio_rustls::TlsConnector;
 
 const WIREGUARD_IFACE: &str = "wg_ihateads";
 const WIREGUARD_SCRIPT: &str = "/data/adb/modules/ihateads/scripts/wireguard.sh";
-const WIREGUARD_FWMARK: u32 = 0x1ae;
-const WIREGUARD_ROUTE_MARK: u32 = 0x1af;
+/// Above Android's socket-mark bits (0-20), so no app's netId mark can equal them.
+const WIREGUARD_FWMARK: u32 = 0x35c0_0000;
+const WIREGUARD_ROUTE_MARK: u32 = 0x35e0_0000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WgAllowedIp {
@@ -1578,7 +1579,7 @@ pub async fn test_proxy_connection(cfg: &ProxyConfig) -> ProxyTestResult {
     }
 }
 
-/// Connect to 1.1.1.1:443 with `SO_MARK = 0x1af` so the test socket routes through
+/// Connect to 1.1.1.1:443 with `SO_MARK = WIREGUARD_ROUTE_MARK` so the test socket routes through
 /// `wg_ihateads` (`table 198`) instead of being bypassed by `ihateadsd`'s GID 19999!
 async fn fetch_trace_via_wireguard() -> Result<(String, Option<String>), String> {
     let sock = TcpSocket::new_v4().map_err(|e| format!("socket error: {}", e))?;

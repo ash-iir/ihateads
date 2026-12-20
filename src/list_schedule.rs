@@ -95,6 +95,26 @@ pub fn next_due(c: &Config, now: u64, offset: &dyn Fn(i64) -> i64) -> Option<u64
         .min()
 }
 
+/// `next_due` over the lists downloaded at least once (a never-downloaded list is due at
+/// once; the update loop fetches those on their own).
+pub fn next_refresh_due(c: &Config, now: u64, offset: &dyn Fn(i64) -> i64) -> Option<u64> {
+    let s = Schedule::from_config(c);
+    if s.is_off() {
+        return None;
+    }
+    c.filter_lists
+        .iter()
+        .filter(|l| l.enabled && l.last_updated > 0)
+        .filter_map(|l| {
+            if l.last_updated > now.saturating_add(DAY) {
+                Some(now)
+            } else {
+                next_due_for(l.last_updated, &s, offset)
+            }
+        })
+        .min()
+}
+
 /// Seconds the loop sleeps before its next check: until the next due time (or
 /// `not_before`, a retry back-off or Wi-Fi wait, whichever is later), never less than
 /// `MIN_SLEEP` and never more than `max` (the loop also re-checks after deep sleep, where

@@ -131,6 +131,16 @@ touch "$RESTART_MARKER" 2>/dev/null || true
 trap 'rm -f "$RESTART_MARKER" 2>/dev/null; rm -rf "$SVC_LOCK_DIR" 2>/dev/null' EXIT
 trap 'exit 1' INT TERM HUP
 
+# Fail open during the restart, BEFORE the old daemon is killed (review a5 #1): the old
+# daemon sees RESTART_MARKER and keeps its rules on SIGTERM, so killing it first left DNS
+# redirected to dead ports for 1 s + the iptables lock wait. Also: the new daemon
+# needs a few seconds to load filter lists before its DNS listeners bind. Leaving the redirect rules in place pointed
+# DNS at closed ports for 3-10 s (IPv4: instant errors, IPv6 TPROXY: silent drops =
+# full resolver timeouts). Rules are re-applied once the listeners are up.
+if [ -f "$MODDIR/scripts/iptables.sh" ]; then
+    sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
+fi
+
 # Stop any running ihateadsd instance from this boot (boot_id guard prevents killing unrelated
 # processes if Android reused an old PID across reboots).
 if [ -f "$PID_FILE" ]; then
@@ -140,16 +150,13 @@ if [ -f "$PID_FILE" ]; then
         kill "$OLD_PID" 2>/dev/null || true
         sleep 1
         kill -9 "$OLD_PID" 2>/dev/null || true
+        # The old daemon's own 30 s `iptables.sh sync` may have re-applied rules between the
+        # stop above and its death: remove them again (idempotent, fail open).
+        if [ -f "$MODDIR/scripts/iptables.sh" ]; then
+            sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
+        fi
     fi
     rm -f "$PID_FILE" "$BOOT_FILE"
-fi
-
-# Fail open during the restart: the new daemon needs a few seconds to load filter
-# lists before its DNS listeners bind. Leaving the redirect rules in place pointed
-# DNS at closed ports for 3-10 s (IPv4: instant errors, IPv6 TPROXY: silent drops =
-# full resolver timeouts). Rules are re-applied once the listeners are up.
-if [ -f "$MODDIR/scripts/iptables.sh" ]; then
-    sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
 fi
 
 if [ ! -x "$DAEMON" ]; then

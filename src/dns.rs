@@ -3859,7 +3859,8 @@ const IPV6_ORIGDSTADDR: libc::c_int = 74;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 const IPV6_TRANSPARENT: libc::c_int = 75;
 #[cfg(any(target_os = "linux", target_os = "android"))]
-const TPROXY_V6_MARK: libc::c_int = 0x1ad;
+/// Above Android's socket-mark bits (0-20), so no app's netId mark can equal it.
+const TPROXY_V6_MARK: libc::c_int = 0x35a0_0000;
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[repr(C, align(8))]
@@ -4101,7 +4102,7 @@ fn create_tproxy_v6_reply_fd(orig_dst: SocketAddrV6) -> std::io::Result<Arc<Owne
     let _ = set_sockopt_int(fd, libc::SOL_SOCKET, libc::SO_REUSEPORT, 1);
     let _ = set_sockopt_int(fd, libc::IPPROTO_IPV6, libc::IPV6_V6ONLY, 1);
     set_sockopt_int(fd, libc::IPPROTO_IPV6, IPV6_TRANSPARENT, 1)?;
-    // Mark reply socket with 0x1ad so Android policy routing (`fwmark 0x1ad lookup 197 -> local ::/0 dev lo`)
+    // Mark reply socket with TPROXY_V6_MARK so Android policy routing (`fwmark <mark> lookup 197 -> local ::/0 dev lo`)
     // always delivers the spoofed reply locally to netd even during VoLTE/5G rmnet_data* transitions
     // (eliminating `ENETUNREACH (os error 101)`).
     let _ = set_sockopt_int(fd, libc::SOL_SOCKET, libc::SO_MARK, TPROXY_V6_MARK);
@@ -4122,7 +4123,7 @@ fn create_tproxy_v6_reply_fd(orig_dst: SocketAddrV6) -> std::io::Result<Arc<Owne
 }
 
 /// Send an IPv6 DNS reply spoofed from `orig_dst` (the carrier's IPv6 DNS IP:53) back to `client`,
-/// reusing up to 4 cached `SO_MARK=0x1ad` `IPV6_TRANSPARENT` sockets so 5G replies take 1 `sendto`.
+/// reusing up to 4 cached `SO_MARK=TPROXY_V6_MARK` `IPV6_TRANSPARENT` sockets so 5G replies take 1 `sendto`.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn send_tproxy_v6_reply(
     orig_dst: SocketAddrV6,

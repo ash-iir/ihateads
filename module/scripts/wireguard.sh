@@ -1,12 +1,12 @@
 #!/system/bin/sh
 # IHateAds Zero-VPN-Slot Root WireGuard routing manager
-# Expects ihateadsd to create & configure wg_ihateads via Linux Generic Netlink (fwmark 0x1ae)
+# Expects ihateadsd to create & configure wg_ihateads via Linux Generic Netlink (fwmark $WG_SELF_MARK)
 # BEFORE calling `wireguard.sh up <endpoint_ip>`.
 # Includes:
-# - Active Android network table detection (pref 9995/9996/9997) so fwmark 0x1ae outer WG UDP
+# - Active Android network table detection (pref 9995/9996/9997) so fwmark WG_SELF_MARK outer WG UDP
 #   packets never hit Android's `20000: fwmark 0x0/0x10000 lookup local_network` blackhole
 # - MASQUERADE SNAT + TCPMSS PMTU clamping + src_valid_mark/rp_filter sysctls
-# - IPv6 leak block on IPv4-only tunnels (preserving 0x1ad / port 53 IPv6 DNS TPROXY)
+# - IPv6 leak block on IPv4-only tunnels (preserving the TPROXY mark / port 53 IPv6 DNS TPROXY)
 # - Per-UID split-tunneling (`excluded_uids`)
 # Usage: wireguard.sh {up|reload-exclude|rules|stop|status|check}
 
@@ -21,8 +21,12 @@ WG_MSS_CHAIN="IHATEADS_WG_MSS"
 WG_V6BLK_CHAIN="IHATEADS_WG6_BLK"
 WG_KS_CHAIN="IHATEADS_WG_KS"
 WG_TABLE="198"
-WG_SELF_MARK="0x1ae"
-WG_ROUTE_MARK="0x1af"
+# Marks live above Android's own socket-mark bits (netId 16 bits + flags = bits 0-20), so an
+# app's normal mark (its network's netId, which grows with every reconnect) can never equal
+# one of ours. Before v1.0.131 they were 0x1ad-0x1af = netIds 429-431 (review: fwmark clash).
+WG_SELF_MARK="0x35c00000"
+WG_ROUTE_MARK="0x35e00000"
+TPROXY_MARK="0x35a00000"  # IPv6 DNS TPROXY mark of iptables.sh
 WG_EXCL_PREF="9995"
 WG_EP_PREF="9996"
 WG_SELF_PREF="9997"
@@ -521,7 +525,7 @@ apply_policy_rules() {
 
     cleanup_policy_rules
 
-    # Always route WireGuard's own outer encrypted UDP packets (fwmark 0x1ae) & endpoint IP
+    # Always route WireGuard's own outer encrypted UDP packets (fwmark $WG_SELF_MARK) & endpoint IP
     # directly via Android's active network table BEFORE pref 20000 (`local_network` blackhole).
     ip rule add fwmark "$WG_SELF_MARK" lookup "$active_v4" pref "$WG_SELF_PREF" 2>/dev/null || true
     ip -6 rule add fwmark "$WG_SELF_MARK" lookup "$active_v6" pref "$WG_SELF_PREF" 2>/dev/null || true
@@ -549,13 +553,13 @@ apply_policy_rules() {
     fi
     # Inputs of these rules (same format as apply_policy_rules_if_changed), so the first
     # `rules` refresh after `up` / `reload-exclude` does not rebuild them again.
-    printf '%s\n' "$has_v4 $has_v6 $ep_host $active_v4 $active_v6 $excluded_uids" > "$WG_POLICY_SIG" 2>/dev/null || true
+    printf '%s\n' "$has_v4 $has_v6 $ep_host $active_v4 $active_v6 $excluded_uids $WG_SELF_MARK $WG_ROUTE_MARK" > "$WG_POLICY_SIG" 2>/dev/null || true
 }
 
 # Policy rules only when their inputs changed (or a rule went missing): a routing mode or
 # include-list switch does not touch them, and rebuilding them took ~0.5 s.
 apply_policy_rules_if_changed() {
-    _pc_sig="$1 $2 $3 $(get_active_net_table) $(get_active_net6_table) $(json_get_wg_excluded_uids)"
+    _pc_sig="$1 $2 $3 $(get_active_net_table) $(get_active_net6_table) $(json_get_wg_excluded_uids) $WG_SELF_MARK $WG_ROUTE_MARK"
     if [ -f "$WG_POLICY_SIG" ] && [ "$(cat "$WG_POLICY_SIG" 2>/dev/null)" = "$_pc_sig" ] \
         && ip rule show 2>/dev/null | grep -q "^${WG_SELF_PREF}:"; then
         if [ "$1" -ne 1 ] || ip rule show 2>/dev/null | grep -q "^${WG_PREF}:"; then
@@ -601,14 +605,14 @@ apply_firewall_rules() {
         ipt4 -t mangle -A "$WG_CHAIN" -d 172.16.0.0/12 -j RETURN
         ipt4 -t mangle -A "$WG_CHAIN" -d 192.168.0.0/16 -j RETURN
         ipt4 -t mangle -A "$WG_CHAIN" -d 169.254.0.0/16 -j RETURN
-        # Never re-route WireGuard's own outer encrypted UDP packets (fwmark 0x1ae)
+        # Never re-route WireGuard's own outer encrypted UDP packets (fwmark $WG_SELF_MARK)
         ipt4 -t mangle -A "$WG_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
         case "$ep_host" in
             [0-9]*.[0-9]*.[0-9]*.[0-9]*)
                 ipt4 -t mangle -A "$WG_CHAIN" -d "${ep_host}/32" -j RETURN
                 ;;
         esac
-        # Preserve explicit SO_MARK=0x1af (used by `POST /api/proxy/test` probe)
+        # Preserve explicit SO_MARK=WG_ROUTE_MARK (used by `POST /api/proxy/test` probe)
         ipt4 -t mangle -A "$WG_CHAIN" -m mark --mark "$WG_ROUTE_MARK" -j RETURN
         for uid in $excluded_uids; do
             case "$uid" in ''|*[!0-9]*) continue ;; esac
@@ -648,8 +652,8 @@ apply_firewall_rules() {
         ipt6 -t mangle -A "$WG_CHAIN" -d fe80::/10 -j RETURN
         ipt6 -t mangle -A "$WG_CHAIN" -d fc00::/7 -j RETURN
         ipt6 -t mangle -A "$WG_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
-        # Preserve 5G IPv6 DNS TPROXY (0x1ad / port 53) so dual-stack WireGuard never overwrites 0x1ad -> 0x1af
-        ipt6 -t mangle -A "$WG_CHAIN" -m mark --mark 0x1ad -j RETURN
+        # Preserve 5G IPv6 DNS TPROXY (TPROXY mark / port 53) so dual-stack WireGuard never overwrites it with WG_ROUTE_MARK
+        ipt6 -t mangle -A "$WG_CHAIN" -m mark --mark "$TPROXY_MARK" -j RETURN
         ipt6 -t mangle -A "$WG_CHAIN" -p udp --dport 53 -j RETURN
         ipt6 -t mangle -A "$WG_CHAIN" -p tcp --dport 53 -j RETURN
         case "$ep_host" in
@@ -676,7 +680,7 @@ apply_firewall_rules() {
         ipt6 -t mangle -I OUTPUT 2 -j "$WG_CHAIN" 2>/dev/null || ipt6 -t mangle -A OUTPUT -j "$WG_CHAIN"
     elif [ "$has_v4" -eq 1 ] && [ "$(json_get_block_ipv6_on_v4_vpn)" = "true" ] && command -v ip6tables >/dev/null 2>&1; then
         # IPv4-only WireGuard tunnel: reject non-excluded IPv6 traffic so dual-stack apps/browsers
-        # fall back immediately to IPv4 through wg_ihateads, WHILE preserving 5G IPv6 DNS TPROXY (0x1ad / port 53)!
+        # fall back immediately to IPv4 through wg_ihateads, WHILE preserving 5G IPv6 DNS TPROXY (TPROXY mark / port 53)!
         ipt6 -t filter -N "$WG_V6BLK_CHAIN" 2>/dev/null || true
         ipt6 -t filter -F "$WG_V6BLK_CHAIN"
         ipt6 -t filter -A "$WG_V6BLK_CHAIN" -o lo -j RETURN
@@ -684,8 +688,8 @@ apply_firewall_rules() {
         ipt6 -t filter -A "$WG_V6BLK_CHAIN" -d fe80::/10 -j RETURN
         ipt6 -t filter -A "$WG_V6BLK_CHAIN" -d fc00::/7 -j RETURN
         ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m mark --mark "$WG_SELF_MARK" -j RETURN
-        # Allow IPv6 DNS (netd UDP/TCP 53 & TPROXY 0x1ad) so 5G IPv6-only carrier DNS continues to reach ihateadsd!
-        ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m mark --mark 0x1ad -j RETURN
+        # Allow IPv6 DNS (netd UDP/TCP 53 & TPROXY mark) so 5G IPv6-only carrier DNS continues to reach ihateadsd!
+        ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m mark --mark "$TPROXY_MARK" -j RETURN
         ipt6 -t filter -A "$WG_V6BLK_CHAIN" -p udp --dport 53 -j RETURN
         ipt6 -t filter -A "$WG_V6BLK_CHAIN" -p tcp --dport 53 -j RETURN
         case "$ep_host" in
@@ -716,7 +720,7 @@ apply_firewall_rules() {
 
     # 4. VPN Kill Switch (IHATEADS_WG_KS in filter OUTPUT v4+v6):
     # Rejects any non-tunnel traffic if wg_ihateads drops, while preserving lo, LAN,
-    # WG's own outer fwmark 0x1ae, endpoint IP, daemon GID, and excluded_uids.
+    # WG's own outer fwmark (WG_SELF_MARK), endpoint IP, daemon GID, and excluded_uids.
     if [ "$kill_switch" = "true" ]; then
         if ipt4 -t filter -C OUTPUT -j "$WG_KS_CHAIN" 2>/dev/null; then
             ks_new="$WG_KS_CHAIN2"; ks_old="$WG_KS_CHAIN"
@@ -766,7 +770,7 @@ apply_firewall_rules() {
             ipt6 -t filter -A "$ks_new" -d fe80::/10 -j RETURN
             ipt6 -t filter -A "$ks_new" -d fc00::/7 -j RETURN
             ipt6 -t filter -A "$ks_new" -m mark --mark "$WG_SELF_MARK" -j RETURN
-            ipt6 -t filter -A "$ks_new" -m mark --mark 0x1ad -j RETURN
+            ipt6 -t filter -A "$ks_new" -m mark --mark "$TPROXY_MARK" -j RETURN
             ipt6 -t filter -A "$ks_new" -p udp --dport 53 -j RETURN
             ipt6 -t filter -A "$ks_new" -p tcp --dport 53 -j RETURN
             ks_daemon_exempt ipt6 "$ks_new"
