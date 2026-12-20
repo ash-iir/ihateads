@@ -632,9 +632,11 @@
  "Import failed: {msg}": "فشل الاستيراد: {msg}",
  "No matching apps.": "لا توجد تطبيقات مطابقة.",
  "{n} apps routed via VPN": "تطبيقات موجّهة عبر VPN: {n}",
- "No apps selected for Include Mode yet.": "لم تُحدَّد تطبيقات لوضع التضمين بعد.",
+ "No apps included yet — no app uses the VPN": "لم تُضمَّن أي تطبيقات بعد — لا يستخدم أي تطبيق VPN",
  "All apps except {n} excluded use VPN": "كل التطبيقات تستخدم VPN باستثناء {n} مستثناة",
- "All apps use VPN": "كل التطبيقات تستخدم VPN",
+ "No apps excluded — all apps use the VPN": "لا توجد تطبيقات مستثناة — كل التطبيقات تستخدم VPN",
+ "Excluded apps kept for Exclude mode: {n}": "التطبيقات المستثناة محفوظة لوضع الاستثناء: {n}",
+ "Included apps kept for Include mode: {n}": "التطبيقات المضمَّنة محفوظة لوضع التضمين: {n}",
  "{name} pre-filled — enter Target SNI Proxy IP": "تمت تعبئة {name} — أدخل عنوان IP لوكيل SNI الهدف",
  "{name} pre-filled ({pkg} not found, set to All Apps)": "تمت تعبئة {name} (لم يُعثر على {pkg}، فضُبط على كل التطبيقات)",
  "YouTube SNI Proxy": "وكيل SNI لـ YouTube",
@@ -867,6 +869,7 @@
  "Removed": "تمت الإزالة",
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "الوثوق بكل شهادات CA المثبتة في إعدادات Android في جميع التطبيقات؟ يمكن لـ CA موثوقة قراءة حركة HTTPS التي تُستخدم لها.",
  "User certificates are now trusted by apps": "أصبحت التطبيقات تثق بشهادات المستخدم",
- "User certificates are no longer trusted by apps": "لم تعد التطبيقات تثق بشهادات المستخدم"
+ "User certificates are no longer trusted by apps": "لم تعد التطبيقات تثق بشهادات المستخدم",
+ "Routing mode not changed: {msg}": "لم يتغير وضع التوجيه: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

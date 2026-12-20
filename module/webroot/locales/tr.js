@@ -597,9 +597,11 @@
  "Import failed: {msg}": "İçe aktarılamadı: {msg}",
  "No matching apps.": "Eşleşen uygulama yok.",
  "{n} apps routed via VPN": "{n} uygulama VPN üzerinden yönlendiriliyor",
- "No apps selected for Include Mode yet.": "Dahil etme modu için henüz uygulama seçilmedi.",
+ "No apps included yet — no app uses the VPN": "Henüz dahil edilen uygulama yok — hiçbir uygulama VPN kullanmıyor",
  "All apps except {n} excluded use VPN": "Hariç tutulan {n} uygulama dışında tümü VPN kullanıyor",
- "All apps use VPN": "Tüm uygulamalar VPN kullanıyor",
+ "No apps excluded — all apps use the VPN": "Hariç tutulan uygulama yok — tüm uygulamalar VPN kullanıyor",
+ "Excluded apps kept for Exclude mode: {n}": "Hariç tutma modu için saklanan hariç tutulan uygulamalar: {n}",
+ "Included apps kept for Include mode: {n}": "Dahil etme modu için saklanan dahil edilen uygulamalar: {n}",
  "{name} pre-filled — enter Target SNI Proxy IP": "{name} dolduruldu — hedef SNI proxy IP'sini girin",
  "{name} pre-filled ({pkg} not found, set to All Apps)": "{name} dolduruldu ({pkg} bulunamadı, Tüm uygulamalar olarak ayarlandı)",
  "YouTube SNI Proxy": "YouTube SNI proxy",
@@ -818,6 +820,7 @@
  "Removed": "Kaldırıldı",
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "Android Ayarları'nda yüklü tüm CA sertifikalarına tüm uygulamalarda güvenilsin mi? Güvenilen bir CA, kullanıldığı HTTPS trafiğini okuyabilir.",
  "User certificates are now trusted by apps": "Uygulamalar artık kullanıcı sertifikalarına güveniyor",
- "User certificates are no longer trusted by apps": "Uygulamalar artık kullanıcı sertifikalarına güvenmiyor"
+ "User certificates are no longer trusted by apps": "Uygulamalar artık kullanıcı sertifikalarına güvenmiyor",
+ "Routing mode not changed: {msg}": "Yönlendirme modu değiştirilmedi: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

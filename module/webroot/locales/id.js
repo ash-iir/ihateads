@@ -597,9 +597,11 @@
  "Import failed: {msg}": "Impor gagal: {msg}",
  "No matching apps.": "Tidak ada aplikasi yang cocok.",
  "{n} apps routed via VPN": "{n} aplikasi dirutekan lewat VPN",
- "No apps selected for Include Mode yet.": "Belum ada aplikasi yang dipilih untuk Mode Sertakan.",
+ "No apps included yet — no app uses the VPN": "Belum ada aplikasi yang disertakan — tidak ada aplikasi yang memakai VPN",
  "All apps except {n} excluded use VPN": "Semua aplikasi kecuali {n} yang dikecualikan memakai VPN",
- "All apps use VPN": "Semua aplikasi memakai VPN",
+ "No apps excluded — all apps use the VPN": "Tidak ada aplikasi yang dikecualikan — semua aplikasi memakai VPN",
+ "Excluded apps kept for Exclude mode: {n}": "Aplikasi yang dikecualikan tetap disimpan untuk Mode Kecualikan: {n}",
+ "Included apps kept for Include mode: {n}": "Aplikasi yang disertakan tetap disimpan untuk Mode Sertakan: {n}",
  "{name} pre-filled — enter Target SNI Proxy IP": "{name} terisi — masukkan IP Proxy SNI Tujuan",
  "{name} pre-filled ({pkg} not found, set to All Apps)": "{name} terisi ({pkg} tidak ditemukan, diatur ke Semua Aplikasi)",
  "YouTube SNI Proxy": "Proxy SNI YouTube",
@@ -818,6 +820,7 @@
  "Removed": "Dihapus",
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "Percayai semua sertifikat CA yang terpasang di Setelan Android, di semua aplikasi? CA yang dipercaya bisa membaca lalu lintas HTTPS tempat ia digunakan.",
  "User certificates are now trusted by apps": "Aplikasi sekarang memercayai sertifikat pengguna",
- "User certificates are no longer trusted by apps": "Aplikasi tidak lagi memercayai sertifikat pengguna"
+ "User certificates are no longer trusted by apps": "Aplikasi tidak lagi memercayai sertifikat pengguna",
+ "Routing mode not changed: {msg}": "Mode perutean tidak diubah: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');
