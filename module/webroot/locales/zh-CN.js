@@ -839,6 +839,9 @@
  "{n} scriptlets": "{n} 个脚本片段",
  "Scriptlet library not downloaded yet": "脚本片段库尚未下载",
  "library updated {when}": "库更新于 {when}",
- "Lists {done}/{total}": "列表 {done}/{total}"
+ "Lists {done}/{total}": "列表 {done}/{total}",
+ "Setting up": "正在设置",
+ "Lists not downloaded": "列表未下载",
+ "Filter lists not downloaded yet. Tap Update lists.": "过滤列表尚未下载。请点击“更新规则列表”。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

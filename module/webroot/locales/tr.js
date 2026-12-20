@@ -839,6 +839,9 @@
  "{n} scriptlets": "{n} scriptlet",
  "Scriptlet library not downloaded yet": "Scriptlet kitaplığı henüz indirilmedi",
  "library updated {when}": "kitaplık güncellendi {when}",
- "Lists {done}/{total}": "Listeler {done}/{total}"
+ "Lists {done}/{total}": "Listeler {done}/{total}",
+ "Setting up": "Kuruluyor",
+ "Lists not downloaded": "Listeler indirilmedi",
+ "Filter lists not downloaded yet. Tap Update lists.": "Filtre listeleri henüz indirilmedi. \"Listeleri güncelle\"ye dokunun."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

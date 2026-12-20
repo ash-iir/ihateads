@@ -839,6 +839,9 @@
  "{n} scriptlets": "{n} 個のスクリプトレット",
  "Scriptlet library not downloaded yet": "スクリプトレットライブラリはまだダウンロードされていません",
  "library updated {when}": "ライブラリ更新: {when}",
- "Lists {done}/{total}": "リスト {done}/{total}"
+ "Lists {done}/{total}": "リスト {done}/{total}",
+ "Setting up": "セットアップ中",
+ "Lists not downloaded": "リスト未ダウンロード",
+ "Filter lists not downloaded yet. Tap Update lists.": "フィルターリストはまだダウンロードされていません。「リストを更新」をタップしてください。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

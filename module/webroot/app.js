@@ -844,6 +844,73 @@
     applyThemeState();
   }
 
+  // Lists download (first start or any running update): show it live everywhere a rule
+  // count would otherwise look final (top badge, hero, orbit chip, Filters row, buttons).
+  function renderListsUpdate(s, totalRules) {
+    if (totalRules === undefined) totalRules = (s.rules ? s.rules.total_rules : 0) + (s.web_filter ? Number(s.web_filter.rules || 0) : 0);
+    const lu = s.lists_update || {};
+    const luRunning = !!lu.running;
+    const luInitial = !!lu.initial;
+    const luTotal = Number(lu.total) || 0;
+    const luDone = Math.min(Number(lu.done) || 0, luTotal);
+    const luText = luRunning
+      ? (luTotal ? t('Lists {done}/{total}', { done: luDone, total: luTotal }) : t('Downloading filter lists…'))
+      : t('Lists not downloaded');
+    const showLists = luRunning || luInitial;
+    $('rules-badge').textContent = showLists ? luText : t('{n} rules', { n: totalRules });
+    if (luInitial && s.enabled) {
+      // Only the built-in rules are active yet: do not claim full protection.
+      const setting = t('Setting up');
+      $('status-pill').textContent = setting;
+      $('status-pill').className = 'pill pill-warn';
+      $('hero-status-badge').textContent = setting;
+      $('hero-status-badge').className = 'pill pill-warn pill-pulse';
+      if ($('status-title')) $('status-title').textContent = setting;
+      if ($('status-sub')) {
+        $('status-sub').textContent = luRunning
+          ? t('Downloading filter lists…')
+          : t('Filter lists not downloaded yet. Tap Update lists.');
+      }
+    }
+    if ($('stat-rules')) $('stat-rules').textContent = fmt(totalRules);
+    if ($('orbit-rules-count')) {
+      $('orbit-rules-count').textContent = luInitial
+        ? luText
+        : totalRules >= 1000000
+          ? fmtCompact(totalRules, `${(totalRules / 1000000).toFixed(1)}M`)
+          : totalRules >= 1000
+            ? fmtCompact(totalRules, `${Math.round(totalRules / 1000)}K`)
+            : fmt(totalRules);
+    }
+    const flPill = $('filter-lists-pill');
+    if (flPill) {
+      flPill.textContent = showLists ? luText : t('Active');
+      flPill.className = `badge ${luInitial && !luRunning ? 'badge-warn' : 'badge-glow'}`;
+    }
+    // A background update (first download / schedule) is running: mirror it on the list
+    // buttons so a tap does not queue a second full download behind it.
+    if (!state.listUpdating) {
+      const qa = $('qa-update-lists');
+      if (qa) {
+        qa.disabled = luRunning;
+        qa.classList.toggle('busy', luRunning);
+        $('qa-update-label').textContent = luRunning ? t('Updating…') : t('Update lists');
+      }
+      const ub = $('btn-update-lists');
+      if (ub) {
+        ub.disabled = luRunning;
+        ub.classList.toggle('spinning', luRunning);
+        $('update-lists-label').textContent = luRunning ? t('Updating…') : t('Update Lists');
+      }
+    }
+    // When a download finishes, reload the config so per-list rule counts and dates are fresh.
+    if (state.listsRunning && !luRunning && !state.listUpdating) {
+      loadConfig().catch(() => {});
+      loadListSchedule();
+    }
+    state.listsRunning = luRunning;
+  }
+
   function updateStatusUI(s) {
     state.status = s;
     const webNote = $('web-engine-note');
@@ -851,24 +918,7 @@
     setProtectionUI(s.enabled);
 
     const totalRules = (s.rules ? s.rules.total_rules : 0) + (s.web_filter ? Number(s.web_filter.rules || 0) : 0);
-    // First start (lists never downloaded): show the download instead of a tiny rule count.
-    const lu = s.lists_update || {};
-    if (lu.initial && s.enabled) {
-      const total = Number(lu.total) || 0;
-      $('rules-badge').textContent = total ? t('Lists {done}/{total}', { done: Number(lu.done) || 0, total }) : t('Downloading filter lists…');
-      if ($('status-sub')) $('status-sub').textContent = t('Downloading filter lists…');
-    } else {
-      $('rules-badge').textContent = t('{n} rules', { n: totalRules });
-    }
-    if ($('stat-rules')) $('stat-rules').textContent = fmt(totalRules);
-    if ($('orbit-rules-count')) {
-      $('orbit-rules-count').textContent =
-        totalRules >= 1000000
-          ? fmtCompact(totalRules, `${(totalRules / 1000000).toFixed(1)}M`)
-          : totalRules >= 1000
-            ? fmtCompact(totalRules, `${Math.round(totalRules / 1000)}K`)
-            : fmt(totalRules);
-    }
+    renderListsUpdate(s, totalRules);
 
     const mode = (s.upstream_mode || 'doh').toUpperCase();
     const mitmOn = s.https_mitm_effective !== undefined ? !!s.https_mitm_effective : !!s.https_mitm_enabled;
@@ -2856,6 +2906,7 @@
       const res = await api('/api/toggle', { method: 'POST', body: { enabled: want } });
       if (state.status) state.status.enabled = res.enabled;
       setProtectionUI(res.enabled);
+      if (state.status) renderListsUpdate(state.status);
       toast(res.enabled ? t('Protection enabled') : t('Protection paused'));
     } catch (err) {
       toast(t('Toggle failed: {msg}', { msg: err.message }));
@@ -4053,6 +4104,13 @@
       pollInFlight = true;
       try {
         if (state.tab === 'dashboard') await refreshDashboard();
+        else if (state.tab === 'filters' || state.tab === 'settings') {
+          // Keep the top badge and the Filter Lists row live while a list download runs.
+          const st = await api('/api/status');
+          state.status = st;
+          setProtectionUI(st.enabled);
+          renderListsUpdate(st);
+        }
         else if (state.tab === 'logs' && $('logs-autorefresh').checked) await refreshLogs();
       } catch (_) {
         // Errors handled inside refreshDashboard/refreshLogs via setOnline(false)

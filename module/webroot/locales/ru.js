@@ -909,6 +909,9 @@
  },
  "Scriptlet library not downloaded yet": "Библиотека скриптлетов ещё не загружена",
  "library updated {when}": "библиотека обновлена {when}",
- "Lists {done}/{total}": "Списки {done}/{total}"
+ "Lists {done}/{total}": "Списки {done}/{total}",
+ "Setting up": "Настройка",
+ "Lists not downloaded": "Списки не загружены",
+ "Filter lists not downloaded yet. Tap Update lists.": "Списки фильтров ещё не загружены. Нажмите «Обновить списки»."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

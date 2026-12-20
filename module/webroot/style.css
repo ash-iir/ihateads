@@ -2881,3 +2881,9 @@ html[data-ui-theme="material"] .us-subtab.active { box-shadow: none; }
 .cert-preview-head strong { color: var(--text); }
 .cert-note { font-size: 11.5px; color: #fbbf24; margin: 0; }
 .cert-note.bad { color: #fb7185; }
+
+/* Small phones (320 px wide): the 310 px orbit must not push the page sideways, and live
+   text (e.g. "Lists 3/9", translated) in a chip or the top badge must not break the layout. */
+.orbit-stage { max-width: 100%; }
+.orbit-chip > span:not(.orbit-ico) { max-width: 108px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
+#rules-badge { display: inline-block; max-width: 44vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

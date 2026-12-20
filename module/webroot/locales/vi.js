@@ -839,6 +839,9 @@
  "{n} scriptlets": "{n} scriptlet",
  "Scriptlet library not downloaded yet": "Chưa tải thư viện scriptlet",
  "library updated {when}": "thư viện cập nhật {when}",
- "Lists {done}/{total}": "Danh sách {done}/{total}"
+ "Lists {done}/{total}": "Danh sách {done}/{total}",
+ "Setting up": "Đang thiết lập",
+ "Lists not downloaded": "Chưa tải danh sách",
+ "Filter lists not downloaded yet. Tap Update lists.": "Danh sách bộ lọc chưa được tải về. Nhấn \"Cập nhật danh sách\"."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

@@ -875,6 +875,9 @@
  },
  "Scriptlet library not downloaded yet": "स्क्रिप्टलेट लाइब्रेरी अभी डाउनलोड नहीं हुई",
  "library updated {when}": "लाइब्रेरी अपडेट हुई {when}",
- "Lists {done}/{total}": "सूचियाँ {done}/{total}"
+ "Lists {done}/{total}": "सूचियाँ {done}/{total}",
+ "Setting up": "सेटअप हो रहा है",
+ "Lists not downloaded": "सूचियाँ डाउनलोड नहीं हुईं",
+ "Filter lists not downloaded yet. Tap Update lists.": "फ़िल्टर सूचियाँ अभी डाउनलोड नहीं हुईं। \"सूचियाँ अपडेट करें\" दबाएँ।"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

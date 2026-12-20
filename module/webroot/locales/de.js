@@ -881,6 +881,9 @@
  },
  "Scriptlet library not downloaded yet": "Scriptlet-Bibliothek noch nicht heruntergeladen",
  "library updated {when}": "Bibliothek aktualisiert {when}",
- "Lists {done}/{total}": "Listen {done}/{total}"
+ "Lists {done}/{total}": "Listen {done}/{total}",
+ "Setting up": "Einrichtung läuft",
+ "Lists not downloaded": "Listen nicht geladen",
+ "Filter lists not downloaded yet. Tap Update lists.": "Filterlisten noch nicht heruntergeladen. Tippe auf „Listen aktualisieren“."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');
