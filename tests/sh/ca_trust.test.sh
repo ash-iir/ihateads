@@ -128,6 +128,66 @@ mkdir -p "$R/.ihateads_cacerts_stage.4242" "$R/.ihateads_ca.lock"
 sh "$CACERT" --phase2 "$R/.ihateads_cacerts_stage.4242" 1 "" >/dev/null 2>&1
 check "phase2 with trust off: stage + lock cleaned" "$(ls -A "$R" | tr -d '\n')" ""
 
+
+# --- v1.0.127: custom CAs + user-store CAs (trust_user_certs) ---
+X="$T/misc"; CU="$D/custom_cacerts"
+mkdir -p "$X/0/cacerts-added" "$X/10/cacerts-added" "$CU"
+export IHATEADS_USER_MISC="$X"
+rm -f "$D"/cacerts/*
+printf 'IHA\n' > "$D/cacerts/5047564e.0"
+printf 'IHA\n' > "$X/0/cacerts-added/5047564e.0"            # IHateAds's own CA synced for Chrome
+printf 'USER-A\n' > "$X/0/cacerts-added/aaaaaaaa.0"
+printf 'USER-B\n' > "$X/10/cacerts-added/bbbbbbbb.0"
+printf 'junk\n' > "$X/10/cacerts-added/readme.txt"
+printf 'CUSTOM-C\n' > "$CU/cccccccc.0"
+printf 'CUSTOM-A\n' > "$CU/aaaaaaaa.0"                      # same hash as a user cert, other content
+printf 'x\n' > "$CU/.cccccccc.0.tmp"
+lib() { IHATEADS_CACERT_LIB=1 sh -c '. "$1"; shift; "$@"' sh "$CACERT" "$@" 2>/dev/null; }
+names() { for p in $(lib extra_sources); do printf '%s ' "${p#$T/}"; done; }
+printf '{"system_ca_trust":true}' > "$D/config.json"
+check "extras: user trust off -> custom CAs only" "$(names)" "data/custom_cacerts/aaaaaaaa.0 data/custom_cacerts/cccccccc.0 "
+printf '{"system_ca_trust":true,"trust_user_certs":true}' > "$D/config.json"
+check "extras: user trust on -> + every user's store, not the IHateAds CA" "$(names)" "data/custom_cacerts/aaaaaaaa.0 data/custom_cacerts/cccccccc.0 misc/0/cacerts-added/aaaaaaaa.0 misc/10/cacerts-added/bbbbbbbb.0 "
+printf '{"trust_user_certs": false, "proxy":{"trust_user_certs":true}}' > "$D/config.json"
+check "extras: nested key ignored" "$(lib user_trust_enabled && echo on || echo off)" "off"
+check "store names" "$(for n in aaaaaaaa.0 aaaaaaaa.12 AAAAAAAA.0 aaaaaaa.0 aaaaaaaa. aaaaaaaa.0.bak; do lib is_store_name "$n" && printf '1' || printf '0'; done)" "110000"
+
+# plan: a different cert with the same hash moves to .1, an identical one is not added twice
+ST="$T/stage"; mkdir -p "$ST"
+printf 'SYSTEM-ROOT\n' > "$ST/aaaaaaaa.0"
+printf 'CUSTOM-C\n' > "$ST/cccccccc.0"
+printf '{"trust_user_certs":true}' > "$D/config.json"
+check "plan: names IHateAds adds" "$(lib plan_extras "$ST" | tr -s ' ' | sed 's/^ //')" "aaaaaaaa.1 aaaaaaaa.2 bbbbbbbb.0"
+check "plan: system root untouched" "$(cat "$ST/aaaaaaaa.0")" "SYSTEM-ROOT"
+check "plan: custom A at .1" "$(cat "$ST/aaaaaaaa.1")" "CUSTOM-A"
+check "plan: user A at .2" "$(cat "$ST/aaaaaaaa.2")" "USER-A"
+check "plan: identical cert not duplicated" "$(ls "$ST" | grep -c '^cccccccc')" "1"
+
+# full run, system CA trust off but custom / user CAs wanted: they are planned + recorded,
+# the IHateAds CA is not, and the user stores stay exactly as they were
+printf '{"system_ca_trust":false,"trust_user_certs":true}' > "$D/config.json"
+printf 'old\n' > "$D/cacerts_injected.list"
+printf 'dddddddd.0\n' >> "$D/cacerts_injected.list"
+before="$(ls -R "$X" | tr '\n' ' ')"
+sh "$CACERT" >/dev/null 2>&1
+check "extras run: exit 0" "$?" "0"
+check "extras run: injected list" "$(tr '\n' ' ' < "$D/cacerts_injected.list")" "aaaaaaaa.0 cccccccc.0 aaaaaaaa.1 bbbbbbbb.0 "
+# (dddddddd.0 was dropped; the synchronous full pass took it out everywhere, so it is forgotten)
+check "extras run: dropped names forgotten after a full pass" "$([ -e "$D/cacerts_dropped.list" ] && echo present || echo gone)" "gone"
+check "extras run: user stores untouched" "$(ls -R "$X" | tr '\n' ' ')" "$before"
+check "extras run: no stage dir / lock left" "$(ls -A "$R" | tr -d '\n')" ""
+check "--status: trust_user_certs" "$(sh "$CACERT" --status 2>/dev/null | sed -n 's/^trust_user_certs=//p')" "on"
+check "--status: injected" "$(sh "$CACERT" --status 2>/dev/null | sed -n 's/^injected= *//p')" "aaaaaaaa.0 cccccccc.0 aaaaaaaa.1 bbbbbbbb.0"
+
+# nothing wanted any more: everything IHateAds recorded is forgotten, user stores untouched
+rm -f "$CU"/*.0
+printf '{"system_ca_trust":false,"trust_user_certs":false}' > "$D/config.json"
+sh "$CACERT" >/dev/null 2>&1
+check "all off: exit 0" "$?" "0"
+check "all off: injected list removed" "$([ -e "$D/cacerts_injected.list" ] && echo present || echo gone)" "gone"
+check "all off: dropped list removed" "$([ -e "$D/cacerts_dropped.list" ] && echo present || echo gone)" "gone"
+check "all off: user certs kept" "$(ls "$X/0/cacerts-added" "$X/10/cacerts-added" | grep -c '\.0$')" "3"
+
 if [ "$FAILED" -ne 0 ]; then
     echo "$FAILED check(s) failed"
     exit 1

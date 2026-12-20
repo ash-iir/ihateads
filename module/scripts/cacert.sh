@@ -3,12 +3,21 @@
 # Supports Android 10-13 (/system/etc/security/cacerts) and Android 14-17+ Conscrypt APEX
 # (/apex/com.android.conscrypt/cacerts) via clean per-namespace tmpfs injection + SELinux context,
 # plus /data/misc/user/0/cacerts-added/ sync for Chrome/Conscrypt.
+#
+# v1.0.127: also puts the user's own CAs into the same system store (same tmpfs, same union
+# copy): every certificate added in the WebUI (<data dir>/custom_cacerts/<hash>.N) and, with
+# "trust_user_certs": true, every certificate the user installed in Android Settings
+# (/data/misc/user/<user id>/cacerts-added). The names IHateAds put into the system store are
+# kept in <data dir>/cacerts_injected.list, so turning the setting off, removing a CA, disabling
+# or uninstalling the module takes out only those; the user stores themselves are never changed.
 
 #
 # Usage:
 #   cacert.sh            inject (or, when CA trust is off, remove what IHateAds injected)
 #   cacert.sh --remove   remove IHateAds's CA + CT changes from every namespace (live toggle)
 #   cacert.sh --status   read-only report (CA trust setting, where the IHateAds CA is present)
+#   (a --remove with custom / user CAs still wanted removes only the IHateAds CA, CT changes,
+#   and keeps injecting those CAs)
 #   cacert.sh --phase2   internal: detached tail of an injection run
 #
 # Issue #17: "system_ca_trust": false in config.json (or the file <data dir>/disable_ca)
@@ -22,6 +31,11 @@ CA_DISABLE_FLAG="${DATA_DIR}/disable_ca"
 SYS_CACERTS="/system/etc/security/cacerts"
 APEX_CACERTS="/apex/com.android.conscrypt/cacerts"
 USER_CACERTS="${IHATEADS_USER_CACERTS:-/data/misc/user/0/cacerts-added}"
+# v1.0.127: custom CAs (WebUI) and the Android user stores of every user (trust_user_certs).
+CUSTOM_CACERTS="${DATA_DIR}/custom_cacerts"
+USER_MISC_ROOT="${IHATEADS_USER_MISC:-/data/misc/user}"   # overridable for off-device tests only
+INJECTED_LIST="${DATA_DIR}/cacerts_injected.list"
+DROPPED_LIST="${DATA_DIR}/cacerts_dropped.list"
 CT_DIR="/data/misc/keychain/ct"
 SELINUX_CTX="u:object_r:system_file:s0"
 RUN_DIR="${IHATEADS_RUN_DIR:-/dev}"   # overridable for off-device tests only
@@ -191,6 +205,98 @@ ca_trust_enabled() {
     return 0
 }
 
+# v1.0.127: "trust_user_certs": true = also trust the CAs in Android's user stores (default off).
+user_trust_enabled() {
+    [ "$(json_get_top_scalar trust_user_certs)" = "true" ]
+}
+
+# <8 hex>.<n>: the only file names taken from the custom / user stores.
+is_store_name() {
+    case "$1" in
+        [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].[0-9]|\
+        [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].[0-9][0-9]|\
+        [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].[0-9][0-9][0-9]) return 0 ;;
+    esac
+    return 1
+}
+
+# True when $1 has the same content as one of the IHateAds CA files (synced into the user store
+# for Chrome; never treated as a user CA).
+is_iha_cert_file() {
+    for _ic in "$DATA_CACERTS"/*.0; do
+        [ -f "$_ic" ] || continue
+        cmp -s "$1" "$_ic" 2>/dev/null && return 0
+    done
+    return 1
+}
+
+# Source files of the extra CAs to trust, one path per line: the custom CA folder, then (with
+# trust_user_certs) every user's cacerts-added. IHateAds's own CA is never listed.
+extra_sources() {
+    for _xf in "$CUSTOM_CACERTS"/*; do
+        [ -f "$_xf" ] || continue
+        is_store_name "${_xf##*/}" || continue
+        echo "$_xf"
+    done
+    user_trust_enabled || return 0
+    for _xf in "$USER_MISC_ROOT"/*/cacerts-added/*; do
+        [ -f "$_xf" ] || continue
+        is_store_name "${_xf##*/}" || continue
+        is_iha_cert_file "$_xf" && continue
+        echo "$_xf"
+    done
+}
+
+extras_wanted() {
+    [ -n "$(extra_sources | head -n 1)" ]
+}
+
+# Names in a list file (one per line), space separated; nothing when the file is missing.
+read_names() {
+    [ -f "$1" ] || return 0
+    _rn=""
+    while IFS= read -r _l || [ -n "$_l" ]; do
+        is_store_name "$_l" || continue
+        case " $_rn " in *" $_l "*) ;; *) _rn="$_rn $_l" ;; esac
+    done < "$1"
+    echo "$_rn"
+}
+
+write_names() {
+    _wf="$1"; shift
+    _wt="${_wf}.tmp.$$"
+    : > "$_wt" 2>/dev/null || return 0
+    for _wn in "$@"; do
+        echo "$_wn" >> "$_wt"
+    done
+    mv -f "$_wt" "$_wf" 2>/dev/null
+}
+
+# Copy every extra CA into the stage dir $1 under a free <hash>.N name (a different certificate
+# with the same subject hash, e.g. a system root, keeps its name and ours moves to .1, .2, ...).
+# A certificate that is already in the stage with the same content is not added twice. Prints the
+# names this run added (the names IHateAds owns in the system store).
+plan_extras() {
+    _stage="$1"
+    _added=""
+    for _src in $(extra_sources); do
+        _nm="${_src##*/}"
+        _base="${_nm%.*}"
+        _i=0
+        while [ "$_i" -lt 100 ]; do
+            _t="$_stage/$_base.$_i"
+            if [ -e "$_t" ]; then
+                cmp -s "$_src" "$_t" 2>/dev/null && break
+                _i=$((_i + 1))
+                continue
+            fi
+            cp -f "$_src" "$_t" 2>/dev/null && _added="$_added $_base.$_i"
+            break
+        done
+    done
+    echo "$_added"
+}
+
 # Names of the IHateAds CA files (*.0) to remove: the default hash plus whatever is exported.
 iha_cert_names() {
     _names="$IHA_CA_DEFAULT"
@@ -261,12 +367,20 @@ exit 0
 # (the normal case at boot with CA trust off: nothing mounted yet, so this stays fast).
 remove_ca_trust() {
     _full="$1"
-    _iha="$(iha_cert_names)"
+    _iha_own="$(iha_cert_names)"
+    _iha="$_iha_own"
+    # $2 = 1: also take out the custom / user CAs IHateAds put into the system store (the user
+    # stores themselves are never touched).
+    if [ "${2:-1}" = "1" ]; then
+        for _xn in $(read_names "$INJECTED_LIST") $(read_names "$DROPPED_LIST"); do
+            case " $_iha " in *" $_xn "*) ;; *) _iha="$_iha $_xn" ;; esac
+        done
+    fi
     _removed=0
 
     # 1. User store (Chrome / Conscrypt user-added roots): only IHateAds's own files.
     if [ -d "$USER_CACERTS" ]; then
-        for _c in $_iha; do
+        for _c in $_iha_own; do
             if [ -f "$USER_CACERTS/$_c" ]; then
                 rm -f "$USER_CACERTS/$_c" 2>/dev/null && _removed=1
             fi
@@ -366,6 +480,13 @@ print_status() {
     [ -e "$CA_DISABLE_FLAG" ] && echo "disable_ca_flag=present" || echo "disable_ca_flag=absent"
     _iha="$(iha_cert_names)"
     echo "iha_cert_names=$_iha"
+    if user_trust_enabled; then echo "trust_user_certs=on"; else echo "trust_user_certs=off"; fi
+    echo "custom_cacerts=$(ls -1 "$CUSTOM_CACERTS" 2>/dev/null | wc -l | tr -d ' ')"
+    echo "extra_sources=$(extra_sources | wc -l | tr -d ' ')"
+    _inj="$(read_names "$INJECTED_LIST")"
+    echo "injected=${_inj:- none}"
+    _drp="$(read_names "$DROPPED_LIST")"
+    echo "dropped=${_drp:- none}"
     for _c in $_iha; do
         [ -f "$USER_CACERTS/$_c" ] && echo "user_store=$USER_CACERTS/$_c present"
     done
@@ -378,7 +499,11 @@ print_status() {
             [ -f "/proc/$_pn/root$APEX_CACERTS/$_c" ] && _have="$_have apex:$_c"
             [ -f "/proc/$_pn/root$SYS_CACERTS/$_c" ] && _have="$_have system:$_c"
         done
-        echo "pid=$_pn comm=$(cat "/proc/$_pn/comm" 2>/dev/null) cacerts_tmpfs=${_n:-0} ct_tmpfs=${_ct:-0} iha_ca=${_have:- none}"
+        _xh=0
+        for _c in $_inj; do
+            [ -f "/proc/$_pn/root$APEX_CACERTS/$_c" ] || [ -f "/proc/$_pn/root$SYS_CACERTS/$_c" ] && _xh=$((_xh + 1))
+        done
+        echo "pid=$_pn comm=$(cat "/proc/$_pn/comm" 2>/dev/null) cacerts_tmpfs=${_n:-0} ct_tmpfs=${_ct:-0} iha_ca=${_have:- none} injected_present=$_xh"
     done
     if command -v nsenter >/dev/null 2>&1 && [ -r /proc/1/ns/mnt ]; then
         echo "ct_overlay_init=$(nsenter --mount=/proc/1/ns/mnt -- sh -c "$CT_FN
@@ -393,13 +518,45 @@ ct_owner" 2>/dev/null)"
 
 BROWSER_PKGS="com.android.chrome com.chrome.beta com.chrome.dev com.chrome.canary com.brave.browser com.brave.browser_beta com.duckduckgo.mobile.android mark.via.gp net.quetta.browser com.heytap.browser com.sec.android.app.sbrowser com.microsoft.emmx com.opera.browser com.opera.mini.native com.vivaldi.browser com.kiwibrowser.browser com.yandex.browser com.UCMobile.intl com.mi.globalbrowser com.android.browser"
 
+# Phase 2 of a run goes on only while what its stage was built for is still wanted.
+stage_still_wanted() {
+    if [ "$(cat "$TMP_STAGE/iha.flag" 2>/dev/null)" = "0" ]; then
+        extras_wanted
+    else
+        ca_trust_enabled
+    fi
+}
+
+# Off-device tests source this file for its functions only.
+if [ -n "${IHATEADS_CACERT_LIB:-}" ]; then
+    return 0 2>/dev/null || exit 0
+fi
+
 if [ "$1" = "--status" ]; then
     print_status
     exit 0
 fi
 
-# Issue #17: CA trust off (or an explicit --remove) -> no injection at all, only cleanup.
+# WANT_IHA=1: inject the IHateAds CA (+ CT changes). 0: system CA trust is off (or --remove).
+WANT_IHA=1
 if [ "$1" = "--remove" ] || { [ "$1" != "--phase2" ] && ! ca_trust_enabled; }; then
+    WANT_IHA=0
+fi
+LOCK_HELD=0
+NO_IHA_YET=0
+if [ "$1" != "--phase2" ] && [ "$WANT_IHA" -eq 1 ] && ! has_custom_certs; then
+    if ! extras_wanted && [ -z "$(read_names "$INJECTED_LIST")$(read_names "$DROPPED_LIST")" ]; then
+        log "No custom Root CA (*.0) found in ${DATA_CACERTS}; skipping mount."
+        exit 0
+    fi
+    # No IHateAds CA exported yet: only the custom / user CAs this time.
+    WANT_IHA=0
+    NO_IHA_YET=1
+fi
+
+# Issue #17: CA trust off (or an explicit --remove) -> no IHateAds CA, no CT change; only
+# cleanup, unless custom / user CAs are still wanted (then those stay injected).
+if [ "$1" != "--phase2" ] && [ "$WANT_IHA" -eq 0 ]; then
     _full=0
     [ "$1" = "--remove" ] && _full=1
     # Wait for a running injection (its phase 2 stops early once trust is off) for up to 3 min.
@@ -409,13 +566,15 @@ if [ "$1" = "--remove" ] || { [ "$1" != "--phase2" ] && ! ca_trust_enabled; }; t
     fi
     trap 'rmdir "$LOCK_DIR" 2>/dev/null' EXIT
     trap 'exit 1' INT TERM HUP
-    remove_ca_trust "$_full"
-    exit 0
-fi
-
-if ! has_custom_certs; then
-    log "No custom Root CA (*.0) found in ${DATA_CACERTS}; skipping mount."
-    exit 0
+    if extras_wanted; then
+        [ "$NO_IHA_YET" -eq 1 ] || remove_ca_trust "$_full" 0
+        LOCK_HELD=1
+        log "Keeping the custom / user CAs in the system store."
+    else
+        remove_ca_trust "$_full" 1
+        rm -f "$INJECTED_LIST" "$DROPPED_LIST" 2>/dev/null
+        exit 0
+    fi
 fi
 
 PHASE2=0
@@ -429,20 +588,25 @@ if [ "$1" = "--phase2" ]; then
     SEEN_NS="$4"
     trap 'rm -rf "$TMP_STAGE" 2>/dev/null; rmdir "$LOCK_DIR" 2>/dev/null' EXIT
     trap 'exit 1' INT TERM HUP
-    if ! ca_trust_enabled; then
-        log "Phase 2 cancelled: system CA trust was turned off."
+    WANT_IHA="$(cat "$TMP_STAGE/iha.flag" 2>/dev/null || echo 1)"
+    WANT_NAMES="$(cat "$TMP_STAGE/want.list" 2>/dev/null)"
+    DROP_NAMES="$(cat "$TMP_STAGE/drop.list" 2>/dev/null)"
+    if ! stage_still_wanted; then
+        log "Phase 2 cancelled: the CA settings changed."
         exit 0
     fi
 else
-    if ! acquire_lock; then
-        log "Another CA injection run is still working (lock busy 45s); skipping this run."
-        exit 0
-    fi
-    # Trust may have been turned off while this run waited for the lock.
-    if ! ca_trust_enabled; then
-        release_lock
-        log "System CA trust was turned off while waiting; not injecting."
-        exit 0
+    if [ "$LOCK_HELD" -eq 0 ]; then
+        if ! acquire_lock; then
+            log "Another CA injection run is still working (lock busy 45s); skipping this run."
+            exit 0
+        fi
+        # Trust may have been turned off while this run waited for the lock.
+        if ! ca_trust_enabled; then
+            release_lock
+            log "System CA trust was turned off while waiting; not injecting."
+            exit 0
+        fi
     fi
     trap 'rm -rf "$TMP_STAGE" 2>/dev/null; release_lock' EXIT
     trap 'exit 1' INT TERM HUP
@@ -452,7 +616,7 @@ else
     done
 fi
 
-if [ "$PHASE2" -eq 0 ]; then
+if [ "$PHASE2" -eq 0 ] && [ "$WANT_IHA" -eq 1 ]; then
 
 # 0. Disable Android 16/17 Conscrypt default Certificate Transparency (CT) enforcement
 # so locally-signed MITM leaf certs (0 SCTs) are not rejected with NOT_ENOUGH_SCTS.
@@ -556,21 +720,53 @@ if [ "$PHASE2" -eq 0 ]; then
         LIVE_DIR="/proc/1/root${SYS_CACERTS}"
         STAGE_DIR="$TMP_STAGE/system"
     fi
+    # Names IHateAds injected earlier for custom / user CAs are planned again from scratch below,
+    # so a CA that was removed is not carried over from the live store.
+    OLD_INJ="$(read_names "$INJECTED_LIST")"
+    OLD_DROP="$(read_names "$DROPPED_LIST")"
+    SKIP_LIVE="$OLD_INJ $OLD_DROP"
+    [ "$WANT_IHA" -eq 0 ] && SKIP_LIVE="$SKIP_LIVE $(iha_cert_names)"
     if [ -d "$LIVE_DIR" ]; then
         for f in "$LIVE_DIR"/*; do
             [ -f "$f" ] || continue
+            case " $SKIP_LIVE " in *" ${f##*/} "*) continue ;; esac
             [ -e "$STAGE_DIR/${f##*/}" ] || cp -f "$f" "$STAGE_DIR/" 2>/dev/null
         done
     fi
 
     COUNT=0
-    for cert in "$DATA_CACERTS"/*.0; do
-        [ -f "$cert" ] || continue
-        name="$(basename "$cert")"
-        [ "$HAS_APEX" -eq 1 ] && cp -f "$cert" "$TMP_STAGE/apex/$name"
-        [ "$HAS_APEX" -eq 0 ] && [ -d "$SYS_CACERTS" ] && cp -f "$cert" "$TMP_STAGE/system/$name"
-        COUNT=$((COUNT + 1))
+    WANT_NAMES=""
+    if [ "$WANT_IHA" -eq 1 ]; then
+        for cert in "$DATA_CACERTS"/*.0; do
+            [ -f "$cert" ] || continue
+            name="$(basename "$cert")"
+            [ "$HAS_APEX" -eq 1 ] && cp -f "$cert" "$TMP_STAGE/apex/$name"
+            [ "$HAS_APEX" -eq 0 ] && [ -d "$SYS_CACERTS" ] && cp -f "$cert" "$TMP_STAGE/system/$name"
+            WANT_NAMES="$WANT_NAMES $name"
+            COUNT=$((COUNT + 1))
+        done
+    fi
+
+    # v1.0.127: custom CAs (WebUI) + user-store CAs (trust_user_certs) on top.
+    NEW_INJ="$(plan_extras "$STAGE_DIR")"
+    WANT_NAMES="$WANT_NAMES $NEW_INJ"
+    NEW_DROPPED=""
+    for n in $OLD_INJ $OLD_DROP; do
+        case " $NEW_INJ " in *" $n "*) continue ;; esac
+        case " $NEW_DROPPED " in *" $n "*) ;; *) NEW_DROPPED="$NEW_DROPPED $n" ;; esac
     done
+    DROP_NAMES="$NEW_DROPPED"
+    [ "$WANT_IHA" -eq 0 ] && DROP_NAMES="$DROP_NAMES $(iha_cert_names)"
+    if [ -n "$(echo $NEW_INJ)" ] || [ -f "$INJECTED_LIST" ]; then
+        write_names "$INJECTED_LIST" $NEW_INJ
+    fi
+    if [ -n "$(echo $NEW_DROPPED)" ] || [ -f "$DROPPED_LIST" ]; then
+        write_names "$DROPPED_LIST" $NEW_DROPPED
+    fi
+    XCOUNT="$(echo $NEW_INJ | wc -w | tr -d ' ')"
+    echo "$WANT_NAMES" > "$TMP_STAGE/want.list"
+    echo "$DROP_NAMES" > "$TMP_STAGE/drop.list"
+    echo "$WANT_IHA" > "$TMP_STAGE/iha.flag"
 
     chown -R 0:0 "$TMP_STAGE" 2>/dev/null || true
     chmod 0755 "$TMP_STAGE" "$TMP_STAGE/apex" "$TMP_STAGE/system" 2>/dev/null || true
@@ -583,17 +779,21 @@ fi
 STAGE_APEX_COUNT="$(count_dir "$TMP_STAGE/apex")"
 STAGE_SYS_COUNT="$(count_dir "$TMP_STAGE/system")"
 
-# A namespace is done when it has every IHateAds cert (same content) AND at least as many
-# entries as the stage (finding 5: a partial store left by an interrupted run is repaired).
+# A namespace is done when it has every wanted cert (IHateAds CA + custom / user CAs, same
+# content as the stage), none of the dropped ones, AND at least as many entries as the stage
+# (finding 5: a partial store left by an interrupted run is repaired).
 ns_has_all_certs() {
     target_pid="$1"
     target_dir="$2"
-    min_count="$3"
+    stage_sub="$3"
+    min_count="$4"
     [ -d "$target_dir" ] || return 0
-    for cert in "$DATA_CACERTS"/*.0; do
-        [ -f "$cert" ] || continue
-        name="$(basename "$cert")"
-        cmp -s "$cert" "/proc/${target_pid}/root${target_dir}/${name}" 2>/dev/null || return 1
+    for name in $WANT_NAMES; do
+        cmp -s "$TMP_STAGE/$stage_sub/$name" "/proc/${target_pid}/root${target_dir}/${name}" 2>/dev/null || return 1
+    done
+    for name in $DROP_NAMES; do
+        [ -e "$TMP_STAGE/$stage_sub/$name" ] && continue
+        [ -e "/proc/${target_pid}/root${target_dir}/${name}" ] && return 1
     done
     if [ -n "$min_count" ] && [ "$min_count" -gt 0 ] 2>/dev/null; then
         have="$(count_dir "/proc/${target_pid}/root${target_dir}")"
@@ -615,11 +815,12 @@ ns_has_any_cert_file() {
     return 1
 }
 
-# Runs INSIDE the target mount namespace: $1 stage dir, $2 store dir, $3 SELinux ctx, $4 keep dir.
-# Keeps every file the namespace trusts now, mounts a fresh tmpfs, puts back kept files, then
-# the stage on top (union; never fewer entries than before).
+# Runs INSIDE the target mount namespace: $1 stage dir, $2 store dir, $3 SELinux ctx, $4 keep dir,
+# $5 names IHateAds injected earlier and no longer wants (dropped unless the stage has them).
+# Keeps every other file the namespace trusts now, mounts a fresh tmpfs, puts back kept files,
+# then the stage on top (union; never fewer entries than before, except our dropped ones).
 NS_INJECT_SCRIPT='
-stage="$1"; dir="$2"; ctx="$3"; keep="$4"
+stage="$1"; dir="$2"; ctx="$3"; keep="$4"; drop="$5"
 rm -rf "$keep"; mkdir -p "$keep" || exit 1
 cp -af "$dir/." "$keep/" 2>/dev/null
 while grep -q " $dir " /proc/self/mountinfo 2>/dev/null; do
@@ -629,6 +830,9 @@ if ! mount -t tmpfs -o mode=0755,uid=0,gid=0 tmpfs "$dir" 2>/dev/null; then
     rm -rf "$keep"; exit 1
 fi
 cp -af "$keep/." "$dir/" 2>/dev/null
+for c in $drop; do
+    [ -e "$stage/$c" ] || rm -f "$dir/$c" 2>/dev/null
+done
 if ! cp -af "$stage/." "$dir/" 2>/dev/null; then
     rm -rf "$keep"; exit 1
 fi
@@ -643,7 +847,7 @@ exit 0
 ns_inject_store() {
     target_pid="$1"; store="$2"; stage_sub="$3"
     nsenter --mount="/proc/$target_pid/ns/mnt" -- sh -c "$NS_INJECT_SCRIPT" sh \
-        "$TMP_STAGE/$stage_sub" "$store" "$SELINUX_CTX" "/dev/.ihateads_ca_keep.$$.$target_pid" 2>/dev/null
+        "$TMP_STAGE/$stage_sub" "$store" "$SELINUX_CTX" "/dev/.ihateads_ca_keep.$$.$target_pid" "$DROP_NAMES" 2>/dev/null
 }
 
 # Inject the union store into a specific mount namespace (by PID)
@@ -651,7 +855,7 @@ inject_ns() {
     target_pid="$1"
     [ -r "/proc/$target_pid/ns/mnt" ] || return 1
 
-    if [ "$HAS_APEX" -eq 1 ] && ! ns_has_all_certs "$target_pid" "$APEX_CACERTS" "$STAGE_APEX_COUNT"; then
+    if [ "$HAS_APEX" -eq 1 ] && ! ns_has_all_certs "$target_pid" "$APEX_CACERTS" apex "$STAGE_APEX_COUNT"; then
         ns_inject_store "$target_pid" "$APEX_CACERTS" apex && CHANGED=1
     fi
 
@@ -661,7 +865,7 @@ inject_ns() {
                 nsenter --mount="/proc/$target_pid/ns/mnt" -- umount -l "$SYS_CACERTS" 2>/dev/null || break
             done
         fi
-    elif [ -d "$SYS_CACERTS" ] && ! ns_has_all_certs "$target_pid" "$SYS_CACERTS" "$STAGE_SYS_COUNT"; then
+    elif [ -d "$SYS_CACERTS" ] && ! ns_has_all_certs "$target_pid" "$SYS_CACERTS" system "$STAGE_SYS_COUNT"; then
         ns_inject_store "$target_pid" "$SYS_CACERTS" system && CHANGED=1
     fi
     return 0
@@ -670,10 +874,10 @@ inject_ns() {
 # Fallback direct mount in current namespace when nsenter is unavailable (e.g. early post-fs-data)
 inject_current_ns() {
     if [ "$HAS_APEX" -eq 0 ] && [ -d "$SYS_CACERTS" ]; then
-        sh -c "$NS_INJECT_SCRIPT" sh "$TMP_STAGE/system" "$SYS_CACERTS" "$SELINUX_CTX" "/dev/.ihateads_ca_keep.$$" 2>/dev/null
+        sh -c "$NS_INJECT_SCRIPT" sh "$TMP_STAGE/system" "$SYS_CACERTS" "$SELINUX_CTX" "/dev/.ihateads_ca_keep.$$" "$DROP_NAMES" 2>/dev/null
     fi
     if [ "$HAS_APEX" -eq 1 ] && [ -d "$APEX_CACERTS" ]; then
-        sh -c "$NS_INJECT_SCRIPT" sh "$TMP_STAGE/apex" "$APEX_CACERTS" "$SELINUX_CTX" "/dev/.ihateads_ca_keep.$$" 2>/dev/null
+        sh -c "$NS_INJECT_SCRIPT" sh "$TMP_STAGE/apex" "$APEX_CACERTS" "$SELINUX_CTX" "/dev/.ihateads_ca_keep.$$" "$DROP_NAMES" 2>/dev/null
     fi
 }
 
@@ -729,12 +933,14 @@ inject_remaining_ns() {
         touch "$LOCK_DIR" 2>/dev/null
         # Stop early when trust was turned off meanwhile (a --remove run waits on this lock).
         _p2n=$((${_p2n:-0} + 1))
-        if [ $((_p2n % 25)) -eq 0 ] && ! ca_trust_enabled; then
-            log "Phase 2 stopped: system CA trust was turned off."
+        if [ $((_p2n % 25)) -eq 0 ] && ! stage_still_wanted; then
+            log "Phase 2 stopped: the CA settings changed."
             return 0
         fi
         inject_pid_if_unseen "$pid" || true
     done
+    # Every namespace now lacks the dropped names; nothing to remember for them any more.
+    rm -f "$DROPPED_LIST" 2>/dev/null
     log "Phase 2 completed (${NS_COUNT} total unique mount namespaces)."
 }
 
@@ -758,7 +964,7 @@ if command -v nsenter >/dev/null 2>&1; then
     for pid in $CRIT_PIDS; do
         inject_pid_if_unseen "$pid" || true
     done
-    log "Phase 1 injected ${COUNT} IHateAds CA cert(s) into ${NS_COUNT} critical namespace(s)."
+    log "Phase 1 injected ${COUNT} IHateAds CA cert(s) + ${XCOUNT:-0} custom/user CA(s) into ${NS_COUNT} critical namespace(s)."
 
     refresh_trust_and_browsers
 
@@ -779,7 +985,7 @@ if command -v nsenter >/dev/null 2>&1; then
 else
     inject_current_ns
     CHANGED=1
-    log "Injected ${COUNT} IHateAds CA cert(s) into current mount namespace."
+    log "Injected ${COUNT} IHateAds CA cert(s) + ${XCOUNT:-0} custom/user CA(s) into current mount namespace."
     refresh_trust_and_browsers
 fi
 

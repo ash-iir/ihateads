@@ -13,12 +13,13 @@ check() {
 }
 D="$T/adb/ihateads"; K="$T/adb"
 export IHATEADS_DATA_DIR="$D" IHATEADS_BACKUP_DIR="$K"
-mkdir -p "$D/lists" "$D/cacerts" "$D/userscripts"
+mkdir -p "$D/lists" "$D/cacerts" "$D/userscripts" "$D/custom_cacerts"
 echo '{"enabled":true,"custom_block":["mine.example"]}' > "$D/config.json"
 echo '[Interface]
 PrivateKey = SECRET' > "$D/wg0.conf"
 echo 'PEM' > "$D/ca.pem"; echo 'KEY' > "$D/ca.key"
 echo 'x' > "$D/userscripts/a.user.js"
+echo 'CA' > "$D/custom_cacerts/dca42597.0"
 touch "$D/disable_ca"
 echo 'big list' > "$D/lists/l.txt"; echo 'tok' > "$D/webui_token"
 
@@ -28,7 +29,7 @@ A="$(ls -1 "$K"/ihateads-backup-*.tar.gz 2>/dev/null | head -n 1)"
 check "backup: archive written" "$([ -f "$A" ] && echo yes)" "yes"
 check "backup: archive is 0600" "$(stat -c %a "$A" 2>/dev/null)" "600"
 L="$(tar -tzf "$A" | sed 's#^\./##' | sort | tr '\n' ' ')"
-for it in ihateads/config.json ihateads/wg0.conf ihateads/ca.pem ihateads/ca.key ihateads/disable_ca ihateads/userscripts/a.user.js; do
+for it in ihateads/config.json ihateads/wg0.conf ihateads/ca.pem ihateads/ca.key ihateads/disable_ca ihateads/userscripts/a.user.js ihateads/custom_cacerts/dca42597.0; do
     check "backup: contains $it" "$(echo " $L" | grep -c " $it ")" "1"
 done
 check "backup: lists not included" "$(echo "$L" | grep -c 'lists')" "0"
@@ -42,6 +43,7 @@ check "restore: config back" "$(grep -c mine.example "$D/config.json" 2>/dev/nul
 check "restore: wg key back" "$(grep -c SECRET "$D/wg0.conf" 2>/dev/null)" "1"
 check "restore: CA pair back" "$(cat "$D/ca.pem" "$D/ca.key" 2>/dev/null | tr '\n' ' ')" "PEM KEY "
 check "restore: userscripts back" "$([ -f "$D/userscripts/a.user.js" ] && echo yes)" "yes"
+check "restore: custom CAs back" "$([ -f "$D/custom_cacerts/dca42597.0" ] && echo yes)" "yes"
 check "restore: disable_ca back" "$([ -e "$D/disable_ca" ] && echo yes)" "yes"
 check "restore: wg conf private" "$(stat -c %a "$D/wg0.conf")" "600"
 check "restore: no temp dir left" "$(ls -A "$K" | grep -c restore)" "0"

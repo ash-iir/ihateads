@@ -46,6 +46,7 @@ jobs:
           node tests/js/privacy_shield.test.js
           node tests/js/home_shortcut.test.js
           node tests/js/list_schedule.test.js
+          node tests/js/certs.test.js
 
       - name: Validate module shell scripts
         run: |

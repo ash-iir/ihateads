@@ -1,0 +1,341 @@
+//! Settings -> Certificates (v1.0.127): the API behind the custom CA folder and the
+//! "Trust user certificates" setting, plus the check that keeps the system store in sync.
+//!
+//! The daemon never mounts anything itself: every change runs `cacert.sh` (the same script as
+//! at boot), serialized with the system CA trust switch, so the two never race.
+
+use crate::certparse::{self, CertError, CertInfo, Parsed};
+use crate::config::{Config, SharedConfig};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+const CACERT_SCRIPT: &str = "/data/adb/modules/ihateads/scripts/cacert.sh";
+const USER_STORE_ROOT: &str = "/data/misc/user";
+const APEX_CACERTS: &str = "/apex/com.android.conscrypt/cacerts";
+const SYSTEM_CACERTS: &str = "/system/etc/security/cacerts";
+/// How often the user stores / custom folder are checked for changes.
+const WATCH_INTERVAL: Duration = Duration::from_secs(30);
+
+static SYNC_GEN: AtomicU64 = AtomicU64::new(0);
+static SYNC_RUNNING: AtomicBool = AtomicBool::new(false);
+/// (unix time, ok) of the last finished sync.
+static LAST_SYNC: Mutex<Option<(u64, bool)>> = Mutex::new(None);
+
+fn custom_dir() -> PathBuf {
+    crate::config::data_dir().join(certparse::CUSTOM_DIR)
+}
+
+fn injected_list_path() -> PathBuf {
+    crate::config::data_dir().join("cacerts_injected.list")
+}
+
+/// Names (`<hash>.N`) cacert.sh put into the system store for custom / user CAs.
+fn injected_names() -> Vec<String> {
+    std::fs::read_to_string(injected_list_path())
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| certparse::valid_store_name(l))
+        .collect()
+}
+
+/// DER of IHateAds's own CA (exported to `<data_dir>/cacerts`), left out of the user list.
+fn own_ca_ders() -> Vec<Vec<u8>> {
+    certparse::list_dir(&crate::config::data_dir().join("cacerts")).into_iter().map(|c| c.der).collect()
+}
+
+/// DER of every injected certificate the live system store holds right now, as init's mount
+/// namespace sees it (the one cacert.sh injects first and every app's zygote copies).
+fn live_injected_ders() -> Vec<Vec<u8>> {
+    let names = injected_names();
+    let mut out = Vec::new();
+    for dir in [APEX_CACERTS, SYSTEM_CACERTS] {
+        let in_init = PathBuf::from(format!("/proc/1/root{}", dir));
+        let listed = certparse::list_dir(if in_init.is_dir() { &in_init } else { Path::new(dir) });
+        for c in listed.into_iter().filter(|c| names.contains(&c.file)) {
+            out.push(c.der);
+        }
+    }
+    out
+}
+
+fn now() -> u64 {
+    crate::stats::unix_now()
+}
+
+fn cert_json(info: &CertInfo, der: &[u8], live: &[Vec<u8>]) -> Value {
+    let now = now() as i64;
+    json!({
+        "hash": info.hash,
+        "name": info.name,
+        "subject": info.subject,
+        "issuer": info.issuer,
+        "not_before": info.not_before,
+        "not_after": info.not_after,
+        "expired": info.not_after < now,
+        "sha256": info.sha256,
+        "serial": info.serial,
+        "is_ca": info.is_ca,
+        "has_basic_constraints": info.has_basic_constraints,
+        "self_signed": info.self_signed,
+        "trusted_now": live.iter().any(|d| d.as_slice() == der),
+    })
+}
+
+/// `GET /api/certs`
+pub(crate) fn status(cfg: &Config) -> Value {
+    let live = live_injected_ders();
+    let custom: Vec<Value> = certparse::list_dir(&custom_dir())
+        .iter()
+        .map(|c| {
+            let mut v = cert_json(&c.info, &c.der, &live);
+            v["file"] = json!(c.file);
+            v
+        })
+        .collect();
+    let user: Vec<Value> = certparse::list_user_stores(Path::new(USER_STORE_ROOT), &own_ca_ders())
+        .iter()
+        .map(|(uid, c)| {
+            let mut v = cert_json(&c.info, &c.der, &live);
+            v["file"] = json!(c.file);
+            v["user"] = json!(uid);
+            v
+        })
+        .collect();
+    let last = LAST_SYNC.lock().ok().and_then(|g| *g);
+    json!({
+        "ok": true,
+        "trust_user_certs": cfg.trust_user_certs,
+        "system_ca_trust": cfg.system_ca_trust,
+        "ca_trust_effective": cfg.ca_trust_effective(),
+        "custom": custom,
+        "user": user,
+        "injected": injected_names(),
+        "applying": SYNC_RUNNING.load(Ordering::SeqCst),
+        "last_apply": last.map(|(at, ok)| json!({ "at": at, "ok": ok })),
+        "max_custom": certparse::MAX_CUSTOM,
+    })
+}
+
+/// The bytes of an upload (`b64`, a file read in the browser) or a paste (`text`).
+fn input_of(v: &Value) -> Result<(Vec<u8>, Option<String>), String> {
+    let password = v.get("password").and_then(|p| p.as_str()).map(|s| s.to_string());
+    if let Some(b) = v.get("b64").and_then(|b| b.as_str()) {
+        return certparse::base64_decode(b)
+            .map(|d| (d, password))
+            .ok_or_else(|| "the uploaded file could not be read".to_string());
+    }
+    if let Some(t) = v.get("text").and_then(|t| t.as_str()) {
+        return Ok((t.trim().as_bytes().to_vec(), password));
+    }
+    Err("no certificate given".to_string())
+}
+
+fn error_json(e: &CertError) -> Value {
+    json!({ "ok": false, "code": e.code(), "error": e.to_string() })
+}
+
+fn parse_body(body: &[u8]) -> Result<Parsed, (u16, Value)> {
+    let v: Value = serde_json::from_slice(body)
+        .map_err(|e| (400, json!({ "ok": false, "code": "invalid", "error": format!("invalid JSON: {}", e) })))?;
+    let (data, password) = input_of(&v).map_err(|e| (400, json!({ "ok": false, "code": "invalid", "error": e })))?;
+    certparse::parse_input(&data, password.as_deref()).map_err(|e| (422, error_json(&e)))
+}
+
+fn preview_json(p: &Parsed) -> Value {
+    let installed = certparse::list_dir(&custom_dir());
+    let certs: Vec<Value> = p
+        .certs
+        .iter()
+        .map(|(info, der)| {
+            let mut v = cert_json(info, der, &[]);
+            v["already_installed"] = json!(installed.iter().any(|c| c.der == *der));
+            v
+        })
+        .collect();
+    json!({
+        "ok": true,
+        "format": p.format,
+        "certs": certs,
+        "skipped_non_ca": p.skipped_non_ca,
+        "needs_confirm_non_ca": p.certs.iter().any(|(i, _)| !i.is_ca),
+    })
+}
+
+/// `POST /api/certs/preview` {text | b64, password?}: what would be installed, nothing written.
+pub(crate) fn preview(body: &[u8]) -> (u16, Value) {
+    match parse_body(body) {
+        Ok(p) => (200, preview_json(&p)),
+        Err(e) => e,
+    }
+}
+
+/// `POST /api/certs/install` {text | b64, password?, allow_non_ca?}
+pub(crate) fn install(body: &[u8]) -> (u16, Value) {
+    let parsed = match parse_body(body) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    let allow_non_ca = serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|v| v.get("allow_non_ca").and_then(|b| b.as_bool()))
+        .unwrap_or(false);
+    if !allow_non_ca && parsed.certs.iter().any(|(i, _)| !i.is_ca) {
+        let mut v = preview_json(&parsed);
+        v["ok"] = json!(false);
+        v["code"] = json!("not_ca");
+        v["error"] = json!("a certificate is not marked as a CA; confirm to add it anyway");
+        return (409, v);
+    }
+    let dir = custom_dir();
+    let existing = certparse::list_dir(&dir);
+    let new_count = parsed.certs.iter().filter(|(_, d)| !existing.iter().any(|c| c.der == *d)).count();
+    if existing.len() + new_count > certparse::MAX_CUSTOM {
+        return (
+            400,
+            json!({ "ok": false, "code": "too_many", "error": format!("at most {} custom certificates", certparse::MAX_CUSTOM) }),
+        );
+    }
+    let mut results = Vec::new();
+    let mut added = 0usize;
+    for (info, der) in &parsed.certs {
+        match certparse::install_into(&dir, info, der) {
+            Ok((file, already)) => {
+                if !already {
+                    added += 1;
+                }
+                results.push(json!({ "file": file, "name": info.name, "hash": info.hash, "already_installed": already }));
+            }
+            Err(e) => {
+                if added > 0 {
+                    request_sync();
+                }
+                return (500, json!({ "ok": false, "code": "write_failed", "error": e, "installed": results }));
+            }
+        }
+    }
+    if added > 0 {
+        request_sync();
+    }
+    eprintln!("[certs] installed {} custom CA(s) ({} new) from {}", results.len(), added, parsed.format);
+    (200, json!({ "ok": true, "format": parsed.format, "installed": results, "added": added, "skipped_non_ca": parsed.skipped_non_ca }))
+}
+
+/// `POST /api/certs/remove` {file}
+pub(crate) fn remove(body: &[u8]) -> (u16, Value) {
+    let file = serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|v| v.get("file").and_then(|f| f.as_str()).map(|s| s.to_string()))
+        .unwrap_or_default();
+    match certparse::remove_from(&custom_dir(), &file) {
+        Ok(removed) => {
+            if removed {
+                request_sync();
+                eprintln!("[certs] removed custom CA {}", file);
+            }
+            (200, json!({ "ok": true, "removed": removed }))
+        }
+        Err(e) => (400, json!({ "ok": false, "code": "invalid", "error": e })),
+    }
+}
+
+/// Runs cacert.sh in the background (root only), after any running CA change, so the system
+/// store matches the custom folder and the user-certificate setting. A newer request replaces
+/// a queued older one.
+pub(crate) fn request_sync() {
+    if unsafe { libc::geteuid() } != 0 || !Path::new(CACERT_SCRIPT).exists() {
+        return;
+    }
+    let my_gen = SYNC_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    SYNC_RUNNING.store(true, Ordering::SeqCst);
+    tokio::spawn(async move {
+        let _guard = crate::api::ca_trust_change_lock().lock().await;
+        if SYNC_GEN.load(Ordering::SeqCst) != my_gen {
+            return;
+        }
+        SYNC_RUNNING.store(true, Ordering::SeqCst);
+        let mut cmd = tokio::process::Command::new("sh");
+        cmd.arg(CACERT_SCRIPT);
+        let ok = matches!(
+            crate::proc_run::status(cmd, Duration::from_secs(240)).await,
+            Ok(s) if s.success()
+        );
+        if let Ok(mut g) = LAST_SYNC.lock() {
+            *g = Some((now(), ok));
+        }
+        if SYNC_GEN.load(Ordering::SeqCst) == my_gen {
+            SYNC_RUNNING.store(false, Ordering::SeqCst);
+        }
+        eprintln!("[certs] system store sync {}", if ok { "done" } else { "failed" });
+    });
+}
+
+/// Cheap fingerprint of what cacert.sh would inject: names, sizes and mtimes of the custom
+/// folder and (when trusted) of every user store, without IHateAds's own CA (cacert.sh
+/// rewrites that copy on every run).
+fn sources_fingerprint(trust_user: bool) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    trust_user.hash(&mut h);
+    let own: Vec<String> = std::fs::read_dir(crate::config::data_dir().join("cacerts"))
+        .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    let mut dirs = vec![custom_dir()];
+    if trust_user {
+        if let Ok(rd) = std::fs::read_dir(USER_STORE_ROOT) {
+            let mut users: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("cacerts-added")).collect();
+            users.sort();
+            dirs.extend(users);
+        }
+    }
+    for d in dirs {
+        d.hash(&mut h);
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let mut entries: Vec<(String, u64, i64)> = rd
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if !certparse::valid_store_name(&name) || own.contains(&name) {
+                    return None;
+                }
+                let md = e.metadata().ok()?;
+                use std::os::unix::fs::MetadataExt;
+                Some((name, md.len(), md.mtime()))
+            })
+            .collect();
+        entries.sort();
+        entries.hash(&mut h);
+    }
+    h.finish()
+}
+
+/// Re-syncs the system store when the user adds / removes a certificate in Android Settings
+/// (with "Trust user certificates" on) or the custom folder changes behind the API's back.
+/// First check shortly after the daemon starts.
+pub(crate) async fn watch_loop(config: SharedConfig) {
+    if unsafe { libc::geteuid() } != 0 {
+        return;
+    }
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    let mut last: Option<u64> = None;
+    loop {
+        let trust_user = config.read().await.trust_user_certs;
+        let fp = tokio::task::spawn_blocking(move || sources_fingerprint(trust_user)).await.unwrap_or(0);
+        let changed = match last {
+            None => {
+                // Daemon start: sync once when there is anything to inject or to clean up.
+                let custom_any = !certparse::list_dir(&custom_dir()).is_empty();
+                custom_any || trust_user || injected_list_path().exists()
+            }
+            Some(prev) => prev != fp,
+        };
+        if changed {
+            request_sync();
+        }
+        last = Some(fp);
+        tokio::time::sleep(WATCH_INTERVAL).await;
+    }
+}

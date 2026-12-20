@@ -12,6 +12,7 @@
 # What is kept (all small; private keys inside, so the archive is 0600 under umask 077):
 #   config.json (settings, custom rules, custom list URLs, allow/block lists, app choices),
 #   wg*.conf (WireGuard profiles incl. private keys), userscripts/ (installed site scripts),
+#   custom_cacerts/ (CA certificates the user added in Settings -> Certificates),
 #   ca.pem + ca.key (the IHateAds Root CA, so a CA you trusted elsewhere keeps working),
 #   disable_ca / skip_zygisk_ns / ui_lang (user switches).
 # Not kept: lists/ (re-downloaded), stats, logs, tokens, pid files, update files.
@@ -22,7 +23,7 @@
 DATA_DIR="${IHATEADS_DATA_DIR:-/data/adb/ihateads}"
 BACKUP_DIR="${IHATEADS_BACKUP_DIR:-${DATA_DIR%/*}}"
 NAME="${DATA_DIR##*/}"
-ITEMS_SPEC="config.json wg*.conf userscripts ca.pem ca.key disable_ca skip_zygisk_ns ui_lang"
+ITEMS_SPEC="config.json wg*.conf userscripts custom_cacerts ca.pem ca.key disable_ca skip_zygisk_ns ui_lang"
 
 log() { echo "[ihateads-backup] $*"; }
 
