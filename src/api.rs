@@ -139,7 +139,10 @@ pub async fn run_api_server(
 /// Body cap per route: only the config/profile endpoints take large payloads.
 fn max_body_for(method: &str, path: &str) -> usize {
     match (method, path) {
-        ("POST", "/api/config") | ("POST", "/api/proxy/profiles") => MAX_REQUEST_BYTES,
+        ("POST", "/api/config")
+        | ("POST", "/api/proxy/profiles")
+        | ("POST", "/api/certs/preview")
+        | ("POST", "/api/certs/install") => MAX_REQUEST_BYTES,
         _ => MAX_SMALL_BODY_BYTES,
     }
 }
@@ -357,6 +360,8 @@ async fn handle_connection(
                     "vpn_mode": cfg.proxy.vpn_mode,
                 },
             });
+            let mut payload = payload;
+            payload["trust_user_certs"] = json!(cfg.trust_user_certs);
             write_json(&mut stream, 200, &payload).await?;
         }
         ("GET", "/api/stats") => {
@@ -497,9 +502,10 @@ async fn handle_connection(
                     };
                     // Issue #17: read the previous CA trust value under the same write lock
                     // as the merge, so two overlapping POSTs can never both miss a flip.
-                    let (prev_ca_trust, merge_res): (bool, Result<Config, String>) = {
+                    let (prev_ca_trust, prev_user_certs, merge_res): (bool, bool, Result<Config, String>) = {
                         let mut cfg = config.write().await;
                         let prev_ca_trust = cfg.system_ca_trust;
+                        let prev_user_certs = cfg.trust_user_certs;
                         let res = if let Err(e) = cfg.merge_json(&val) {
                             Err(e)
                         } else if let Err(e) = apply_config_ops(&mut cfg, &ops) {
@@ -513,7 +519,7 @@ async fn handle_connection(
                             let _ = cfg.save();
                             Ok(cfg.clone())
                         };
-                        (prev_ca_trust, res)
+                        (prev_ca_trust, prev_user_certs, res)
                     };
                     let updated = match merge_res {
                         Ok(c) => c,
@@ -618,6 +624,11 @@ async fn handle_connection(
                         apply_ca_trust_change(updated.system_ca_trust);
                     } else {
                         trigger_iptables_reload();
+                        if prev_user_certs != updated.trust_user_certs {
+                            // v1.0.127: put the user-store CAs into (or take them out of) the
+                            // system store right away.
+                            crate::certs_api::request_sync();
+                        }
                     }
                     write_json(&mut stream, 200, &json!({ "ok": true, "config": updated })).await?;
                 }
@@ -639,6 +650,7 @@ async fn handle_connection(
             let (prev_ca_trust, updated) = {
                 let mut cfg = config.write().await;
                 let prev_ca_trust = cfg.system_ca_trust;
+                // trust_user_certs survives a reset (reset_to_defaults keeps it).
                 cfg.reset_to_defaults(keep_profiles);
                 let _ = cfg.auto_populate_browser_uids();
                 let _ = cfg.save();
@@ -712,6 +724,32 @@ async fn handle_connection(
                 write_json(&mut stream, 500, &json!({ "ok": false, "error": e })).await?;
             }
         },
+        // v1.0.127: Settings -> Certificates (custom CAs + user-certificate trust).
+        ("GET", "/api/certs") => {
+            let payload = {
+                let cfg = config.read().await.clone();
+                tokio::task::spawn_blocking(move || crate::certs_api::status(&cfg))
+                    .await
+                    .unwrap_or_else(|_| json!({ "ok": false, "error": "internal error" }))
+            };
+            write_json(&mut stream, 200, &payload).await?;
+        }
+        ("POST", "/api/certs/preview") | ("POST", "/api/certs/install") | ("POST", "/api/certs/remove") => {
+            let body_owned = body.to_vec();
+            let route = path.to_string();
+            let (code, payload) = tokio::task::spawn_blocking(move || match route.as_str() {
+                "/api/certs/preview" => crate::certs_api::preview(&body_owned),
+                "/api/certs/install" => crate::certs_api::install(&body_owned),
+                _ => crate::certs_api::remove(&body_owned),
+            })
+            .await
+            .unwrap_or_else(|_| (500, json!({ "ok": false, "error": "internal error" })));
+            write_json(&mut stream, code, &payload).await?;
+        }
+        ("POST", "/api/certs/apply") => {
+            crate::certs_api::request_sync();
+            write_json(&mut stream, 200, &json!({ "ok": true, "started": true })).await?;
+        }
         ("GET", "/api/lists/schedule") => {
             // Issue #26: update schedule, last and next automatic update.
             let sched = {
@@ -1296,7 +1334,7 @@ pub(crate) fn ca_trust_change_steps(enabled: bool) -> [(&'static str, &'static s
 /// Serializes live CA trust changes (issue #17). Without it a quick OFF -> ON could run the
 /// ON injection before the OFF `--remove`, leaving trust "on" with the MITM redirect live but
 /// no CA installed (broken TLS in browsers).
-fn ca_trust_change_lock() -> &'static tokio::sync::Mutex<()> {
+pub(crate) fn ca_trust_change_lock() -> &'static tokio::sync::Mutex<()> {
     static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
@@ -1860,6 +1898,7 @@ async fn write_raw_cached(
         403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
+        422 => "Unprocessable Entity",
         413 => "Payload Too Large",
         500 => "Internal Server Error",
         _ => "OK",

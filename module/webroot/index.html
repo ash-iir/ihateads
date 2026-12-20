@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
   <script>(function(){try{var t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';document.documentElement.setAttribute('data-ui-theme',t);}catch(e){document.documentElement.setAttribute('data-ui-theme','spatial');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1132">
+  <link rel="stylesheet" href="style.css?v=1133">
   <link rel="stylesheet" href="i18n.css?v=5">
 </head>
 <body class="state-on on-dashboard">
@@ -522,6 +522,21 @@
           </span>
           <span class="cat-row-right">
             <span id="acc-https-pill" class="badge" data-i18n>Off</span>
+            <svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+          </span>
+        </button>
+
+        <!-- v1.0.127: Certificates (custom CAs + trust user certificates). Its own page (sheet). -->
+        <button type="button" id="row-certs" class="cat-row" data-open-sheet="certs" data-sheet-title="Certificates" data-i18n-sheet-title>
+          <span class="cat-row-left">
+            <span class="cat-ico ico-amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-1"/><path d="M7 8h10M7 11.5h5"/><circle cx="14.5" cy="15" r="2.5"/><path d="M13 17.2V22l1.5-1 1.5 1v-4.8"/></svg></span>
+            <span class="cat-row-text">
+              <strong data-i18n>Certificates</strong>
+              <span id="certs-summary" class="muted muted-wrap" data-i18n>Trust your own CA certificates system-wide</span>
+            </span>
+          </span>
+          <span class="cat-row-right">
+            <span id="certs-pill" class="badge hidden"></span>
             <svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
           </span>
         </button>
@@ -1516,6 +1531,80 @@
           </div>
         </div>
 
+        <!-- Sheet: Certificates (v1.0.127) -->
+        <div id="sheet-certs" class="sheet-panel" data-sheet-panel="certs">
+          <div class="sheet-subcard cert-warn" role="note">
+            <svg class="cert-warn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/><path d="M12 8v5"/><path d="M12 16.5h.01"/></svg>
+            <div class="cert-warn-text">
+              <strong data-i18n>Only add certificates you trust</strong>
+              <p class="muted small" data-i18n>A trusted CA can read the HTTPS traffic it is used for, in every app. Add only certificates you created yourself or got from a source you trust.</p>
+            </div>
+          </div>
+
+          <div class="sheet-subcard list-sched-card">
+            <div class="row-between">
+              <h3 data-i18n>Your certificates</h3>
+              <span id="certs-custom-count" class="muted small" dir="ltr"></span>
+            </div>
+            <div id="certs-custom-list" class="cert-list"></div>
+            <p id="certs-custom-empty" class="muted small cert-empty" data-i18n>No certificates added yet.</p>
+            <button type="button" id="btn-cert-add" class="btn btn-primary btn-block btn-sm">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+              <span data-i18n>Add certificate</span>
+            </button>
+            <div id="cert-add-panel" class="cert-add hidden">
+              <div id="cert-add-mode" class="seg-toggle cert-mode" role="radiogroup" aria-label="Add certificate" data-i18n-aria>
+                <button type="button" class="seg-opt active" role="radio" aria-checked="true" data-cert-mode="file" data-i18n>Upload file</button>
+                <button type="button" class="seg-opt" role="radio" aria-checked="false" data-cert-mode="paste" data-i18n>Paste text</button>
+              </div>
+              <div id="cert-add-file" class="cert-drop">
+                <input type="file" id="cert-file-input" class="hidden" accept=".pem,.crt,.cer,.der,.p7b,.p7c,.p12,.pfx,.0,.1,.2,.3,.txt,.b64,application/x-x509-ca-cert,application/x-pkcs12,application/pkix-cert">
+                <button type="button" id="btn-cert-choose" class="btn btn-subtle btn-block btn-sm" data-i18n>Choose a file</button>
+                <span id="cert-file-name" class="muted small cert-file-name" data-i18n>PEM, DER, CRT, CER, P7B / P7C, P12 / PFX or an Android hashed file (.0)</span>
+              </div>
+              <textarea id="cert-paste" class="cert-paste hidden" rows="6" spellcheck="false" autocomplete="off" placeholder="-----BEGIN CERTIFICATE-----" aria-label="Certificate text" data-i18n-aria></textarea>
+              <div id="cert-pass-row" class="cert-pass hidden">
+                <label for="cert-password" class="muted small" data-i18n>File password (.p12 / .pfx)</label>
+                <input type="password" id="cert-password" autocomplete="off">
+              </div>
+              <p id="cert-add-error" class="cert-error hidden" role="alert"></p>
+              <div id="cert-preview" class="cert-preview hidden"></div>
+              <div class="dual-actions">
+                <button type="button" id="btn-cert-cancel" class="btn btn-subtle btn-sm" data-i18n>Cancel</button>
+                <button type="button" id="btn-cert-check" class="btn btn-primary btn-sm" data-i18n>Check certificate</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sheet-subcard list-sched-card">
+            <div class="row-between list-sched-row">
+              <div class="card-title-block">
+                <span class="subrow-title" data-i18n>Trust user certificates</span>
+                <p class="muted small" data-i18n>Also trust, in every app, the CA certificates installed in Android Settings (Security → Encryption &amp; credentials).</p>
+              </div>
+              <label class="switch" aria-label="Trust user certificates" data-i18n-aria>
+                <input type="checkbox" id="certs-user-toggle">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div id="certs-user-list" class="cert-list"></div>
+            <p id="certs-user-empty" class="muted small cert-empty" data-i18n>No certificates installed in Android Settings.</p>
+          </div>
+
+          <div class="sheet-subcard list-sched-card">
+            <h3 data-i18n>System trust store</h3>
+            <div class="meta-card">
+              <div class="row-between"><span class="muted" data-i18n>Added by IHateAds</span><span id="certs-injected" class="list-sched-val">—</span></div>
+              <div class="row-between"><span class="muted" data-i18n>Last applied</span><span id="certs-last-apply" class="list-sched-val">—</span></div>
+            </div>
+            <button type="button" id="btn-certs-apply" class="btn btn-subtle btn-block btn-sm">
+              <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+              <span id="certs-apply-label" data-i18n>Apply now</span>
+            </button>
+            <p class="muted small" data-i18n>Changes apply by themselves within a minute, with no reboot. Open browsers restart once to pick them up. Your certificates in Android Settings are never changed.</p>
+          </div>
+        </div>
+
         <!-- Sheet: Backup & Restore -->
         <div id="sheet-backup" class="sheet-panel" data-sheet-panel="backup">
           <p class="muted" data-i18n>Export your full configuration (custom rules, VPN profiles, SNI spoof rules, DNS &amp; MITM apps) as JSON or restore from a saved backup.</p>
@@ -1637,8 +1726,8 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="i18n.js?v=4"></script>
+  <script src="i18n.js?v=5"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1132"></script>
+  <script src="app.js?v=1133"></script>
 </body>
 </html>

@@ -1,0 +1,79 @@
+-----BEGIN CERTIFICATE-----
+MIIDcTCCAlmgAwIBAgIUF7ozv6lObWQSUxzC8MoMy+6g4wEwDQYJKoZIhvcNAQEL
+BQAwSDEWMBQGA1UECgwNSUhhdGVBZHMgVGVzdDEMMAoGA1UECwwDTGFiMSAwHgYD
+VQQDDBdJSGF0ZUFkcyBUZXN0IFJvb3QgQiDDqTAeFw0yNjEyMjAwMDMzMzBaFw0z
+NjEyMTcwMDMzMzBaMEgxFjAUBgNVBAoMDUlIYXRlQWRzIFRlc3QxDDAKBgNVBAsM
+A0xhYjEgMB4GA1UEAwwXSUhhdGVBZHMgVGVzdCBSb290IEIgw6kwggEiMA0GCSqG
+SIb3DQEBAQUAA4IBDwAwggEKAoIBAQCktSMyx2xI+fvtOrVKzhk4/QmDSp9LlYYZ
+0VOXDNHoN5JHodK5fhDEzYXgKK9smLVdKPKPUBHfPbz4wjfzBbWYFJjbVyjHQzZ1
+cRMWdM2WFPeUiYHVmgi2LXgVIZpsVpHYjRS5BbJqh6+0p7OMvcAhT2kYFGSDWuLF
+B3LfyWx7aQlLEQQ1mL3LfQkisRaLYfWiDodBJUYk4dXp1hCVBK9YWMimGreZnm+L
+2gASpNdlvvSTyXkpNqtRpVRku7lojqvLw7hHhwiZQO38bgfbG63mO2fAgspxi66z
+jbCjELnG2z+cxf9x/YXhMU7H3M+jSDOqRliJ1Gpn8hqq97BRK9HPAgMBAAGjUzBR
+MB0GA1UdDgQWBBTGlnhqm7oKrhRKSSqiW9r1sG7jpDAfBgNVHSMEGDAWgBTGlnhq
+m7oKrhRKSSqiW9r1sG7jpDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUA
+A4IBAQAp33N+0FHMBGDXc0o8rfC1ldmvKHk6NZ7WotJtKVknH49Ins6t+1+RAQg6
+1eFVsSnuiT4J/ZbUJhcZM5FXs0A566W2jPT0aTpXjNJNZ69HXcWCMJVI5gqY4qBM
+YYAtvee+Q0s9kIGYCDj2a34HhiAk0IwPwrLIhEJWh1AnTMyxQ514kf+KLUn5Xr15
+qDb1nlbXcIGeCAvI8vPqa8SiiUx60G9qEYoCmnyLTJ6Y4KVezjsxhpHYbDue8C+m
+QYDOF/ErvW6cT6uzsIClwD2slXxgOq7/wZMmb3QMGKAcG27hRhIXwkSXto/0c/1D
+dyelXKrGsfVnK8ORnqK1axqAUTwv
+-----END CERTIFICATE-----
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number:
+            17:ba:33:bf:a9:4e:6d:64:12:53:1c:c2:f0:ca:0c:cb:ee:a0:e3:01
+        Signature Algorithm: sha256WithRSAEncryption
+        Issuer: O=IHateAds Test, OU=Lab, CN=IHateAds Test Root B é
+        Validity
+            Not Before: Dec 20 00:33:30 2026 GMT
+            Not After : Dec 17 00:33:30 2036 GMT
+        Subject: O=IHateAds Test, OU=Lab, CN=IHateAds Test Root B é
+        Subject Public Key Info:
+            Public Key Algorithm: rsaEncryption
+                Public-Key: (2048 bit)
+                Modulus:
+                    00:a4:b5:23:32:c7:6c:48:f9:fb:ed:3a:b5:4a:ce:
+                    19:38:fd:09:83:4a:9f:4b:95:86:19:d1:53:97:0c:
+                    d1:e8:37:92:47:a1:d2:b9:7e:10:c4:cd:85:e0:28:
+                    af:6c:98:b5:5d:28:f2:8f:50:11:df:3d:bc:f8:c2:
+                    37:f3:05:b5:98:14:98:db:57:28:c7:43:36:75:71:
+                    13:16:74:cd:96:14:f7:94:89:81:d5:9a:08:b6:2d:
+                    78:15:21:9a:6c:56:91:d8:8d:14:b9:05:b2:6a:87:
+                    af:b4:a7:b3:8c:bd:c0:21:4f:69:18:14:64:83:5a:
+                    e2:c5:07:72:df:c9:6c:7b:69:09:4b:11:04:35:98:
+                    bd:cb:7d:09:22:b1:16:8b:61:f5:a2:0e:87:41:25:
+                    46:24:e1:d5:e9:d6:10:95:04:af:58:58:c8:a6:1a:
+                    b7:99:9e:6f:8b:da:00:12:a4:d7:65:be:f4:93:c9:
+                    79:29:36:ab:51:a5:54:64:bb:b9:68:8e:ab:cb:c3:
+                    b8:47:87:08:99:40:ed:fc:6e:07:db:1b:ad:e6:3b:
+                    67:c0:82:ca:71:8b:ae:b3:8d:b0:a3:10:b9:c6:db:
+                    3f:9c:c5:ff:71:fd:85:e1:31:4e:c7:dc:cf:a3:48:
+                    33:aa:46:58:89:d4:6a:67:f2:1a:aa:f7:b0:51:2b:
+                    d1:cf
+                Exponent: 65537 (0x10001)
+        X509v3 extensions:
+            X509v3 Subject Key Identifier: 
+                C6:96:78:6A:9B:BA:0A:AE:14:4A:49:2A:A2:5B:DA:F5:B0:6E:E3:A4
+            X509v3 Authority Key Identifier: 
+                C6:96:78:6A:9B:BA:0A:AE:14:4A:49:2A:A2:5B:DA:F5:B0:6E:E3:A4
+            X509v3 Basic Constraints: critical
+                CA:TRUE
+    Signature Algorithm: sha256WithRSAEncryption
+    Signature Value:
+        29:df:73:7e:d0:51:cc:04:60:d7:73:4a:3c:ad:f0:b5:95:d9:
+        af:28:79:3a:35:9e:d6:a2:d2:6d:29:59:27:1f:8f:48:9e:ce:
+        ad:fb:5f:91:01:08:3a:d5:e1:55:b1:29:ee:89:3e:09:fd:96:
+        d4:26:17:19:33:91:57:b3:40:39:eb:a5:b6:8c:f4:f4:69:3a:
+        57:8c:d2:4d:67:af:47:5d:c5:82:30:95:48:e6:0a:98:e2:a0:
+        4c:61:80:2d:bd:e7:be:43:4b:3d:90:81:98:08:38:f6:6b:7e:
+        07:86:20:24:d0:8c:0f:c2:b2:c8:84:42:56:87:50:27:4c:cc:
+        b1:43:9d:78:91:ff:8a:2d:49:f9:5e:bd:79:a8:36:f5:9e:56:
+        d7:70:81:9e:08:0b:c8:f2:f3:ea:6b:c4:a2:89:4c:7a:d0:6f:
+        6a:11:8a:02:9a:7c:8b:4c:9e:98:e0:a5:5e:ce:3b:31:86:91:
+        d8:6c:3b:9e:f0:2f:a6:41:80:ce:17:f1:2b:bd:6e:9c:4f:ab:
+        b3:b0:80:a5:c0:3d:ac:95:7c:60:3a:ae:ff:c1:93:26:6f:74:
+        0c:18:a0:1c:1b:6e:e1:46:12:17:c2:44:97:b6:8f:f4:73:fd:
+        43:77:27:a5:5c:aa:c6:b1:f5:67:2b:c3:91:9e:a2:b5:6b:1a:
+        80:51:3c:2f

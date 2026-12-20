@@ -345,6 +345,12 @@ pub struct Config {
     /// Shell scripts read it from config.json; `<data_dir>/disable_ca` forces it off.
     #[serde(default = "default_true")]
     pub system_ca_trust: bool,
+    /// v1.0.127: also put every CA certificate the user installed in Android Settings
+    /// (`/data/misc/user/<id>/cacerts-added`) into the system trust store, next to the
+    /// IHateAds CA. Default off, also for configs written before it existed. cacert.sh reads
+    /// it from config.json; the user stores themselves are never changed.
+    #[serde(default)]
+    pub trust_user_certs: bool,
     #[serde(default = "default_true")]
     pub anti_adblock_enabled: bool,
     #[serde(default = "default_true")]
@@ -851,6 +857,7 @@ impl Default for Config {
             fallback_dns: default_fallback_dns(),
             https_mitm_enabled: default_true(),
             system_ca_trust: default_true(),
+            trust_user_certs: false,
             anti_adblock_enabled: default_true(),
             privacy_shield_enabled: default_true(),
             strip_tracking_params: default_true(),
@@ -1335,9 +1342,12 @@ impl Config {
         let old_proxy = self.proxy.clone();
         // Issue #17: a reset never silently re-installs the CA for a user who opted out.
         let old_ca_trust = self.system_ca_trust;
+        // v1.0.127: nor does it silently change which user certificates are trusted.
+        let old_user_certs = self.trust_user_certs;
 
         let mut fresh = Config {
             system_ca_trust: old_ca_trust,
+            trust_user_certs: old_user_certs,
             ..Config::default()
         };
         // Preserve downloaded rule counts & timestamps for matching default lists
@@ -1377,7 +1387,7 @@ impl Config {
 }
 
 /// Curated list of verified Android browsers for safe HTTPS MITM filtering
-/// (aligned with BlockAds `assets/preset/browsers.txt` + popular Android browsers).
+/// (popular Android browsers whose TLS behaviour is known to work with the MITM proxy).
 pub const DEFAULT_BROWSER_PACKAGES: &[&str] = &[
     "com.android.chrome",
     "com.chrome.beta",
@@ -2449,6 +2459,24 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         let back = Config::load_from(&path).unwrap();
         assert!(!back.system_ca_trust);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_trust_user_certs_defaults_off_and_round_trips() {
+        // Configs written before v1.0.127 have no key: user certificates stay untrusted.
+        let old: Config = serde_json::from_str(r#"{"enabled": true, "system_ca_trust": true}"#).unwrap();
+        assert!(!old.trust_user_certs);
+        assert!(!Config::default().trust_user_certs);
+        let mut cfg = Config::default();
+        cfg.merge_json(&serde_json::json!({ "trust_user_certs": true })).unwrap();
+        assert!(cfg.trust_user_certs);
+        let raw = serde_json::to_string_pretty(&cfg).unwrap();
+        assert!(raw.contains("\"trust_user_certs\": true"), "top-level key for cacert.sh");
+        let back: Config = serde_json::from_str(&raw).unwrap();
+        assert!(back.trust_user_certs);
+        // A reset keeps the choice either way.
+        cfg.reset_to_defaults(true);
+        assert!(cfg.trust_user_certs);
     }
 
     #[test]

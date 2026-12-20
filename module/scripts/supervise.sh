@@ -203,7 +203,7 @@ deactivate() {
         device_config delete network_security CertificateTransparencyLogList__service_enabled >/dev/null 2>&1
     fi
     # Non-destructive CA/CT cleanup across init, zygotes, and running app namespaces:
-    # remove only IHateAds certs if another module (e.g. TrustAnyCert) shares the tmpfs.
+    # remove only IHateAds certs if other CAs share the tmpfs.
     _iha_certs="5047564e.0"
     if [ -d "$DATA_DIR/cacerts" ]; then
         for _c in "$DATA_DIR"/cacerts/*.0; do
@@ -212,6 +212,14 @@ deactivate() {
             case " $_iha_certs " in *" $_cn "*) ;; *) _iha_certs="$_iha_certs $_cn" ;; esac
         done
     fi
+    # v1.0.127: custom / user CAs IHateAds put into the system store (never the user stores).
+    for _l in "$DATA_DIR/cacerts_injected.list" "$DATA_DIR/cacerts_dropped.list"; do
+        [ -f "$_l" ] || continue
+        while IFS= read -r _cn || [ -n "$_cn" ]; do
+            case "$_cn" in [0-9a-f]*.[0-9]*) ;; *) continue ;; esac
+            case " $_iha_certs " in *" $_cn "*) ;; *) _iha_certs="$_iha_certs $_cn" ;; esac
+        done < "$_l"
+    done
     _apex_stock=""
     for _cand in /apex/com.android.conscrypt@*/cacerts; do
         [ -d "$_cand" ] || continue

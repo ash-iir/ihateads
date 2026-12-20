@@ -121,6 +121,14 @@ if [ -d "${DATA_DIR}/cacerts" ]; then
         case " $_iha_certs " in *" $_cn "*) ;; *) _iha_certs="$_iha_certs $_cn" ;; esac
     done
 fi
+# v1.0.127: custom / user CAs IHateAds put into the system store (never the user stores).
+for _l in "${DATA_DIR}/cacerts_injected.list" "${DATA_DIR}/cacerts_dropped.list"; do
+    [ -f "$_l" ] || continue
+    while IFS= read -r _cn || [ -n "$_cn" ]; do
+        case "$_cn" in [0-9a-f]*.[0-9]*) ;; *) continue ;; esac
+        case " $_iha_certs " in *" $_cn "*) ;; *) _iha_certs="$_iha_certs $_cn" ;; esac
+    done < "$_l"
+done
 _apex_stock=""
 for _cand in /apex/com.android.conscrypt@*/cacerts; do
     [ -d "$_cand" ] || continue

@@ -89,7 +89,8 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 
 **CA trust that plays nicely**
 - Zero-reboot CA trust for Conscrypt APEX and the user CA store, with Certificate Transparency handled.
-- Coexists with TrustAnyCert, ProxyPin and other custom CAs; disable and uninstall remove only IHateAds's own certificate.
+- Make any CA certificate system-trusted from **Settings → Protection → Certificates**: upload or paste PEM, DER, CRT / CER, P7B / P7C, P12 / PFX or an Android `<hash>.0` file, or switch on **Trust user certificates** to trust everything installed in Android Settings. No other module needed.
+- Other CA certificates you installed stay untouched; disable and uninstall remove only what IHateAds added.
 - Want DNS only? Switch off the Root CA (see the [FAQ](#faq)).
 
 </details>
@@ -174,7 +175,7 @@ One Rust binary (`ihateadsd`) sits behind iptables / ip6tables rules, so it neve
 - Written in memory-safe **Rust**, with 290+ automated Rust tests plus JS and shell tests, and **4-ABI GitHub Actions CI** (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`).
 - Every release publishes an **Ed25519-signed `SHA256SUMS.txt`**, which the in-app updater checks before installing.
 - Logs stay in RAM only. Settings live in `/data/adb/ihateads/` and are backed up automatically on uninstall.
-- CA removal is non-destructive: TrustAnyCert, ProxyPin and other user certificates stay on disable or uninstall.
+- CA removal is non-destructive: other CA certificates you installed stay on disable or uninstall.
 
 The module ZIP is built only from this repository (Rust daemon in `src/`, scripts and WebUI in `module/`). The canonical recipe is [`.github/workflows/release.yml`](.github/workflows/release.yml); locally:
 
@@ -221,9 +222,21 @@ Yes. Laptops, tablets and smart TVs on your hotspot get ads, trackers, pop-up ad
 </details>
 
 <details>
-<summary><b>Does it work on Android 14–17+? What about TrustAnyCert or ProxyPin?</b></summary>
+<summary><b>Does it work on Android 14–17+? What about my other CA certificates?</b></summary>
 
-Yes. It handles both Conscrypt APEX (`/apex/com.android.conscrypt/cacerts`) and the user CA store (for the Chrome 158+ Root Store) with no reboot. **TrustAnyCert**, **ProxyPin** and other user certificates stay untouched when IHateAds installs, updates, disables or uninstalls.
+Yes. It handles both Conscrypt APEX (`/apex/com.android.conscrypt/cacerts`) and the user CA store (for the Chrome 158+ Root Store) with no reboot. Other CA certificates you installed stay untouched when IHateAds installs, updates, disables or uninstalls.
+
+</details>
+
+<details>
+<summary><b>Can apps trust my own CA certificate (for a debugging proxy, a home server or work)?</b></summary>
+
+Yes, with no extra module. Open **Settings → Protection → Certificates**:
+
+- **Add certificate**: upload or paste a PEM, DER, CRT / CER, P7B / P7C, P12 / PFX (asks for its password) or Android `<hash>.0` file. IHateAds checks it, shows its subject, issuer, expiry and SHA-256 fingerprint, and puts it into the system store (Conscrypt APEX on Android 14+, `/system/etc/security/cacerts` before) with no reboot. A certificate that is not marked as a CA gets a warning, and you decide.
+- **Trust user certificates**: also trusts every CA you installed in Android Settings (all users and work profiles), and follows when you add or remove one there.
+
+Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for. Removing a certificate, switching the setting off, disabling or uninstalling IHateAds takes out only what IHateAds added; your certificates in Android Settings are never changed.
 
 </details>
 
