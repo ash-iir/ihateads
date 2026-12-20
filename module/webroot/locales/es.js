@@ -880,6 +880,7 @@
   "other": "{n} scriptlets"
  },
  "Scriptlet library not downloaded yet": "Biblioteca de scriptlets aún no descargada",
- "library updated {when}": "biblioteca actualizada {when}"
+ "library updated {when}": "biblioteca actualizada {when}",
+ "Lists {done}/{total}": "Listas {done}/{total}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('es');

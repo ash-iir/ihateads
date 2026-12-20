@@ -901,6 +901,7 @@
   "other": "{n} سكربت"
  },
  "Scriptlet library not downloaded yet": "لم يتم تنزيل مكتبة السكربتات بعد",
- "library updated {when}": "تم تحديث المكتبة {when}"
+ "library updated {when}": "تم تحديث المكتبة {when}",
+ "Lists {done}/{total}": "القوائم {done}/{total}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

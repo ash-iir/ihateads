@@ -838,6 +838,7 @@
  "Engine not loaded yet": "エンジンはまだ読み込まれていません",
  "{n} scriptlets": "{n} 個のスクリプトレット",
  "Scriptlet library not downloaded yet": "スクリプトレットライブラリはまだダウンロードされていません",
- "library updated {when}": "ライブラリ更新: {when}"
+ "library updated {when}": "ライブラリ更新: {when}",
+ "Lists {done}/{total}": "リスト {done}/{total}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');
