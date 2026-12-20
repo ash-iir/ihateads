@@ -891,6 +891,23 @@
  "Block ads in apps that skip DNS": "Блокировать рекламу в приложениях, обходящих DNS",
  "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "Некоторые приложения используют собственный DNS или фиксированные адреса серверов, поэтому DNS-фильтрация их не видит. Эта функция читает имя сервера каждого нового соединения и сразу разрывает его, если имя есть в ваших списках блокировки. Ничего не расшифровывается, а приложения, которые вы фильтруете через HTTPS или добавили в список обхода, не затрагиваются.",
  "Ad blocking for apps that skip DNS enabled": "Блокировка рекламы в приложениях, обходящих DNS, включена",
- "Ad blocking for apps that skip DNS disabled": "Блокировка рекламы в приложениях, обходящих DNS, выключена"
+ "Ad blocking for apps that skip DNS disabled": "Блокировка рекламы в приложениях, обходящих DNS, выключена",
+ "Web Filters (HTTPS)": "Веб-фильтры (HTTPS)",
+ "Web": "Веб",
+ "Engine loaded: {n} rules": {
+  "one": "Движок загружен: {n} правило",
+  "few": "Движок загружен: {n} правила",
+  "many": "Движок загружен: {n} правил",
+  "other": "Движок загружен: {n} правила"
+ },
+ "Engine not loaded yet": "Движок ещё не загружен",
+ "{n} scriptlets": {
+  "one": "{n} скриптлет",
+  "few": "{n} скриптлета",
+  "many": "{n} скриптлетов",
+  "other": "{n} скриптлета"
+ },
+ "Scriptlet library not downloaded yet": "Библиотека скриптлетов ещё не загружена",
+ "library updated {when}": "библиотека обновлена {when}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

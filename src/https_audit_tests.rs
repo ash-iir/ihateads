@@ -145,7 +145,8 @@ fn pipeline_checks_cloudflare_once_on_the_original_page() {
         csp_nonce: None,
         meta_csp_scripts: false,
         meta_csp_styles: false,
-        scriptlets: None,
+        web: None,
+        web_styles: false,
     };
     let page = b"<html><head><title>t</title></head><body>hi</body></html>";
     match run_html_pipeline(base(page)) {
@@ -638,19 +639,23 @@ async fn sni_past_2k_in_split_client_hello_is_found() {
     w.await.unwrap();
 }
 
-// ---------- Scriptlets (`##+js(...)` / `#%#//scriptlet(...)`) ----------
+// ---------- Web filters (cosmetic filters + scriptlets of the HTTPS filter engine) ----------
 
 /// Serves `page` (with a `script-src 'self'` CSP) for one request to `path` on news.example,
-/// with the given custom rules loaded, and returns the response head and body.
-async fn fetch_with_rules(rules: &[&str], path: &str) -> (String, String) {
+/// with the given custom rules loaded into the web filters, and returns the response head and body.
+async fn fetch_with_rules(rules: &[&str], allow: &[&str], path: &str) -> (String, String) {
     let mut cfg = test_cfg();
     cfg.custom_block = rules.iter().map(|r| r.to_string()).collect();
+    cfg.custom_allow = allow.iter().map(|r| r.to_string()).collect();
     let filter = FilterEngine::new();
     filter.load_from_disk(&cfg);
+    filter
+        .web()
+        .load_with(&cfg, &std::env::temp_dir(), crate::webfilter::test_library(), 0);
     let (mut browser, mut server, _h) = spawn_proxy_with(cfg, filter).await;
     let srv = tokio::spawn(async move {
         let _ = read_req(&mut server).await;
-        let body = "<html><head><title>t</title><script>var page=1;</script></head><body>hi</body></html>";
+        let body = "<html><head><title>t</title><script>var page=1;</script></head><body><div class=\"promo\">x</div>hi</body></html>";
         let resp = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: script-src 'self'\r\nContent-Length: {}\r\n\r\n{}",
             body.len(),
@@ -672,9 +677,10 @@ async fn fetch_with_rules(rules: &[&str], path: &str) -> (String, String) {
 }
 
 #[tokio::test]
-async fn scriptlets_are_injected_first_with_the_csp_nonce() {
+async fn v131_web_scriptlets_are_injected_first_with_the_csp_nonce() {
     let (head, body) = fetch_with_rules(
-        &["news.example##+js(set, ads.enabled, false)", "other.example##+js(aopr, x)"],
+        &["news.example##+js(set-flag, adsOff)", "other.example##+js(set-flag, nope)", "##.promo"],
+        &[],
         "/article",
     )
     .await;
@@ -685,8 +691,10 @@ async fn scriptlets_are_injected_first_with_the_csp_nonce() {
     assert_eq!(body.find("data-ihateads="), Some(tag));
     assert!(body.contains("data-ihateads=\"privacy-shield\""));
     assert!(tag < body.find("var page=1").unwrap());
-    assert!(body.contains(r#"([["set-constant","ads.enabled","false"]]);</script>"#));
-    assert!(!body.contains("abort-on-property-read\","));
+    assert!(body.contains("setFlag(\"adsOff\")"), "{body}");
+    assert!(!body.contains("setFlag(\"nope\")"));
+    // Generic hiding rule for a class the page uses.
+    assert!(body.contains(".promo{display:none!important}"), "{body}");
     // The nonce on the tag is the one added to the page's CSP.
     let nonce_start = "<html><head><script nonce=\"".len();
     let nonce = &body[nonce_start..nonce_start + body[nonce_start..].find('"').unwrap()];
@@ -695,23 +703,60 @@ async fn scriptlets_are_injected_first_with_the_csp_nonce() {
 }
 
 #[tokio::test]
-async fn scriptlets_skip_sign_in_paths_allowlisted_sites_and_exceptions() {
-    let rule = "news.example##+js(set, ads.enabled, false)";
-    let (_, body) = fetch_with_rules(&[rule], "/login?next=/").await;
+async fn v131_web_scriptlets_skip_sign_in_paths_allowlisted_sites_and_exceptions() {
+    let rule = "news.example##+js(set-flag, adsOff)";
+    let (_, body) = fetch_with_rules(&[rule], &[], "/login?next=/").await;
     assert!(!body.contains("data-ihateads=\"scriptlets\""));
-    let (_, body) = fetch_with_rules(&[rule, "news.example#@#+js(set-constant, ads.enabled, false)"], "/").await;
+    let (_, body) = fetch_with_rules(&[rule, "news.example#@#+js(set-flag, adsOff)"], &[], "/").await;
     assert!(!body.contains("data-ihateads=\"scriptlets\""));
-    let (_, body) = fetch_with_rules(&[rule, "news.example#@#+js()"], "/").await;
+    // The same line in the allow list turns it off too.
+    let (_, body) = fetch_with_rules(&[rule], &[rule], "/").await;
     assert!(!body.contains("data-ihateads=\"scriptlets\""));
-    let (_, body) = fetch_with_rules(&[rule], "/").await;
+    // A site on the allow list gets no web filters at all.
+    let (_, body) = fetch_with_rules(&[rule, "##.promo"], &["news.example"], "/").await;
+    assert!(!body.contains("data-ihateads=\"scriptlets\"") && !body.contains(".promo{"));
+    let (_, body) = fetch_with_rules(&[rule], &[], "/").await;
     assert!(body.contains("data-ihateads=\"scriptlets\""));
+    assert!(web_scripts_allowed("other.example", "/"));
+    assert!(!web_scripts_allowed("other.example", "/oauth/authorize"));
+}
+
+#[tokio::test]
+async fn v131_web_network_rules_block_and_redirect() {
+    // The rules are in the web filters only (as list rules would be), not in the DNS engine.
+    let cfg = test_cfg();
+    let mut web_cfg = test_cfg();
+    web_cfg.custom_block = vec![
+        "||ads.example^$third-party".to_string(),
+        "||cdn.example/lib.js$script,redirect=noop.js".to_string(),
+    ];
     let filter = FilterEngine::new();
-    let mut cfg = test_cfg();
-    cfg.custom_block = vec![rule.to_string()];
-    cfg.custom_allow = vec!["news.example".to_string()];
     filter.load_from_disk(&cfg);
-    assert!(filter.scriptlet_calls("news.example").is_some());
-    assert!(!scriptlets_allowed("news.example", "/", &filter));
-    assert!(scriptlets_allowed("other.example", "/", &filter));
-    assert!(!scriptlets_allowed("other.example", "/oauth/authorize", &filter));
+    filter
+        .web()
+        .load_with(&web_cfg, &std::env::temp_dir(), crate::webfilter::test_library(), 0);
+    for (host, path, want) in [
+        ("cdn.example", "/lib.js", "(function(){})();"),
+        ("ads.example", "/x.png", ""),
+    ] {
+        let (mut browser, _server, _h) = spawn_proxy_with(cfg.clone(), filter.clone()).await;
+        browser
+            .write_all(
+                format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nReferer: https://news.example/a\r\nSec-Fetch-Dest: script\r\n\r\n")
+                    .as_bytes(),
+            )
+            .await
+            .unwrap();
+        let mut buf = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(5), browser.read_to_end(&mut buf)).await;
+        let resp = String::from_utf8_lossy(&buf).to_string();
+        assert!(resp.contains("X-Blocked-By: IHateAds"), "{host}: {resp}");
+        if want.is_empty() {
+            // Plain block: the usual stand-in (here the 1x1 image, anti-adblock is on).
+            assert!(!resp.contains("application/javascript"), "{resp}");
+        } else {
+            assert!(resp.starts_with("HTTP/1.1 200") && resp.ends_with(want), "{resp}");
+            assert!(resp.contains("Content-Type: application/javascript"), "{resp}");
+        }
+    }
 }

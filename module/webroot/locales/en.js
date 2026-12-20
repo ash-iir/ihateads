@@ -434,6 +434,8 @@
  "{provider} Profile": "{provider} Profile",
  "Never updated": "Never updated",
  "Just now": "Just now",
+ "Web Filters (HTTPS)": "Web Filters (HTTPS)",
+ "Web": "Web",
  "DNS & Ad Blocking": "DNS & Ad Blocking",
  "Cosmetic & Mobile": "Cosmetic & Mobile",
  "Cosmetic": "Cosmetic",
@@ -479,6 +481,17 @@
   "other": "{n} regions"
  },
  "{on}/{total} active": "{on}/{total} active",
+ "Engine loaded: {n} rules": {
+  "one": "Engine loaded: {n} rule",
+  "other": "Engine loaded: {n} rules"
+ },
+ "Engine not loaded yet": "Engine not loaded yet",
+ "{n} scriptlets": {
+  "one": "{n} scriptlet",
+  "other": "{n} scriptlets"
+ },
+ "Scriptlet library not downloaded yet": "Scriptlet library not downloaded yet",
+ "library updated {when}": "library updated {when}",
  "Shields": "Shields",
  "Scripts": "Scripts",
  "No filter lists configured.": "No filter lists configured.",

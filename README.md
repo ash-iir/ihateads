@@ -62,13 +62,14 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 - LRU cache with DoH and DoT connection pooling, flushed automatically on Wi-Fi / Mobile / Dual-SIM switches.
 - 4 block modes: `Null IP (0.0.0.0)`, `NXDOMAIN`, `NODATA`, `REFUSED`.
 - Built-in DNS Speed Test, DNS Leak Test, DNS Rebinding Protection and optional SafeSearch (Google, YouTube, Bing, DuckDuckGo).
-- Curated lists from HaGeZi, OISD, AdGuard, StevenBlack, EasyList and Brave Shields, refreshed automatically on your schedule (every 6 h to 7 days, default 24 h, optional time of day and Wi-Fi only) or by hand.
+- Curated DNS lists from HaGeZi, OISD, AdGuard, StevenBlack and Peter Lowe, refreshed automatically on your schedule (every 6 h to 7 days, default 24 h, optional time of day and Wi-Fi only) or by hand.
 
 **Selective HTTPS filtering**
 - Runs only on the browsers and apps you choose (Chrome, DuckDuckGo and Brave set up automatically; Firefox/Gecko excluded by default). Banking, payments, video streams and downloads always pass straight through.
-- Strips YouTube mobile pre-roll and mid-roll ad metadata, cookie consent banners, anti-adblock walls and empty ad containers.
+- Filter engine (adblock-rust) for the filtered browsers: network rules, cosmetic filters and scriptlets from the web filter lists (uBlock filters with quick fixes, unbreak, privacy and badware, EasyList, EasyPrivacy, Fanboy, URLhaus, the Brave lists and a regional list). Removes YouTube ads, cookie consent banners and tracker requests; the scriptlet library is downloaded at run time like a filter list.
+- Also hides anti-adblock walls and collapses empty ad containers.
 - In-page element picker: tap a banner to hide it for good.
-- Supports AdGuard Extra, AdGuard Popup Blocker, AdGuard Disable AMP and your own UserScripts.
+- Runs your own UserScripts.
 - Leaves CAPTCHAs (Cloudflare Turnstile, hCaptcha, reCAPTCHA), login/OAuth dialogs and search bars alone.
 
 **Privacy Shield**

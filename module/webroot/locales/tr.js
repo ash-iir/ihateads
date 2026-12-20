@@ -831,6 +831,13 @@
  "Block ads in apps that skip DNS": "DNS'i atlayan uygulamalarda reklamları engelle",
  "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "Bazı uygulamalar kendi DNS'ini veya sabit sunucu adreslerini kullanır, bu yüzden DNS filtreleme onları hiç görmez. Bu seçenek her yeni bağlantının sunucu adını okur ve engelleme listelerinizdeyse bağlantıyı hemen keser. Hiçbir şeyin şifresi çözülmez; HTTPS ile filtrelediğiniz veya Atlat listesine eklediğiniz uygulamalara dokunulmaz.",
  "Ad blocking for apps that skip DNS enabled": "DNS'i atlayan uygulamalar için reklam engelleme açıldı",
- "Ad blocking for apps that skip DNS disabled": "DNS'i atlayan uygulamalar için reklam engelleme kapatıldı"
+ "Ad blocking for apps that skip DNS disabled": "DNS'i atlayan uygulamalar için reklam engelleme kapatıldı",
+ "Web Filters (HTTPS)": "Web Filtreleri (HTTPS)",
+ "Web": "Web",
+ "Engine loaded: {n} rules": "Motor yüklendi: {n} kural",
+ "Engine not loaded yet": "Motor henüz yüklenmedi",
+ "{n} scriptlets": "{n} scriptlet",
+ "Scriptlet library not downloaded yet": "Scriptlet kitaplığı henüz indirilmedi",
+ "library updated {when}": "kitaplık güncellendi {when}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

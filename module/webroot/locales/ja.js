@@ -831,6 +831,13 @@
  "Block ads in apps that skip DNS": "DNS を使わないアプリの広告をブロック",
  "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "一部のアプリは独自の DNS や固定のサーバーアドレスを使うため、DNS フィルタリングでは捉えられません。この機能は新しい接続ごとにサーバー名を読み取り、ブロックリストに載っていればすぐに切断します。通信は一切復号されず、HTTPS でフィルタリングしているアプリやバイパスリストに入れたアプリには影響しません。",
  "Ad blocking for apps that skip DNS enabled": "DNS を使わないアプリの広告ブロックをオンにしました",
- "Ad blocking for apps that skip DNS disabled": "DNS を使わないアプリの広告ブロックをオフにしました"
+ "Ad blocking for apps that skip DNS disabled": "DNS を使わないアプリの広告ブロックをオフにしました",
+ "Web Filters (HTTPS)": "ウェブフィルター (HTTPS)",
+ "Web": "ウェブ",
+ "Engine loaded: {n} rules": "エンジン読み込み済み: {n} 件のルール",
+ "Engine not loaded yet": "エンジンはまだ読み込まれていません",
+ "{n} scriptlets": "{n} 個のスクリプトレット",
+ "Scriptlet library not downloaded yet": "スクリプトレットライブラリはまだダウンロードされていません",
+ "library updated {when}": "ライブラリ更新: {when}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

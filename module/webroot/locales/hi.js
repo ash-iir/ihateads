@@ -861,6 +861,19 @@
  "Block ads in apps that skip DNS": "DNS को छोड़ने वाले ऐप्स में विज्ञापन ब्लॉक करें",
  "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "कुछ ऐप्स अपना खुद का DNS या तय सर्वर पते इस्तेमाल करते हैं, इसलिए DNS फ़िल्टरिंग उन्हें कभी नहीं देख पाती। यह हर नए कनेक्शन का सर्वर नाम पढ़ता है और अगर वह आपकी ब्लॉक सूचियों में है तो उसे तुरंत काट देता है। कुछ भी डिक्रिप्ट नहीं किया जाता, और जिन ऐप्स को आप HTTPS से फ़िल्टर करते हैं या बायपास सूची में रखा है, उन्हें छुआ नहीं जाता।",
  "Ad blocking for apps that skip DNS enabled": "DNS को छोड़ने वाले ऐप्स के लिए विज्ञापन ब्लॉकिंग चालू",
- "Ad blocking for apps that skip DNS disabled": "DNS को छोड़ने वाले ऐप्स के लिए विज्ञापन ब्लॉकिंग बंद"
+ "Ad blocking for apps that skip DNS disabled": "DNS को छोड़ने वाले ऐप्स के लिए विज्ञापन ब्लॉकिंग बंद",
+ "Web Filters (HTTPS)": "वेब फ़िल्टर (HTTPS)",
+ "Web": "वेब",
+ "Engine loaded: {n} rules": {
+  "one": "इंजन लोड हुआ: {n} नियम",
+  "other": "इंजन लोड हुआ: {n} नियम"
+ },
+ "Engine not loaded yet": "इंजन अभी लोड नहीं हुआ",
+ "{n} scriptlets": {
+  "one": "{n} स्क्रिप्टलेट",
+  "other": "{n} स्क्रिप्टलेट"
+ },
+ "Scriptlet library not downloaded yet": "स्क्रिप्टलेट लाइब्रेरी अभी डाउनलोड नहीं हुई",
+ "library updated {when}": "लाइब्रेरी अपडेट हुई {when}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

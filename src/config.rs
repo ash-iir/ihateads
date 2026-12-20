@@ -281,46 +281,10 @@ fn is_zero_u64(v: &u64) -> bool {
     *v == 0
 }
 
-fn remote_userscript(id: &str, name: &str, source: &str, url: &str, enabled: bool) -> UserScript {
-    UserScript {
-        id: id.to_string(),
-        name: name.to_string(),
-        enabled,
-        domains: vec!["*".to_string()],
-        code: String::new(),
-        source_url: url.to_string(),
-        source: source.to_string(),
-        version: String::new(),
-        updated: 0,
-    }
-}
-
+/// Built-in userscripts. None since v1.0.131: what they did (popup and ad re-insertion
+/// blocking, AMP pages) is the web filters' job now. Scripts the user adds are kept as before.
 pub fn default_userscripts() -> Vec<UserScript> {
-    vec![
-        // Remote, verified upstream scripts (official AdGuard userscripts).
-        // Extra & Popup Blocker are enabled by default; downloaded + cached by the daemon.
-        remote_userscript(
-            "adguard-extra",
-            "AdGuard Extra (anti ad-reinsertion)",
-            "AdGuard",
-            "https://userscripts.adtidy.org/release/adguard-extra/1.0/adguard-extra.user.js",
-            true,
-        ),
-        remote_userscript(
-            "adguard-popup-blocker",
-            "AdGuard Popup Blocker",
-            "AdGuard",
-            "https://userscripts.adtidy.org/release/popup-blocker/2.5/popupblocker.user.js",
-            true,
-        ),
-        remote_userscript(
-            "adguard-disable-amp",
-            "AdGuard Disable AMP",
-            "AdGuard",
-            "https://userscripts.adtidy.org/release/disable-amp/1.0/disable-amp.user.js",
-            true,
-        ),
-    ]
+    Vec::new()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -482,6 +446,9 @@ pub struct Config {
     /// Same for preset userscript ids.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub known_preset_scripts: Vec<String>,
+    /// The one-time move to the web filter lists (v1.0.131) has run on this config.
+    #[serde(default)]
+    pub web_filters_migrated: bool,
 }
 
 fn default_update_channel() -> String {
@@ -586,7 +553,7 @@ fn default_cache_size() -> usize {
     4096
 }
 
-fn default_filter_lists() -> Vec<FilterList> {
+pub fn default_filter_lists() -> Vec<FilterList> {
     let mk = |name: &str, url: &str, enabled: bool, category: &str| FilterList {
         name: name.to_string(),
         url: url.to_string(),
@@ -596,7 +563,7 @@ fn default_filter_lists() -> Vec<FilterList> {
         rule_count: 0,
     };
     vec![
-        // DNS & Ad Blocking (7)
+        // DNS filtering
         mk(
             "AdGuard DNS Filter",
             "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt",
@@ -606,13 +573,13 @@ fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "HaGeZi Multi Normal",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/multi.txt",
-            false,
+            true,
             "dns",
         ),
         mk(
             "HaGeZi Multi Pro",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt",
-            false,
+            true,
             "dns",
         ),
         mk(
@@ -624,107 +591,43 @@ fn default_filter_lists() -> Vec<FilterList> {
         mk(
             "OISD Small",
             "https://small.oisd.nl/domainswild2",
-            false,
+            true,
             "dns",
         ),
         mk(
             "OISD Big",
             "https://big.oisd.nl/domainswild2",
-            false,
+            true,
             "dns",
         ),
         mk(
             "StevenBlack Unified Hosts",
             "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
-            false,
+            true,
             "dns",
-        ),
-        // Cosmetic & Mobile (4)
-        mk(
-            "AdGuard Mobile Ads Filter",
-            "https://filters.adtidy.org/android/filters/11_optimized.txt",
-            true,
-            "cosmetic",
-        ),
-        mk(
-            "AdGuard Base Filter",
-            "https://filters.adtidy.org/android/filters/2_optimized.txt",
-            true,
-            "cosmetic",
-        ),
-        mk(
-            "AdGuard Social Media Filter",
-            "https://filters.adtidy.org/android/filters/4_optimized.txt",
-            false,
-            "cosmetic",
-        ),
-        mk(
-            "AdGuard Experimental Filter",
-            "https://filters.adtidy.org/android/filters/5_optimized.txt",
-            false,
-            "cosmetic",
-        ),
-        // Annoyances & Popups (5)
-        mk(
-            "AdGuard Cookie Notices",
-            "https://filters.adtidy.org/android/filters/18_optimized.txt",
-            true,
-            "annoyances",
-        ),
-        mk(
-            "EasyList Cookie",
-            "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
-            true,
-            "annoyances",
-        ),
-        mk(
-            "AdGuard Popups Filter",
-            "https://filters.adtidy.org/android/filters/19_optimized.txt",
-            true,
-            "annoyances",
-        ),
-        mk(
-            "AdGuard Mobile App Banners",
-            "https://filters.adtidy.org/android/filters/20_optimized.txt",
-            false,
-            "annoyances",
-        ),
-        mk(
-            "AdGuard Annoyances (Full)",
-            "https://filters.adtidy.org/android/filters/14_optimized.txt",
-            true,
-            "annoyances",
-        ),
-        // Privacy & Security (3)
-        mk(
-            "AdGuard Tracking Protection",
-            "https://filters.adtidy.org/android/filters/3_optimized.txt",
-            false,
-            "privacy",
         ),
         mk(
             "HaGeZi Threat Intelligence Feeds (TIF)",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt",
-            false,
+            true,
             "privacy",
         ),
         mk(
             "Peter Lowe Ad & Tracking",
             "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
-            false,
+            true,
             "privacy",
         ),
-        // ── v1.0.93: more verified upstream lists (all checked live 2026-12-02) ──
         mk(
             "HaGeZi Light",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/light.txt",
-            false,
+            true,
             "dns",
         ),
         mk(
             "HaGeZi Pro++",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.plus.txt",
-            false,
+            true,
             "dns",
         ),
         mk(
@@ -734,87 +637,21 @@ fn default_filter_lists() -> Vec<FilterList> {
             "dns",
         ),
         mk(
-            "EasyList",
-            "https://easylist.to/easylist/easylist.txt",
-            false,
-            "cosmetic",
-        ),
-        mk(
-            "uBlock Origin Filters",
-            "https://ublockorigin.github.io/uAssets/filters/filters.txt",
-            true,
-            "cosmetic",
-        ),
-        mk(
-            "uBlock Origin Quick Fixes",
-            "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt",
-            false,
-            "cosmetic",
-        ),
-        mk(
-            "uBlock Origin Unbreak",
-            "https://ublockorigin.github.io/uAssets/filters/unbreak.txt",
-            false,
-            "cosmetic",
-        ),
-        mk(
-            "AdGuard Other Annoyances",
-            "https://filters.adtidy.org/android/filters/21_optimized.txt",
-            false,
-            "annoyances",
-        ),
-        mk(
-            "AdGuard Widgets",
-            "https://filters.adtidy.org/android/filters/22_optimized.txt",
-            false,
-            "annoyances",
-        ),
-        mk(
-            "Fanboy Annoyances",
-            "https://easylist.to/easylist/fanboy-annoyance.txt",
-            false,
-            "annoyances",
-        ),
-        mk(
-            "EasyPrivacy",
-            "https://easylist.to/easylist/easyprivacy.txt",
-            false,
-            "privacy",
-        ),
-        mk(
-            "AdGuard URL Tracking",
-            "https://filters.adtidy.org/android/filters/17_optimized.txt",
-            false,
-            "privacy",
-        ),
-        mk(
-            "uBlock Origin Privacy",
-            "https://ublockorigin.github.io/uAssets/filters/privacy.txt",
-            true,
-            "privacy",
-        ),
-        mk(
-            "uBlock Origin Badware Risks",
-            "https://ublockorigin.github.io/uAssets/filters/badware.txt",
-            true,
-            "privacy",
-        ),
-        mk(
             "HaGeZi Badware Hoster",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/hoster.txt",
-            false,
+            true,
             "privacy",
         ),
         mk(
             "HaGeZi Native Tracker: Xiaomi",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.xiaomi.txt",
-            false,
+            true,
             "privacy",
         ),
         mk(
             "HaGeZi Native Tracker: Samsung",
             "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.samsung.txt",
-            false,
+            true,
             "privacy",
         ),
         mk(
@@ -823,33 +660,249 @@ fn default_filter_lists() -> Vec<FilterList> {
             true,
             "privacy",
         ),
-        // ── Brave Browser official Cookie / Popups / Unbreak lists (verified HTTP 200) ──
+        // Web filters (HTTPS filtering engine, `src/webfilter.rs`): network rules, cosmetic
+        // filters and scriptlets for the pages HTTPS filtering rewrites. Never used for DNS.
+        mk(
+            "uBO Filters",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "uBO Filters 2020",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2020.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "uBO Filters 2021",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2021.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "uBO Filters 2022",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2022.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "uBO Filters 2023",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2023.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "uBO Filters 2024",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2024.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "uBO Filters 2025",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2025.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "uBO Filters 2026",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2026.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "uBO Filters – General",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-general.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "uBO Badware Risks",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "uBO Resource Abuse",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "uBO Unbreak",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "uBO Quick Fixes",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "uBO Link Shorteners",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/ubo-link-shorteners.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "uBO Privacy",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt",
+            true,
+            "web",
+        ),
         mk(
             "uBO Annoyances – Cookies",
             "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-cookies.txt",
             true,
-            "annoyances",
+            "web",
         ),
         mk(
             "uBO Annoyances – Popups/Overlays",
             "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-others.txt",
-            true,
-            "annoyances",
+            false,
+            "web",
         ),
         mk(
-            "Brave Cookie Specific",
-            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-cookie-specific.txt",
+            "EasyList",
+            "https://easylist.to/easylist/easylist.txt",
             true,
-            "annoyances",
+            "web",
+        ),
+        mk(
+            "EasyPrivacy",
+            "https://easylist.to/easylist/easyprivacy.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "Fanboy Cookie Monster",
+            "https://secure.fanboy.co.nz/fanboy-cookiemonster_ubo.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "Fanboy Mobile Notifications",
+            "https://secure.fanboy.co.nz/fanboy-mobile-notifications.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "Fanboy Annoyances",
+            "https://secure.fanboy.co.nz/fanboy-annoyance_ubo.txt",
+            false,
+            "web",
+        ),
+        mk(
+            "URLhaus Malicious URLs",
+            "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt",
+            true,
+            "web",
         ),
         mk(
             "Brave Unbreak",
             "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt",
             true,
-            "cosmetic",
+            "web",
+        ),
+        mk(
+            "Brave Specific",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-specific.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "Brave Social",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-social.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "Brave Android Specific",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-android-specific.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "Brave SugarCoat",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-sugarcoat.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "Brave First Party",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "Brave First Party Regional",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-regional.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "Brave Cookie Specific",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-cookie-specific.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "Brave Cookie Notice Resources",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-elc-resources.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "Brave Cookie Notice Exceptions",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-cookie-notice-blocker-exceptions.txt",
+            true,
+            "web",
+        ),
+        mk(
+            "IndianList (regional)",
+            "https://easylist-downloads.adblockplus.org/indianlist.txt",
+            true,
+            "web",
         ),
     ]
 }
+
+/// Browser filter lists that were presets before v1.0.131, with their default switch. The
+/// web filter lists replace them: an untouched one is removed once, one the user switched
+/// moves to the web filters as it is (`Config::migrate_web_lists`).
+const RETIRED_PRESETS_V131: &[(&str, bool)] = &[
+    ("https://filters.adtidy.org/android/filters/11_optimized.txt", true),
+    ("https://filters.adtidy.org/android/filters/2_optimized.txt", true),
+    ("https://filters.adtidy.org/android/filters/4_optimized.txt", false),
+    ("https://filters.adtidy.org/android/filters/5_optimized.txt", false),
+    ("https://filters.adtidy.org/android/filters/18_optimized.txt", true),
+    ("https://secure.fanboy.co.nz/fanboy-cookiemonster.txt", true),
+    ("https://filters.adtidy.org/android/filters/19_optimized.txt", true),
+    ("https://filters.adtidy.org/android/filters/20_optimized.txt", false),
+    ("https://filters.adtidy.org/android/filters/14_optimized.txt", true),
+    ("https://filters.adtidy.org/android/filters/3_optimized.txt", false),
+    ("https://ublockorigin.github.io/uAssets/filters/filters.txt", true),
+    ("https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt", false),
+    ("https://ublockorigin.github.io/uAssets/filters/unbreak.txt", false),
+    ("https://filters.adtidy.org/android/filters/21_optimized.txt", false),
+    ("https://filters.adtidy.org/android/filters/22_optimized.txt", false),
+    ("https://easylist.to/easylist/fanboy-annoyance.txt", false),
+    ("https://filters.adtidy.org/android/filters/17_optimized.txt", false),
+    ("https://ublockorigin.github.io/uAssets/filters/privacy.txt", true),
+    ("https://ublockorigin.github.io/uAssets/filters/badware.txt", true),
+];
+
+/// Presets before v1.0.131 that are web filter lists now (same URL), with their old default.
+const MOVED_TO_WEB_V131: &[(&str, bool)] = &[
+    ("https://easylist.to/easylist/easylist.txt", false),
+    ("https://easylist.to/easylist/easyprivacy.txt", false),
+    ("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-cookies.txt", true),
+    ("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-others.txt", true),
+    ("https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-cookie-specific.txt", true),
+    ("https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt", true),
+];
 
 pub fn infer_filter_category(name: &str, url: &str) -> String {
     let u = url.trim().to_ascii_lowercase();
@@ -937,6 +990,7 @@ impl Default for Config {
             tuning: TuningConfig::default(),
             known_preset_lists: Vec::new(),
             known_preset_scripts: Vec::new(),
+            web_filters_migrated: true,
         }
     }
 }
@@ -1130,6 +1184,9 @@ impl Config {
         if cfg.normalize_list_update() {
             persist = true;
         }
+        if cfg.migrate_web_filters() {
+            persist = true;
+        }
         if cfg.merge_default_lists() {
             persist = true;
         }
@@ -1142,6 +1199,46 @@ impl Config {
             }
         }
         cfg
+    }
+
+    /// One-time move to the web filter lists (v1.0.131). The browser lists that were presets
+    /// before are replaced by the web filter lists: an untouched one (still at its old
+    /// default switch) is removed, one the user switched on or off is kept as it is and moves
+    /// to the web filters. A former preset that is a web list now (same URL) moves too and
+    /// takes the new default switch unless the user had changed it. The three former built-in
+    /// userscripts (`adguard-extra`, `adguard-popup-blocker`, `adguard-disable-amp`) are
+    /// switched off, not removed (their job is the web filters' now). Scripts the user added
+    /// are untouched.
+    pub fn migrate_web_filters(&mut self) -> bool {
+        if self.web_filters_migrated {
+            return false;
+        }
+        self.web_filters_migrated = true;
+        let defaults = default_filter_lists();
+        let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+        self.filter_lists.retain_mut(|l| {
+            if let Some((_, old_on)) = RETIRED_PRESETS_V131.iter().find(|(u, _)| same(u, &l.url)) {
+                if l.enabled == *old_on {
+                    return false;
+                }
+                l.category = crate::webfilter::WEB_CATEGORY.to_string();
+            } else if let Some((_, old_on)) = MOVED_TO_WEB_V131.iter().find(|(u, _)| same(u, &l.url)) {
+                if l.enabled == *old_on {
+                    if let Some(p) = defaults.iter().find(|p| same(&p.url, &l.url)) {
+                        l.enabled = p.enabled;
+                    }
+                }
+                l.category = crate::webfilter::WEB_CATEGORY.to_string();
+            }
+            true
+        });
+        const RETIRED_SCRIPTS: &[&str] = &["adguard-extra", "adguard-popup-blocker", "adguard-disable-amp"];
+        for us in &mut self.userscripts {
+            if RETIRED_SCRIPTS.contains(&us.id.as_str()) && us.source_url.contains("userscripts.adtidy.org/") {
+                us.enabled = false;
+            }
+        }
+        true
     }
 
     /// Merge any new built-in default filter lists (matched by URL) into this config
@@ -2085,25 +2182,15 @@ mod tests {
         // Review filter #14.
         let mut cfg = Config::default();
         assert!(cfg.merge_default_lists());
-        assert!(cfg.merge_default_userscripts());
         let n = cfg.filter_lists.len();
-        cfg.filter_lists.retain(|l| l.name != "AdGuard DNS Filter");
-        cfg.userscripts.retain(|u| u.id != "adguard-popup-blocker");
-        if let Some(u) = cfg.userscripts.iter_mut().find(|u| u.id == "adguard-extra") {
-            u.domains = vec!["news.example".to_string()];
-        }
+        cfg.filter_lists.retain(|l| l.name != "AdGuard DNS Filter" && l.name != "EasyList");
         assert!(!cfg.merge_default_lists());
         assert!(!cfg.merge_default_userscripts());
-        assert_eq!(cfg.filter_lists.len(), n - 1);
-        assert!(!cfg.userscripts.iter().any(|u| u.id == "adguard-popup-blocker"));
-        assert_eq!(
-            cfg.userscripts.iter().find(|u| u.id == "adguard-extra").unwrap().domains,
-            vec!["news.example".to_string()]
-        );
+        assert_eq!(cfg.filter_lists.len(), n - 2);
         // A config from before the tombstones still gets missing presets once.
         let mut old = Config::default();
         old.known_preset_lists.clear();
-        old.filter_lists.retain(|l| l.name != "AdGuard DNS Filter");
+        old.filter_lists.retain(|l| l.name != "AdGuard DNS Filter" && l.name != "EasyList");
         assert!(old.merge_default_lists());
         assert_eq!(old.filter_lists.len(), n);
     }
@@ -2147,31 +2234,89 @@ mod tests {
         assert_eq!(adg[0].name, "My Custom AdGuard DNS");
         assert!(!adg[0].enabled);
 
-        // New defaults (e.g. HaGeZi Multi Ultimate, AdGuard Mobile Ads) were added
+        // New defaults (e.g. HaGeZi Multi Ultimate, the web filter lists) were added
         assert!(cfg
             .filter_lists
             .iter()
             .any(|l| l.url.contains("hagezi/dns-blocklists@latest/adblock/ultimate.txt") && l.enabled));
-        assert!(cfg
-            .filter_lists
-            .iter()
-            .any(|l| l.url.contains("filters/11_optimized.txt") && l.enabled));
-        assert!(cfg
-            .filter_lists
-            .iter()
-            .any(|l| l.url.contains("annoyances-cookies.txt") && l.enabled));
-        assert!(cfg
-            .filter_lists
-            .iter()
-            .any(|l| l.url.contains("annoyances-others.txt") && l.enabled));
-        assert!(cfg
-            .filter_lists
-            .iter()
-            .any(|l| l.url.contains("brave-cookie-specific.txt") && l.enabled));
-        assert!(cfg
-            .filter_lists
-            .iter()
-            .any(|l| l.url.contains("brave-unbreak.txt") && l.enabled));
+        for (url, on) in [
+            ("uAssets/master/filters/filters.txt", true),
+            ("uAssets/master/filters/quick-fixes.txt", true),
+            ("easylist.to/easylist/easylist.txt", true),
+            ("easylist.to/easylist/easyprivacy.txt", true),
+            ("annoyances-cookies.txt", true),
+            ("annoyances-others.txt", false),
+            ("brave-cookie-specific.txt", true),
+            ("master/brave-unbreak.txt", true),
+        ] {
+            let l = cfg.filter_lists.iter().find(|l| l.url.contains(url)).unwrap();
+            assert_eq!((l.enabled, l.category.as_str()), (on, "web"), "{url}");
+        }
+        assert!(!cfg.filter_lists.iter().any(|l| l.url.contains("filters/11_optimized.txt")));
+    }
+
+    #[test]
+    fn v131_old_browser_presets_move_to_the_web_filters_once() {
+        let old = |url: &str, enabled: bool, category: &str| FilterList {
+            name: url.rsplit('/').next().unwrap().to_string(),
+            url: url.to_string(),
+            enabled,
+            category: category.to_string(),
+            last_updated: 5,
+            rule_count: 9,
+        };
+        let us = |id: &str, url: &str| UserScript {
+            id: id.to_string(),
+            name: id.to_string(),
+            enabled: true,
+            domains: vec!["*".to_string()],
+            source_url: url.to_string(),
+            ..Default::default()
+        };
+        let mut cfg = Config {
+            filter_lists: vec![
+                // Untouched former presets: removed.
+                old("https://filters.adtidy.org/android/filters/2_optimized.txt", true, "cosmetic"),
+                old("https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt", false, "cosmetic"),
+                // Switched by the user: kept, now a web list.
+                old("https://filters.adtidy.org/android/filters/14_optimized.txt", false, "annoyances"),
+                old("https://filters.adtidy.org/android/filters/4_optimized.txt", true, "cosmetic"),
+                // Same URL as a web list: new default unless the user had changed it.
+                old("https://easylist.to/easylist/easylist.txt", false, "cosmetic"),
+                old("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-others.txt", true, "annoyances"),
+                old("https://easylist.to/easylist/easyprivacy.txt", true, "privacy"),
+                // DNS lists and the user's own lists stay as they are.
+                old("https://small.oisd.nl/domainswild2", true, "dns"),
+                old("https://lists.example/mine.txt", true, "custom"),
+            ],
+            userscripts: vec![
+                us("adguard-extra", "https://userscripts.adtidy.org/release/adguard-extra/1.0/adguard-extra.user.js"),
+                us("yt-downloader", "https://greasyfork.org/scripts/1/code/x.user.js"),
+            ],
+            known_preset_lists: vec!["x".to_string()],
+            web_filters_migrated: false,
+            ..Config::default()
+        };
+        assert!(cfg.migrate_web_filters());
+        assert!(!cfg.migrate_web_filters());
+        let get = |c: &Config, u: &str| c.filter_lists.iter().find(|l| l.url.contains(u)).map(|l| (l.enabled, l.category.clone()));
+        assert_eq!(get(&cfg, "/2_optimized"), None);
+        assert_eq!(get(&cfg, "ublockorigin.github.io/uAssets/filters/quick-fixes"), None);
+        assert_eq!(get(&cfg, "/14_optimized"), Some((false, "web".into())));
+        assert_eq!(get(&cfg, "/4_optimized"), Some((true, "web".into())));
+        assert_eq!(get(&cfg, "easylist.txt"), Some((true, "web".into())));
+        assert_eq!(get(&cfg, "annoyances-others"), Some((false, "web".into())));
+        assert_eq!(get(&cfg, "easyprivacy"), Some((true, "web".into())));
+        assert_eq!(get(&cfg, "oisd"), Some((true, "dns".into())));
+        assert_eq!(get(&cfg, "mine.txt"), Some((true, "custom".into())));
+        // Former built-in script switched off (kept), the user's own script untouched.
+        assert!(!cfg.userscripts.iter().find(|u| u.id == "adguard-extra").unwrap().enabled);
+        assert!(cfg.userscripts.iter().find(|u| u.id == "yt-downloader").unwrap().enabled);
+        // The web filter presets are offered next.
+        assert!(cfg.merge_default_lists());
+        assert!(cfg.filter_lists.iter().any(|l| l.url.contains("uAssets/master/filters/quick-fixes.txt") && l.enabled));
+        // A fresh config needs no move.
+        assert!(!Config::default().migrate_web_filters());
     }
 
     #[test]
@@ -2453,9 +2598,6 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(!cfg.userscripts.iter().any(|u| u.id == "ad-space-cleaner"));
         assert!(!cfg.userscripts.iter().any(|u| u.id == "social-web-clean"));
         assert!(!cfg.userscripts.iter().any(|u| u.id == "reddit-web-clean"));
-        assert!(cfg.userscripts.iter().find(|u| u.id == "adguard-extra").unwrap().enabled);
-        assert!(cfg.userscripts.iter().find(|u| u.id == "adguard-popup-blocker").unwrap().enabled);
-        assert!(cfg.userscripts.iter().find(|u| u.id == "adguard-disable-amp").unwrap().enabled);
         assert!(Config::default().anti_adblock_enabled);
         assert!(Config::default().collapse_empty_ads);
 

@@ -831,6 +831,13 @@
  "Block ads in apps that skip DNS": "攔截繞過 DNS 的應用程式中的廣告",
  "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "有些應用程式使用自帶的 DNS 或固定的伺服器位址，DNS 過濾完全看不到它們。此功能會讀取每個新連線的伺服器名稱，若在你的攔截清單中就立即切斷連線。不會解密任何內容，你透過 HTTPS 過濾的應用程式和加入繞過清單的應用程式不受影響。",
  "Ad blocking for apps that skip DNS enabled": "已開啟繞過 DNS 的應用程式廣告攔截",
- "Ad blocking for apps that skip DNS disabled": "已關閉繞過 DNS 的應用程式廣告攔截"
+ "Ad blocking for apps that skip DNS disabled": "已關閉繞過 DNS 的應用程式廣告攔截",
+ "Web Filters (HTTPS)": "網頁過濾器 (HTTPS)",
+ "Web": "網頁",
+ "Engine loaded: {n} rules": "引擎已載入：{n} 條規則",
+ "Engine not loaded yet": "引擎尚未載入",
+ "{n} scriptlets": "{n} 個腳本片段",
+ "Scriptlet library not downloaded yet": "腳本片段庫尚未下載",
+ "library updated {when}": "庫更新於 {when}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

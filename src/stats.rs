@@ -395,7 +395,7 @@ impl Stats {
             let c = config.read().await;
             (c.enabled, c.https_mitm_effective())
         };
-        let rules = filter.stats().total_rules;
+        let rules = filter.stats().total_rules + filter.web().info().rules;
         self.sync_live_counters();
         let total_blocked = LIVE_BLOCKED.load(Ordering::Relaxed);
         let state_key = ((enabled as u64) << 63)

@@ -2086,8 +2086,36 @@ where
             let initiator_host = origin_host.or(referer_host_opt);
             let is_third_party =
                 compute_is_third_party(&domain, initiator_host, req.get("sec-fetch-site"));
-            let decision =
+            let mut decision =
                 filter.check_https_url(&domain, &full_url, initiator_host, is_third_party);
+            // Then the web filters (network rules of the HTTPS filter engine), unless the
+            // user's allow list or the essential-service list already let this host through.
+            let mut web_redirect: Option<crate::webfilter::Redirect> = None;
+            if !decision.blocked
+                && !matches!(decision.reason, Some("custom_allow") | Some("essential_allow"))
+            {
+                let source_url = req
+                    .get("referer")
+                    .map(|r| r.trim().to_string())
+                    .filter(|r| r.starts_with("http"))
+                    .or_else(|| {
+                        req.get("origin")
+                            .map(|o| o.trim())
+                            .filter(|o| o.starts_with("http"))
+                            .map(|o| format!("{}/", o.trim_end_matches('/')))
+                    })
+                    .unwrap_or_else(|| full_url.clone());
+                let rtype = crate::webfilter::request_type(req.get("sec-fetch-dest"), &target);
+                if let crate::webfilter::NetDecision::Block(r) =
+                    filter.web().check_request(&full_url, &source_url, rtype, &method)
+                {
+                    decision = crate::filter::BlockDecision {
+                        blocked: true,
+                        reason: Some("web_filter"),
+                    };
+                    web_redirect = r;
+                }
+            }
             if decision.blocked {
                 let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
                 stats.record_https_for(&domain, Some(&redact_url_for_log(&full_url)), true, decision.reason, latency_ms, client_uid);
@@ -2109,7 +2137,10 @@ where
                 }
                 // Blocked ad iframe documents get a tiny stub that tells the parent page
                 // (collapse-ads scriptlet) to collapse the now-empty frame box.
-                let resp = if collapse_empty_ads
+                let resp = if let Some(r) = &web_redirect {
+                    can_keepalive = false;
+                    build_redirect_response(r)
+                } else if collapse_empty_ads
                     && is_frame_document_request(req.get("sec-fetch-dest"))
                 {
                     can_keepalive = false;
@@ -2173,20 +2204,21 @@ where
             && !domain.is_empty()
             && !filter.is_collapse_exempt_site(&domain);
         let is_us_store = enabled && !domain.is_empty() && is_userscript_store_domain(&domain);
-        // Scriptlets the filter lists attach to this host (`##+js(...)`, `#%#//scriptlet(...)`).
-        let mut scriptlet_calls: Option<String> =
-            if inject_candidate && scriptlets_allowed(&domain, &target, filter) {
-                filter.scriptlet_calls(&domain)
-            } else {
-                None
-            };
+        // Web filters (cosmetic filters + scriptlets of the HTTPS filter engine) for this page.
+        let mut web_page = if inject_candidate && web_filters_allowed(&domain, filter) {
+            Some(WebPage {
+                url: full_url.clone(),
+                scripts: web_scripts_allowed(&domain, &target),
+            })
+        } else {
+            None
+        };
         let other_payload = has_userscripts
-            || scriptlet_calls.is_some()
+            || web_page.is_some()
             || eff_anti_adblock
             || privacy_shield_enabled
             || element_picker_enabled
             || eff_collapse
-            || is_yt
             || is_us_store;
         // Cosmetic CSS is built only for responses that may get injected, and only once the
         // response is known to be injectable, unless it alone decides whether to inject
@@ -2409,11 +2441,11 @@ where
                         && ((enabled
                             && (eff_anti_adblock || privacy_shield_enabled || element_picker_enabled))
                             || eff_collapse
-                            || is_yt
                             || is_us_store
                             || has_userscripts
-                            || scriptlet_calls.is_some());
-                    let has_styles = styles_ok && (pipe_css.is_some() || eff_picker);
+                            || web_page.as_ref().is_some_and(|w| w.scripts));
+                    let has_styles =
+                        styles_ok && (pipe_css.is_some() || eff_picker || web_page.is_some());
                     let out = run_html_pipeline_offloaded(HtmlPipelineInput {
                         raw_body,
                         is_br,
@@ -2435,7 +2467,11 @@ where
                         csp_nonce: Some(csp_plan.nonce.clone()),
                         meta_csp_scripts: has_scripts,
                         meta_csp_styles: has_styles,
-                        scriptlets: if scripts_ok { scriptlet_calls.take() } else { None },
+                        web: web_page.take().map(|w| WebPage {
+                            scripts: w.scripts && scripts_ok,
+                            ..w
+                        }),
+                        web_styles: styles_ok,
                     })
                     .await?;
                     match out {
@@ -3250,6 +3286,18 @@ pub fn build_blocked_response(target: &str, accept: Option<&str>, anti_adblock: 
         .to_vec()
 }
 
+/// Response for a request a web filter rule redirects to a stand-in resource (`$redirect`).
+pub fn build_redirect_response(r: &crate::webfilter::Redirect) -> Vec<u8> {
+    let mut out = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\nX-Blocked-By: IHateAds\r\n\r\n",
+        r.mime,
+        r.body.len()
+    )
+    .into_bytes();
+    out.extend_from_slice(&r.body);
+    out
+}
+
 const PRIVACY_SHIELD_SCRIPTLET: &str = r#"<script data-ihateads="privacy-shield">(function(){try{var candRe=/^(?:a=)?candidate:\S+\s+\d+\s+\S+\s+\d+\s+(\S+)\s+\d+\s+typ\s+(host|srflx)\b/i;function hasTurn(cfg){try{var l=cfg&&cfg.iceServers;if(!l||typeof l.length!=='number')return false;for(var i=0;i<l.length;i++){var u=l[i]&&l[i].urls;var a=typeof u==='string'?[u]:(u&&typeof u.length==='number'?u:[]);for(var j=0;j<a.length;j++){if(/^turns?:/i.test(String(a[j])))return true;}}}catch(e){}return false;}function isLeak(c,hideSrflx){if(typeof c!=='string')return false;var m=candRe.exec(c.trim());if(!m)return false;if(m[2].toLowerCase()==='srflx')return hideSrflx;return!/\.local\.?$/i.test(m[1]);}function scrubSdp(d,hideSrflx){if(d&&typeof d.sdp==='string'){d={type:d.type,sdp:d.sdp.split(/\r?\n/).filter(function(l){return!isLeak(l,hideSrflx);}).map(function(l){return l.indexOf('c=IN IP4 ')===0?'c=IN IP4 0.0.0.0':l;}).join('\r\n')};}return d;}function wrapRtc(name){var Orig=window[name];if(typeof Orig!=='function')return;function SafeRTC(cfg,constraints){var hideSrflx=hasTurn(cfg);var pc=arguments.length===0?new Orig():(constraints!==undefined?new Orig(cfg,constraints):new Orig(cfg));var origAddEL=pc.addEventListener?pc.addEventListener.bind(pc):null;if(origAddEL){pc.addEventListener=function(t,fn,opts){if(t==='icecandidate'&&typeof fn==='function'){return origAddEL(t,function(e){if(e&&e.candidate&&isLeak(e.candidate.candidate,hideSrflx))return;return fn.call(this,e);},opts);}return origAddEL(t,fn,opts);};}try{var onIce=null;Object.defineProperty(pc,'onicecandidate',{configurable:true,get:function(){return onIce;},set:function(fn){onIce=typeof fn==='function'?fn:null;if(origAddEL&&onIce){origAddEL('icecandidate',function(e){if(e&&e.candidate&&isLeak(e.candidate.candidate,hideSrflx))return;try{onIce.call(pc,e);}catch(err){}});}}});}catch(e){}if(typeof pc.createOffer==='function'){var _co=pc.createOffer.bind(pc);pc.createOffer=function(){return Promise.resolve(_co.apply(pc,arguments)).then(function(d){return scrubSdp(d,hideSrflx);});};}if(typeof pc.createAnswer==='function'){var _ca=pc.createAnswer.bind(pc);pc.createAnswer=function(){return Promise.resolve(_ca.apply(pc,arguments)).then(function(d){return scrubSdp(d,hideSrflx);});};}return pc;}SafeRTC.prototype=Orig.prototype;try{Object.setPrototypeOf(SafeRTC,Orig);}catch(e){}window[name]=SafeRTC;}['RTCPeerConnection','webkitRTCPeerConnection','mozRTCPeerConnection'].forEach(wrapRtc);if(typeof navigator==='object'&&navigator&&typeof navigator.getBattery==='function'){navigator.getBattery=function(){return Promise.resolve({charging:true,chargingTime:0,dischargingTime:Infinity,level:1,onchargingchange:null,onchargingtimechange:null,ondischargingtimechange:null,onlevelchange:null,addEventListener:function(){},removeEventListener:function(){}});};}if(typeof document==='object'&&document&&typeof document.addEventListener==='function'){var stripPing=function(e){try{var el=e&&e.target&&e.target.closest?e.target.closest('a[ping]'):null;if(el)el.removeAttribute('ping');}catch(err){}};document.addEventListener('click',stripPing,true);document.addEventListener('auxclick',stripPing,true);}}catch(e){}})();</script>"#;
 
 const DESKTOP_CHROME_UA: &str =
@@ -3374,13 +3422,25 @@ pub fn should_strip_tracking_for_request(domain: &str, target: &str, wants_html:
     !AUTH_EXEMPT.iter().any(|p| path_lower.contains(p))
 }
 
-/// Scriptlets from the filter lists run on HTML documents except on sign-in / OAuth paths (the
-/// same exemption tracking-parameter stripping uses), essential services and sites on the
-/// user's allow list.
-fn scriptlets_allowed(domain: &str, target: &str, filter: &FilterEngine) -> bool {
-    !domain.is_empty()
-        && should_strip_tracking_for_request(domain, target, true)
-        && !filter.is_collapse_exempt_site(domain)
+/// The web filters (cosmetic filters and scriptlets) apply to an HTML page unless its site is
+/// on the user's allow list or the essential-service list, or no web filter engine is loaded.
+fn web_filters_allowed(domain: &str, filter: &FilterEngine) -> bool {
+    !domain.is_empty() && filter.web().is_loaded() && !filter.is_collapse_exempt_site(domain)
+}
+
+/// Scriptlets run on HTML documents except on sign-in / OAuth paths (the same exemption
+/// tracking-parameter stripping uses).
+fn web_scripts_allowed(domain: &str, target: &str) -> bool {
+    should_strip_tracking_for_request(domain, target, true)
+}
+
+/// An HTML page that gets the web filters.
+#[derive(Debug, Clone)]
+struct WebPage {
+    /// Full page URL (the cosmetic filters are looked up for its host).
+    url: String,
+    /// Scriptlets may run on it (not a sign-in page, the CSP allows our scripts).
+    scripts: bool,
 }
 
 /// Strips known tracking query parameters from an HTTP request target (`path?query#frag` or full URL)
@@ -4403,8 +4463,10 @@ struct HtmlPipelineInput {
     /// Add `csp_nonce` to `<meta http-equiv="Content-Security-Policy">` script / style policies.
     meta_csp_scripts: bool,
     meta_csp_styles: bool,
-    /// Scriptlet calls for this host (`FilterEngine::scriptlet_calls`), injected first in `<head>`.
-    scriptlets: Option<String>,
+    /// Web filters for this page (stylesheet + scriptlets, `webfilter::WebFilter::page_payload`).
+    web: Option<WebPage>,
+    /// The page's CSP accepts our `<style>` element.
+    web_styles: bool,
 }
 
 enum HtmlPipelineOutput {
@@ -4437,7 +4499,8 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         csp_nonce,
         meta_csp_scripts,
         meta_csp_styles,
-        scriptlets,
+        web,
+        web_styles,
     } = inp;
     let plain = if is_br {
         try_decompress_br_bounded(&raw_body, MAX_COSMETIC_HTML_BYTES)
@@ -4469,11 +4532,6 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
     } else {
         body
     };
-    let body = if strip_scripts && meta_csp_scripts && is_youtube_domain(&domain) {
-        inject_head_scriptlet_checked(&body, YOUTUBE_AD_PRUNE_SCRIPTLET, csp_nonce.as_deref())
-    } else {
-        body
-    };
     let body = if strip_scripts && meta_csp_scripts && is_userscript_store_domain(&domain) {
         inject_head_scriptlet_checked(&body, USERSCRIPT_INSTALLER_SCRIPTLET, csp_nonce.as_deref())
     } else {
@@ -4482,6 +4540,15 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
     let script_refs: Vec<&UserScript> = userscripts.iter().collect();
     // Generic cosmetic selectors whose class/id occurs in this page (filter review #2).
     let css = css.and_then(|c| filter.page_cosmetic_css(&domain, Some(&*c), &body));
+    // Web filters: their stylesheet joins the page's `<style>`; their scriptlets go first.
+    let web_payload = web
+        .as_ref()
+        .map(|w| filter.web().page_payload(&w.url, &body, w.scripts, web_styles))
+        .unwrap_or_default();
+    let css = match (css, web_payload.css) {
+        (Some(a), Some(b)) => Some(format!("{}\n{}", a, b)),
+        (a, b) => a.or(b),
+    };
     let out = inject_html_payload_checked(
         &body,
         css.as_deref(),
@@ -4493,10 +4560,10 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         !is_youtube_domain(&domain) && !is_reddit_domain(&domain),
     );
     // Scriptlets go in last at the start of `<head>`, so they run before every other script.
-    let out = match scriptlets.as_deref() {
-        Some(calls) => inject_head_scriptlet_checked(
+    let out = match web_payload.script.as_deref() {
+        Some(code) => inject_head_scriptlet_checked(
             &out,
-            &crate::scriptlets::script_tag(calls),
+            &crate::webfilter::script_tag(code),
             csp_nonce.as_deref(),
         ),
         None => out,
@@ -4539,8 +4606,6 @@ const SCROLL_UNLOCK_SCRIPTLET: &str = concat!(
     include_str!("scroll_unlock.js"),
     "</script>"
 );
-
-const YOUTUBE_AD_PRUNE_SCRIPTLET: &str = r#"<script data-ihateads="yt-ad-prune">(function(){try{function pruneObj(o){if(!o||typeof o!=='object')return o;if(Array.isArray(o)){for(var i=0;i<o.length;i++){pruneObj(o[i]);}return o;}if(o.videoDetails||o.playabilityStatus||o.streamingData){delete o.adPlacements;delete o.playerAds;delete o.adSlots;delete o.adBreakHeartbeatParams;}if(o.playerResponse&&typeof o.playerResponse==='object'){pruneObj(o.playerResponse);}return o;}var _ytr=window.ytInitialPlayerResponse?pruneObj(window.ytInitialPlayerResponse):undefined;try{Object.defineProperty(window,'ytInitialPlayerResponse',{configurable:true,enumerable:true,get:function(){return _ytr;},set:function(v){try{_ytr=pruneObj(v);}catch(e){_ytr=v;}}});}catch(e){}if(typeof JSON==='object'&&typeof JSON.parse==='function'){var _jp=JSON.parse;JSON.parse=function(){var res=_jp.apply(this,arguments);try{return pruneObj(res);}catch(e){return res;}};}if(typeof Response==='function'&&Response.prototype&&typeof Response.prototype.json==='function'){var _rj=Response.prototype.json;Response.prototype.json=function(){return _rj.apply(this,arguments).then(function(d){try{return pruneObj(d);}catch(e){return d;}});};}if(typeof XMLHttpRequest==='function'&&XMLHttpRequest.prototype){var _xr=Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype,'response');if(_xr&&typeof _xr.get==='function'){Object.defineProperty(XMLHttpRequest.prototype,'response',{configurable:true,enumerable:_xr.enumerable,get:function(){var v=_xr.get.call(this);try{if(this.readyState===4&&this.responseType==='json'&&v&&typeof v==='object'){if(this._ihaPruned!==v){this._ihaPruned=pruneObj(v);}return this._ihaPruned;}}catch(e){}return v;}});}}}catch(e){}})();</script>"#;
 
 /// In-Browser 1-Click UserScript Installer (source: `src/us_installer.js`).
 const USERSCRIPT_INSTALLER_SCRIPTLET: &str = concat!(
@@ -6121,14 +6186,7 @@ mod tests {
         assert!(ANTI_ADBLOCK_SCRIPTLET.contains("textarea"));
         assert!(!ANTI_ADBLOCK_SCRIPTLET.contains("zi>=9999"));
 
-        let scripts = crate::config::default_userscripts();
-        assert_eq!(scripts.len(), 3);
-        assert!(scripts.iter().any(|s| s.id == "adguard-extra" && s.enabled));
-        assert!(scripts.iter().any(|s| s.id == "adguard-popup-blocker" && s.enabled));
-        assert!(scripts.iter().any(|s| s.id == "adguard-disable-amp" && s.enabled));
-        for removed in ["ad-space-cleaner", "social-web-clean", "youtube-clean", "reddit-web-clean"] {
-            assert!(!scripts.iter().any(|s| s.id == removed));
-        }
+        assert!(crate::config::default_userscripts().is_empty());
     }
 
     #[test]
@@ -6305,7 +6363,7 @@ mod tests {
     }
 
     #[test]
-    fn test_youtube_domain_exempts_anti_adblock_and_injects_yt_ad_prune() {
+    fn test_youtube_domain_exempts_anti_adblock_and_gets_no_own_player_script() {
         assert!(is_youtube_domain("m.youtube.com"));
         assert!(is_youtube_domain("www.youtube.com"));
         assert!(is_youtube_domain("youtube.com"));
@@ -6316,7 +6374,7 @@ mod tests {
         let filter = FilterEngine::new();
         let html = b"<html><head><title>YT</title></head><body>ok</body></html>";
 
-        // YouTube: yt-ad-prune injected with nonce; anti-adblock and scroll-unlock NOT injected
+        // YouTube: no own player script (the web filters handle it); anti-adblock and scroll-unlock NOT injected
         let yt_out = match run_html_pipeline(HtmlPipelineInput {
             raw_body: html.to_vec(),
             is_br: false,
@@ -6334,18 +6392,19 @@ mod tests {
             csp_nonce: Some("yt123".to_string()),
             meta_csp_scripts: true,
             meta_csp_styles: true,
-            scriptlets: None,
+            web: None,
+            web_styles: false,
         }) {
             HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
             _ => panic!("expected Injected output for m.youtube.com"),
         };
-        assert!(yt_out.contains("nonce=\"yt123\" data-ihateads=\"yt-ad-prune\""));
+        assert!(!yt_out.contains("yt-ad-prune"));
         assert!(yt_out.contains("data-ihateads=\"1\">.ad-banner { display: none; }</style>"));
         assert!(!yt_out.contains("data-ihateads=\"anti-adblock\""));
         assert!(!yt_out.contains("data-ihateads=\"scroll-unlock\""));
         assert!(!yt_out.contains("data-ihateads=\"collapse-ads\""));
 
-        // Non-YouTube: anti-adblock injected, yt-ad-prune NOT injected
+        // Non-YouTube: anti-adblock injected
         let other_out = match run_html_pipeline(HtmlPipelineInput {
             raw_body: html.to_vec(),
             is_br: false,
@@ -6363,7 +6422,8 @@ mod tests {
             csp_nonce: None,
             meta_csp_scripts: true,
             meta_csp_styles: false,
-            scriptlets: None,
+            web: None,
+            web_styles: false,
         }) {
             HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
             _ => panic!("expected Injected output for forbes.com"),
@@ -6431,7 +6491,8 @@ mod tests {
             csp_nonce: Some("gf123".to_string()),
             meta_csp_scripts: true,
             meta_csp_styles: false,
-            scriptlets: None,
+            web: None,
+            web_styles: false,
         }) {
             HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
             _ => panic!("expected Injected output for greasyfork.org"),
@@ -6455,7 +6516,8 @@ mod tests {
             csp_nonce: None,
             meta_csp_scripts: true,
             meta_csp_styles: false,
-            scriptlets: None,
+            web: None,
+            web_styles: false,
         }) {
             HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
             _ => panic!("expected Injected output for example.com"),
@@ -6512,7 +6574,8 @@ mod tests {
             csp_nonce: Some("rd123".to_string()),
             meta_csp_scripts: true,
             meta_csp_styles: true,
-            scriptlets: None,
+            web: None,
+            web_styles: false,
         }) {
             HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
             _ => panic!("expected Injected output for www.reddit.com"),
