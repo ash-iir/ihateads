@@ -838,6 +838,7 @@
  "Engine not loaded yet": "引擎尚未加载",
  "{n} scriptlets": "{n} 个脚本片段",
  "Scriptlet library not downloaded yet": "脚本片段库尚未下载",
- "library updated {when}": "库更新于 {when}"
+ "library updated {when}": "库更新于 {when}",
+ "Lists {done}/{total}": "列表 {done}/{total}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

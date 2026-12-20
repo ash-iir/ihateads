@@ -838,6 +838,7 @@
  "Engine not loaded yet": "엔진이 아직 로드되지 않았습니다",
  "{n} scriptlets": "스크립틀릿 {n}개",
  "Scriptlet library not downloaded yet": "스크립틀릿 라이브러리를 아직 다운로드하지 않았습니다",
- "library updated {when}": "라이브러리 업데이트: {when}"
+ "library updated {when}": "라이브러리 업데이트: {when}",
+ "Lists {done}/{total}": "목록 {done}/{total}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

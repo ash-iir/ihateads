@@ -838,6 +838,7 @@
  "Engine not loaded yet": "Motor henüz yüklenmedi",
  "{n} scriptlets": "{n} scriptlet",
  "Scriptlet library not downloaded yet": "Scriptlet kitaplığı henüz indirilmedi",
- "library updated {when}": "kitaplık güncellendi {when}"
+ "library updated {when}": "kitaplık güncellendi {when}",
+ "Lists {done}/{total}": "Listeler {done}/{total}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

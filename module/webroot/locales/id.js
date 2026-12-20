@@ -838,6 +838,7 @@
  "Engine not loaded yet": "Mesin belum dimuat",
  "{n} scriptlets": "{n} scriptlet",
  "Scriptlet library not downloaded yet": "Pustaka scriptlet belum diunduh",
- "library updated {when}": "pustaka diperbarui {when}"
+ "library updated {when}": "pustaka diperbarui {when}",
+ "Lists {done}/{total}": "Daftar {done}/{total}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

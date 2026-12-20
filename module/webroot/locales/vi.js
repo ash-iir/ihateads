@@ -838,6 +838,7 @@
  "Engine not loaded yet": "Công cụ chưa được tải",
  "{n} scriptlets": "{n} scriptlet",
  "Scriptlet library not downloaded yet": "Chưa tải thư viện scriptlet",
- "library updated {when}": "thư viện cập nhật {when}"
+ "library updated {when}": "thư viện cập nhật {when}",
+ "Lists {done}/{total}": "Danh sách {done}/{total}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

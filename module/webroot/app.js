@@ -851,7 +851,15 @@
     setProtectionUI(s.enabled);
 
     const totalRules = (s.rules ? s.rules.total_rules : 0) + (s.web_filter ? Number(s.web_filter.rules || 0) : 0);
-    $('rules-badge').textContent = t('{n} rules', { n: totalRules });
+    // First start (lists never downloaded): show the download instead of a tiny rule count.
+    const lu = s.lists_update || {};
+    if (lu.initial && s.enabled) {
+      const total = Number(lu.total) || 0;
+      $('rules-badge').textContent = total ? t('Lists {done}/{total}', { done: Number(lu.done) || 0, total }) : t('Downloading filter lists…');
+      if ($('status-sub')) $('status-sub').textContent = t('Downloading filter lists…');
+    } else {
+      $('rules-badge').textContent = t('{n} rules', { n: totalRules });
+    }
     if ($('stat-rules')) $('stat-rules').textContent = fmt(totalRules);
     if ($('orbit-rules-count')) {
       $('orbit-rules-count').textContent =

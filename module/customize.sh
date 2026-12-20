@@ -95,6 +95,57 @@ apply_module_perms() {
 ui_print "- Setting executable permissions"
 apply_module_perms "$MODPATH"
 
+# GET http://127.0.0.1:<api port><path> with the WebUI token (curl, else busybox wget).
+iha_api_get() {
+    _ag_tok="$(cat "${DATA_DIR}/webui_token" 2>/dev/null)"
+    [ -n "$_ag_tok" ] || return 1
+    _ag_port="$(sed -n 's/.*"api_port"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "${DATA_DIR}/config.json" 2>/dev/null | head -n 1)"
+    [ -n "$_ag_port" ] || _ag_port=15380
+    if command -v curl >/dev/null 2>&1; then
+        curl -s -m 3 -H "X-WebUI-Token: ${_ag_tok}" "http://127.0.0.1:${_ag_port}$1" 2>/dev/null
+    elif command -v busybox >/dev/null 2>&1; then
+        busybox wget -q -T 3 -O - --header "X-WebUI-Token: ${_ag_tok}" "http://127.0.0.1:${_ag_port}$1" 2>/dev/null
+    else
+        return 1
+    fi
+}
+
+# Number after "<key>": inside the "lists_update" object of /api/status (empty if absent).
+lists_field() {
+    printf '%s' "$1" | sed -n "s/.*\"lists_update\":{[^}]*\"$2\":\([a-z0-9]*\).*/\1/p" | head -n 1
+}
+
+wait_first_lists() {
+    _wl_waited=0
+    _wl_shown=""
+    _wl_seen=0
+    while [ "$_wl_waited" -lt 150 ]; do
+        sleep 2
+        _wl_waited=$((_wl_waited + 2))
+        _wl_st="$(iha_api_get /api/status)" || continue
+        case "$_wl_st" in *'"lists_update"'*) ;; *) continue ;; esac
+        _wl_seen=1
+        _wl_init="$(lists_field "$_wl_st" initial)"
+        if [ "$_wl_init" = "false" ]; then
+            _wl_rules="$(printf '%s' "$_wl_st" | sed -n 's/.*"total_rules":\([0-9]*\).*/\1/p' | head -n 1)"
+            ui_print "- Filter lists ready (${_wl_rules:-?} DNS rules)"
+            return 0
+        fi
+        _wl_done="$(lists_field "$_wl_st" done)"
+        _wl_total="$(lists_field "$_wl_st" total)"
+        if [ -n "$_wl_total" ] && [ "$_wl_total" != "0" ] && [ "${_wl_done}/${_wl_total}" != "$_wl_shown" ]; then
+            _wl_shown="${_wl_done}/${_wl_total}"
+            ui_print "- Downloading filter lists: ${_wl_shown}"
+        fi
+    done
+    if [ "$_wl_seen" = "1" ]; then
+        ui_print "- Filter lists are still downloading in the background"
+    else
+        ui_print "- IHateAds is still starting; filter lists download in the background"
+    fi
+    return 0
+}
+
 # 6. Zero-reboot live activation (when flashing inside booted Android, not recovery)
 if [ "${BOOTMODE:-false}" = "true" ] && [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
     ui_print "- Zero-reboot mode: syncing module to ${LIVE_MOD}"
@@ -132,6 +183,10 @@ if [ "${BOOTMODE:-false}" = "true" ] && [ "$(getprop sys.boot_completed 2>/dev/n
             fi
         )
     fi
+    # 7. Wait (at most 150 s) until the daemon has downloaded the enabled filter lists, so the
+    # module is ready with the latest lists when the install finishes. Progress goes to the
+    # install log. Never fails or blocks the install for longer.
+    wait_first_lists
 else
     ui_print "- Recovery/offline install detected. IHateAds will start automatically on next boot."
 fi

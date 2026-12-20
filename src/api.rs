@@ -365,6 +365,14 @@ async fn handle_connection(
             let mut payload = payload;
             payload["trust_user_certs"] = json!(cfg.trust_user_certs);
             payload["web_filter"] = json!(filter.web().info());
+            // First start: the WebUI shows the list download instead of a near-empty rule count.
+            let (lists_running, lists_done, lists_total, _, _) = filter.progress();
+            payload["lists_update"] = json!({
+                "running": lists_running,
+                "done": lists_done,
+                "total": lists_total,
+                "initial": filter.needs_initial_download(&cfg),
+            });
             write_json(&mut stream, 200, &payload).await?;
         }
         ("GET", "/api/stats") => {

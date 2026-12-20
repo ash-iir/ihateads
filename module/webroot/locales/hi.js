@@ -874,6 +874,7 @@
   "other": "{n} स्क्रिप्टलेट"
  },
  "Scriptlet library not downloaded yet": "स्क्रिप्टलेट लाइब्रेरी अभी डाउनलोड नहीं हुई",
- "library updated {when}": "लाइब्रेरी अपडेट हुई {when}"
+ "library updated {when}": "लाइब्रेरी अपडेट हुई {when}",
+ "Lists {done}/{total}": "सूचियाँ {done}/{total}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

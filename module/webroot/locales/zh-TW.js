@@ -838,6 +838,7 @@
  "Engine not loaded yet": "引擎尚未載入",
  "{n} scriptlets": "{n} 個腳本片段",
  "Scriptlet library not downloaded yet": "腳本片段庫尚未下載",
- "library updated {when}": "庫更新於 {when}"
+ "library updated {when}": "庫更新於 {when}",
+ "Lists {done}/{total}": "清單 {done}/{total}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

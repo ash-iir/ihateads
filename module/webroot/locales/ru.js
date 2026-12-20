@@ -908,6 +908,7 @@
   "other": "{n} скриптлета"
  },
  "Scriptlet library not downloaded yet": "Библиотека скриптлетов ещё не загружена",
- "library updated {when}": "библиотека обновлена {when}"
+ "library updated {when}": "библиотека обновлена {when}",
+ "Lists {done}/{total}": "Списки {done}/{total}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

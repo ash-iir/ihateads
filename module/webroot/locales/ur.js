@@ -874,6 +874,7 @@
   "other": "{n} اسکرپٹلیٹس"
  },
  "Scriptlet library not downloaded yet": "اسکرپٹلیٹ لائبریری ابھی ڈاؤن لوڈ نہیں ہوئی",
- "library updated {when}": "لائبریری اپ ڈیٹ ہوئی {when}"
+ "library updated {when}": "لائبریری اپ ڈیٹ ہوئی {when}",
+ "Lists {done}/{total}": "فہرستیں {done}/{total}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');
