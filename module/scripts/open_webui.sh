@@ -12,13 +12,14 @@ pkg="$(printf '%s' "$top" | grep -o '[A-Za-z][A-Za-z0-9_.]*/[A-Za-z0-9_.$]*' | h
 pkg="${pkg%%/*}"
 [ -n "$pkg" ] || exit 0
 
-# WebUI activity of each manager family and the link it reads the module id from.
+# WebUI activity of each manager family. KernelSU and its forks read the module id from the
+# link's ?id= query (a path form is ignored and the screen closes); APatch reads the extras.
 for entry in \
-    "org.bakasu.bakasu.ui.webui.WebUIActivity,kernelsu://webui/${MODID}" \
-    "me.weishu.kernelsu.ui.webui.WebUIActivity,ksu://webui?id=${MODID}" \
-    "com.rifsxd.ksunext.ui.webui.WebUIActivity,kernelsu://webui/${MODID}" \
-    "com.sukisu.ultra.ui.webui.WebUIActivity,kernelsu://webui/${MODID}" \
-    "com.sukisu.nova.ui.webui.WebUIActivity,ksu://webui?id=${MODID}" \
+    "org.bakasu.bakasu.ui.webui.WebUIActivity,kernelsu://webui?id=${MODID}" \
+    "me.weishu.kernelsu.ui.webui.WebUIActivity,kernelsu://webui?id=${MODID}" \
+    "com.rifsxd.ksunext.ui.webui.WebUIActivity,kernelsu://webui?id=${MODID}" \
+    "com.sukisu.ultra.ui.webui.WebUIActivity,kernelsu://webui?id=${MODID}" \
+    "com.sukisu.nova.ui.webui.WebUIActivity,kernelsu://webui?id=${MODID}" \
     "me.bmax.apatch.ui.WebUIActivity,apatch://webui/${MODID}"; do
     cls="${entry%%,*}"
     uri="${entry#*,}"

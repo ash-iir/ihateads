@@ -1,5 +1,5 @@
 ## [1.0.132] - 2026-12-20 — WebUI opens after install, cleaner repository
-- **The WebUI really opens after the install (`module/scripts/open_webui.sh`)**: in 1.0.131 the step that opens the WebUI after an install from KernelSU / APatch never found the WebUI screen (the list of screens was read wrongly by the phone's shell), so nothing opened. Fixed; it opens a moment after the install, on the live setup progress.
+- **The WebUI really opens after the install (`module/scripts/open_webui.sh`)**: in 1.0.131 the step that opens the WebUI after an install from KernelSU / APatch never found the WebUI screen (the list of screens was read wrongly by the phone's shell), so nothing opened; then the WebUI screen got the module id in a form it does not read and closed at once. Both fixed; it opens a moment after the install, on the live setup progress.
 - **Repository cleanup**: old internal notes and test reports (`HANDOFF.md`, `REVIEW.md`, `docs/qa/`) were removed from the repository; they were never part of the module.
 
 ## [1.0.131] - 2026-12-20 — New filter engine for HTTPS filtering (adblock-rust), web filter lists, scriptlet library downloaded at run time
