@@ -597,9 +597,11 @@
  "Import failed: {msg}": "가져오기 실패: {msg}",
  "No matching apps.": "일치하는 앱이 없습니다.",
  "{n} apps routed via VPN": "앱 {n}개가 VPN을 통해 라우팅됨",
- "No apps selected for Include Mode yet.": "포함 모드에 선택된 앱이 아직 없습니다.",
+ "No apps included yet — no app uses the VPN": "아직 포함된 앱 없음 — VPN을 사용하는 앱 없음",
  "All apps except {n} excluded use VPN": "제외된 {n}개를 뺀 모든 앱이 VPN 사용",
- "All apps use VPN": "모든 앱이 VPN 사용",
+ "No apps excluded — all apps use the VPN": "제외된 앱 없음 — 모든 앱이 VPN 사용",
+ "Excluded apps kept for Exclude mode: {n}": "제외 모드용으로 저장된 제외 앱: {n}",
+ "Included apps kept for Include mode: {n}": "포함 모드용으로 저장된 포함 앱: {n}",
  "{name} pre-filled — enter Target SNI Proxy IP": "{name} 미리 입력됨 — 대상 SNI 프록시 IP를 입력하세요",
  "{name} pre-filled ({pkg} not found, set to All Apps)": "{name} 미리 입력됨({pkg}을(를) 찾지 못해 모든 앱으로 설정)",
  "YouTube SNI Proxy": "YouTube SNI 프록시",
@@ -818,6 +820,7 @@
  "Removed": "삭제됨",
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "Android 설정에 설치된 모든 CA 인증서를 모든 앱에서 신뢰할까요? 신뢰된 CA는 자신이 사용되는 HTTPS 트래픽을 읽을 수 있습니다.",
  "User certificates are now trusted by apps": "이제 앱이 사용자 인증서를 신뢰합니다",
- "User certificates are no longer trusted by apps": "앱이 더 이상 사용자 인증서를 신뢰하지 않습니다"
+ "User certificates are no longer trusted by apps": "앱이 더 이상 사용자 인증서를 신뢰하지 않습니다",
+ "Routing mode not changed: {msg}": "라우팅 모드가 변경되지 않았습니다: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

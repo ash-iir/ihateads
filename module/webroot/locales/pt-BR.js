@@ -627,9 +627,11 @@
   "one": "{n} app roteado pela VPN",
   "other": "{n} apps roteados pela VPN"
  },
- "No apps selected for Include Mode yet.": "Nenhum app selecionado para o modo Incluir ainda.",
+ "No apps included yet — no app uses the VPN": "Nenhum app incluído ainda — nenhum app usa a VPN",
  "All apps except {n} excluded use VPN": "Todos os apps usam a VPN, exceto {n} excluídos",
- "All apps use VPN": "Todos os apps usam a VPN",
+ "No apps excluded — all apps use the VPN": "Nenhum app excluído — todos os apps usam a VPN",
+ "Excluded apps kept for Exclude mode: {n}": "Apps excluídos mantidos para o modo Excluir: {n}",
+ "Included apps kept for Include mode: {n}": "Apps incluídos mantidos para o modo Incluir: {n}",
  "{name} pre-filled — enter Target SNI Proxy IP": "{name} preenchido — informe o IP do proxy SNI de destino",
  "{name} pre-filled ({pkg} not found, set to All Apps)": "{name} preenchido ({pkg} não encontrado, definido para todos os apps)",
  "YouTube SNI Proxy": "Proxy SNI do YouTube",
@@ -854,6 +856,7 @@
  "Removed": "Removido",
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "Confiar, em todos os apps, em todos os certificados CA instalados nas Configurações do Android? Uma CA confiável pode ler o tráfego HTTPS em que é usada.",
  "User certificates are now trusted by apps": "Os apps agora confiam nos certificados do usuário",
- "User certificates are no longer trusted by apps": "Os apps não confiam mais nos certificados do usuário"
+ "User certificates are no longer trusted by apps": "Os apps não confiam mais nos certificados do usuário",
+ "Routing mode not changed: {msg}": "Modo de roteamento não alterado: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('pt-BR');

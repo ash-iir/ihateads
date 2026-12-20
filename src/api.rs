@@ -496,14 +496,14 @@ async fn handle_connection(
                     // to the live config under the write lock, so a WebUI holding a stale
                     // copy no longer overwrites picker rules or list download results.
                     let ops = take_config_ops(&mut val);
-                    let prev_snapshot = {
-                        let cfg = config.read().await;
-                        (cfg.proxy.clone(), cfg.active_proxy_id.clone())
-                    };
+                    let prev_snapshot;
                     // Issue #17: read the previous CA trust value under the same write lock
                     // as the merge, so two overlapping POSTs can never both miss a flip.
+                    // v1.0.129: the previous proxy settings too (they decide how much of the
+                    // tunnel a change touches, and what a failed rules refresh rolls back to).
                     let (prev_ca_trust, prev_user_certs, merge_res): (bool, bool, Result<Config, String>) = {
                         let mut cfg = config.write().await;
+                        prev_snapshot = (cfg.proxy.clone(), cfg.active_proxy_id.clone());
                         let prev_ca_trust = cfg.system_ca_trust;
                         let prev_user_certs = cfg.trust_user_certs;
                         let res = if let Err(e) = cfg.merge_json(&val) {
@@ -587,7 +587,39 @@ async fn handle_connection(
                     if val.get("tuning").is_some() {
                         crate::config::apply_network_tuning(&updated.tuning);
                     }
-                    if val.get("proxy").is_some() {
+                    let mut wg_pending = false;
+                    let wg_change = if val.get("proxy").is_some() {
+                        crate::proxy::classify_wg_change(
+                            &prev_snapshot.0,
+                            &updated.proxy,
+                            crate::proxy::is_wg_active(),
+                        )
+                    } else {
+                        crate::proxy::WgChange::None
+                    };
+                    if wg_change == crate::proxy::WgChange::Rules {
+                        // v1.0.129: routing mode / include list / route_* / kill switch. The
+                        // config is saved above; the tunnel stays up and only its rules are
+                        // refreshed (coalesced: rapid switches apply the last saved one).
+                        match apply_wg_rules_bounded().await {
+                            Ok(done) => wg_pending = !done,
+                            Err(err) => {
+                                let rolled = rollback_wg_rule_fields(&config, &prev_snapshot.0, &updated.proxy).await;
+                                tokio::spawn(async {
+                                    if let Err(e) = crate::proxy::apply_wireguard_rules().await {
+                                        eprintln!("[proxy] WireGuard rules re-apply after rollback failed: {}", e);
+                                    }
+                                });
+                                write_json(
+                                    &mut stream,
+                                    500,
+                                    &json!({ "ok": false, "error": err, "config": rolled }),
+                                )
+                                .await?;
+                                return Ok(());
+                            }
+                        }
+                    } else if wg_change == crate::proxy::WgChange::Full {
                         if let Err(err) = crate::proxy::sync_wireguard(&updated.proxy).await {
                             if updated.proxy.enabled
                                 && updated.proxy.protocol.eq_ignore_ascii_case("wireguard")
@@ -607,15 +639,21 @@ async fn handle_connection(
                                 return Ok(());
                             }
                         }
-                    } else if (val.get("excluded_uids").is_some()
-                        || ops.contains_key("excluded_add")
-                        || ops.contains_key("excluded_remove")
-                        || val.get("tuning").is_some())
-                        && crate::proxy::is_wg_active()
-                    {
+                    } else if val.get("tuning").is_some() && crate::proxy::is_wg_active() {
+                        // MTU and friends: `wireguard.sh up` sets them.
                         let proxy_cfg = updated.proxy.clone();
                         tokio::spawn(async move {
                             crate::proxy::reload_wireguard_exclude(&proxy_cfg).await;
+                        });
+                    } else if (val.get("excluded_uids").is_some()
+                        || ops.contains_key("excluded_add")
+                        || ops.contains_key("excluded_remove"))
+                        && crate::proxy::is_wg_active()
+                    {
+                        tokio::spawn(async {
+                            if let Err(e) = crate::proxy::apply_wireguard_rules().await {
+                                eprintln!("[proxy] WireGuard rules refresh failed: {}", e);
+                            }
                         });
                     }
                     if ca_trust_changed(prev_ca_trust, &updated) {
@@ -630,7 +668,12 @@ async fn handle_connection(
                             crate::certs_api::request_sync();
                         }
                     }
-                    write_json(&mut stream, 200, &json!({ "ok": true, "config": updated })).await?;
+                    write_json(
+                        &mut stream,
+                        200,
+                        &json!({ "ok": true, "config": updated, "wg_pending": wg_pending }),
+                    )
+                    .await?;
                 }
                 Err(e) => {
                     write_json(
@@ -795,18 +838,16 @@ async fn handle_connection(
                 .as_ref()
                 .and_then(|v| v.get("active_proxy_id").and_then(|s| s.as_str()).map(|s| s.to_string()));
 
-            if next_cfg.enabled && next_cfg.protocol.eq_ignore_ascii_case("wireguard") {
-                if let Err(err) = crate::proxy::sync_wireguard(&next_cfg).await {
-                    // Persist any updated form fields (e.g. pasted wg_config) with enabled=false
-                    next_cfg.enabled = false;
-                    {
-                        let mut cfg = config.write().await;
-                        cfg.proxy = next_cfg.clone();
-                        if let Some(id) = active_id_patch {
-                            cfg.active_proxy_id = id;
-                        }
-                        let _ = cfg.save();
-                    }
+            // v1.0.129: save first, then bring the tunnel in line. wireguard.sh reads the routing
+            // settings (vpn_mode, include list, route_*, kill switch) from config.json, so
+            // running it before the save applied the previous ones.
+            let res = persist_then_sync(&config, next_cfg.clone(), active_id_patch, |c| {
+                let _ = c.save();
+            }, |p| async move { crate::proxy::sync_wireguard(&p).await })
+            .await;
+            let active_proxy_id = match res {
+                Ok(id) => id,
+                Err(err) => {
                     write_json(
                         &mut stream,
                         400,
@@ -820,18 +861,6 @@ async fn handle_connection(
                     .await?;
                     return Ok(());
                 }
-            } else {
-                let _ = crate::proxy::sync_wireguard(&next_cfg).await;
-            }
-
-            let active_proxy_id = {
-                let mut cfg = config.write().await;
-                cfg.proxy = next_cfg.clone();
-                if let Some(id) = active_id_patch {
-                    cfg.active_proxy_id = id;
-                }
-                let _ = cfg.save();
-                cfg.active_proxy_id.clone()
             };
             write_json(
                 &mut stream,
@@ -1278,6 +1307,84 @@ fn apply_config_ops(
         }
     }
     Ok(())
+}
+
+/// How long `POST /api/config` waits for a WireGuard rules refresh before it answers anyway
+/// (the refresh then finishes in the background and the answer says `wg_pending`).
+const WG_RULES_RESPONSE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Runs the (coalesced) WireGuard rules refresh, waiting at most `WG_RULES_RESPONSE_WAIT`.
+/// Ok(true) = applied, Ok(false) = still running in the background, Err = it failed.
+async fn apply_wg_rules_bounded() -> Result<bool, String> {
+    let task = tokio::spawn(async {
+        let r = crate::proxy::apply_wireguard_rules().await;
+        if let Err(e) = &r {
+            eprintln!("[proxy] WireGuard rules refresh failed: {}", e);
+        }
+        r
+    });
+    match tokio::time::timeout(WG_RULES_RESPONSE_WAIT, task).await {
+        Ok(Ok(r)) => r.map(|_| true),
+        Ok(Err(e)) => Err(format!("rules refresh task failed: {}", e)),
+        Err(_) => Ok(false),
+    }
+}
+
+/// A rules refresh failed: put the routing fields back to `prev`, unless a newer change was
+/// saved meanwhile (then that one stands). Returns the config as it is now.
+async fn rollback_wg_rule_fields(
+    config: &crate::config::SharedConfig,
+    prev: &crate::config::ProxyConfig,
+    attempted: &crate::config::ProxyConfig,
+) -> Config {
+    let mut cfg = config.write().await;
+    if crate::proxy::wg_rule_fields_eq(&cfg.proxy, attempted) {
+        crate::proxy::copy_wg_rule_fields(&mut cfg.proxy, prev);
+        let _ = cfg.save();
+    }
+    cfg.clone()
+}
+
+/// `POST /api/proxy/toggle` (v1.0.129): saves `next` (and the active profile id) BEFORE it runs
+/// `sync`, because wireguard.sh reads the routing settings from the saved config. When a wanted
+/// WireGuard tunnel cannot start, the settings stay saved with `enabled = false` (as before).
+/// Returns the active profile id.
+async fn persist_then_sync<S, F, Fut>(
+    config: &crate::config::SharedConfig,
+    next: crate::config::ProxyConfig,
+    active_id: Option<String>,
+    save: S,
+    sync: F,
+) -> Result<String, String>
+where
+    S: Fn(&Config),
+    F: FnOnce(crate::config::ProxyConfig) -> Fut,
+    Fut: std::future::Future<Output = Result<(), String>>,
+{
+    let want_wg = next.enabled && next.protocol.eq_ignore_ascii_case("wireguard");
+    let active = {
+        let mut cfg = config.write().await;
+        cfg.proxy = next.clone();
+        if let Some(id) = active_id {
+            cfg.active_proxy_id = id;
+        }
+        let saved: &Config = &cfg;
+        save(saved);
+        cfg.active_proxy_id.clone()
+    };
+    match sync(next.clone()).await {
+        Err(err) if want_wg => {
+            let mut cfg = config.write().await;
+            // Only switch off what this call switched on (a newer change stands).
+            if serde_json::to_value(&cfg.proxy).ok() == serde_json::to_value(&next).ok() {
+                cfg.proxy.enabled = false;
+                let saved: &Config = &cfg;
+                save(saved);
+            }
+            Err(err)
+        }
+        _ => Ok(active),
+    }
 }
 
 fn merge_proxy_patch(
@@ -3885,6 +3992,119 @@ fn sha256_hex(data: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---- v1.0.129: config before WireGuard ----
+    fn v129_next_proxy(shared_default: &Config) -> crate::config::ProxyConfig {
+        let mut next = shared_default.proxy.clone();
+        next.enabled = true;
+        next.protocol = "wireguard".to_string();
+        next.vpn_mode = "include".to_string();
+        next.vpn_include_uids = vec![10189];
+        next
+    }
+
+    /// The toggle used to run wireguard.sh first and save afterwards, so the script built
+    /// its rules from the previous vpn_mode. Now the save comes first and the tunnel step sees
+    /// the new values in the saved config.
+    #[tokio::test]
+    async fn v129_toggle_saves_config_before_wireguard_runs() {
+        let shared: crate::config::SharedConfig =
+            std::sync::Arc::new(tokio::sync::RwLock::new(Config::default()));
+        let next = v129_next_proxy(&Config::default());
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let (l1, l2, sh) = (log.clone(), log.clone(), shared.clone());
+        let r = persist_then_sync(
+            &shared,
+            next,
+            Some("prof-1".to_string()),
+            move |c| l1.lock().unwrap().push(format!("save {} {}", c.proxy.vpn_mode, c.proxy.enabled)),
+            move |p| async move {
+                let saved = sh.read().await.proxy.clone();
+                l2.lock().unwrap().push(format!(
+                    "sync {} sees saved {} {:?}",
+                    p.vpn_mode, saved.vpn_mode, saved.vpn_include_uids
+                ));
+                Ok(())
+            },
+        )
+        .await;
+        assert_eq!(r, Ok("prof-1".to_string()));
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec!["save include true".to_string(), "sync include sees saved include [10189]".to_string()]
+        );
+        let cfg = shared.read().await;
+        assert!(cfg.proxy.enabled);
+        assert_eq!(cfg.active_proxy_id, "prof-1");
+    }
+
+    /// A tunnel that cannot start: the new settings stay saved, switched off.
+    #[tokio::test]
+    async fn v129_toggle_failure_keeps_settings_switched_off() {
+        let shared: crate::config::SharedConfig =
+            std::sync::Arc::new(tokio::sync::RwLock::new(Config::default()));
+        let next = v129_next_proxy(&Config::default());
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let (l1, l2) = (log.clone(), log.clone());
+        let r = persist_then_sync(
+            &shared,
+            next,
+            None,
+            move |c| l1.lock().unwrap().push(format!("save {} {}", c.proxy.vpn_mode, c.proxy.enabled)),
+            move |_p| async move {
+                l2.lock().unwrap().push("sync".to_string());
+                Err("no handshake".to_string())
+            },
+        )
+        .await;
+        assert_eq!(r, Err("no handshake".to_string()));
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec!["save include true".to_string(), "sync".to_string(), "save include false".to_string()]
+        );
+        let cfg = shared.read().await;
+        assert!(!cfg.proxy.enabled);
+        assert_eq!(cfg.proxy.vpn_mode, "include");
+        assert_eq!(cfg.proxy.vpn_include_uids, vec![10189]);
+    }
+
+    /// Switching the tunnel off never "fails" the toggle (stop path), as before.
+    #[tokio::test]
+    async fn v129_toggle_off_ignores_stop_errors() {
+        let shared: crate::config::SharedConfig =
+            std::sync::Arc::new(tokio::sync::RwLock::new(Config::default()));
+        let mut next = v129_next_proxy(&Config::default());
+        next.enabled = false;
+        let r = persist_then_sync(&shared, next, None, |_c| {}, |_p| async { Err("x".to_string()) }).await;
+        assert!(r.is_ok());
+        assert_eq!(shared.read().await.proxy.vpn_mode, "include");
+    }
+
+    /// A failed rules refresh rolls the routing fields back, but never over a newer change.
+    #[tokio::test]
+    async fn v129_rules_rollback_only_undoes_its_own_change() {
+        let mut base = Config {
+            proxy: v129_next_proxy(&Config::default()),
+            ..Default::default()
+        };
+        base.proxy.vpn_mode = "exclude".to_string();
+        let prev = base.proxy.clone();
+        let mut attempted = prev.clone();
+        attempted.vpn_mode = "include".to_string();
+        let mut saved = base.clone();
+        saved.proxy = attempted.clone();
+        let shared: crate::config::SharedConfig = std::sync::Arc::new(tokio::sync::RwLock::new(saved));
+        let now = rollback_wg_rule_fields(&shared, &prev, &attempted).await;
+        assert_eq!(now.proxy.vpn_mode, "exclude");
+        assert_eq!(now.proxy.vpn_include_uids, vec![10189]);
+        // newer change saved meanwhile: left alone
+        let mut newer = attempted.clone();
+        newer.vpn_include_uids = vec![10189, 10200];
+        shared.write().await.proxy = newer.clone();
+        let now = rollback_wg_rule_fields(&shared, &prev, &attempted).await;
+        assert_eq!(now.proxy.vpn_mode, "include");
+        assert_eq!(now.proxy.vpn_include_uids, vec![10189, 10200]);
+    }
 
     // ---- v1.0.103 api fixes ----
 

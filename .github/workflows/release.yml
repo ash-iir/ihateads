@@ -47,6 +47,7 @@ jobs:
           node tests/js/home_shortcut.test.js
           node tests/js/list_schedule.test.js
           node tests/js/certs.test.js
+          node tests/js/vpn_mode.test.js
 
       - name: Validate module shell scripts
         run: |
@@ -61,6 +62,7 @@ jobs:
           sh tests/sh/pid_cmdline.test.sh
           sh tests/sh/bounded.test.sh
           sh tests/sh/wg_rules.test.sh
+          sh tests/sh/wg_rules_fast.test.sh
 
   build-universal:
     name: Build 4-ABI Universal Android Module
