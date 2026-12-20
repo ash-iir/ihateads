@@ -597,9 +597,11 @@
  "Import failed: {msg}": "匯入失敗：{msg}",
  "No matching apps.": "沒有相符的應用程式。",
  "{n} apps routed via VPN": "{n} 個應用程式經 VPN 轉發",
- "No apps selected for Include Mode yet.": "包含模式下尚未選擇應用程式。",
+ "No apps included yet — no app uses the VPN": "尚未包含任何應用程式 — 沒有應用程式使用 VPN",
  "All apps except {n} excluded use VPN": "除 {n} 個已排除應用程式外，所有應用程式均使用 VPN",
- "All apps use VPN": "所有應用程式均使用 VPN",
+ "No apps excluded — all apps use the VPN": "未排除任何應用程式 — 所有應用程式均使用 VPN",
+ "Excluded apps kept for Exclude mode: {n}": "排除模式保留的已排除應用程式：{n}",
+ "Included apps kept for Include mode: {n}": "包含模式保留的已包含應用程式：{n}",
  "{name} pre-filled — enter Target SNI Proxy IP": "已預填 {name} — 請輸入目標 SNI 代理 IP",
  "{name} pre-filled ({pkg} not found, set to All Apps)": "已預填 {name}（未找到 {pkg}，已設為所有應用程式）",
  "YouTube SNI Proxy": "YouTube SNI 代理",
@@ -818,6 +820,7 @@
  "Removed": "已移除",
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "要在所有 App 中信任 Android 設定中安裝的每個 CA 憑證嗎？受信任的 CA 可以讀取它所用於的 HTTPS 流量。",
  "User certificates are now trusted by apps": "App 現在信任使用者憑證",
- "User certificates are no longer trusted by apps": "App 不再信任使用者憑證"
+ "User certificates are no longer trusted by apps": "App 不再信任使用者憑證",
+ "Routing mode not changed: {msg}": "路由模式未變更：{msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

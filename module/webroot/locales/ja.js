@@ -597,9 +597,11 @@
  "Import failed: {msg}": "インポートに失敗しました：{msg}",
  "No matching apps.": "一致するアプリはありません。",
  "{n} apps routed via VPN": "{n} 個のアプリが VPN 経由",
- "No apps selected for Include Mode yet.": "指定モードのアプリはまだ選択されていません。",
+ "No apps included yet — no app uses the VPN": "指定したアプリはまだありません — VPN を使うアプリはありません",
  "All apps except {n} excluded use VPN": "除外した {n} 個を除くすべてのアプリが VPN を使用",
- "All apps use VPN": "すべてのアプリが VPN を使用",
+ "No apps excluded — all apps use the VPN": "除外したアプリはありません — すべてのアプリが VPN を使用",
+ "Excluded apps kept for Exclude mode: {n}": "除外モード用に保存された除外アプリ: {n}",
+ "Included apps kept for Include mode: {n}": "指定モード用に保存された指定アプリ: {n}",
  "{name} pre-filled — enter Target SNI Proxy IP": "{name} を入力済み — 転送先 SNI プロキシ IP を入力してください",
  "{name} pre-filled ({pkg} not found, set to All Apps)": "{name} を入力済み（{pkg} が見つからないため、すべてのアプリに設定）",
  "YouTube SNI Proxy": "YouTube SNI プロキシ",
@@ -818,6 +820,7 @@
  "Removed": "削除しました",
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "Android の設定にインストールされたすべての CA 証明書を、すべてのアプリで信頼しますか？ 信頼された CA は、それが使われる HTTPS 通信を読み取れます。",
  "User certificates are now trusted by apps": "アプリがユーザー証明書を信頼するようになりました",
- "User certificates are no longer trusted by apps": "アプリはユーザー証明書を信頼しなくなりました"
+ "User certificates are no longer trusted by apps": "アプリはユーザー証明書を信頼しなくなりました",
+ "Routing mode not changed: {msg}": "ルーティングモードは変更されませんでした: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');
