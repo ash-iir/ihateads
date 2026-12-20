@@ -4568,6 +4568,12 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         ),
         None => out,
     };
+    // YouTube fast start goes in first of all (it must wrap `fetch` before the player loads).
+    let out = if web.as_ref().map(|w| w.scripts).unwrap_or(false) && yt_fast_start_applies(&domain) {
+        inject_head_scriptlet_checked(&out, YT_FAST_START_SCRIPTLET, csp_nonce.as_deref())
+    } else {
+        out
+    };
     let out = match csp_nonce.as_deref() {
         Some(n) if !n.is_empty() => patch_meta_csp(out, n, meta_csp_scripts, meta_csp_styles),
         _ => out,
@@ -4588,6 +4594,21 @@ async fn run_html_pipeline_offloaded(inp: HtmlPipelineInput) -> std::io::Result<
     tokio::task::spawn_blocking(move || run_html_pipeline(inp))
         .await
         .map_err(|_| std::io::Error::other("html pipeline task failed"))
+}
+
+/// YouTube fast start (source: `src/yt_fast_start.js`, tests: `tests/js/yt_fast_start.test.js`).
+/// A video opened inside the page waits for a server backoff when its ad data was removed;
+/// a full page load does not. Video links become full loads, and a backoff before playback
+/// reloads the page once.
+const YT_FAST_START_SCRIPTLET: &str = concat!(
+    "<script data-ihateads=\"yt-fast-start\">",
+    include_str!("yt_fast_start.js"),
+    "</script>"
+);
+
+/// Pages that get the YouTube fast start script (mobile site only for now).
+pub fn yt_fast_start_applies(domain: &str) -> bool {
+    domain.trim_end_matches('.').eq_ignore_ascii_case("m.youtube.com")
 }
 
 /// "Collapse Empty Ad Space" scriptlet (source: `src/collapse_ads.js`, tests: `tests/js/`).
@@ -6360,6 +6381,21 @@ mod tests {
             extract_host_from_raw_http(raw).as_deref(),
             Some("[2001:db8::1]:8080")
         );
+    }
+
+    #[test]
+    fn v131_yt_fast_start_only_on_mobile_youtube() {
+        assert!(yt_fast_start_applies("m.youtube.com"));
+        assert!(yt_fast_start_applies("M.YouTube.com."));
+        assert!(!yt_fast_start_applies("www.youtube.com"));
+        assert!(!yt_fast_start_applies("music.youtube.com"));
+        assert!(!yt_fast_start_applies("m.youtube.com.evil.example"));
+        assert!(YT_FAST_START_SCRIPTLET.starts_with("<script data-ihateads=\"yt-fast-start\">"));
+        assert!(YT_FAST_START_SCRIPTLET.ends_with("</script>"));
+        assert_eq!(YT_FAST_START_SCRIPTLET.matches("</script").count(), 1);
+        let html = b"<html><head><title>x</title></head><body></body></html>";
+        let out = String::from_utf8(inject_head_scriptlet_checked(html, YT_FAST_START_SCRIPTLET, Some("n0nce"))).unwrap();
+        assert!(out.starts_with("<html><head><script nonce=\"n0nce\" data-ihateads=\"yt-fast-start\">"), "{}", &out[..80]);
     }
 
     #[test]
