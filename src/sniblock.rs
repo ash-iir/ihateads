@@ -329,12 +329,12 @@ async fn peek_first(client: &TcpStream) -> FirstBytes {
 /// meanwhile is owned by that UID (`sk_uid` and the file credentials the `owner` match and
 /// Android's per-UID rules use). Only for app UIDs and only when running as root; the
 /// previous value is restored on drop. `setfsuid` affects the calling thread alone.
-struct FsUidGuard {
+pub(crate) struct FsUidGuard {
     prev: Option<libc::uid_t>,
 }
 
 impl FsUidGuard {
-    fn enter(uid: Option<u32>) -> Self {
+    pub(crate) fn enter(uid: Option<u32>) -> Self {
         let Some(uid) = uid.filter(|u| u % 100_000 >= 10_000) else {
             return Self { prev: None };
         };

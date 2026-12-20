@@ -13,7 +13,7 @@ use tokio_rustls::TlsConnector;
 
 const WIREGUARD_IFACE: &str = "wg_ihateads";
 const WIREGUARD_SCRIPT: &str = "/data/adb/modules/ihateads/scripts/wireguard.sh";
-pub const WIREGUARD_FWMARK: u32 = 0x1ae;
+const WIREGUARD_FWMARK: u32 = 0x1ae;
 const WIREGUARD_ROUTE_MARK: u32 = 0x1af;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

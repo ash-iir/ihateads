@@ -604,9 +604,10 @@ async fn connect_upstream_tcp(
         let cfg = config.read().await;
         let proto = cfg.proxy.protocol.to_ascii_lowercase();
         // Apps kept out of WireGuard (VPN off, filtering on): what IHateAds fetches for them
-        // leaves directly too, not through the tunnel the daemon's own traffic may use.
+        // is dialed with a socket owned by the app, so it leaves the way the app's own traffic
+        // does (outside the tunnel) instead of the way the daemon's traffic does.
         let direct_mark = if wg_excluded_app(&cfg.proxy, client_uid) && crate::proxy::is_wg_active() {
-            Some(crate::proxy::WIREGUARD_FWMARK)
+            client_uid
         } else {
             None
         };
@@ -697,28 +698,23 @@ pub(crate) fn wg_excluded_app(proxy: &crate::config::ProxyConfig, uid: Option<u3
         .any(|&u| u % 100_000 == uid % 100_000)
 }
 
-/// `TcpStream::connect` with an optional `SO_MARK`. `WIREGUARD_FWMARK` sends the socket out
-/// of Android's active network directly (the rule `wireguard.sh` adds for that mark), past
-/// the tunnel.
-async fn tcp_connect_marked(addr: SocketAddr, mark: Option<u32>) -> std::io::Result<TcpStream> {
-    let Some(mark) = mark else {
+/// `TcpStream::connect`, or with `owner` set, through a socket created under that app UID
+/// (`sniblock::FsUidGuard`; the GID stays the daemon's, so no IHateAds redirect applies to
+/// it). Its traffic then follows the app's routing, e.g. outside the WireGuard tunnel for an
+/// app on the "No VPN" list. (A socket mark would not do: Android's netd rewrites the
+/// network part of the mark on `connect`.)
+async fn tcp_connect_marked(addr: SocketAddr, owner: Option<u32>) -> std::io::Result<TcpStream> {
+    if owner.is_none() {
         return TcpStream::connect(addr).await;
-    };
-    let sock = if addr.is_ipv4() {
-        TcpSocket::new_v4()?
-    } else {
-        TcpSocket::new_v6()?
-    };
-    // SAFETY: valid socket fd and a u32 option value of the right size.
-    unsafe {
-        libc::setsockopt(
-            sock.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_MARK,
-            (&mark as *const u32).cast::<libc::c_void>(),
-            std::mem::size_of::<u32>() as libc::socklen_t,
-        );
     }
+    let sock = {
+        let _owner = crate::sniblock::FsUidGuard::enter(owner);
+        if addr.is_ipv4() {
+            TcpSocket::new_v4()?
+        } else {
+            TcpSocket::new_v6()?
+        }
+    };
     sock.connect(addr).await
 }
 
