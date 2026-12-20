@@ -70,7 +70,7 @@ pub fn registrable_domain(domain: &str) -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueryLog {
     pub timestamp: u64,
-    /// "dns" or "https"
+    /// "dns", "https", or "sni" (a connection reset by the SNI check)
     pub kind: String,
     pub domain: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -481,6 +481,32 @@ impl Stats {
         latency_ms: u32,
         uid: Option<u32>,
     ) {
+        self.record_https_kind("https", domain, url, blocked, reason, latency_ms, uid);
+    }
+
+    /// A connection the SNI check (`sni_block`) reset: counted like a blocked HTTPS request,
+    /// logged as kind "sni", and added to the app's domain list and blocked count, so the
+    /// per-app log shows which names were cut off for that app.
+    pub fn record_sni_block(&self, domain: &str, reason: &str, uid: Option<u32>) {
+        let uid = uid.filter(|u| *u >= 10_000);
+        if let Some(u) = uid {
+            self.bump_app_domain(u, domain, true, Some(reason));
+            self.record_app_hit(u, true);
+        }
+        self.record_https_kind("sni", domain, None, true, Some(reason), 0, uid);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record_https_kind(
+        &self,
+        kind: &str,
+        domain: &str,
+        url: Option<&str>,
+        blocked: bool,
+        reason: Option<&str>,
+        latency_ms: u32,
+        uid: Option<u32>,
+    ) {
         let uid = uid.filter(|u| *u >= 10_000);
         self.dirty.store(true, Ordering::Relaxed);
         self.https_total.fetch_add(1, Ordering::Relaxed);
@@ -492,7 +518,7 @@ impl Stats {
         if self.logging_enabled.load(Ordering::Relaxed) {
             self.push_log(QueryLog {
                 timestamp: unix_now(),
-                kind: "https".to_string(),
+                kind: kind.to_string(),
                 domain: domain.to_string(),
                 url: url.map(sanitize_logged_url),
                 blocked,
@@ -1172,6 +1198,37 @@ mod tests {
         stats.set_logging_enabled(true);
         stats.record_dns("ok.example.com", false, true, None, 0);
         assert_eq!(stats.recent_logs(10).len(), 1);
+    }
+
+    #[test]
+    fn test_record_sni_block_counts_logs_and_attributes_to_app() {
+        let stats = Stats::new();
+        stats.record_sni_block("ads.example.net", "sni_block", Some(10234));
+        stats.record_sni_block("ads.example.net", "sni_block", Some(10234));
+        // System UIDs are never attributed to an app.
+        stats.record_sni_block("t.example.org", "app_rule", Some(1000));
+
+        let snap = stats.snapshot(5);
+        assert_eq!(snap.https_total, 3);
+        assert_eq!(snap.https_blocked, 3);
+        assert_eq!(snap.dns_total, 0);
+        assert_eq!(snap.top_apps.len(), 1);
+        assert_eq!(snap.top_apps[0].uid, 10234);
+        assert_eq!(snap.top_apps[0].blocked, 2);
+
+        let logs = stats.recent_logs(10);
+        assert_eq!(logs.len(), 3);
+        assert!(logs.iter().all(|l| l.kind == "sni" && l.blocked));
+        assert_eq!(logs[0].uid, None);
+        assert_eq!(logs[0].reason.as_deref(), Some("app_rule"));
+        assert_eq!(logs[1].uid, Some(10234));
+
+        let rows = stats.app_domains(10234);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].domain, "ads.example.net");
+        assert_eq!(rows[0].stat.blocked, 2);
+        assert_eq!(rows[0].stat.reason.as_deref(), Some("sni_block"));
+        assert!(stats.app_domains(1000).is_empty());
     }
 }
 

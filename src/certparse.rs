@@ -138,12 +138,21 @@ fn children(body: &[u8]) -> Option<Vec<Tlv<'_>>> {
 /// The bytes of an OCTET STRING, also when BER splits it into constructed chunks
 /// (tag 0x24, or a context tag with the constructed bit, as in `[0] IMPLICIT OCTET STRING`).
 fn octets(t: &Tlv<'_>) -> Option<Vec<u8>> {
+    octets_depth(t, 0)
+}
+
+/// `octets` with a nesting limit: definite-length constructed chunks nested thousands of
+/// levels deep would otherwise recurse until the stack overflows.
+fn octets_depth(t: &Tlv<'_>, depth: usize) -> Option<Vec<u8>> {
     if t.tag & 0x20 == 0 {
         return Some(t.body.to_vec());
     }
+    if depth >= MAX_DEPTH {
+        return None;
+    }
     let mut out = Vec::new();
     for c in children(t.body)? {
-        out.extend_from_slice(&octets(&c)?);
+        out.extend_from_slice(&octets_depth(&c, depth + 1)?);
     }
     Some(out)
 }

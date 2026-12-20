@@ -821,6 +821,16 @@
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "Android Ayarları'nda yüklü tüm CA sertifikalarına tüm uygulamalarda güvenilsin mi? Güvenilen bir CA, kullanıldığı HTTPS trafiğini okuyabilir.",
  "User certificates are now trusted by apps": "Uygulamalar artık kullanıcı sertifikalarına güveniyor",
  "User certificates are no longer trusted by apps": "Uygulamalar artık kullanıcı sertifikalarına güvenmiyor",
- "Routing mode not changed: {msg}": "Yönlendirme modu değiştirilmedi: {msg}"
+ "Routing mode not changed: {msg}": "Yönlendirme modu değiştirilmedi: {msg}",
+ "No VPN": "VPN yok",
+ "No VPN keeps an app out of WireGuard while ad blocking stays on.": "\"VPN yok\" uygulamayı WireGuard dışında tutar, reklam engelleme açık kalır.",
+ "Apps outside the VPN: {n}": "VPN dışındaki uygulamalar: {n}",
+ "Parallel downloads": "Paralel indirmeler",
+ "{updated} updated, {unchanged} unchanged": "{updated} güncellendi, {unchanged} değişmedi",
+ "{usable} usable rules ({network} network/DNS, {cosmetic} cosmetic), {other} not supported · {size}": "{usable} kullanılabilir kural ({network} ağ/DNS, {cosmetic} kozmetik), {other} desteklenmiyor · {size}",
+ "Block ads in apps that skip DNS": "DNS'i atlayan uygulamalarda reklamları engelle",
+ "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "Bazı uygulamalar kendi DNS'ini veya sabit sunucu adreslerini kullanır, bu yüzden DNS filtreleme onları hiç görmez. Bu seçenek her yeni bağlantının sunucu adını okur ve engelleme listelerinizdeyse bağlantıyı hemen keser. Hiçbir şeyin şifresi çözülmez; HTTPS ile filtrelediğiniz veya Atlat listesine eklediğiniz uygulamalara dokunulmaz.",
+ "Ad blocking for apps that skip DNS enabled": "DNS'i atlayan uygulamalar için reklam engelleme açıldı",
+ "Ad blocking for apps that skip DNS disabled": "DNS'i atlayan uygulamalar için reklam engelleme kapatıldı"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

@@ -821,6 +821,16 @@
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "要在所有 App 中信任 Android 設定中安裝的每個 CA 憑證嗎？受信任的 CA 可以讀取它所用於的 HTTPS 流量。",
  "User certificates are now trusted by apps": "App 現在信任使用者憑證",
  "User certificates are no longer trusted by apps": "App 不再信任使用者憑證",
- "Routing mode not changed: {msg}": "路由模式未變更：{msg}"
+ "Routing mode not changed: {msg}": "路由模式未變更：{msg}",
+ "No VPN": "不走 VPN",
+ "No VPN keeps an app out of WireGuard while ad blocking stays on.": "「不走 VPN」讓應用程式不經過 WireGuard，廣告封鎖照常生效。",
+ "Apps outside the VPN: {n}": "不走 VPN 的應用程式：{n}",
+ "Parallel downloads": "並行下載數",
+ "{updated} updated, {unchanged} unchanged": "{updated} 個已更新，{unchanged} 個未變更",
+ "{usable} usable rules ({network} network/DNS, {cosmetic} cosmetic), {other} not supported · {size}": "{usable} 條可用規則（網路/DNS {network} 條，元素隱藏 {cosmetic} 條），{other} 條不支援 · {size}",
+ "Block ads in apps that skip DNS": "攔截繞過 DNS 的應用程式中的廣告",
+ "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "有些應用程式使用自帶的 DNS 或固定的伺服器位址，DNS 過濾完全看不到它們。此功能會讀取每個新連線的伺服器名稱，若在你的攔截清單中就立即切斷連線。不會解密任何內容，你透過 HTTPS 過濾的應用程式和加入繞過清單的應用程式不受影響。",
+ "Ad blocking for apps that skip DNS enabled": "已開啟繞過 DNS 的應用程式廣告攔截",
+ "Ad blocking for apps that skip DNS disabled": "已關閉繞過 DNS 的應用程式廣告攔截"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

@@ -857,6 +857,16 @@
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "¿Confiar en todas las apps en cada certificado CA instalado en Ajustes de Android? Una CA de confianza puede leer el tráfico HTTPS para el que se usa.",
  "User certificates are now trusted by apps": "Las apps ahora confían en los certificados de usuario",
  "User certificates are no longer trusted by apps": "Las apps ya no confían en los certificados de usuario",
- "Routing mode not changed: {msg}": "No se cambió el modo de enrutamiento: {msg}"
+ "Routing mode not changed: {msg}": "No se cambió el modo de enrutamiento: {msg}",
+ "No VPN": "Sin VPN",
+ "No VPN keeps an app out of WireGuard while ad blocking stays on.": "«Sin VPN» deja una app fuera de WireGuard y el bloqueo de anuncios sigue activo.",
+ "Apps outside the VPN: {n}": "Apps fuera de la VPN: {n}",
+ "Parallel downloads": "Descargas simultáneas",
+ "{updated} updated, {unchanged} unchanged": "{updated} actualizadas, {unchanged} sin cambios",
+ "{usable} usable rules ({network} network/DNS, {cosmetic} cosmetic), {other} not supported · {size}": "{usable} reglas utilizables ({network} de red/DNS, {cosmetic} cosméticas), {other} no compatibles · {size}",
+ "Block ads in apps that skip DNS": "Bloquear anuncios en apps que evitan el DNS",
+ "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "Algunas apps usan su propio DNS o direcciones de servidor fijas, así que el filtrado DNS nunca las ve. Esta opción lee el nombre del servidor de cada conexión nueva y la corta al instante si está en tus listas de bloqueo. No se descifra nada, y las apps que filtras por HTTPS o que pusiste en la lista Omitir no se tocan.",
+ "Ad blocking for apps that skip DNS enabled": "Bloqueo de anuncios para apps que evitan el DNS activado",
+ "Ad blocking for apps that skip DNS disabled": "Bloqueo de anuncios para apps que evitan el DNS desactivado"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('es');

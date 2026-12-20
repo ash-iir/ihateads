@@ -821,6 +821,16 @@
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "Percayai semua sertifikat CA yang terpasang di Setelan Android, di semua aplikasi? CA yang dipercaya bisa membaca lalu lintas HTTPS tempat ia digunakan.",
  "User certificates are now trusted by apps": "Aplikasi sekarang memercayai sertifikat pengguna",
  "User certificates are no longer trusted by apps": "Aplikasi tidak lagi memercayai sertifikat pengguna",
- "Routing mode not changed: {msg}": "Mode perutean tidak diubah: {msg}"
+ "Routing mode not changed: {msg}": "Mode perutean tidak diubah: {msg}",
+ "No VPN": "Tanpa VPN",
+ "No VPN keeps an app out of WireGuard while ad blocking stays on.": "\"Tanpa VPN\" menjauhkan aplikasi dari WireGuard, pemblokiran iklan tetap aktif.",
+ "Apps outside the VPN: {n}": "Aplikasi di luar VPN: {n}",
+ "Parallel downloads": "Unduhan paralel",
+ "{updated} updated, {unchanged} unchanged": "{updated} diperbarui, {unchanged} tidak berubah",
+ "{usable} usable rules ({network} network/DNS, {cosmetic} cosmetic), {other} not supported · {size}": "{usable} aturan yang dapat dipakai ({network} jaringan/DNS, {cosmetic} kosmetik), {other} tidak didukung · {size}",
+ "Block ads in apps that skip DNS": "Blokir iklan di aplikasi yang melewati DNS",
+ "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "Beberapa aplikasi memakai DNS sendiri atau alamat server tetap, sehingga penyaringan DNS tidak pernah melihatnya. Opsi ini membaca nama server setiap koneksi baru dan langsung memutusnya jika ada di daftar blokir Anda. Tidak ada yang didekripsi, dan aplikasi yang Anda saring lewat HTTPS atau masukkan ke daftar Bypass tidak disentuh.",
+ "Ad blocking for apps that skip DNS enabled": "Pemblokiran iklan untuk aplikasi yang melewati DNS diaktifkan",
+ "Ad blocking for apps that skip DNS disabled": "Pemblokiran iklan untuk aplikasi yang melewati DNS dinonaktifkan"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

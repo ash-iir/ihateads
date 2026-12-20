@@ -851,6 +851,16 @@
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "Android سیٹنگز میں انسٹال ہر CA سرٹیفکیٹ پر تمام ایپس میں بھروسا کریں؟ بھروسا مند CA اُس HTTPS ٹریفک کو پڑھ سکتا ہے جس کے لیے وہ استعمال ہو۔",
  "User certificates are now trusted by apps": "اب ایپس یوزر سرٹیفکیٹس پر بھروسا کرتی ہیں",
  "User certificates are no longer trusted by apps": "ایپس اب یوزر سرٹیفکیٹس پر بھروسا نہیں کرتیں",
- "Routing mode not changed: {msg}": "روٹنگ موڈ تبدیل نہیں ہوا: {msg}"
+ "Routing mode not changed: {msg}": "روٹنگ موڈ تبدیل نہیں ہوا: {msg}",
+ "No VPN": "VPN نہیں",
+ "No VPN keeps an app out of WireGuard while ad blocking stays on.": "\"VPN نہیں\" ایپ کو WireGuard سے باہر رکھتا ہے، اشتہار بلاکنگ چلتی رہتی ہے۔",
+ "Apps outside the VPN: {n}": "VPN سے باہر ایپس: {n}",
+ "Parallel downloads": "بیک وقت ڈاؤن لوڈز",
+ "{updated} updated, {unchanged} unchanged": "{updated} اپ ڈیٹ ہوئیں، {unchanged} میں کوئی تبدیلی نہیں",
+ "{usable} usable rules ({network} network/DNS, {cosmetic} cosmetic), {other} not supported · {size}": "{usable} قابلِ استعمال قواعد ({network} نیٹ ورک/DNS، {cosmetic} کاسمیٹک)، {other} معاون نہیں · {size}",
+ "Block ads in apps that skip DNS": "DNS کو بائی پاس کرنے والی ایپس میں اشتہارات بلاک کریں",
+ "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "کچھ ایپس اپنا DNS یا مقررہ سرور ایڈریس استعمال کرتی ہیں، اس لیے DNS فلٹرنگ انہیں کبھی نہیں دیکھ پاتی۔ یہ ہر نئے کنکشن کا سرور نام پڑھتا ہے اور اگر وہ آپ کی بلاک فہرستوں میں ہو تو کنکشن فوراً کاٹ دیتا ہے۔ کچھ بھی ڈکرپٹ نہیں کیا جاتا، اور جن ایپس کو آپ HTTPS سے فلٹر کرتے ہیں یا بائی پاس فہرست میں رکھا ہے انہیں نہیں چھیڑا جاتا۔",
+ "Ad blocking for apps that skip DNS enabled": "DNS کو بائی پاس کرنے والی ایپس کے لیے اشتہار بلاکنگ آن",
+ "Ad blocking for apps that skip DNS disabled": "DNS کو بائی پاس کرنے والی ایپس کے لیے اشتہار بلاکنگ آف"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

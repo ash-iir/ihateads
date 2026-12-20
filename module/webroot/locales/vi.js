@@ -821,6 +821,16 @@
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "Tin cậy mọi chứng chỉ CA đã cài trong Cài đặt Android, trong tất cả ứng dụng? CA được tin cậy có thể đọc lưu lượng HTTPS mà nó được dùng.",
  "User certificates are now trusted by apps": "Ứng dụng giờ tin cậy chứng chỉ người dùng",
  "User certificates are no longer trusted by apps": "Ứng dụng không còn tin cậy chứng chỉ người dùng",
- "Routing mode not changed: {msg}": "Chưa đổi chế độ định tuyến: {msg}"
+ "Routing mode not changed: {msg}": "Chưa đổi chế độ định tuyến: {msg}",
+ "No VPN": "Không VPN",
+ "No VPN keeps an app out of WireGuard while ad blocking stays on.": "\"Không VPN\" giữ ứng dụng ngoài WireGuard, chặn quảng cáo vẫn bật.",
+ "Apps outside the VPN: {n}": "Ứng dụng ngoài VPN: {n}",
+ "Parallel downloads": "Tải xuống song song",
+ "{updated} updated, {unchanged} unchanged": "{updated} đã cập nhật, {unchanged} không đổi",
+ "{usable} usable rules ({network} network/DNS, {cosmetic} cosmetic), {other} not supported · {size}": "{usable} quy tắc dùng được ({network} mạng/DNS, {cosmetic} ẩn phần tử), {other} không hỗ trợ · {size}",
+ "Block ads in apps that skip DNS": "Chặn quảng cáo trong ứng dụng bỏ qua DNS",
+ "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "Một số ứng dụng dùng DNS riêng hoặc địa chỉ máy chủ cố định nên bộ lọc DNS không bao giờ thấy chúng. Tính năng này đọc tên máy chủ của mỗi kết nối mới và cắt ngay nếu tên đó nằm trong danh sách chặn của bạn. Không có gì bị giải mã, và các ứng dụng bạn lọc qua HTTPS hoặc đưa vào danh sách Bỏ qua sẽ không bị ảnh hưởng.",
+ "Ad blocking for apps that skip DNS enabled": "Đã bật chặn quảng cáo cho ứng dụng bỏ qua DNS",
+ "Ad blocking for apps that skip DNS disabled": "Đã tắt chặn quảng cáo cho ứng dụng bỏ qua DNS"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

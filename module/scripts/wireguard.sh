@@ -166,10 +166,12 @@ load_json_cache() {
         print "T_block_ipv6_on_v4_vpn=" tok($0, "block_ipv6_on_v4_vpn")
         print "L_excluded_uids=" lst($0, "excluded_uids")
         print "L_vpn_include_uids=" lst($0, "vpn_include_uids")
+        print "L_vpn_exclude_uids=" lst($0, "vpn_exclude_uids")
         exit
     }')" || return 0
     JC_T_route_https=""; JC_T_route_dns=""; JC_T_kill_switch=""; JC_T_vpn_mode=""
     JC_T_wg_mtu=""; JC_T_block_ipv6_on_v4_vpn=""; JC_L_excluded_uids=""; JC_L_vpn_include_uids=""
+    JC_L_vpn_exclude_uids=""
     _jc_n=0
     _jc_ifs="$IFS"
     IFS='
@@ -184,12 +186,13 @@ load_json_cache() {
             T_block_ipv6_on_v4_vpn=*) JC_T_block_ipv6_on_v4_vpn="${_jc_line#*=}" ;;
             L_excluded_uids=*) JC_L_excluded_uids="${_jc_line#*=}" ;;
             L_vpn_include_uids=*) JC_L_vpn_include_uids="${_jc_line#*=}" ;;
+            L_vpn_exclude_uids=*) JC_L_vpn_exclude_uids="${_jc_line#*=}" ;;
             *) continue ;;
         esac
         _jc_n=$((_jc_n + 1))
     done
     IFS="$_jc_ifs"
-    [ "$_jc_n" -eq 8 ] && JC_LOADED=1
+    [ "$_jc_n" -eq 9 ] && JC_LOADED=1
     LU_CACHE="$(list_user_ids_scan)"
     return 0
 }
@@ -268,6 +271,7 @@ json_get_uint_list() {
         case "$1" in
             excluded_uids) printf '%s\n' "$JC_L_excluded_uids"; return 0 ;;
             vpn_include_uids) printf '%s\n' "$JC_L_vpn_include_uids"; return 0 ;;
+            vpn_exclude_uids) printf '%s\n' "$JC_L_vpn_exclude_uids"; return 0 ;;
         esac
     fi
     json_strip_userscripts | awk -v k="\"$1\"" '
@@ -327,6 +331,17 @@ expand_uids_all_users() {
 json_get_excluded_uids() {
     [ -f "$CONFIG_FILE" ] || return 0
     expand_uids_all_users "$(json_get_uint_list excluded_uids)"
+}
+
+# Apps that leave outside the tunnel: the Bypass list (no filtering at all) plus, in Exclude
+# mode, the VPN-only exclude list (`proxy.vpn_exclude_uids`: still filtered, just no tunnel).
+json_get_wg_excluded_uids() {
+    [ -f "$CONFIG_FILE" ] || return 0
+    _wx="$(json_get_uint_list excluded_uids)"
+    if [ "$(json_get_vpn_mode)" != "include" ]; then
+        _wx="$_wx $(json_get_uint_list vpn_exclude_uids)"
+    fi
+    expand_uids_all_users "$_wx"
 }
 
 json_get_route_https() {
@@ -500,7 +515,7 @@ apply_policy_rules() {
     has_v4="$1"
     has_v6="$2"
     ep_host="$3"
-    excluded_uids="$(json_get_excluded_uids)"
+    excluded_uids="$(json_get_wg_excluded_uids)"
     active_v4="$(get_active_net_table)"
     active_v6="$(get_active_net6_table)"
 
@@ -540,7 +555,7 @@ apply_policy_rules() {
 # Policy rules only when their inputs changed (or a rule went missing): a routing mode or
 # include-list switch does not touch them, and rebuilding them took ~0.5 s.
 apply_policy_rules_if_changed() {
-    _pc_sig="$1 $2 $3 $(get_active_net_table) $(get_active_net6_table) $(json_get_excluded_uids)"
+    _pc_sig="$1 $2 $3 $(get_active_net_table) $(get_active_net6_table) $(json_get_wg_excluded_uids)"
     if [ -f "$WG_POLICY_SIG" ] && [ "$(cat "$WG_POLICY_SIG" 2>/dev/null)" = "$_pc_sig" ] \
         && ip rule show 2>/dev/null | grep -q "^${WG_SELF_PREF}:"; then
         if [ "$1" -ne 1 ] || ip rule show 2>/dev/null | grep -q "^${WG_PREF}:"; then
@@ -554,7 +569,7 @@ apply_firewall_rules() {
     has_v4="$1"
     has_v6="$2"
     ep_host="$3"
-    excluded_uids="$(json_get_excluded_uids)"
+    excluded_uids="$(json_get_wg_excluded_uids)"
     route_https="$(json_get_route_https)"
     route_dns="$(json_get_route_dns)"
     kill_switch="$(json_get_kill_switch)"

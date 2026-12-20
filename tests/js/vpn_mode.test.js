@@ -182,6 +182,19 @@ async function boot(lang = 'en', proxyOver = {}) {
   check('de: kept list translated', /Ausgeschlossene Apps bleiben/.test(g.summary()), g.summary());
   await g.settle();
 
+  // 10) v1.0.130 "No VPN" (WireGuard-only exclude, filtering stays on): counted with the
+  // Bypass list in Exclude mode, offered only in Exclude mode with WireGuard on.
+  const nv = await boot('en', { vpn_exclude_uids: [10189] });
+  const shown = (id) => !nv.d.getElementById(id).classList.contains('hidden');
+  check('No VPN: Exclude summary counts Bypass + No VPN apps', /All apps except 3 excluded use VPN/.test(nv.summary()), nv.summary());
+  check('No VPN: filter chip and hint shown in Exclude mode', shown('chip-novpn-filter') && shown('novpn-hint'));
+  check('No VPN: filter chip count', nv.d.getElementById('novpn-count').textContent === '1', nv.d.getElementById('novpn-count').textContent);
+  nv.tap('include');
+  check('No VPN: hidden in Include mode', !shown('chip-novpn-filter') && !shown('novpn-hint'));
+  await nv.settle();
+  const nvOff = await boot('en', { enabled: false, vpn_exclude_uids: [10189] });
+  check('No VPN: hidden while WireGuard is off', nvOff.d.getElementById('chip-novpn-filter').classList.contains('hidden'));
+
   if (failed) { console.log(`\n${failed} check(s) failed`); process.exit(1); }
   console.log('\nall routing mode checks passed');
   process.exit(0);
