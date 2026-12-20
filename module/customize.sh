@@ -212,6 +212,7 @@ if [ "${BOOTMODE:-false}" = "true" ] && [ "$(getprop sys.boot_completed 2>/dev/n
             BG_CMD="i=0; while [ \$i -lt 60 ] && kill -0 ${INST_PID} 2>/dev/null; do sleep 0.5 2>/dev/null || sleep 1; i=\$((i+1)); done; \
 if [ -n '${INST_PPID}' ]; then i=0; while [ \$i -lt 60 ] && kill -0 '${INST_PPID}' 2>/dev/null; do sleep 0.5 2>/dev/null || sleep 1; i=\$((i+1)); done; fi; \
 sleep 1; rm -rf '/data/adb/modules_update/${MODID}'; rm -f '${LIVE_MOD}/update' '${LIVE_MOD}/remove' '${LIVE_MOD}/disable'; \
+if [ -f '${LIVE_MOD}/scripts/open_webui.sh' ]; then (sleep 1; sh '${LIVE_MOD}/scripts/open_webui.sh') </dev/null >/dev/null 2>&1 & fi; \
 IHATEADS_IMMEDIATE=1 exec sh '${LIVE_MOD}/service.sh'"
             if command -v setsid >/dev/null 2>&1; then
                 setsid sh -c "$BG_CMD" </dev/null >/dev/null 2>&1 &
@@ -243,9 +244,17 @@ DT=$(( T1 - T0 ))
 ui_print " "
 ui_print " ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 ui_print "   ✓ Done in $(( DT / 1000 )).$(( (DT % 1000) / 100 )) s"
-case "$MGR" in
-    Magisk*) ui_print "   Open: Modules › IHateAds › Action" ;;
-    *) ui_print "   Open: Modules › IHateAds › WebUI" ;;
-esac
+if [ "${LIVE_OK:-0}" = "1" ]; then
+    ui_print "   No reboot needed"
+    case "$MGR" in
+        Magisk*|root) ui_print "   Open: Modules › IHateAds › Action" ;;
+        *) ui_print "   The WebUI opens by itself" ;;
+    esac
+else
+    case "$MGR" in
+        Magisk*|root) ui_print "   Open: Modules › IHateAds › Action" ;;
+        *) ui_print "   Open: Modules › IHateAds › WebUI" ;;
+    esac
+fi
 ui_print " ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 true
