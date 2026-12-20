@@ -67,6 +67,19 @@ restore_from_backup() {
     sh "$MODDIR/scripts/backup.sh" restore >&2 || true
 }
 
+# Start the supervisor (fails open + respawns if the daemon dies or stops answering).
+# Also called on the failure exits below: stop_supervisor killed the old one, and without a
+# supervisor a failed start (START_FAILED_MARKER) would never be retried until reboot.
+start_supervisor() {
+    [ "${IHATEADS_FROM_SUPERVISOR:-0}" != "1" ] || return 0
+    [ -f "$MODDIR/scripts/supervise.sh" ] || return 0
+    if command -v setsid >/dev/null 2>&1; then
+        setsid sh "$MODDIR/scripts/supervise.sh" </dev/null >/dev/null 2>&1 &
+    else
+        nohup sh "$MODDIR/scripts/supervise.sh" </dev/null >/dev/null 2>&1 &
+    fi
+}
+
 # Wait for Android boot completion unless invoked in zero-reboot immediate mode
 if [ "${IHATEADS_IMMEDIATE:-0}" != "1" ]; then
     while [ "$(getprop sys.boot_completed 2>/dev/null)" != "1" ]; do
@@ -150,6 +163,7 @@ if [ ! -x "$DAEMON" ]; then
     if [ -f "$MODDIR/scripts/iptables.sh" ]; then
         sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
     fi
+    start_supervisor
     exit 1
 fi
 
@@ -212,6 +226,7 @@ if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
     if [ -f "$MODDIR/scripts/iptables.sh" ]; then
         sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
     fi
+    start_supervisor
     exit 1
 fi
 
@@ -258,11 +273,4 @@ if [ -f "$MODDIR/scripts/iptables.sh" ]; then
 fi
 rm -f "$START_FAILED_MARKER" 2>/dev/null
 
-# Start the supervisor (fails open + respawns if the daemon dies or stops answering).
-if [ "${IHATEADS_FROM_SUPERVISOR:-0}" != "1" ] && [ -f "$MODDIR/scripts/supervise.sh" ]; then
-    if command -v setsid >/dev/null 2>&1; then
-        setsid sh "$MODDIR/scripts/supervise.sh" </dev/null >/dev/null 2>&1 &
-    else
-        nohup sh "$MODDIR/scripts/supervise.sh" </dev/null >/dev/null 2>&1 &
-    fi
-fi
+start_supervisor

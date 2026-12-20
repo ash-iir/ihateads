@@ -839,6 +839,9 @@
  "{n} scriptlets": "{n} scriptlet",
  "Scriptlet library not downloaded yet": "Pustaka scriptlet belum diunduh",
  "library updated {when}": "pustaka diperbarui {when}",
- "Lists {done}/{total}": "Daftar {done}/{total}"
+ "Lists {done}/{total}": "Daftar {done}/{total}",
+ "Setting up": "Menyiapkan",
+ "Lists not downloaded": "Daftar belum diunduh",
+ "Filter lists not downloaded yet. Tap Update lists.": "Daftar filter belum diunduh. Ketuk \"Perbarui daftar\"."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

@@ -839,6 +839,9 @@
  "{n} scriptlets": "{n} 個腳本片段",
  "Scriptlet library not downloaded yet": "腳本片段庫尚未下載",
  "library updated {when}": "庫更新於 {when}",
- "Lists {done}/{total}": "清單 {done}/{total}"
+ "Lists {done}/{total}": "清單 {done}/{total}",
+ "Setting up": "正在設定",
+ "Lists not downloaded": "清單未下載",
+ "Filter lists not downloaded yet. Tap Update lists.": "過濾清單尚未下載。請點選「更新規則清單」。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

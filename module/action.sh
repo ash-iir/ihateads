@@ -29,7 +29,13 @@ if ! daemon_running; then
         exit 1
     fi
     step "Daemon is not running, starting it..."
-    IHATEADS_IMMEDIATE=1 sh "$MODDIR/service.sh" </dev/null >/dev/null 2>&1 &
+    # Own session: a manager that tears down the Action's process group when this script
+    # ends must not kill service.sh halfway (before it starts the supervisor).
+    if command -v setsid >/dev/null 2>&1; then
+        IHATEADS_IMMEDIATE=1 setsid sh "$MODDIR/service.sh" </dev/null >/dev/null 2>&1 &
+    else
+        IHATEADS_IMMEDIATE=1 sh "$MODDIR/service.sh" </dev/null >/dev/null 2>&1 &
+    fi
     i=0
     while [ "$i" -lt 20 ]; do
         pidof ihateadsd >/dev/null 2>&1 && break

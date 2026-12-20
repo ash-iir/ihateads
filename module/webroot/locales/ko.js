@@ -839,6 +839,9 @@
  "{n} scriptlets": "스크립틀릿 {n}개",
  "Scriptlet library not downloaded yet": "스크립틀릿 라이브러리를 아직 다운로드하지 않았습니다",
  "library updated {when}": "라이브러리 업데이트: {when}",
- "Lists {done}/{total}": "목록 {done}/{total}"
+ "Lists {done}/{total}": "목록 {done}/{total}",
+ "Setting up": "설정 중",
+ "Lists not downloaded": "목록 다운로드 안 됨",
+ "Filter lists not downloaded yet. Tap Update lists.": "필터 목록이 아직 다운로드되지 않았습니다. \"목록 업데이트\"를 누르세요."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

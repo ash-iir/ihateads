@@ -902,6 +902,9 @@
  },
  "Scriptlet library not downloaded yet": "لم يتم تنزيل مكتبة السكربتات بعد",
  "library updated {when}": "تم تحديث المكتبة {when}",
- "Lists {done}/{total}": "القوائم {done}/{total}"
+ "Lists {done}/{total}": "القوائم {done}/{total}",
+ "Setting up": "جارٍ الإعداد",
+ "Lists not downloaded": "القوائم لم تُنزَّل",
+ "Filter lists not downloaded yet. Tap Update lists.": "لم تُنزَّل قوائم التصفية بعد. اضغط «تحديث القوائم»."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

@@ -875,6 +875,9 @@
  },
  "Scriptlet library not downloaded yet": "اسکرپٹلیٹ لائبریری ابھی ڈاؤن لوڈ نہیں ہوئی",
  "library updated {when}": "لائبریری اپ ڈیٹ ہوئی {when}",
- "Lists {done}/{total}": "فہرستیں {done}/{total}"
+ "Lists {done}/{total}": "فہرستیں {done}/{total}",
+ "Setting up": "سیٹ اپ ہو رہا ہے",
+ "Lists not downloaded": "فہرستیں ڈاؤن لوڈ نہیں ہوئیں",
+ "Filter lists not downloaded yet. Tap Update lists.": "فلٹر فہرستیں ابھی ڈاؤن لوڈ نہیں ہوئیں۔ \"فہرستیں اپ ڈیٹ کریں\" دبائیں۔"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');
