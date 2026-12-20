@@ -14,14 +14,14 @@ pkg="${pkg%%/*}"
 
 # WebUI activity of each manager family and the link it reads the module id from.
 for entry in \
-    "org.bakasu.bakasu.ui.webui.WebUIActivity|kernelsu://webui/${MODID}" \
-    "me.weishu.kernelsu.ui.webui.WebUIActivity|ksu://webui?id=${MODID}" \
-    "com.rifsxd.ksunext.ui.webui.WebUIActivity|kernelsu://webui/${MODID}" \
-    "com.sukisu.ultra.ui.webui.WebUIActivity|kernelsu://webui/${MODID}" \
-    "com.sukisu.nova.ui.webui.WebUIActivity|ksu://webui?id=${MODID}" \
-    "me.bmax.apatch.ui.WebUIActivity|apatch://webui/${MODID}"; do
-    cls="${entry%%|*}"
-    uri="${entry#*|}"
+    "org.bakasu.bakasu.ui.webui.WebUIActivity,kernelsu://webui/${MODID}" \
+    "me.weishu.kernelsu.ui.webui.WebUIActivity,ksu://webui?id=${MODID}" \
+    "com.rifsxd.ksunext.ui.webui.WebUIActivity,kernelsu://webui/${MODID}" \
+    "com.sukisu.ultra.ui.webui.WebUIActivity,kernelsu://webui/${MODID}" \
+    "com.sukisu.nova.ui.webui.WebUIActivity,ksu://webui?id=${MODID}" \
+    "me.bmax.apatch.ui.WebUIActivity,apatch://webui/${MODID}"; do
+    cls="${entry%%,*}"
+    uri="${entry#*,}"
     out="$(am start -n "${pkg}/${cls}" -a android.intent.action.VIEW -d "$uri" \
         --es id "$MODID" --es name "$NAME" 2>&1)"
     case "$out" in
