@@ -18,6 +18,23 @@ const APEX_CACERTS: &str = "/apex/com.android.conscrypt/cacerts";
 const SYSTEM_CACERTS: &str = "/system/etc/security/cacerts";
 /// How often the user stores / custom folder are checked for changes.
 const WATCH_INTERVAL: Duration = Duration::from_secs(30);
+/// Progress of a running cacert.sh ("<done> <total>" namespaces), written by the script.
+const PROGRESS_FILE: &str = "/dev/.ihateads_ca_progress";
+/// Hard limit for one Apply / sync (v1.0.128: the whole run, every app namespace included, is
+/// synchronous now and takes seconds; on timeout the run is killed and reported as failed, so
+/// the page never stays on "Applying…").
+const SYNC_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// `"<done> <total>"` -> `(done, total)`; anything else (missing, partial write) -> None.
+pub(crate) fn parse_progress(text: &str) -> Option<(u32, u32)> {
+    let mut it = text.split_whitespace();
+    let done: u32 = it.next()?.parse().ok()?;
+    let total: u32 = it.next()?.parse().ok()?;
+    if it.next().is_some() || total == 0 {
+        return None;
+    }
+    Some((done.min(total), total))
+}
 
 static SYNC_GEN: AtomicU64 = AtomicU64::new(0);
 static SYNC_RUNNING: AtomicBool = AtomicBool::new(false);
@@ -106,6 +123,12 @@ pub(crate) fn status(cfg: &Config) -> Value {
         })
         .collect();
     let last = LAST_SYNC.lock().ok().and_then(|g| *g);
+    let applying = SYNC_RUNNING.load(Ordering::SeqCst);
+    let progress = if applying {
+        std::fs::read_to_string(PROGRESS_FILE).ok().as_deref().and_then(parse_progress)
+    } else {
+        None
+    };
     json!({
         "ok": true,
         "trust_user_certs": cfg.trust_user_certs,
@@ -114,7 +137,8 @@ pub(crate) fn status(cfg: &Config) -> Value {
         "custom": custom,
         "user": user,
         "injected": injected_names(),
-        "applying": SYNC_RUNNING.load(Ordering::SeqCst),
+        "applying": applying,
+        "progress": progress.map(|(done, total)| json!({ "done": done, "total": total })),
         "last_apply": last.map(|(at, ok)| json!({ "at": at, "ok": ok })),
         "max_custom": certparse::MAX_CUSTOM,
     })
@@ -257,12 +281,16 @@ pub(crate) fn request_sync() {
             return;
         }
         SYNC_RUNNING.store(true, Ordering::SeqCst);
+        let _ = std::fs::remove_file(PROGRESS_FILE);
         let mut cmd = tokio::process::Command::new("sh");
         cmd.arg(CACERT_SCRIPT);
+        // Whole run in the foreground (no detached phase 2): the result and the progress are real.
+        cmd.env("IHATEADS_CA_SYNC", "1");
         let ok = matches!(
-            crate::proc_run::status(cmd, Duration::from_secs(240)).await,
+            crate::proc_run::status(cmd, SYNC_TIMEOUT).await,
             Ok(s) if s.success()
         );
+        let _ = std::fs::remove_file(PROGRESS_FILE);
         if let Ok(mut g) = LAST_SYNC.lock() {
             *g = Some((now(), ok));
         }
@@ -337,5 +365,22 @@ pub(crate) async fn watch_loop(config: SharedConfig) {
         }
         last = Some(fp);
         tokio::time::sleep(WATCH_INTERVAL).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_progress;
+
+    #[test]
+    fn apply_progress_file_is_parsed_strictly() {
+        assert_eq!(parse_progress("37 118\n"), Some((37, 118)));
+        assert_eq!(parse_progress("118 118"), Some((118, 118)));
+        assert_eq!(parse_progress("120 118"), Some((118, 118)), "never more than the total");
+        assert_eq!(parse_progress("0 0"), None, "no namespaces yet = no progress");
+        assert_eq!(parse_progress(""), None);
+        assert_eq!(parse_progress("12"), None, "partial write");
+        assert_eq!(parse_progress("a b"), None);
+        assert_eq!(parse_progress("1 2 3"), None);
     }
 }

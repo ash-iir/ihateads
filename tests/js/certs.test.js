@@ -168,6 +168,17 @@ async function boot(lang = 'en') {
   d.getElementById('btn-certs-apply').click();
   await sleep(100);
   check('Apply now posts /api/certs/apply', srv.posts.some((p) => p.path === '/api/certs/apply'));
+  // v1.0.128: real progress while the run goes through the app namespaces
+  srv.st = status({ applying: true, progress: { done: 37, total: 118 } });
+  await sleep(1700);
+  check('Apply shows namespace progress', /Applying… 37\/118/.test(d.getElementById('certs-last-apply').textContent), d.getElementById('certs-last-apply').textContent);
+  // ...and never stays on "Applying…": a run still "applying" long after Apply is shown as failed
+  const realNow = w.Date.now;
+  w.Date.now = () => realNow() + 200000;
+  await sleep(1700);
+  check('stuck Apply ends in a failed state', d.getElementById('certs-apply-label').textContent === 'Apply now' && !d.getElementById('btn-certs-apply').disabled && /Failed/.test(d.getElementById('certs-last-apply').textContent), d.getElementById('certs-last-apply').textContent);
+  w.Date.now = realNow;
+  srv.st = status();
   w.close();
 
   // 8) Translated (de, ar).
