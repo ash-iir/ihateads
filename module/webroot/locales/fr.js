@@ -857,6 +857,16 @@
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "Faire confiance, dans toutes les applis, à tous les certificats CA installés dans les Paramètres Android ? Une CA de confiance peut lire le trafic HTTPS pour lequel elle est utilisée.",
  "User certificates are now trusted by apps": "Les applis font maintenant confiance aux certificats utilisateur",
  "User certificates are no longer trusted by apps": "Les applis ne font plus confiance aux certificats utilisateur",
- "Routing mode not changed: {msg}": "Mode de routage inchangé : {msg}"
+ "Routing mode not changed: {msg}": "Mode de routage inchangé : {msg}",
+ "No VPN": "Sans VPN",
+ "No VPN keeps an app out of WireGuard while ad blocking stays on.": "« Sans VPN » garde une app hors de WireGuard, le blocage des pubs reste actif.",
+ "Apps outside the VPN: {n}": "Apps hors VPN : {n}",
+ "Parallel downloads": "Téléchargements simultanés",
+ "{updated} updated, {unchanged} unchanged": "{updated} mises à jour, {unchanged} inchangées",
+ "{usable} usable rules ({network} network/DNS, {cosmetic} cosmetic), {other} not supported · {size}": "{usable} règles utilisables ({network} réseau/DNS, {cosmetic} cosmétiques), {other} non prises en charge · {size}",
+ "Block ads in apps that skip DNS": "Bloquer les pubs des apps qui contournent le DNS",
+ "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "Certaines apps utilisent leur propre DNS ou des adresses de serveur fixes, si bien que le filtrage DNS ne les voit jamais. Cette option lit le nom du serveur de chaque nouvelle connexion et la coupe aussitôt s'il figure dans vos listes de blocage. Rien n'est déchiffré, et les apps que vous filtrez en HTTPS ou que vous avez mises dans la liste Contourner ne sont pas touchées.",
+ "Ad blocking for apps that skip DNS enabled": "Blocage des pubs pour les apps qui contournent le DNS activé",
+ "Ad blocking for apps that skip DNS disabled": "Blocage des pubs pour les apps qui contournent le DNS désactivé"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('fr');

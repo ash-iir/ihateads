@@ -11,7 +11,7 @@ use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 const SO_ORIGINAL_DST: libc::c_int = 80;
@@ -234,7 +234,7 @@ async fn accept_loop(
 
 /// Out of file descriptors: back off long enough for connections to close instead of
 /// spinning on `accept` (F7). Other accept errors are transient (e.g. ECONNABORTED).
-fn accept_error_backoff(e: &std::io::Error) -> Duration {
+pub(crate) fn accept_error_backoff(e: &std::io::Error) -> Duration {
     match e.raw_os_error() {
         Some(libc::EMFILE) | Some(libc::ENFILE) | Some(libc::ENOBUFS) | Some(libc::ENOMEM) => {
             Duration::from_millis(100)
@@ -244,7 +244,7 @@ fn accept_error_backoff(e: &std::io::Error) -> Duration {
 }
 
 /// Raises the soft open-file limit to the hard limit so busy browsing does not hit EMFILE.
-fn raise_nofile_limit() {
+pub(crate) fn raise_nofile_limit() {
     let mut lim = libc::rlimit {
         rlim_cur: 0,
         rlim_max: 0,
@@ -529,7 +529,7 @@ async fn handle_client(
             if let Some(ref host) = sni {
                 stats.record_country(orig_dst.map(|d| d.ip()), host);
             }
-            return passthrough_tcp(client, &config, orig_dst, sni.as_deref(), 443).await;
+            return passthrough_tcp(client, &config, orig_dst, sni.as_deref(), 443, client_uid).await;
         }
         handle_https_mitm(
             client,
@@ -545,15 +545,11 @@ async fn handle_client(
     } else if is_http_request(head) && enabled {
         handle_plain_http(client, orig_dst, config, filter, stats).await
     } else {
-        if let Some(uid) = client
-            .peer_addr()
-            .ok()
-            .and_then(lookup_local_tcp_uid)
-            .filter(|&u| u >= 10000)
-        {
+        let raw_uid = client.peer_addr().ok().and_then(lookup_local_tcp_uid);
+        if let Some(uid) = raw_uid.filter(|&u| u >= 10000) {
             stats.record_app_hit(uid, false);
         }
-        passthrough_tcp(client, &config, orig_dst, None, 80).await
+        passthrough_tcp(client, &config, orig_dst, None, 80, raw_uid).await
     }
 }
 
@@ -563,8 +559,10 @@ async fn passthrough_tcp(
     orig_dst: Option<SocketAddr>,
     fallback_host: Option<&str>,
     default_port: u16,
+    client_uid: Option<u32>,
 ) -> std::io::Result<()> {
-    let mut upstream = connect_upstream_tcp(config, orig_dst, fallback_host, default_port).await?;
+    let mut upstream =
+        connect_upstream_tcp(config, orig_dst, fallback_host, default_port, client_uid).await?;
     tunnel_bidirectional(&mut client, &mut upstream, PASSTHROUGH_IDLE_TIMEOUT).await;
     Ok(())
 }
@@ -594,6 +592,7 @@ async fn connect_upstream_tcp(
     orig_dst: Option<SocketAddr>,
     fallback_host: Option<&str>,
     default_port: u16,
+    client_uid: Option<u32>,
 ) -> std::io::Result<TcpStream> {
     // LAN / link-local / ULA / CGNAT destinations are always dialed directly, never through the
     // remote SOCKS/HTTP proxy (finding 4): the router / NAS / printer is on the phone's network.
@@ -601,10 +600,17 @@ async fn connect_upstream_tcp(
         || fallback_host
             .and_then(|h| h.trim().trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().ok())
             .is_some_and(is_lan_ip);
-    let proxy_cfg = {
+    let (proxy_cfg, direct_mark) = {
         let cfg = config.read().await;
         let proto = cfg.proxy.protocol.to_ascii_lowercase();
-        if !local_dst
+        // Apps kept out of WireGuard (VPN off, filtering on): what IHateAds fetches for them
+        // leaves directly too, not through the tunnel the daemon's own traffic may use.
+        let direct_mark = if wg_excluded_app(&cfg.proxy, client_uid) && crate::proxy::is_wg_active() {
+            Some(crate::proxy::WIREGUARD_FWMARK)
+        } else {
+            None
+        };
+        let proxy_cfg = if !local_dst
             && cfg.proxy.enabled
             && cfg.proxy.route_https
             && (proto == "socks5" || proto == "http")
@@ -612,7 +618,8 @@ async fn connect_upstream_tcp(
             Some(cfg.proxy.clone())
         } else {
             None
-        }
+        };
+        (proxy_cfg, direct_mark)
     };
 
     let stream = if let Some(ref pcfg) = proxy_cfg {
@@ -640,9 +647,9 @@ async fn connect_upstream_tcp(
             .map(str::trim)
             .filter(|h| !h.is_empty() && h.parse::<IpAddr>().is_err())
         {
-            connect_with_happy_eyeballs(dst, host).await?
+            connect_with_happy_eyeballs(dst, host, direct_mark).await?
         } else {
-            tokio::time::timeout(NO_SNI_CONNECT_TIMEOUT, TcpStream::connect(dst))
+            tokio::time::timeout(NO_SNI_CONNECT_TIMEOUT, tcp_connect_marked(dst, direct_mark))
                 .await
                 .map_err(|_| {
                     std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout")
@@ -657,7 +664,7 @@ async fn connect_upstream_tcp(
             ));
         }
         let addr = format!("{}:{}", host_only, host_port.unwrap_or(default_port));
-        tokio::time::timeout(HANDSHAKE_TIMEOUT, TcpStream::connect(&addr))
+        tokio::time::timeout(HANDSHAKE_TIMEOUT, tcp_connect_host_marked(&addr, direct_mark))
             .await
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout"))??
     } else {
@@ -669,6 +676,65 @@ async fn connect_upstream_tcp(
     let _ = stream.set_nodelay(true);
     set_tcp_keepalive(&stream);
     Ok(stream)
+}
+
+/// True when `uid` is on the WireGuard-only exclude list (`proxy.vpn_exclude_uids`) of an
+/// enabled WireGuard proxy. Matched by app id, so clones and work-profile copies count too.
+pub(crate) fn wg_excluded_app(proxy: &crate::config::ProxyConfig, uid: Option<u32>) -> bool {
+    let Some(uid) = uid else {
+        return false;
+    };
+    if uid % 100_000 < 10_000
+        || !proxy.enabled
+        || !proxy.protocol.eq_ignore_ascii_case("wireguard")
+        || proxy.vpn_mode == "include"
+    {
+        return false;
+    }
+    proxy
+        .vpn_exclude_uids
+        .iter()
+        .any(|&u| u % 100_000 == uid % 100_000)
+}
+
+/// `TcpStream::connect` with an optional `SO_MARK`. `WIREGUARD_FWMARK` sends the socket out
+/// of Android's active network directly (the rule `wireguard.sh` adds for that mark), past
+/// the tunnel.
+async fn tcp_connect_marked(addr: SocketAddr, mark: Option<u32>) -> std::io::Result<TcpStream> {
+    let Some(mark) = mark else {
+        return TcpStream::connect(addr).await;
+    };
+    let sock = if addr.is_ipv4() {
+        TcpSocket::new_v4()?
+    } else {
+        TcpSocket::new_v6()?
+    };
+    // SAFETY: valid socket fd and a u32 option value of the right size.
+    unsafe {
+        libc::setsockopt(
+            sock.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_MARK,
+            (&mark as *const u32).cast::<libc::c_void>(),
+            std::mem::size_of::<u32>() as libc::socklen_t,
+        );
+    }
+    sock.connect(addr).await
+}
+
+/// `host:port` variant of `tcp_connect_marked`: resolves, then tries each address in turn.
+async fn tcp_connect_host_marked(addr: &str, mark: Option<u32>) -> std::io::Result<TcpStream> {
+    if mark.is_none() {
+        return TcpStream::connect(addr).await;
+    }
+    let mut last_err = std::io::Error::new(std::io::ErrorKind::AddrNotAvailable, "no address");
+    for a in tokio::net::lookup_host(addr).await? {
+        match tcp_connect_marked(a, mark).await {
+            Ok(s) => return Ok(s),
+            Err(e) => last_err = e,
+        }
+    }
+    Err(last_err)
 }
 
 /// Delay between starting successive connection attempts (RFC 8305 "connection attempt delay").
@@ -739,7 +805,11 @@ fn order_happy_eyeballs_alts(dst: SocketAddr, addrs: Vec<SocketAddr>) -> Vec<Soc
 /// (net-mitm audit F6). The browser's own Happy Eyeballs cannot help here: its connect to
 /// us always succeeds at once. DNS starts immediately, attempts are staggered by 250 ms,
 /// and a broken IPv6 path is remembered for 10 minutes so later connections try IPv4 first.
-async fn connect_with_happy_eyeballs(dst: SocketAddr, host: &str) -> std::io::Result<TcpStream> {
+async fn connect_with_happy_eyeballs(
+    dst: SocketAddr,
+    host: &str,
+    mark: Option<u32>,
+) -> std::io::Result<TcpStream> {
     let deadline = tokio::time::Instant::now() + HANDSHAKE_TIMEOUT;
     let host_owned = host.to_string();
     let port = dst.port();
@@ -760,7 +830,7 @@ async fn connect_with_happy_eyeballs(dst: SocketAddr, host: &str) -> std::io::Re
         tokio::task::JoinSet::new();
     let start_attempt = |set: &mut tokio::task::JoinSet<_>, addr: SocketAddr| {
         set.spawn(async move {
-            let r = tokio::time::timeout_at(deadline, TcpStream::connect(addr))
+            let r = tokio::time::timeout_at(deadline, tcp_connect_marked(addr, mark))
                 .await
                 .unwrap_or_else(|_| {
                     Err(std::io::Error::new(
@@ -879,7 +949,7 @@ async fn handle_https_mitm(
         Ok(c) => c,
         Err(_) => {
             // Cannot sign cert for this host; fall back to raw TCP passthrough.
-            return passthrough_tcp(client, &config, orig_dst, Some(&target_host), 443).await;
+            return passthrough_tcp(client, &config, orig_dst, Some(&target_host), 443, client_uid).await;
         }
     };
 
@@ -914,7 +984,7 @@ async fn handle_https_mitm(
             .map_err(|e| (false, e))
     };
     let upstream_fut = async {
-        let upstream_tcp = connect_upstream_tcp(&config, orig_dst, Some(&target_host), 443)
+        let upstream_tcp = connect_upstream_tcp(&config, orig_dst, Some(&target_host), 443, client_uid)
             .await
             .map_err(|e| (true, e))?;
         tokio::time::timeout(
@@ -987,7 +1057,8 @@ async fn handle_plain_http(
         return Ok(());
     }
     let fallback_host = extract_host_from_raw_http(&cbuf.buf);
-    let upstream = connect_upstream_tcp(&config, orig_dst, fallback_host.as_deref(), 80).await?;
+    let upstream =
+        connect_upstream_tcp(&config, orig_dst, fallback_host.as_deref(), 80, client_uid).await?;
     let mut ubuf = ConnBuf::new(upstream);
 
     proxy_http1(
@@ -2106,7 +2177,15 @@ where
             && !domain.is_empty()
             && !filter.is_collapse_exempt_site(&domain);
         let is_us_store = enabled && !domain.is_empty() && is_userscript_store_domain(&domain);
+        // Scriptlets the filter lists attach to this host (`##+js(...)`, `#%#//scriptlet(...)`).
+        let mut scriptlet_calls: Option<String> =
+            if inject_candidate && scriptlets_allowed(&domain, &target, filter) {
+                filter.scriptlet_calls(&domain)
+            } else {
+                None
+            };
         let other_payload = has_userscripts
+            || scriptlet_calls.is_some()
             || eff_anti_adblock
             || privacy_shield_enabled
             || element_picker_enabled
@@ -2336,7 +2415,8 @@ where
                             || eff_collapse
                             || is_yt
                             || is_us_store
-                            || has_userscripts);
+                            || has_userscripts
+                            || scriptlet_calls.is_some());
                     let has_styles = styles_ok && (pipe_css.is_some() || eff_picker);
                     let out = run_html_pipeline_offloaded(HtmlPipelineInput {
                         raw_body,
@@ -2359,6 +2439,7 @@ where
                         csp_nonce: Some(csp_plan.nonce.clone()),
                         meta_csp_scripts: has_scripts,
                         meta_csp_styles: has_styles,
+                        scriptlets: if scripts_ok { scriptlet_calls.take() } else { None },
                     })
                     .await?;
                     match out {
@@ -2911,11 +2992,11 @@ pub fn is_direct_passthrough_sni(sni: &str, custom_skip: &[String]) -> bool {
 
 /// Returns true if `buf` begins with a TLS ClientHello record (`0x16 0x03 <minor> <len> 0x01`).
 /// Largest ClientHello prefix we peek at before handling a TLS connection.
-const PEEK_MAX: usize = 16 * 1024 + 5;
+pub(crate) const PEEK_MAX: usize = 16 * 1024 + 5;
 
 /// Total length (5-byte header + payload) of the first TLS record in `buf`; `buf.len()` when
 /// the header is incomplete.
-fn tls_first_record_len(buf: &[u8]) -> usize {
+pub(crate) fn tls_first_record_len(buf: &[u8]) -> usize {
     if buf.len() < 5 {
         return buf.len();
     }
@@ -3295,6 +3376,15 @@ pub fn should_strip_tracking_for_request(domain: &str, target: &str, wants_html:
         .to_ascii_lowercase();
     const AUTH_EXEMPT: &[&str] = &["/oauth", "/auth", "/login", "/signin", "/callback"];
     !AUTH_EXEMPT.iter().any(|p| path_lower.contains(p))
+}
+
+/// Scriptlets from the filter lists run on HTML documents except on sign-in / OAuth paths (the
+/// same exemption tracking-parameter stripping uses), essential services and sites on the
+/// user's allow list.
+fn scriptlets_allowed(domain: &str, target: &str, filter: &FilterEngine) -> bool {
+    !domain.is_empty()
+        && should_strip_tracking_for_request(domain, target, true)
+        && !filter.is_collapse_exempt_site(domain)
 }
 
 /// Strips known tracking query parameters from an HTTP request target (`path?query#frag` or full URL)
@@ -4317,6 +4407,8 @@ struct HtmlPipelineInput {
     /// Add `csp_nonce` to `<meta http-equiv="Content-Security-Policy">` script / style policies.
     meta_csp_scripts: bool,
     meta_csp_styles: bool,
+    /// Scriptlet calls for this host (`FilterEngine::scriptlet_calls`), injected first in `<head>`.
+    scriptlets: Option<String>,
 }
 
 enum HtmlPipelineOutput {
@@ -4349,6 +4441,7 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         csp_nonce,
         meta_csp_scripts,
         meta_csp_styles,
+        scriptlets,
     } = inp;
     let plain = if is_br {
         try_decompress_br_bounded(&raw_body, MAX_COSMETIC_HTML_BYTES)
@@ -4403,6 +4496,15 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         element_picker,
         !is_youtube_domain(&domain) && !is_reddit_domain(&domain),
     );
+    // Scriptlets go in last at the start of `<head>`, so they run before every other script.
+    let out = match scriptlets.as_deref() {
+        Some(calls) => inject_head_scriptlet_checked(
+            &out,
+            &crate::scriptlets::script_tag(calls),
+            csp_nonce.as_deref(),
+        ),
+        None => out,
+    };
     let out = match csp_nonce.as_deref() {
         Some(n) if !n.is_empty() => patch_meta_csp(out, n, meta_csp_scripts, meta_csp_styles),
         _ => out,
@@ -4838,7 +4940,7 @@ pub fn parse_host_header(raw: &str) -> (String, Option<u16>) {
     (t.to_ascii_lowercase(), None)
 }
 
-fn extract_host_from_raw_http(buf: &[u8]) -> Option<String> {
+pub(crate) fn extract_host_from_raw_http(buf: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(buf);
     for line in text.split("\r\n").skip(1) {
         if line.is_empty() {
@@ -4854,6 +4956,22 @@ fn extract_host_from_raw_http(buf: &[u8]) -> Option<String> {
         }
     }
     None
+}
+
+/// Test-only entry points into this module's private parsers for `crate::fuzz_smoke_tests`.
+#[cfg(test)]
+pub(crate) mod fuzz_hooks {
+    pub(crate) fn parse_chunk_size_line(line: &[u8]) -> Option<usize> {
+        super::parse_chunk_size_line(line).ok()
+    }
+
+    pub(crate) fn redact_url_for_log(url: &str) -> String {
+        super::redact_url_for_log(url)
+    }
+
+    pub(crate) fn extract_host_from_raw_http(buf: &[u8]) -> Option<String> {
+        super::extract_host_from_raw_http(buf)
+    }
 }
 
 #[cfg(test)]
@@ -4924,6 +5042,28 @@ mod tests {
         record.extend_from_slice(&(handshake.len() as u16).to_be_bytes());
         record.extend_from_slice(&handshake);
         record
+    }
+
+    #[test]
+    fn v130_wg_excluded_app_matches_app_id_in_exclude_mode_only() {
+        let mut p = crate::config::ProxyConfig {
+            enabled: true,
+            protocol: "wireguard".to_string(),
+            vpn_exclude_uids: vec![10189],
+            ..Default::default()
+        };
+        assert!(wg_excluded_app(&p, Some(10189)));
+        assert!(wg_excluded_app(&p, Some(1_010_189)), "clone / work profile copy");
+        assert!(!wg_excluded_app(&p, Some(10190)));
+        assert!(!wg_excluded_app(&p, None));
+        p.vpn_mode = "include".to_string();
+        assert!(!wg_excluded_app(&p, Some(10189)));
+        p.vpn_mode = "exclude".to_string();
+        p.protocol = "socks5".to_string();
+        assert!(!wg_excluded_app(&p, Some(10189)));
+        p.protocol = "wireguard".to_string();
+        p.enabled = false;
+        assert!(!wg_excluded_app(&p, Some(10189)));
     }
 
     #[test]
@@ -6198,6 +6338,7 @@ mod tests {
             csp_nonce: Some("yt123".to_string()),
             meta_csp_scripts: true,
             meta_csp_styles: true,
+            scriptlets: None,
         }) {
             HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
             _ => panic!("expected Injected output for m.youtube.com"),
@@ -6226,6 +6367,7 @@ mod tests {
             csp_nonce: None,
             meta_csp_scripts: true,
             meta_csp_styles: false,
+            scriptlets: None,
         }) {
             HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
             _ => panic!("expected Injected output for forbes.com"),
@@ -6293,6 +6435,7 @@ mod tests {
             csp_nonce: Some("gf123".to_string()),
             meta_csp_scripts: true,
             meta_csp_styles: false,
+            scriptlets: None,
         }) {
             HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
             _ => panic!("expected Injected output for greasyfork.org"),
@@ -6316,6 +6459,7 @@ mod tests {
             csp_nonce: None,
             meta_csp_scripts: true,
             meta_csp_styles: false,
+            scriptlets: None,
         }) {
             HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
             _ => panic!("expected Injected output for example.com"),
@@ -6372,6 +6516,7 @@ mod tests {
             csp_nonce: Some("rd123".to_string()),
             meta_csp_scripts: true,
             meta_csp_styles: true,
+            scriptlets: None,
         }) {
             HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
             _ => panic!("expected Injected output for www.reddit.com"),

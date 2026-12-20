@@ -870,6 +870,16 @@
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "الوثوق بكل شهادات CA المثبتة في إعدادات Android في جميع التطبيقات؟ يمكن لـ CA موثوقة قراءة حركة HTTPS التي تُستخدم لها.",
  "User certificates are now trusted by apps": "أصبحت التطبيقات تثق بشهادات المستخدم",
  "User certificates are no longer trusted by apps": "لم تعد التطبيقات تثق بشهادات المستخدم",
- "Routing mode not changed: {msg}": "لم يتغير وضع التوجيه: {msg}"
+ "Routing mode not changed: {msg}": "لم يتغير وضع التوجيه: {msg}",
+ "No VPN": "بدون VPN",
+ "No VPN keeps an app out of WireGuard while ad blocking stays on.": "خيار \"بدون VPN\" يُبقي التطبيق خارج WireGuard مع استمرار حظر الإعلانات.",
+ "Apps outside the VPN: {n}": "تطبيقات خارج VPN: {n}",
+ "Parallel downloads": "التنزيلات المتوازية",
+ "{updated} updated, {unchanged} unchanged": "{updated} محدّثة، {unchanged} بلا تغيير",
+ "{usable} usable rules ({network} network/DNS, {cosmetic} cosmetic), {other} not supported · {size}": "{usable} قاعدة قابلة للاستخدام ({network} شبكة/DNS، {cosmetic} تجميلية)، {other} غير مدعومة · {size}",
+ "Block ads in apps that skip DNS": "حظر الإعلانات في التطبيقات التي تتجاوز DNS",
+ "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "تستخدم بعض التطبيقات DNS خاصًا بها أو عناوين خوادم ثابتة، فلا تراها فلترة DNS أبدًا. يقرأ هذا الخيار اسم الخادم في كل اتصال جديد ويقطعه فورًا إذا كان في قوائم الحظر لديك. لا يُفك تشفير أي شيء، ولا تتأثر التطبيقات التي تفلترها عبر HTTPS أو التي أضفتها إلى قائمة التجاوز.",
+ "Ad blocking for apps that skip DNS enabled": "تم تفعيل حظر الإعلانات في التطبيقات التي تتجاوز DNS",
+ "Ad blocking for apps that skip DNS disabled": "تم تعطيل حظر الإعلانات في التطبيقات التي تتجاوز DNS"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

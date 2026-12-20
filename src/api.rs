@@ -333,6 +333,8 @@ async fn handle_connection(
                 "safe_search_enabled": cfg.safe_search_enabled,
                 "block_doh_bypass": cfg.block_doh_bypass,
                 "strict_encrypted_dns": cfg.strict_encrypted_dns,
+                "sni_block": cfg.sni_block,
+                "sni_blocked": crate::sniblock::blocked_count(),
                 "dns_block_mode": cfg.dns_block_mode,
                 "ca_installed": ca_installed,
                 "version": version_clean,
@@ -800,6 +802,25 @@ async fn handle_connection(
                 filter.schedule_status(&cfg, crate::stats::unix_now())
             };
             write_json(&mut stream, 200, &sched).await?;
+        }
+        ("POST", "/api/lists/preview") => {
+            // "Test" a custom list URL before adding it: download + count, nothing saved.
+            let v = serde_json::from_slice::<serde_json::Value>(body).ok();
+            let field = |k: &str| {
+                v.as_ref()
+                    .and_then(|v| v.get(k))
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string()
+            };
+            let (url, name) = (field("url"), field("name"));
+            if url.is_empty() {
+                write_json(&mut stream, 400, &json!({ "ok": false, "error": "url is required" })).await?;
+            } else {
+                let preview = crate::filter::preview_list(&url, &name).await;
+                write_json(&mut stream, 200, &preview).await?;
+            }
         }
         ("POST", "/api/dns/benchmark") => {
             let requested_mode = serde_json::from_slice::<serde_json::Value>(body)
@@ -3922,7 +3943,8 @@ fn decode_http_chunked(data: &[u8]) -> Result<Vec<u8>, String> {
             return Ok(out);
         }
         let end = i.checked_add(len).ok_or_else(|| "malformed chunk size".to_string())?;
-        if end + 2 > data.len() || &data[end..end + 2] != b"\r\n" {
+        // `get` instead of `end + 2`: a 16-digit chunk size must not overflow (fuzz smoke suite).
+        if data.get(end..).is_none_or(|rest| !rest.starts_with(b"\r\n")) {
             return Err("chunked body truncated".to_string());
         }
         out.extend_from_slice(&data[i..end]);
@@ -3987,6 +4009,75 @@ fn sha256_hex(data: &[u8]) -> String {
         }
     }
     h.iter().map(|x| format!("{:08x}", x)).collect()
+}
+
+/// Test-only entry points into this module's private parsers for `crate::fuzz_smoke_tests`.
+#[cfg(test)]
+pub(crate) mod fuzz_hooks {
+    use crate::config::{Config, ProxyConfig};
+
+    pub(crate) fn decode_http_chunked(data: &[u8]) -> Result<Vec<u8>, String> {
+        super::decode_http_chunked(data)
+    }
+
+    /// `(status, location, chunked, content_length)` of a response head.
+    pub(crate) fn parse_http_head(hdr: &str) -> Result<(u16, Option<String>, bool, Option<u64>), String> {
+        super::parse_http_head(hdr).map(|h| (h.status, h.location, h.chunked, h.content_len))
+    }
+
+    pub(crate) fn resolve_redirect(current: &str, loc: &str) -> Result<String, String> {
+        super::resolve_redirect(current, loc)
+    }
+
+    pub(crate) fn parse_https_url(url: &str) -> Result<(String, u16, String), String> {
+        super::parse_https_url(url)
+    }
+
+    pub(crate) fn url_decode(s: &str) -> String {
+        super::url_decode(s)
+    }
+
+    pub(crate) fn parse_query_str(query: Option<&str>, key: &str) -> Option<String> {
+        super::parse_query_str(query, key)
+    }
+
+    pub(crate) fn discover_params(query: Option<&str>) -> (String, String) {
+        super::discover_params(query)
+    }
+
+    pub(crate) fn host_header_allowed(host: Option<&str>, api_port: u16) -> bool {
+        super::host_header_allowed(host, api_port)
+    }
+
+    pub(crate) fn allowed_cors_origin(origin: Option<&str>, api_port: u16) -> Option<String> {
+        super::allowed_cors_origin(origin, api_port)
+    }
+
+    pub(crate) fn extract_txt_ips(pkt: &[u8]) -> Vec<String> {
+        super::extract_txt_ips(pkt)
+    }
+
+    pub(crate) fn parse_semver_tuple(v: &str) -> (u32, u32, u32, u8, u32) {
+        super::parse_semver_tuple(v)
+    }
+
+    pub(crate) fn custom_rule_domain(rule: &str) -> Option<String> {
+        super::custom_rule_domain(rule)
+    }
+
+    pub(crate) fn expected_sha256_for(sums: &str, file_name: &str) -> Option<String> {
+        super::expected_sha256_for(sums, file_name)
+    }
+
+    /// The `POST /api/config` op handling: ops are taken out of `patch` and applied to `cfg`.
+    pub(crate) fn apply_config_ops(cfg: &mut Config, patch: &mut serde_json::Value) -> Result<(), String> {
+        let ops = super::take_config_ops(patch);
+        super::apply_config_ops(cfg, &ops)
+    }
+
+    pub(crate) fn merge_proxy_patch(base: &ProxyConfig, patch: &serde_json::Value) -> ProxyConfig {
+        super::merge_proxy_patch(base, patch)
+    }
 }
 
 #[cfg(test)]

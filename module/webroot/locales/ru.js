@@ -881,6 +881,16 @@
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "Доверять во всех приложениях всем CA-сертификатам из настроек Android? Доверенный CA может читать HTTPS-трафик, для которого он используется.",
  "User certificates are now trusted by apps": "Теперь приложения доверяют пользовательским сертификатам",
  "User certificates are no longer trusted by apps": "Приложения больше не доверяют пользовательским сертификатам",
- "Routing mode not changed: {msg}": "Режим маршрутизации не изменён: {msg}"
+ "Routing mode not changed: {msg}": "Режим маршрутизации не изменён: {msg}",
+ "No VPN": "Без VPN",
+ "No VPN keeps an app out of WireGuard while ad blocking stays on.": "«Без VPN» выводит приложение из WireGuard, блокировка рекламы продолжает работать.",
+ "Apps outside the VPN: {n}": "Приложения вне VPN: {n}",
+ "Parallel downloads": "Одновременные загрузки",
+ "{updated} updated, {unchanged} unchanged": "обновлено: {updated}, без изменений: {unchanged}",
+ "{usable} usable rules ({network} network/DNS, {cosmetic} cosmetic), {other} not supported · {size}": "Пригодных правил: {usable} (сеть/DNS: {network}, косметических: {cosmetic}), не поддерживается: {other} · {size}",
+ "Block ads in apps that skip DNS": "Блокировать рекламу в приложениях, обходящих DNS",
+ "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "Некоторые приложения используют собственный DNS или фиксированные адреса серверов, поэтому DNS-фильтрация их не видит. Эта функция читает имя сервера каждого нового соединения и сразу разрывает его, если имя есть в ваших списках блокировки. Ничего не расшифровывается, а приложения, которые вы фильтруете через HTTPS или добавили в список обхода, не затрагиваются.",
+ "Ad blocking for apps that skip DNS enabled": "Блокировка рекламы в приложениях, обходящих DNS, включена",
+ "Ad blocking for apps that skip DNS disabled": "Блокировка рекламы в приложениях, обходящих DNS, выключена"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

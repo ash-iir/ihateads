@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
   <script>(function(){try{var t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';document.documentElement.setAttribute('data-ui-theme',t);}catch(e){document.documentElement.setAttribute('data-ui-theme','spatial');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1135">
+  <link rel="stylesheet" href="style.css?v=1137">
   <link rel="stylesheet" href="i18n.css?v=5">
 </head>
 <body class="state-on on-dashboard">
@@ -397,6 +397,7 @@
             <span id="excl-save-badge" class="badge badge-glow" data-i18n>Auto-Save</span>
           </div>
           <p class="setting-desc" data-i18n>Bypass skips ad filtering but DNS still resolves fast; DNS sends the app's own DNS straight to the network; Gaming skips HTTPS MITM for zero latency.</p>
+          <p id="novpn-hint" class="setting-desc hidden" data-i18n>No VPN keeps an app out of WireGuard while ad blocking stays on.</p>
           <div class="toolbar">
             <div class="search-wrap">
               <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
@@ -407,6 +408,7 @@
               <button type="button" class="chip" data-excl-filter="excluded"><span data-i18n>Bypass</span> (<span id="excluded-app-count">0</span>)</button>
               <button type="button" class="chip" data-excl-filter="gaming"><span data-i18n>Gaming</span> (<span id="gaming-app-count">0</span>)</button>
               <button type="button" id="chip-vpn-include-filter" class="chip hidden" data-excl-filter="vpn"><span data-i18n>VPN</span> (<span id="vpn-include-count">0</span>)</button>
+              <button type="button" id="chip-novpn-filter" class="chip hidden" data-excl-filter="novpn"><span data-i18n>No VPN</span> (<span id="novpn-count">0</span>)</button>
             </div>
           </div>
           <div id="excl-list" class="app-list">
@@ -838,8 +840,15 @@
             <form id="add-list-form" class="add-form add-form-clean">
               <input type="text" id="new-list-name" placeholder="List name (e.g. My Custom Hosts)" required data-i18n-placeholder>
               <input type="url" id="new-list-url" placeholder="https://example.com/filter.txt" required>
-              <button type="submit" class="btn btn-primary btn-sm" data-i18n>Add List</button>
+              <div class="add-form-actions">
+                <button type="button" id="btn-test-list" class="btn btn-subtle btn-sm" data-i18n>Test</button>
+                <button type="submit" class="btn btn-primary btn-sm" data-i18n>Add List</button>
+              </div>
             </form>
+            <div id="list-preview" class="list-preview hidden" role="status" aria-live="polite">
+              <span id="list-preview-summary" class="list-preview-summary"></span>
+              <pre id="list-preview-sample" class="list-preview-sample mono hidden"></pre>
+            </div>
           </div>
         </div>
 
@@ -1195,6 +1204,16 @@
           </div>
           <div class="setting-subrow">
             <div class="card-title-block">
+              <span class="subrow-title" data-i18n>Block ads in apps that skip DNS</span>
+              <p class="muted" data-i18n>Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.</p>
+            </div>
+            <label class="switch switch-sm" aria-label="Block ads in apps that skip DNS" data-i18n-aria>
+              <input type="checkbox" id="settings-sniblock-toggle">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-subrow">
+            <div class="card-title-block">
               <span class="subrow-title" data-i18n>SafeSearch Enforcement</span>
               <p class="muted" data-i18n>Forces SafeSearch on Google, Bing, YouTube &amp; DuckDuckGo.</p>
             </div>
@@ -1527,6 +1546,21 @@
               </div>
               <p id="list-update-net-hint" class="muted small" data-i18n>On mobile data, automatic updates wait for Wi-Fi.</p>
             </div>
+            <div class="row-between list-sched-row">
+              <label for="list-download-concurrency" class="muted" data-i18n>Parallel downloads</label>
+              <select id="list-download-concurrency" class="select-sm list-sched-select">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+                <option value="7">7</option>
+                <option value="8">8</option>
+                <option value="9">9</option>
+                <option value="10">10</option>
+              </select>
+            </div>
             <p class="muted small" data-i18n>Lists that are missing are always downloaded at once. "Update now" ignores the schedule and the network setting.</p>
           </div>
         </div>
@@ -1728,6 +1762,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="i18n.js?v=5"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1135"></script>
+  <script src="app.js?v=1137"></script>
 </body>
 </html>

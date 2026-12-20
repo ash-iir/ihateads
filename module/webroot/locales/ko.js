@@ -821,6 +821,16 @@
  "Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.": "Android 설정에 설치된 모든 CA 인증서를 모든 앱에서 신뢰할까요? 신뢰된 CA는 자신이 사용되는 HTTPS 트래픽을 읽을 수 있습니다.",
  "User certificates are now trusted by apps": "이제 앱이 사용자 인증서를 신뢰합니다",
  "User certificates are no longer trusted by apps": "앱이 더 이상 사용자 인증서를 신뢰하지 않습니다",
- "Routing mode not changed: {msg}": "라우팅 모드가 변경되지 않았습니다: {msg}"
+ "Routing mode not changed: {msg}": "라우팅 모드가 변경되지 않았습니다: {msg}",
+ "No VPN": "VPN 제외",
+ "No VPN keeps an app out of WireGuard while ad blocking stays on.": "'VPN 제외'는 앱을 WireGuard에서 빼고 광고 차단은 계속 유지합니다.",
+ "Apps outside the VPN: {n}": "VPN 밖의 앱: {n}",
+ "Parallel downloads": "동시 다운로드",
+ "{updated} updated, {unchanged} unchanged": "{updated}개 업데이트됨, {unchanged}개 변경 없음",
+ "{usable} usable rules ({network} network/DNS, {cosmetic} cosmetic), {other} not supported · {size}": "사용 가능한 규칙 {usable}개 (네트워크/DNS {network}개, 요소 숨김 {cosmetic}개), 지원되지 않음 {other}개 · {size}",
+ "Block ads in apps that skip DNS": "DNS를 거치지 않는 앱의 광고 차단",
+ "Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.": "일부 앱은 자체 DNS나 고정된 서버 주소를 사용하므로 DNS 필터링이 이를 볼 수 없습니다. 이 기능은 새 연결마다 서버 이름을 읽고, 차단 목록에 있으면 즉시 연결을 끊습니다. 아무것도 복호화하지 않으며, HTTPS로 필터링하는 앱이나 우회 목록에 넣은 앱은 건드리지 않습니다.",
+ "Ad blocking for apps that skip DNS enabled": "DNS를 거치지 않는 앱의 광고 차단 켜짐",
+ "Ad blocking for apps that skip DNS disabled": "DNS를 거치지 않는 앱의 광고 차단 꺼짐"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

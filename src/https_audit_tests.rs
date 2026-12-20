@@ -14,10 +14,16 @@ fn test_cfg() -> Config {
 }
 
 async fn spawn_proxy(cfg: Config) -> (DuplexStream, DuplexStream, ProxyHandle) {
+    spawn_proxy_with(cfg, FilterEngine::new()).await
+}
+
+async fn spawn_proxy_with(
+    cfg: Config,
+    filter: Arc<FilterEngine>,
+) -> (DuplexStream, DuplexStream, ProxyHandle) {
     let (browser, proxy_c) = duplex(1 << 20);
     let (proxy_u, server) = duplex(1 << 20);
     let config: SharedConfig = Arc::new(tokio::sync::RwLock::new(cfg));
-    let filter = FilterEngine::new();
     let stats = Stats::new();
     let h = tokio::spawn(async move {
         let mut c = ConnBuf::new(proxy_c);
@@ -139,6 +145,7 @@ fn pipeline_checks_cloudflare_once_on_the_original_page() {
         csp_nonce: None,
         meta_csp_scripts: false,
         meta_csp_styles: false,
+        scriptlets: None,
     };
     let page = b"<html><head><title>t</title></head><body>hi</body></html>";
     match run_html_pipeline(base(page)) {
@@ -547,7 +554,7 @@ async fn happy_eyeballs_falls_back_to_ipv4_and_remembers() {
     // Nothing listens on [::1]:port (or IPv6 is unavailable): the original destination fails.
     let dst: SocketAddr = format!("[::1]:{}", port).parse().unwrap();
     mark_v6_broken(false);
-    let s = tokio::time::timeout(Duration::from_secs(5), connect_with_happy_eyeballs(dst, "127.0.0.1"))
+    let s = tokio::time::timeout(Duration::from_secs(5), connect_with_happy_eyeballs(dst, "127.0.0.1", None))
         .await
         .expect("connect hung")
         .expect("connect failed");
@@ -629,4 +636,82 @@ async fn sni_past_2k_in_split_client_hello_is_found() {
     assert_eq!(head.len(), rec.len());
     assert_eq!(parse_tls_sni(&head).as_deref(), Some("late-sni.example"));
     w.await.unwrap();
+}
+
+// ---------- Scriptlets (`##+js(...)` / `#%#//scriptlet(...)`) ----------
+
+/// Serves `page` (with a `script-src 'self'` CSP) for one request to `path` on news.example,
+/// with the given custom rules loaded, and returns the response head and body.
+async fn fetch_with_rules(rules: &[&str], path: &str) -> (String, String) {
+    let mut cfg = test_cfg();
+    cfg.custom_block = rules.iter().map(|r| r.to_string()).collect();
+    let filter = FilterEngine::new();
+    filter.load_from_disk(&cfg);
+    let (mut browser, mut server, _h) = spawn_proxy_with(cfg, filter).await;
+    let srv = tokio::spawn(async move {
+        let _ = read_req(&mut server).await;
+        let body = "<html><head><title>t</title><script>var page=1;</script></head><body>hi</body></html>";
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: script-src 'self'\r\nContent-Length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        server.write_all(resp.as_bytes()).await.unwrap();
+        server
+    });
+    browser
+        .write_all(
+            format!("GET {path} HTTP/1.1\r\nHost: news.example\r\nAccept: text/html\r\nSec-Fetch-Dest: document\r\n\r\n")
+                .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let (head, got) = read_cl_response(&mut browser).await;
+    drop(srv);
+    (head, String::from_utf8(got).unwrap())
+}
+
+#[tokio::test]
+async fn scriptlets_are_injected_first_with_the_csp_nonce() {
+    let (head, body) = fetch_with_rules(
+        &["news.example##+js(set, ads.enabled, false)", "other.example##+js(aopr, x)"],
+        "/article",
+    )
+    .await;
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    let tag = body.find("data-ihateads=\"scriptlets\"").expect("scriptlet tag");
+    // Right after `<head>`, before every other injected script and the page's own.
+    assert!(body.starts_with("<html><head><script nonce=\""), "{body}");
+    assert_eq!(body.find("data-ihateads="), Some(tag));
+    assert!(body.contains("data-ihateads=\"privacy-shield\""));
+    assert!(tag < body.find("var page=1").unwrap());
+    assert!(body.contains(r#"([["set-constant","ads.enabled","false"]]);</script>"#));
+    assert!(!body.contains("abort-on-property-read\","));
+    // The nonce on the tag is the one added to the page's CSP.
+    let nonce_start = "<html><head><script nonce=\"".len();
+    let nonce = &body[nonce_start..nonce_start + body[nonce_start..].find('"').unwrap()];
+    let want = format!("'nonce-{nonce}'");
+    assert!(head.contains(want.as_str()), "{head}");
+}
+
+#[tokio::test]
+async fn scriptlets_skip_sign_in_paths_allowlisted_sites_and_exceptions() {
+    let rule = "news.example##+js(set, ads.enabled, false)";
+    let (_, body) = fetch_with_rules(&[rule], "/login?next=/").await;
+    assert!(!body.contains("data-ihateads=\"scriptlets\""));
+    let (_, body) = fetch_with_rules(&[rule, "news.example#@#+js(set-constant, ads.enabled, false)"], "/").await;
+    assert!(!body.contains("data-ihateads=\"scriptlets\""));
+    let (_, body) = fetch_with_rules(&[rule, "news.example#@#+js()"], "/").await;
+    assert!(!body.contains("data-ihateads=\"scriptlets\""));
+    let (_, body) = fetch_with_rules(&[rule], "/").await;
+    assert!(body.contains("data-ihateads=\"scriptlets\""));
+    let filter = FilterEngine::new();
+    let mut cfg = test_cfg();
+    cfg.custom_block = vec![rule.to_string()];
+    cfg.custom_allow = vec!["news.example".to_string()];
+    filter.load_from_disk(&cfg);
+    assert!(filter.scriptlet_calls("news.example").is_some());
+    assert!(!scriptlets_allowed("news.example", "/", &filter));
+    assert!(scriptlets_allowed("other.example", "/", &filter));
+    assert!(!scriptlets_allowed("other.example", "/oauth/authorize", &filter));
 }

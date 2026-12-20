@@ -5,12 +5,16 @@ mod certs_api;
 mod config;
 mod dns;
 mod filter;
+#[cfg(test)]
+mod fuzz_smoke_tests;
 mod https;
 mod icon_helper;
 mod list_schedule;
 mod proc_run;
 mod proxy;
 mod requester;
+mod scriptlets;
+mod sniblock;
 mod stats;
 mod userscripts;
 
@@ -119,7 +123,7 @@ where
 
 /// Tasks whose sockets are targets of iptables redirects.
 fn task_owns_listener(name: &str) -> bool {
-    matches!(name, "dns" | "https")
+    matches!(name, "dns" | "https" | "sniblock")
 }
 
 /// Run `iptables.sh sync` in the background (root only; no-op elsewhere, e.g. tests).
@@ -353,6 +357,21 @@ async fn async_main() {
                     eprintln!("[https] proxy error: {}", e);
                 }
             }
+        }));
+    }
+
+    // Opt-in SNI check for apps that are not HTTPS-filtered (`sni_block`). The listener
+    // always runs (idle it costs nothing); iptables.sh only redirects to it while the
+    // setting is on and the listener is verified, and it needs no CA.
+    {
+        let sb_cfg = shared_config.clone();
+        let sb_flt = filter.clone();
+        let sb_st = stats.clone();
+        tokio::spawn(supervise("sniblock", move || {
+            let cfg = sb_cfg.clone();
+            let flt = sb_flt.clone();
+            let st = sb_st.clone();
+            async move { sniblock::run_sni_block(cfg, flt, st).await }
         }));
     }
 
@@ -929,6 +948,7 @@ mod module_fix_tests {
     fn listener_tasks_trigger_fail_open_sync() {
         assert!(task_owns_listener("dns"));
         assert!(task_owns_listener("https"));
+        assert!(task_owns_listener("sniblock"));
         assert!(!task_owns_listener("api"));
     }
 

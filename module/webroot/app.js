@@ -405,6 +405,8 @@
     gamingUids: new Set(),
     dnsDirectUids: new Set(),
     vpnIncludeUids: new Set(),
+    vpnExcludeUids: new Set(),
+    wgOn: false,
     vpnMode: 'exclude',
     firewallMap: new Map(),
     appFilter: 'all',
@@ -1368,6 +1370,13 @@
     $('list-update-time').value = time;
     $('list-update-time').disabled = hours === 0;
     setListNetUI(!!cfg.list_update_wifi_only, hours === 0);
+    const conc = $('list-download-concurrency');
+    if (conc) conc.value = String(listConcurrency(cfg.list_download_concurrency));
+  }
+  // Filter lists downloaded at the same time: 1-10, default 3 (the daemon clamps it too).
+  function listConcurrency(v) {
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) && v !== null && v !== undefined && v !== '' ? Math.min(10, Math.max(1, n)) : 3;
   }
   // Text for "when is the next automatic update", or null when there is none.
   function listNextText(st) {
@@ -1419,6 +1428,11 @@
     else if (!r.total) res.textContent = t('No lists enabled');
     else if (r.failed) res.textContent = t('{ok}/{total} lists OK, {failed} failed', { ok: r.ok, total: r.total, failed: r.failed });
     else res.textContent = t('All {total} lists OK', { total: r.total });
+    // Lists the server reported unchanged were not downloaded again.
+    if (!r.error && r.total && Number(r.unchanged) > 0) {
+      const updated = Number.isFinite(Number(r.updated)) ? Number(r.updated) : Math.max(0, (Number(r.ok) || 0) - Number(r.unchanged));
+      res.textContent += ` · ${t('{updated} updated, {unchanged} unchanged', { updated, unchanged: Number(r.unchanged) })}`;
+    }
     if (ul) {
       const items = r.failed_lists || [];
       ul.classList.toggle('hidden', !items.length);
@@ -1917,6 +1931,7 @@
     $('settings-rebinding-toggle').checked = cfg.dns_rebinding_protection !== false;
     $('settings-safesearch-toggle').checked = !!cfg.safe_search_enabled;
     $('settings-dohblock-toggle').checked = !!cfg.block_doh_bypass;
+    if ($('settings-sniblock-toggle')) $('settings-sniblock-toggle').checked = !!cfg.sni_block;
     if ($('stats-retention')) $('stats-retention').value = String([0, 1, 7, 30].includes(Number(cfg.stats_retention_days)) ? Number(cfg.stats_retention_days) : 0);
     if ($('settings-strictdns-toggle')) $('settings-strictdns-toggle').checked = !!cfg.strict_encrypted_dns;
     $('settings-tracking-toggle').checked = cfg.strip_tracking_params !== false;
@@ -1974,6 +1989,11 @@
       if (modeSaver) modeSaver.confirm(savedMode);
       state.vpnMode = modeSaver && modeSaver.pending ? modeSaver.wanted : savedMode;
       state.vpnIncludeUids = new Set((p.vpn_include_uids || []).map(Number));
+      state.vpnExcludeUids = new Set((p.vpn_exclude_uids || []).map(Number));
+      const wgWasOn = state.wgOn;
+      state.wgOn = !!p.enabled && isWg;
+      syncNoVpnUI();
+      if (wgWasOn !== state.wgOn && state.apps && state.appsMode === 'exclude') renderExcludedApps();
       const vmRadio = document.querySelector(`input[name="proxy_vpn_mode"][value="${state.vpnMode}"]`);
       if (vmRadio) vmRadio.checked = true;
       $('vpn-include-count').textContent = state.vpnIncludeUids.size;
@@ -2180,12 +2200,14 @@
     $('gaming-app-count').textContent = gameCnt;
     $('vpn-include-count').textContent = vpnCnt;
     $('chip-vpn-include-filter').classList.toggle('hidden', state.vpnMode !== 'include');
+    syncNoVpnUI();
 
     const q = $('excl-search').value.trim().toLowerCase();
     const filtered = scoped.filter((a) => {
       if (state.exclFilter === 'excluded' && !state.excludedUids.has(a.uid)) return false;
       if (state.exclFilter === 'gaming' && !state.gamingUids.has(a.uid)) return false;
       if (state.exclFilter === 'vpn' && !state.vpnIncludeUids.has(a.uid)) return false;
+      if (state.exclFilter === 'novpn' && !state.vpnExcludeUids.has(a.uid)) return false;
       return matchesAppQuery(a, q);
     });
     if (!filtered.length) {
@@ -2193,6 +2215,7 @@
       return;
     }
     const showVpn = state.vpnMode === 'include';
+    const showNoVpn = noVpnAvailable();
     el.innerHTML = filtered
       .map((a) => {
         const isExcl = state.excludedUids.has(a.uid);
@@ -2206,10 +2229,29 @@
             <button type="button" class="fw-chip${isGame ? ' game-on' : ''}" data-game-uid="${a.uid}">${esc(t('Game'))}</button>
             <button type="button" class="fw-chip${isDns ? ' game-on' : ''}" data-dnsdirect-uid="${a.uid}" title="${esc(t('Its own DNS goes straight to the network'))}">DNS</button>
             ${showVpn ? `<button type="button" class="fw-chip${isVpn ? ' vpn-on' : ''}" data-vpn-uid="${a.uid}">VPN</button>` : ''}
+            ${showNoVpn && !isExcl ? `<button type="button" class="fw-chip${state.vpnExcludeUids.has(a.uid) ? ' vpn-on' : ''}" data-novpn-uid="${a.uid}" aria-pressed="${state.vpnExcludeUids.has(a.uid)}">${esc(t('No VPN'))}</button>` : ''}
           </div>
         </div>`;
       })
       .join('');
+  }
+
+  // WireGuard-only exclude (v1.0.130): in Exclude mode with WireGuard on, "No VPN" keeps an
+  // app out of the tunnel while IHateAds keeps filtering it (Bypass also skips all filtering).
+  function noVpnAvailable() {
+    return state.wgOn && state.vpnMode !== 'include';
+  }
+
+  function syncNoVpnUI() {
+    const on = noVpnAvailable();
+    const chip = $('chip-novpn-filter');
+    if (chip) chip.classList.toggle('hidden', !on);
+    if ($('novpn-count')) $('novpn-count').textContent = countInstalledUids(state.vpnExcludeUids);
+    if ($('novpn-hint')) $('novpn-hint').classList.toggle('hidden', !on);
+    if (!on && state.exclFilter === 'novpn') {
+      state.exclFilter = 'all';
+      document.querySelectorAll('[data-excl-filter]').forEach((c) => c.classList.toggle('active', c.dataset.exclFilter === 'all'));
+    }
   }
 
   function switchAppsMode(mode) {
@@ -2857,6 +2899,80 @@
     renderFilterLists();
   });
 
+  // "Test" a list URL before adding it: the daemon downloads and counts it, nothing is saved.
+  function fmtListBytes(n) {
+    const b = Number(n) || 0;
+    const lang = (window.I18N && window.I18N.lang) || LOCALE || undefined;
+    const [unit, v] = b >= 1048576 ? ['megabyte', b / 1048576] : ['kilobyte', Math.max(b, 1) / 1024];
+    try {
+      return new Intl.NumberFormat(lang, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 1 }).format(v);
+    } catch {
+      return `${v.toFixed(1)} ${unit === 'megabyte' ? 'MB' : 'kB'}`;
+    }
+  }
+  function clearListPreview() {
+    const box = $('list-preview');
+    if (!box) return;
+    box.classList.add('hidden');
+    box.classList.remove('list-preview-ok', 'list-preview-bad');
+    $('list-preview-summary').textContent = '';
+    const pre = $('list-preview-sample');
+    pre.textContent = '';
+    pre.classList.add('hidden');
+  }
+  function renderListPreview(res) {
+    const box = $('list-preview');
+    if (!box) return;
+    const ok = !!(res && res.ok);
+    box.classList.remove('hidden');
+    box.classList.toggle('list-preview-ok', ok);
+    box.classList.toggle('list-preview-bad', !ok);
+    const sum = $('list-preview-summary');
+    const pre = $('list-preview-sample');
+    if (!ok) {
+      sum.textContent = t('Test failed: {msg}', { msg: (res && res.error) || t('error') });
+      pre.textContent = '';
+      pre.classList.add('hidden');
+      return;
+    }
+    const r = res.rules || {};
+    const network = Number(r.network) || 0;
+    const cosmetic = Number(r.cosmetic) || 0;
+    const other = Number(r.other) || 0;
+    sum.textContent = t('{usable} usable rules ({network} network/DNS, {cosmetic} cosmetic), {other} not supported · {size}', {
+      usable: fmt(network + cosmetic), network: fmt(network), cosmetic: fmt(cosmetic), other: fmt(other), size: fmtListBytes(res.bytes),
+    });
+    const sample = Array.isArray(res.sample) ? res.sample : [];
+    pre.textContent = sample.join('\n');
+    pre.classList.toggle('hidden', !sample.length);
+  }
+  async function testListUrl() {
+    const input = $('new-list-url');
+    const btn = $('btn-test-list');
+    const url = input.value.trim();
+    if (!url) { input.focus(); return; }
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = t('Testing…');
+    try {
+      const res = await api('/api/lists/preview', {
+        method: 'POST',
+        body: { url, name: $('new-list-name').value.trim() },
+        timeout: 130000,
+        allowError: true,
+      });
+      // Ignore an answer for a URL the user has changed meanwhile.
+      if (input.value.trim() === url) renderListPreview(res);
+    } catch (err) {
+      renderListPreview({ ok: false, error: err.message });
+    } finally {
+      btn.disabled = false;
+      btn.textContent = t('Test');
+    }
+  }
+  $('btn-test-list')?.addEventListener('click', testListUrl);
+  $('new-list-url')?.addEventListener('input', clearListPreview);
+
   $('add-list-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!state.config) await loadConfig();
@@ -2868,6 +2984,7 @@
       await savePartialConfig({ filter_list_add: list }, t('Filter list enabled — downloading…'));
       $('new-list-name').value = '';
       $('new-list-url').value = '';
+      clearListPreview();
       pollFilterListDownload(url);
     } catch (err) {
       toast(t('Add failed: {msg}', { msg: err.message }));
@@ -2910,6 +3027,9 @@
     saveListSchedule({ list_update_interval_hours: hours });
   });
   $('list-update-time')?.addEventListener('change', (e) => saveListSchedule({ list_update_time: e.target.value || '' }));
+  $('list-download-concurrency')?.addEventListener('change', (e) => {
+    saveListSchedule({ list_download_concurrency: listConcurrency(e.target.value) });
+  });
 
   $('qa-update-lists')?.addEventListener('click', async () => {
     const qa = $('qa-update-lists');
@@ -3291,6 +3411,19 @@
     }
   });
 
+  if ($('settings-sniblock-toggle')) $('settings-sniblock-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    try {
+      await savePartialConfig(
+        { sni_block: want },
+        want ? t('Ad blocking for apps that skip DNS enabled') : t('Ad blocking for apps that skip DNS disabled')
+      );
+    } catch (err) {
+      e.target.checked = !want;
+      toast(t('Save failed: {msg}', { msg: err.message }));
+    }
+  });
+
   $('settings-safesearch-toggle').addEventListener('change', async (e) => {
     const want = e.target.checked;
     try {
@@ -3603,6 +3736,7 @@
   let gameSaveTimer = null;
   let dnsDirectSaveTimer = null;
   let vpnSaveTimer = null;
+  let noVpnSaveTimer = null;
   $('excl-list').addEventListener('change', (e) => {
     const uid = e.target.dataset.exclUid;
     if (uid === undefined) return;
@@ -3667,6 +3801,30 @@
           await savePartialConfig(
             { dns_direct_uids: [...state.dnsDirectUids].sort((a, b) => a - b) },
             t('Direct DNS apps: {n}', { n: state.dnsDirectUids.size })
+          );
+          $('excl-save-badge').textContent = t('Saved');
+        } catch (err) {
+          $('excl-save-badge').textContent = t('Save Failed');
+          toast(t('Save failed: {msg}', { msg: err.message }));
+        }
+      }, 350);
+      return;
+    }
+
+    const nBtn = e.target.closest('[data-novpn-uid]');
+    if (nBtn) {
+      const uid = Number(nBtn.dataset.novpnUid);
+      if (state.vpnExcludeUids.has(uid)) state.vpnExcludeUids.delete(uid);
+      else state.vpnExcludeUids.add(uid);
+      renderExcludedApps();
+      renderVpnScopeUI();
+      $('excl-save-badge').textContent = t('Saving…');
+      clearTimeout(noVpnSaveTimer);
+      noVpnSaveTimer = setTimeout(async () => {
+        try {
+          await savePartialConfig(
+            { proxy: { vpn_exclude_uids: [...state.vpnExcludeUids].sort((a, b) => a - b) } },
+            t('Apps outside the VPN: {n}', { n: state.vpnExcludeUids.size })
           );
           $('excl-save-badge').textContent = t('Saved');
         } catch (err) {
@@ -4631,6 +4789,7 @@
     const radio = document.querySelector(`input[name="proxy_vpn_mode"][value="${state.vpnMode}"]`);
     if (radio) radio.checked = true;
     $('chip-vpn-include-filter')?.classList.toggle('hidden', state.vpnMode !== 'include');
+    syncNoVpnUI();
     if (state.apps) renderExcludedApps();
     renderVpnScopeUI();
   }
@@ -4639,7 +4798,8 @@
     const sumEl = $('vpn-scope-summary');
     if (!sumEl) return;
     const inclCnt = countInstalledUids(state.vpnIncludeUids);
-    const exclCnt = countInstalledUids(state.excludedUids);
+    // Exclude mode: the Bypass list and the "No VPN" list both stay out of the tunnel.
+    const exclCnt = countInstalledUids(new Set([...state.excludedUids, ...state.vpnExcludeUids]));
     let main;
     let kept = '';
     if (state.vpnMode === 'include') {

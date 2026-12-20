@@ -53,6 +53,10 @@ pub struct ProxyConfig {
     pub vpn_mode: String,
     #[serde(default)]
     pub vpn_include_uids: Vec<u32>,
+    /// Exclude mode only: apps kept out of the WireGuard tunnel while IHateAds keeps filtering
+    /// them (unlike `excluded_uids`, the Bypass list, which also skips all filtering).
+    #[serde(default)]
+    pub vpn_exclude_uids: Vec<u32>,
 }
 
 impl Default for ProxyConfig {
@@ -70,6 +74,7 @@ impl Default for ProxyConfig {
             kill_switch: false,
             vpn_mode: default_vpn_mode(),
             vpn_include_uids: Vec::new(),
+            vpn_exclude_uids: Vec::new(),
         }
     }
 }
@@ -211,8 +216,11 @@ pub fn domain_matches(domain: &str, qname: &str) -> bool {
     if d.is_empty() || q.len() < d.len() {
         return false;
     }
-    let tail = &q[q.len() - d.len()..];
-    tail.eq_ignore_ascii_case(d) && (q.len() == d.len() || q.as_bytes()[q.len() - d.len() - 1] == b'.')
+    // Compare bytes: a non-ASCII qname (DNS label bytes >= 0x80 decode to 2-byte chars) must
+    // never be sliced inside a character.
+    let (qb, db) = (q.as_bytes(), d.as_bytes());
+    let cut = qb.len() - db.len();
+    qb[cut..].eq_ignore_ascii_case(db) && (cut == 0 || qb[cut - 1] == b'.')
 }
 
 fn default_443() -> u16 {
@@ -383,6 +391,18 @@ pub struct Config {
     /// otherwise mean no DNS at all.
     #[serde(default)]
     pub strict_encrypted_dns: bool,
+    /// Opt-in "Block ads in apps that skip DNS" (default off). New TCP 443 / 80 connections of
+    /// apps that are not HTTPS-filtered (not in `https_uids`, not on the Bypass, Gaming or
+    /// DNS-direct lists, no per-app firewall rule) are redirected to a local listener on
+    /// `sni_block_port` that reads only the TLS server name (SNI) or the HTTP Host header.
+    /// A name the DNS rules block (same lists, allowlist and per-app rules) gets an immediate
+    /// TCP reset; every other connection is passed through unchanged (`src/sniblock.rs`).
+    /// QUIC (UDP 443) of those apps is rejected so they fall back to TCP.
+    #[serde(default)]
+    pub sni_block: bool,
+    /// Loopback port of the SNI check listener (`iptables.sh` reads it from config.json).
+    #[serde(default = "default_sni_block_port")]
+    pub sni_block_port: u16,
     /// DNS blocking response mode: "null_ip" | "nxdomain" | "refused" | "nodata"
     #[serde(default = "default_dns_block_mode")]
     pub dns_block_mode: String,
@@ -417,6 +437,9 @@ pub struct Config {
     /// Issue #26: hold automatic updates while the default network is mobile data.
     #[serde(default)]
     pub list_update_wifi_only: bool,
+    /// How many filter lists are downloaded at the same time, 1..=10 (default 3).
+    #[serde(default = "default_list_download_concurrency")]
+    pub list_download_concurrency: u32,
     /// Gaming low-latency UIDs that bypass HTTPS MITM inspection.
     #[serde(default)]
     pub gaming_uids: Vec<u32>,
@@ -471,6 +494,19 @@ pub const DEFAULT_LIST_UPDATE_INTERVAL_HOURS: u32 = 24;
 
 fn default_list_update_interval_hours() -> u32 {
     DEFAULT_LIST_UPDATE_INTERVAL_HOURS
+}
+
+/// Filter lists downloaded at the same time: default and allowed range (memory bound).
+pub const DEFAULT_LIST_DOWNLOAD_CONCURRENCY: u32 = 3;
+pub const MAX_LIST_DOWNLOAD_CONCURRENCY: u32 = 10;
+
+fn default_list_download_concurrency() -> u32 {
+    DEFAULT_LIST_DOWNLOAD_CONCURRENCY
+}
+
+/// Any number becomes a valid download concurrency (1..=10).
+pub fn clamp_list_download_concurrency(n: u64) -> u32 {
+    n.clamp(1, MAX_LIST_DOWNLOAD_CONCURRENCY as u64) as u32
 }
 
 /// An allowed interval stays, anything else becomes the default (24 h).
@@ -533,6 +569,9 @@ fn default_http_port() -> u16 {
 }
 fn default_api_port() -> u16 {
     15380
+}
+fn default_sni_block_port() -> u16 {
+    15356
 }
 fn default_upstream_mode() -> String {
     "doh".to_string()
@@ -869,6 +908,8 @@ impl Default for Config {
             safe_search_enabled: false,
             block_doh_bypass: false,
             strict_encrypted_dns: false,
+            sni_block: false,
+            sni_block_port: default_sni_block_port(),
             dns_block_mode: default_dns_block_mode(),
             https_uids: Vec::new(),
             excluded_uids: Vec::new(),
@@ -879,6 +920,7 @@ impl Default for Config {
             list_update_interval_hours: default_list_update_interval_hours(),
             list_update_time: String::new(),
             list_update_wifi_only: false,
+            list_download_concurrency: default_list_download_concurrency(),
             gaming_uids: Vec::new(),
             https_skip_domains: Vec::new(),
             sni_spoof_rules: Vec::new(),
@@ -1276,13 +1318,18 @@ impl Config {
     }
 
     /// Bring the issue #26 schedule fields to valid values (unknown interval -> 24 h,
-    /// malformed time -> any time). Returns true when something changed.
+    /// malformed time -> any time) and the download concurrency into 1..=10. Returns true
+    /// when something changed.
     pub fn normalize_list_update(&mut self) -> bool {
         let h = normalize_list_update_interval(self.list_update_interval_hours);
         let t = normalize_list_update_time(&self.list_update_time);
-        let changed = h != self.list_update_interval_hours || t != self.list_update_time;
+        let n = clamp_list_download_concurrency(self.list_download_concurrency as u64);
+        let changed = h != self.list_update_interval_hours
+            || t != self.list_update_time
+            || n != self.list_download_concurrency;
         self.list_update_interval_hours = h;
         self.list_update_time = t;
+        self.list_download_concurrency = n;
         changed
     }
 
@@ -1324,11 +1371,23 @@ impl Config {
                 return Err("list_update_time must be \"HH:MM\" (00:00-23:59) or empty".to_string());
             }
         }
+        // Out-of-range download concurrency is clamped to 1..=10; a non-number is rejected.
+        if let Some(v) = patch.get("list_download_concurrency") {
+            let n = match (v.as_u64(), v.as_i64()) {
+                (Some(n), _) => n,
+                (None, Some(_)) => 0,
+                _ => return Err("list_download_concurrency must be a whole number from 1 to 10".to_string()),
+            };
+            current["list_download_concurrency"] = serde_json::json!(clamp_list_download_concurrency(n));
+        }
         let mut updated: Config = serde_json::from_value(current).map_err(|e| e.to_string())?;
         updated.tuning.clamp_bounds();
         updated.dns_block_mode = normalize_dns_block_mode(&updated.dns_block_mode);
         updated.update_channel = normalize_update_channel(&updated.update_channel);
         updated.normalize_list_update();
+        if updated.sni_block_port == 0 {
+            updated.sni_block_port = default_sni_block_port();
+        }
         *self = updated;
         Ok(())
     }
@@ -2233,6 +2292,39 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
     }
 
     #[test]
+    fn list_download_concurrency_default_and_clamp() {
+        assert_eq!(Config::default().list_download_concurrency, 3);
+        let old: Config = serde_json::from_str(r#"{"enabled": true, "custom_block": ["a.example"]}"#).unwrap();
+        assert_eq!(old.list_download_concurrency, 3);
+        assert_eq!(clamp_list_download_concurrency(0), 1);
+        assert_eq!(clamp_list_download_concurrency(1), 1);
+        assert_eq!(clamp_list_download_concurrency(7), 7);
+        assert_eq!(clamp_list_download_concurrency(10), 10);
+        assert_eq!(clamp_list_download_concurrency(11), 10);
+        assert_eq!(clamp_list_download_concurrency(u64::MAX), 10);
+        let mut cfg = Config::default();
+        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": 6 })).unwrap();
+        assert_eq!(cfg.list_download_concurrency, 6);
+        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": 50 })).unwrap();
+        assert_eq!(cfg.list_download_concurrency, 10);
+        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": 0 })).unwrap();
+        assert_eq!(cfg.list_download_concurrency, 1);
+        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": -4 })).unwrap();
+        assert_eq!(cfg.list_download_concurrency, 1);
+        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": 99_999_999_999u64 })).unwrap();
+        assert_eq!(cfg.list_download_concurrency, 10);
+        for bad in [serde_json::json!("4"), serde_json::json!(2.5), serde_json::json!(null)] {
+            assert!(cfg.merge_json(&serde_json::json!({ "list_download_concurrency": bad })).is_err());
+        }
+        assert_eq!(cfg.list_download_concurrency, 10);
+        // A bad value on disk is brought back into range.
+        cfg.list_download_concurrency = 0;
+        assert!(cfg.normalize_list_update());
+        assert_eq!(cfg.list_download_concurrency, 1);
+        assert!(!cfg.normalize_list_update());
+    }
+
+    #[test]
     fn list_update_schedule_validation() {
         assert_eq!(parse_list_update_time(""), Some(None));
         assert_eq!(parse_list_update_time("  "), Some(None));
@@ -2490,5 +2582,28 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(!cfg.system_ca_trust, "reset must not silently re-install the CA");
         assert!(cfg.https_mitm_enabled);
         assert!(!cfg.https_mitm_effective());
+    }
+
+    #[test]
+    fn test_sni_block_defaults_off_and_round_trips() {
+        // Configs written before the setting existed: off, default port.
+        let old: Config = serde_json::from_str(r#"{"enabled": true, "block_doh_bypass": true}"#).unwrap();
+        assert!(!old.sni_block);
+        assert_eq!(old.sni_block_port, 15356);
+        assert!(!Config::default().sni_block);
+        let mut cfg = Config::default();
+        cfg.merge_json(&serde_json::json!({ "sni_block": true })).unwrap();
+        assert!(cfg.sni_block);
+        let raw = serde_json::to_string_pretty(&cfg).unwrap();
+        assert!(raw.contains("\"sni_block\": true"), "top-level key for iptables.sh");
+        assert!(raw.contains("\"sni_block_port\": 15356"));
+        let back: Config = serde_json::from_str(&raw).unwrap();
+        assert!(back.sni_block);
+        // Port 0 would leave the listener on a random port: refused back to the default.
+        cfg.merge_json(&serde_json::json!({ "sni_block_port": 0 })).unwrap();
+        assert_eq!(cfg.sni_block_port, 15356);
+        // A settings reset turns it off like the other opt-in protection switches.
+        cfg.reset_to_defaults(true);
+        assert!(!cfg.sni_block);
     }
 }

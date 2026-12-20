@@ -45,9 +45,9 @@ EOS
 chmod 0755 "$T/stub/"*
 export PATH="$T/stub:$PATH" T
 
-cfg() { # cfg <mode> <kill_switch> [route_dns] [route_https]
-    printf '{"enabled":true,"excluded_uids":[10300, 10301],"userscripts":[{"id":"x","code":"\\"vpn_mode\\":\\"include\\",\\"excluded_uids\\":[1]"}],"tuning":{"wg_mtu":1380},"proxy":{"enabled":true,"protocol":"wireguard","route_dns":%s,"route_https":%s,"kill_switch":%s,"vpn_mode":"%s","vpn_include_uids":[10189,10190]}}' \
-        "${3:-true}" "${4:-true}" "$2" "$1" > "$T/data/config.json"
+cfg() { # cfg <mode> <kill_switch> [route_dns] [route_https] [vpn_exclude_uids]
+    printf '{"enabled":true,"excluded_uids":[10300, 10301],"userscripts":[{"id":"x","code":"\\"vpn_mode\\":\\"include\\",\\"excluded_uids\\":[1]"}],"tuning":{"wg_mtu":1380},"proxy":{"enabled":true,"protocol":"wireguard","route_dns":%s,"route_https":%s,"kill_switch":%s,"vpn_mode":"%s","vpn_include_uids":[10189,10190],"vpn_exclude_uids":[%s]}}' \
+        "${3:-true}" "${4:-true}" "$2" "$1" "${5:-}" > "$T/data/config.json"
 }
 
 # lib <shell code>: run with wireguard.sh sourced as a library (one Android user)
@@ -62,13 +62,20 @@ lib() {
 for mode in exclude include; do
     for ks in true false; do
         cfg "$mode" "$ks" false true
-        slow="$(lib 'for f in json_get_route_https json_get_route_dns json_get_kill_switch json_get_vpn_mode json_get_wg_mtu json_get_block_ipv6_on_v4_vpn json_get_excluded_uids json_get_vpn_include_uids; do printf "%s|" "$($f)"; done')"
-        fast="$(lib 'load_json_cache; [ "$JC_LOADED" = 1 ] || echo NOTLOADED; for f in json_get_route_https json_get_route_dns json_get_kill_switch json_get_vpn_mode json_get_wg_mtu json_get_block_ipv6_on_v4_vpn json_get_excluded_uids json_get_vpn_include_uids; do printf "%s|" "$($f)"; done')"
+        slow="$(lib 'for f in json_get_route_https json_get_route_dns json_get_kill_switch json_get_vpn_mode json_get_wg_mtu json_get_block_ipv6_on_v4_vpn json_get_excluded_uids json_get_vpn_include_uids json_get_wg_excluded_uids; do printf "%s|" "$($f)"; done')"
+        fast="$(lib 'load_json_cache; [ "$JC_LOADED" = 1 ] || echo NOTLOADED; for f in json_get_route_https json_get_route_dns json_get_kill_switch json_get_vpn_mode json_get_wg_mtu json_get_block_ipv6_on_v4_vpn json_get_excluded_uids json_get_vpn_include_uids json_get_wg_excluded_uids; do printf "%s|" "$($f)"; done')"
         check "config read $mode ks=$ks: one pass == per key" "$fast" "$slow"
     done
 done
 cfg include false
 check "config read: values" "$(lib 'load_json_cache; echo "$(json_get_vpn_mode) $(json_get_excluded_uids)| $(json_get_vpn_include_uids)| $(json_get_wg_mtu)"')" "include 10300 10301 | 10189 10190 | 1380"
+# VPN-only exclude list (v1.0.130): joins the Bypass list for tunnel routing in Exclude mode only
+cfg include false true true 10400
+check "wg excluded (include mode): Bypass only" "$(lib 'load_json_cache; json_get_wg_excluded_uids')" "10300 10301 "
+cfg exclude false true true 10400
+check "wg excluded (exclude mode): Bypass + VPN-only list" "$(lib 'load_json_cache; json_get_wg_excluded_uids')" "10300 10301 10400 "
+check "wg excluded (exclude mode, per-key read)" "$(lib 'json_get_wg_excluded_uids')" "10300 10301 10400 "
+cfg exclude false
 
 LIVE4_BASE='*mangle
 :OUTPUT ACCEPT [0:0]

@@ -13,7 +13,7 @@ use tokio_rustls::TlsConnector;
 
 const WIREGUARD_IFACE: &str = "wg_ihateads";
 const WIREGUARD_SCRIPT: &str = "/data/adb/modules/ihateads/scripts/wireguard.sh";
-const WIREGUARD_FWMARK: u32 = 0x1ae;
+pub const WIREGUARD_FWMARK: u32 = 0x1ae;
 const WIREGUARD_ROUTE_MARK: u32 = 0x1af;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -817,7 +817,7 @@ async fn bring_up_wg(
 pub enum WgChange {
     /// Nothing the tunnel or its routing rules use changed.
     None,
-    /// Only routing rules changed (`vpn_mode`, `vpn_include_uids`, `route_dns`, `route_https`,
+    /// Only routing rules changed (`vpn_mode`, `vpn_include_uids`, `vpn_exclude_uids`, `route_dns`, `route_https`,
     /// `kill_switch`): the tunnel stays up, `wireguard.sh rules` refreshes the rules in place.
     Rules,
     /// The tunnel itself changes (on / off, protocol, profile, `.conf`) or is not up yet.
@@ -832,6 +832,7 @@ fn wants_wireguard(cfg: &ProxyConfig) -> bool {
 pub fn wg_rule_fields_eq(a: &ProxyConfig, b: &ProxyConfig) -> bool {
     a.vpn_mode == b.vpn_mode
         && a.vpn_include_uids == b.vpn_include_uids
+        && a.vpn_exclude_uids == b.vpn_exclude_uids
         && a.route_dns == b.route_dns
         && a.route_https == b.route_https
         && a.kill_switch == b.kill_switch
@@ -841,6 +842,7 @@ pub fn wg_rule_fields_eq(a: &ProxyConfig, b: &ProxyConfig) -> bool {
 pub fn copy_wg_rule_fields(dst: &mut ProxyConfig, src: &ProxyConfig) {
     dst.vpn_mode = src.vpn_mode.clone();
     dst.vpn_include_uids = src.vpn_include_uids.clone();
+    dst.vpn_exclude_uids = src.vpn_exclude_uids.clone();
     dst.route_dns = src.route_dns;
     dst.route_https = src.route_https;
     dst.kill_switch = src.kill_switch;
@@ -1125,11 +1127,13 @@ fn decode_chunked_bytes(data: &[u8]) -> Vec<u8> {
             break;
         };
         i += rel + 2;
-        if len == 0 || i + len > data.len() {
-            break;
-        }
-        out.extend_from_slice(&data[i..i + len]);
-        i += len;
+        // checked_add: a 16-digit chunk size must not overflow (fuzz smoke suite).
+        let end = match i.checked_add(len) {
+            Some(end) if len != 0 && end <= data.len() => end,
+            _ => break,
+        };
+        out.extend_from_slice(&data[i..end]);
+        i = end;
         if data.get(i..i + 2) == Some(b"\r\n") {
             i += 2;
         }
@@ -1684,6 +1688,30 @@ fn base64_encode(input: &[u8]) -> String {
     out
 }
 
+/// Test-only entry points into this module's private parsers for `crate::fuzz_smoke_tests`.
+#[cfg(test)]
+pub(crate) mod fuzz_hooks {
+    pub(crate) fn decode_chunked_bytes(data: &[u8]) -> Vec<u8> {
+        super::decode_chunked_bytes(data)
+    }
+
+    /// `(ip, port)` of every candidate in a text proxy list.
+    pub(crate) fn parse_text_proxy_list(text: &str, only_port: Option<u16>, scheme: Option<&str>) -> Vec<(String, u16)> {
+        super::parse_text_proxy_list(text, "us", "fuzz", only_port, scheme)
+            .into_iter()
+            .map(|c| (c.ip, c.port))
+            .collect()
+    }
+
+    pub(crate) fn parse_trace_ip_and_loc(body: &str) -> Option<(String, Option<String>)> {
+        super::parse_trace_ip_and_loc(body)
+    }
+
+    pub(crate) fn find_nordvpn_station_by_pubkey(json: &[u8], pubkey: &str) -> Option<(String, std::net::IpAddr)> {
+        super::find_nordvpn_station_by_pubkey(json, pubkey)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     // ---- v1.0.129: routing-mode switches ----
@@ -1744,6 +1772,18 @@ mod tests {
         copy_wg_rule_fields(&mut dst, &src);
         assert!(wg_rule_fields_eq(&dst, &src));
         assert_eq!(dst.wg_config, wg_cfg("x").wg_config);
+    }
+
+    #[test]
+    fn v130_vpn_exclude_list_is_a_rules_only_change() {
+        let prev = wg_cfg("exclude");
+        let mut next = wg_cfg("exclude");
+        next.vpn_exclude_uids = vec![10189];
+        assert!(!wg_rule_fields_eq(&prev, &next));
+        assert_eq!(classify_wg_change(&prev, &next, true), WgChange::Rules);
+        let mut dst = wg_cfg("exclude");
+        copy_wg_rule_fields(&mut dst, &next);
+        assert_eq!(dst.vpn_exclude_uids, vec![10189]);
     }
 
     /// Five rapid switches, each saved before it asks for a re-apply: at most two runs, every
