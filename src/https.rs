@@ -3375,10 +3375,14 @@ pub fn should_strip_tracking_for_request(domain: &str, target: &str, wants_html:
 }
 
 /// Scriptlets from the filter lists run on HTML documents except on sign-in / OAuth paths (the
-/// same exemption tracking-parameter stripping uses), essential services and sites on the
-/// user's allow list.
+/// same exemption tracking-parameter stripping uses), essential services, sites on the
+/// user's allow list and YouTube. YouTube keeps only `yt-ad-prune` (v1.0.113): the list
+/// scriptlets for it (`set-constant ytInitialPlayerResponse.*` / `playerResponse.*`, stacked
+/// `json-prune` wrappers, `prevent-addEventListener visibilitychange`) hook the same player
+/// objects and left a blank page on the first tap of a video in the mobile web app (v1.0.131).
 fn scriptlets_allowed(domain: &str, target: &str, filter: &FilterEngine) -> bool {
     !domain.is_empty()
+        && !is_youtube_domain(domain)
         && should_strip_tracking_for_request(domain, target, true)
         && !filter.is_collapse_exempt_site(domain)
 }

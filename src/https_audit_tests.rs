@@ -715,3 +715,18 @@ async fn scriptlets_skip_sign_in_paths_allowlisted_sites_and_exceptions() {
     assert!(scriptlets_allowed("other.example", "/", &filter));
     assert!(!scriptlets_allowed("other.example", "/oauth/authorize", &filter));
 }
+
+#[test]
+fn v131_scriptlets_never_run_on_youtube() {
+    let filter = FilterEngine::new();
+    let mut cfg = test_cfg();
+    cfg.custom_block = vec![
+        "m.youtube.com,www.youtube.com,youtube-nocookie.com##+js(set, ytInitialPlayerResponse.adPlacements, undefined)".to_string(),
+    ];
+    filter.load_from_disk(&cfg);
+    assert!(filter.scriptlet_calls("m.youtube.com").is_some());
+    for host in ["m.youtube.com", "www.youtube.com", "youtube.com", "music.youtube.com", "www.youtube-nocookie.com"] {
+        assert!(!scriptlets_allowed(host, "/watch?v=dQw4w9WgXcQ", &filter), "{host}");
+    }
+    assert!(scriptlets_allowed("notyoutube.com", "/watch", &filter));
+}
