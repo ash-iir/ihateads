@@ -43,7 +43,10 @@ DNS6_BLK_LEGACY="IHATEADS_DNS6_BLK"
 MSS_CHAIN="IHATEADS_MSS"
 TTL_CHAIN="IHATEADS_TTL"
 
-TPROXY_MARK="0x1ad"
+# Marks live above Android's own socket-mark bits (netId 16 bits + flags = bits 0-20), so an
+# app's normal mark (its network's netId, which grows with every reconnect) can never equal
+# one of ours. Before v1.0.131 they were 0x1ad-0x1af = netIds 429-431 (review: fwmark clash).
+TPROXY_MARK="0x35a00000"
 TPROXY_TABLE="197"
 TPROXY_PREF="9999"
 
@@ -100,12 +103,34 @@ pid_cmdline_has() {
     return 1
 }
 
+# IPT_ADD_ERR is set when a rule append/insert fails (xtables lock timeout after -w 5,
+# missing match module, ...). A redirect is only added after every bypass RETURN in front of
+# it went in (review a5 #2): a missing GID / loopback RETURN with the REDIRECT present would
+# loop the daemon's own upstream DNS back into itself = DNS down for the whole phone.
+IPT_ADD_ERR=0
 ipt4() {
     iptables $IPT_WAIT "$@"
+    _ipt_rc=$?
+    if [ "$_ipt_rc" -ne 0 ]; then
+        case " $* " in *" -A "*|*" -I "*) IPT_ADD_ERR=1 ;; esac
+    fi
+    return "$_ipt_rc"
 }
 
 ipt6() {
     ip6tables $IPT_WAIT "$@"
+    _ipt_rc=$?
+    if [ "$_ipt_rc" -ne 0 ]; then
+        case " $* " in *" -A "*|*" -I "*) IPT_ADD_ERR=1 ;; esac
+    fi
+    return "$_ipt_rc"
+}
+
+# redirect_guard <what>: 0 when every bypass rule before the redirect was added.
+redirect_guard() {
+    [ "$IPT_ADD_ERR" -eq 0 ] && return 0
+    echo "[ihateads-iptables] could not add every bypass rule for $1; redirect left out (fail open), next sync retries." >&2
+    return 1
 }
 
 has_ip6_nat() {
@@ -899,6 +924,7 @@ start_dns_v4() {
         return 0
     fi
     prep_chain ipt4 nat "$DNS_CHAIN" OUTPUT
+    IPT_ADD_ERR=0
 
     # Bypass loopback to prevent redirect loops
     ipt4 -t nat -A "$DNS_CHAIN" -o lo -j RETURN
@@ -910,6 +936,12 @@ start_dns_v4() {
     add_dns_direct_returns ipt4 nat "$DNS_CHAIN"
 
     # Redirect UDP & TCP DNS (port 53) to ihateadsd IPv4 DNS port, per verified listener
+    if ! redirect_guard "IPv4 DNS"; then
+        cleanup_chain ipt4 nat "$DNS_CHAIN" OUTPUT
+        # Expect the (absent) hook so the next `sync` sees it missing and rebuilds.
+        EXPECTED_HOOKS="${EXPECTED_HOOKS}ipt4:nat:OUTPUT:${DNS_CHAIN} "
+        return 0
+    fi
     [ "$1" -eq 1 ] && ipt4 -t nat -A "$DNS_CHAIN" -p udp --dport 53 -j REDIRECT --to-ports "$DNS_PORT"
     [ "$2" -eq 1 ] && ipt4 -t nat -A "$DNS_CHAIN" -p tcp --dport 53 -j REDIRECT --to-ports "$DNS_PORT"
 
@@ -936,6 +968,7 @@ start_dns_v6() {
         cleanup_tproxy_route
 
         prep_chain ipt6 nat "$DNS_CHAIN" OUTPUT
+        IPT_ADD_ERR=0
 
         # Bypass loopback
         ipt6 -t nat -A "$DNS_CHAIN" -o lo -j RETURN
@@ -947,6 +980,11 @@ start_dns_v6() {
         add_dns_direct_returns ipt6 nat "$DNS_CHAIN"
 
         # Redirect UDP & TCP DNS (port 53) to ihateadsd IPv6 DNS port
+        if ! redirect_guard "IPv6 DNS"; then
+            cleanup_chain ipt6 nat "$DNS_CHAIN" OUTPUT
+            EXPECTED_HOOKS="${EXPECTED_HOOKS}ipt6:nat:OUTPUT:${DNS_CHAIN} "
+            return 0
+        fi
         [ "$1" -eq 1 ] && ipt6 -t nat -A "$DNS_CHAIN" -p udp --dport 53 -j REDIRECT --to-ports "$DNS6_PORT"
         [ "$2" -eq 1 ] && ipt6 -t nat -A "$DNS_CHAIN" -p tcp --dport 53 -j REDIRECT --to-ports "$DNS6_PORT"
 
@@ -963,7 +1001,7 @@ start_dns_v6() {
         if command -v ip >/dev/null 2>&1; then
             n="$(ip -6 rule show 2>/dev/null | grep -c "^${TPROXY_PREF}:")"
             case "$n" in ''|*[!0-9]*) n=0 ;; esac
-            if [ "$n" -ne 1 ] || ! ip -6 rule show 2>/dev/null | grep "^${TPROXY_PREF}:" | grep -q "lookup ${TPROXY_TABLE}"; then
+            if [ "$n" -ne 1 ] || ! ip -6 rule show 2>/dev/null | grep "^${TPROXY_PREF}:" | grep -q "fwmark ${TPROXY_MARK} lookup ${TPROXY_TABLE}"; then
                 while ip -6 rule del pref "$TPROXY_PREF" 2>/dev/null; do :; done
                 ip -6 rule add fwmark "$TPROXY_MARK" lookup "$TPROXY_TABLE" pref "$TPROXY_PREF"
             fi
@@ -979,11 +1017,17 @@ start_dns_v6() {
         ensure_jump ipt6 mangle PREROUTING "$DNS6T_CHAIN" 1
 
         # 3. Marking (only for the protocols whose listener is verified)
+        IPT_ADD_ERR=0
         ipt6 -t mangle -A "$DNS6M_CHAIN" -o lo -j RETURN
         ipt6 -t mangle -A "$DNS6M_CHAIN" -d ::1/128 -j RETURN
         add_vpn_returns ipt6 mangle "$DNS6M_CHAIN"
         ipt6 -t mangle -A "$DNS6M_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_dns_direct_returns ipt6 mangle "$DNS6M_CHAIN"
+        if ! redirect_guard "IPv6 DNS (TPROXY)"; then
+            cleanup_chain ipt6 mangle "$DNS6M_CHAIN" OUTPUT
+            EXPECTED_HOOKS="${EXPECTED_HOOKS}ipt6:mangle:OUTPUT:${DNS6M_CHAIN} "
+            return 0
+        fi
         [ "$1" -eq 1 ] && ipt6 -t mangle -A "$DNS6M_CHAIN" -p udp --dport 53 -j MARK --set-mark "$TPROXY_MARK"
         # TCP 53 too: ihateadsd binds its TCP IPv6 listener with IPV6_TRANSPARENT, so TPROXY TCP works
         [ "$2" -eq 1 ] && ipt6 -t mangle -A "$DNS6M_CHAIN" -p tcp --dport 53 -j MARK --set-mark "$TPROXY_MARK"

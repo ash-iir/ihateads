@@ -894,6 +894,37 @@ const RETIRED_PRESETS_V131: &[(&str, bool)] = &[
     ("https://ublockorigin.github.io/uAssets/filters/badware.txt", true),
 ];
 
+/// Former default-on presets and the web presets that replace them (new URLs). A user who had
+/// switched the old one off gets the new ones switched off (`Config::migrate_web_filters`).
+const SUCCESSORS_V131: &[(&str, &[&str])] = &[
+    (
+        "https://ublockorigin.github.io/uAssets/filters/filters.txt",
+        &[
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2020.txt",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2021.txt",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2022.txt",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2023.txt",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2024.txt",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2025.txt",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2026.txt",
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-general.txt",
+        ],
+    ),
+    (
+        "https://ublockorigin.github.io/uAssets/filters/privacy.txt",
+        &["https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt"],
+    ),
+    (
+        "https://ublockorigin.github.io/uAssets/filters/badware.txt",
+        &["https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt"],
+    ),
+    (
+        "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
+        &["https://secure.fanboy.co.nz/fanboy-cookiemonster_ubo.txt"],
+    ),
+];
+
 /// Presets before v1.0.131 that are web filter lists now (same URL), with their old default.
 const MOVED_TO_WEB_V131: &[(&str, bool)] = &[
     ("https://easylist.to/easylist/easylist.txt", false),
@@ -1216,10 +1247,18 @@ impl Config {
         self.web_filters_migrated = true;
         let defaults = default_filter_lists();
         let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+        // Web presets that replace a former preset the user had switched off: they are added
+        // switched off too, so the upgrade never turns that list back on under its new URL.
+        let mut keep_off: Vec<&'static str> = Vec::new();
         self.filter_lists.retain_mut(|l| {
             if let Some((_, old_on)) = RETIRED_PRESETS_V131.iter().find(|(u, _)| same(u, &l.url)) {
                 if l.enabled == *old_on {
                     return false;
+                }
+                if *old_on && !l.enabled {
+                    if let Some((_, next)) = SUCCESSORS_V131.iter().find(|(u, _)| same(u, &l.url)) {
+                        keep_off.extend_from_slice(next);
+                    }
                 }
                 l.category = crate::webfilter::WEB_CATEGORY.to_string();
             } else if let Some((_, old_on)) = MOVED_TO_WEB_V131.iter().find(|(u, _)| same(u, &l.url)) {
@@ -1232,6 +1271,17 @@ impl Config {
             }
             true
         });
+        for url in keep_off {
+            if let Some(mut p) = defaults.iter().find(|p| same(&p.url, url)).cloned() {
+                if !self.filter_lists.iter().any(|l| same(&l.url, url)) {
+                    p.enabled = false;
+                    self.filter_lists.push(p);
+                }
+                if !self.known_preset_lists.iter().any(|k| same(k, url)) {
+                    self.known_preset_lists.push(url.to_string());
+                }
+            }
+        }
         const RETIRED_SCRIPTS: &[&str] = &["adguard-extra", "adguard-popup-blocker", "adguard-disable-amp"];
         for us in &mut self.userscripts {
             if RETIRED_SCRIPTS.contains(&us.id.as_str()) && us.source_url.contains("userscripts.adtidy.org/") {
@@ -1484,6 +1534,18 @@ impl Config {
         updated.normalize_list_update();
         if updated.sni_block_port == 0 {
             updated.sni_block_port = default_sni_block_port();
+        }
+        // A whole exported config from before v1.0.131 (backup import) has no
+        // `web_filters_migrated`: it gets the same one-time move as an upgrade, so its old
+        // browser presets do not come back switched on next to the web filters.
+        if patch.get("web_filters_migrated").is_none()
+            && patch.get("filter_lists").is_some()
+            && patch.get("userscripts").is_some()
+            && patch.get("dns_port").is_some()
+        {
+            updated.web_filters_migrated = false;
+            updated.migrate_web_filters();
+            updated.merge_default_lists();
         }
         *self = updated;
         Ok(())
@@ -2328,6 +2390,93 @@ mod tests {
         assert!(cfg.filter_lists.iter().any(|l| l.url.contains("uAssets/master/filters/quick-fixes.txt") && !l.enabled));
         // A fresh config needs no move.
         assert!(!Config::default().migrate_web_filters());
+    }
+
+    #[test]
+    fn clean_install_enables_exactly_the_old_default_lists() {
+        // Owner rule: a clean install switches on only the lists that were on in v1.0.130.
+        let mut want = vec![
+            "AdGuard DNS Filter",
+            "HaGeZi Multi Ultimate",
+            "HaGeZi Pop-Up Ads",
+            "HaGeZi Native Tracker: OPPO / Realme / OnePlus",
+            "uBO Filters",
+            "uBO Filters 2020",
+            "uBO Filters 2021",
+            "uBO Filters 2022",
+            "uBO Filters 2023",
+            "uBO Filters 2024",
+            "uBO Filters 2025",
+            "uBO Filters 2026",
+            "uBO Filters \u{2013} General",
+            "uBO Badware Risks",
+            "uBO Privacy",
+            "uBO Annoyances \u{2013} Cookies",
+            "uBO Annoyances \u{2013} Popups/Overlays",
+            "Fanboy Cookie Monster",
+            "Brave Cookie Specific",
+            "Brave Unbreak",
+        ];
+        want.sort_unstable();
+        let mut cfg = Config::default();
+        cfg.migrate_web_filters();
+        cfg.merge_default_lists();
+        let mut on: Vec<&str> = cfg.filter_lists.iter().filter(|l| l.enabled).map(|l| l.name.as_str()).collect();
+        on.sort_unstable();
+        assert_eq!(on, want);
+    }
+
+    #[test]
+    fn v131_old_default_on_presets_switched_off_stay_off_under_new_urls() {
+        let mut cfg = Config {
+            filter_lists: vec![FilterList {
+                name: "uBlock filters".to_string(),
+                url: "https://ublockorigin.github.io/uAssets/filters/filters.txt".to_string(),
+                enabled: false,
+                category: "cosmetic".to_string(),
+                last_updated: 1,
+                rule_count: 1,
+            }],
+            known_preset_lists: vec!["https://ublockorigin.github.io/uAssets/filters/filters.txt".to_string()],
+            web_filters_migrated: false,
+            ..Config::default()
+        };
+        assert!(cfg.migrate_web_filters());
+        cfg.merge_default_lists();
+        for part in ["filters.txt", "filters-2020.txt", "filters-2026.txt", "filters-general.txt"] {
+            let u = format!("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/{part}");
+            let l: Vec<&FilterList> = cfg.filter_lists.iter().filter(|l| l.url == u).collect();
+            assert_eq!(l.len(), 1, "{part}");
+            assert!(!l[0].enabled, "{part} must stay off");
+        }
+        // Lists the user had not switched off still get their default.
+        assert!(cfg.filter_lists.iter().any(|l| l.url.ends_with("master/filters/privacy.txt") && l.enabled));
+    }
+
+    #[test]
+    fn v131_backup_import_from_old_version_is_migrated() {
+        let mut cfg = Config::default();
+        let mut old = serde_json::to_value(Config {
+            filter_lists: vec![FilterList {
+                name: "AdGuard Base".to_string(),
+                url: "https://filters.adtidy.org/android/filters/2_optimized.txt".to_string(),
+                enabled: true,
+                category: "cosmetic".to_string(),
+                last_updated: 1,
+                rule_count: 1,
+            }],
+            ..Config::default()
+        })
+        .unwrap();
+        old.as_object_mut().unwrap().remove("web_filters_migrated");
+        cfg.merge_json(&old).unwrap();
+        assert!(cfg.web_filters_migrated);
+        assert!(!cfg.filter_lists.iter().any(|l| l.url.contains("2_optimized")));
+        // A normal WebUI save with the key present is not touched.
+        let mut cfg2 = Config::default();
+        let v = serde_json::to_value(&cfg2).unwrap();
+        cfg2.merge_json(&v).unwrap();
+        assert_eq!(cfg2.filter_lists.len(), Config::default().filter_lists.len());
     }
 
     #[test]
