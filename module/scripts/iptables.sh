@@ -42,11 +42,12 @@ DNS6IN_CHAIN="IHATEADS_DNS6IN"
 DNS6_BLK_LEGACY="IHATEADS_DNS6_BLK"
 MSS_CHAIN="IHATEADS_MSS"
 TTL_CHAIN="IHATEADS_TTL"
-# WebUI / API gate (issue #28): the API listens on 127.0.0.1:API_PORT. Without a gate any app
-# can connect to it (even with no token) and so learn that IHateAds is installed. New loopback
-# connections to that port are only let through for root / system / shell, the daemon's GID,
-# the root-manager / WebUI host apps and the short grants the Action button and the WebUI's
-# root bridge ask for; every other app gets a TCP reset, exactly what a closed port answers.
+# Local port gate (issue #28): the daemon listens on loopback (WebUI API, DNS, HTTPS filtering,
+# SNI check). Without a gate any app can connect to those ports directly (even with no token)
+# and so learn that IHateAds is installed. Direct loopback connections to them are only let
+# through for root / system / shell, the daemon's GID, the root-manager / WebUI host apps and
+# the short grants the Action button and the WebUI's root bridge ask for; traffic the redirect
+# rules send there always passes. Every other app gets exactly what a closed port answers.
 API_CHAIN="IHATEADS_API"
 
 # Marks live above Android's own socket-mark bits (netId 16 bits + flags = bits 0-20), so an
@@ -667,6 +668,7 @@ stop_rules() {
         cleanup_chain ipt6 filter "$QUIC_CHAIN" OUTPUT
         cleanup_chain ipt6 nat "$SNI_CHAIN" OUTPUT
         cleanup_chain ipt6 filter "$FW_CHAIN" OUTPUT
+        cleanup_chain ipt6 filter "$API_CHAIN" OUTPUT
         cleanup_chain ipt6 filter "$DNS6_BLK_LEGACY" OUTPUT
         cleanup_chain ipt6 mangle "$DNS6M_CHAIN" OUTPUT
         cleanup_chain ipt6 mangle "$DNS6T_CHAIN" PREROUTING
@@ -1416,34 +1418,57 @@ foreground_package() {
     echo "${_fp%%/*}"
 }
 
-# start_api_gate <0|1>
-start_api_gate() {
-    if [ "$1" -ne 1 ]; then
-        cleanup_chain ipt4 filter "$API_CHAIN" OUTPUT
-        return 0
-    fi
-    prep_chain ipt4 filter "$API_CHAIN" OUTPUT
+# Gate chain for one family: <cmd> <family label>.
+api_gate_chain() {
+    _gc="$1"
+    prep_chain $_gc filter "$API_CHAIN" OUTPUT
     IPT_ADD_ERR=0
-    # Only new loopback TCP connections to the API port are looked at; everything else
-    # leaves the chain at once.
-    ipt4 -t filter -A "$API_CHAIN" ! -o lo -j RETURN
-    ipt4 -t filter -A "$API_CHAIN" ! -p tcp -j RETURN
-    ipt4 -t filter -A "$API_CHAIN" -p tcp ! --dport "$API_PORT" -j RETURN
-    ipt4 -t filter -A "$API_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+    # Only loopback traffic is looked at, and connections the redirect rules sent to a listener
+    # (DNS, HTTPS filtering, SNI check: conntrack DNAT) always pass.
+    $_gc -t filter -A "$API_CHAIN" ! -o lo -j RETURN
+    $_gc -t filter -A "$API_CHAIN" -m conntrack --ctstate DNAT -j RETURN
+    $_gc -t filter -A "$API_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     # root, system, shell and the other platform UIDs, in every user
     for _su in $(list_user_ids); do
         case "$_su" in ''|*[!0-9]*) continue ;; esac
-        ipt4 -t filter -A "$API_CHAIN" -m owner --uid-owner "$((_su * 100000))-$((_su * 100000 + 9999))" -j RETURN
+        $_gc -t filter -A "$API_CHAIN" -m owner --uid-owner "$((_su * 100000))-$((_su * 100000 + 9999))" -j RETURN
     done
     for uid in $API_ALLOW_UIDS; do
         case "$uid" in ''|*[!0-9]*) continue ;; esac
-        ipt4 -t filter -A "$API_CHAIN" -m owner --uid-owner "$uid" -j RETURN
+        $_gc -t filter -A "$API_CHAIN" -m owner --uid-owner "$uid" -j RETURN
     done
-    # Same fail-open rule as the redirects: if an allow rule did not go in, the reject is left
-    # out (the port stays reachable, as before) and the next sync retries.
-    redirect_guard "the WebUI access gate" || { ensure_jump ipt4 filter OUTPUT "$API_CHAIN" 1; return 0; }
-    ipt4 -t filter -A "$API_CHAIN" -p tcp --dport "$API_PORT" -j REJECT --reject-with tcp-reset
-    ensure_jump ipt4 filter OUTPUT "$API_CHAIN" 1
+    # Same fail-open rule as the redirects: if an allow rule did not go in, the rejects are left
+    # out (the ports stay reachable, as before) and the next sync retries.
+    if ! redirect_guard "the local port gate ($2)"; then
+        ensure_jump $_gc filter OUTPUT "$API_CHAIN" 1
+        return 0
+    fi
+    # A direct connection to one of the daemon's ports gets what a closed port answers: a TCP
+    # reset, or ICMP port unreachable for UDP.
+    for _gp in $API_PORT $DNS_PORT $DNS6_PORT $HTTP_PORT $SNI_PORT; do
+        case "$_gp" in ''|0|*[!0-9]*) continue ;; esac
+        $_gc -t filter -A "$API_CHAIN" -p tcp --dport "$_gp" -j REJECT --reject-with tcp-reset
+    done
+    for _gp in $DNS_PORT $DNS6_PORT; do
+        case "$_gp" in ''|0|*[!0-9]*) continue ;; esac
+        $_gc -t filter -A "$API_CHAIN" -p udp --dport "$_gp" -j REJECT
+    done
+    ensure_jump $_gc filter OUTPUT "$API_CHAIN" 1
+}
+
+# start_api_gate <0|1>: the local port gate (issue #28). Apps cannot open the daemon's
+# loopback ports (WebUI API, DNS, HTTPS filtering, SNI check) directly; only traffic the
+# redirect rules send there, root / system and the allowed apps reach them.
+start_api_gate() {
+    if [ "$1" -ne 1 ]; then
+        cleanup_chain ipt4 filter "$API_CHAIN" OUTPUT
+        command -v ip6tables >/dev/null 2>&1 && cleanup_chain ipt6 filter "$API_CHAIN" OUTPUT
+        return 0
+    fi
+    api_gate_chain ipt4 v4
+    if has_ip6_filter; then
+        api_gate_chain ipt6 v6
+    fi
 }
 
 # Hotspot / 5G cellular tethering MSS clamping (fixes SIM-switch MTU PMTUD blackholes)
@@ -1635,7 +1660,7 @@ show_status() {
     ipt4 -t nat -L "$SNI_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
     echo "=== IHateAds IPv4 FILTER (${FW_CHAIN} Per-App Firewall) ==="
     ipt4 -t filter -L "$FW_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
-    echo "=== IHateAds IPv4 FILTER (${API_CHAIN} WebUI access gate) ==="
+    echo "=== IHateAds IPv4 FILTER (${API_CHAIN} local port gate) ==="
     ipt4 -t filter -L "$API_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
     echo "=== IHateAds IPv4 NAT (${HTTP_CHAIN}) ==="
     ipt4 -t nat -L "$HTTP_CHAIN" -n -v 2>/dev/null || echo "(inactive)"

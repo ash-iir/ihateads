@@ -129,9 +129,10 @@ unique_ns_pids() {
 }
 
 # Issue: the CT overlay cleanup must never take off another module's mount on the CT dir.
-# IHateAds's tmpfs carries the source name "ihateads_ct" (shown in mountinfo); only that one
-# (or the unnamed empty ro 555 tmpfs of <= v1.0.118) is ever unmounted, and only from the top
-# of the mount stack. Shared as text so it also runs inside other namespaces (nsenter sh -c).
+# IHateAds's tmpfs is an empty, read-only, mode 555 tmpfs with the plain source name "tmpfs",
+# so every app's mountinfo shows nothing that names the module (issue #28). Only such an empty
+# overlay, or one named "ihateads_ct" (v1.0.119 - v1.0.133), is ever unmounted, and only from
+# the top of the mount stack. Shared as text so it also runs inside other namespaces (nsenter sh -c).
 CT_FN="$(cat <<'CTFN_EOF'
 # Owner of the TOP mount on the CT dir in this namespace: ours (IHateAds tmpfs, source name
 # ihateads_ct), legacy (IHateAds tmpfs from <= v1.0.118: unnamed, ro, mode 555 - only counted
@@ -668,9 +669,11 @@ fi
 CT_MOUNT_SCRIPT="$CT_FN"'
 ct=/data/misc/keychain/ct
 case "$(ct_owner)" in
-    ours|legacy) exit 0 ;;
+    legacy) exit 0 ;;
+    # v1.0.119 - v1.0.133 named this overlay "ihateads_ct": swap it for a plain-named one.
+    ours) umount -l "$ct" 2>/dev/null || exit 0 ;;
 esac
-mount -t tmpfs -o mode=0555,uid=0,gid=0 ihateads_ct "$ct" 2>/dev/null || exit 1
+mount -t tmpfs -o mode=0555,uid=0,gid=0 tmpfs "$ct" 2>/dev/null || exit 1
 chcon u:object_r:keychain_data_file:s0 "$ct" 2>/dev/null
 mount -o remount,ro,mode=0555,uid=0,gid=0 "$ct" 2>/dev/null
 exit 0'

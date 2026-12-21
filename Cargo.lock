@@ -309,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "ihateadsd"
-version = "1.0.133"
+version = "1.0.134"
 dependencies = [
  "adblock",
  "base64 0.23.1",

@@ -12,8 +12,13 @@ use std::sync::{Arc, Mutex};
 use time::{Duration, OffsetDateTime};
 
 const LEAF_CACHE_CAPACITY: usize = 512;
-const CA_COMMON_NAME: &str = "IHateAds Root CA";
-const CA_ORG_NAME: &str = "IHateAds";
+/// Subject of a newly generated Root CA: a neutral name, so the CA in the trust store and the
+/// issuer of every filtered site's certificate do not name the module (issue #28).
+const CA_COMMON_NAME: &str = "Local Root CA";
+/// Subject of CAs generated before v1.0.133. A CA on disk keeps its own subject: leaf
+/// certificates must name exactly the issuer that devices already trust.
+const LEGACY_CA_COMMON_NAME: &str = "IHateAds Root CA";
+const LEGACY_CA_ORG_NAME: &str = "IHateAds";
 
 struct LruCertCache {
     capacity: usize,
@@ -113,7 +118,7 @@ impl CaAuthority {
                 .ok_or_else(|| "ca.pem contains no certificate".to_string())?;
 
             // Reconstruct rcgen::Certificate with identical Subject DN + KeyPair for leaf signing.
-            let params = build_ca_params();
+            let params = build_ca_params(is_legacy_ca(ca_der.as_ref()));
             let signer_cert = params
                 .self_signed(&key_pair)
                 .map_err(|e| format!("failed to rebuild CA signer: {}", e))?;
@@ -122,7 +127,7 @@ impl CaAuthority {
         } else {
             let key_pair =
                 KeyPair::generate().map_err(|e| format!("failed to generate CA key: {}", e))?;
-            let params = build_ca_params();
+            let params = build_ca_params(false);
             let cert = params
                 .self_signed(&key_pair)
                 .map_err(|e| format!("failed to self-sign CA cert: {}", e))?;
@@ -250,7 +255,6 @@ impl CaAuthority {
 
         let mut dn = DistinguishedName::new();
         dn.push(DnType::CommonName, host);
-        dn.push(DnType::OrganizationName, CA_ORG_NAME);
         params.distinguished_name = dn;
 
         let san = if let Ok(ip) = host.parse::<IpAddr>() {
@@ -275,7 +279,13 @@ impl CaAuthority {
     }
 }
 
-fn build_ca_params() -> CertificateParams {
+/// True when the CA certificate carries the pre-1.0.133 subject (CN "IHateAds Root CA").
+fn is_legacy_ca(der: &[u8]) -> bool {
+    let n = LEGACY_CA_COMMON_NAME.as_bytes();
+    der.windows(n.len()).any(|w| w == n)
+}
+
+fn build_ca_params(legacy: bool) -> CertificateParams {
     let mut params = CertificateParams::default();
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     params.use_authority_key_identifier_extension = true;
@@ -285,8 +295,12 @@ fn build_ca_params() -> CertificateParams {
         KeyUsagePurpose::DigitalSignature,
     ];
     let mut dn = DistinguishedName::new();
-    dn.push(DnType::CommonName, CA_COMMON_NAME);
-    dn.push(DnType::OrganizationName, CA_ORG_NAME);
+    if legacy {
+        dn.push(DnType::CommonName, LEGACY_CA_COMMON_NAME);
+        dn.push(DnType::OrganizationName, LEGACY_CA_ORG_NAME);
+    } else {
+        dn.push(DnType::CommonName, CA_COMMON_NAME);
+    }
     params.distinguished_name = dn;
 
     let now = OffsetDateTime::now_utc();
@@ -497,6 +511,69 @@ mod tests {
             .expect("sign IP leaf");
         assert_eq!(ca2.cache_len(), 2);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v134_new_ca_and_leaves_do_not_name_the_module() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let dir = temp_dir("neutral");
+        let ca = CaAuthority::load_or_generate_in(&dir).expect("generate CA");
+        let has = |der: &[u8], s: &str| der.windows(s.len()).any(|w| w == s.as_bytes());
+        assert!(has(ca.ca_der().as_ref(), CA_COMMON_NAME));
+        assert!(!has(ca.ca_der().as_ref(), "IHateAds"));
+        assert!(!is_legacy_ca(ca.ca_der().as_ref()));
+        let (leaf, _) = ca.sign_leaf_cert("example.com").expect("sign leaf");
+        assert!(!has(leaf.as_ref(), "IHateAds"));
+        assert!(has(leaf.as_ref(), CA_COMMON_NAME), "issuer must be the CA subject");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v134_legacy_ca_on_disk_keeps_its_subject_for_leaf_issuer() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let dir = temp_dir("legacy");
+        // A CA generated before v1.0.133 (old subject), persisted like load_or_generate does.
+        let key = KeyPair::generate().unwrap();
+        let cert = build_ca_params(true).self_signed(&key).unwrap();
+        std::fs::write(dir.join("ca.pem"), cert.pem()).unwrap();
+        std::fs::write(dir.join("ca.key"), key.serialize_pem()).unwrap();
+        let old_der = cert.der().clone();
+        assert!(is_legacy_ca(old_der.as_ref()));
+
+        let ca = CaAuthority::load_or_generate_in(&dir).expect("load legacy CA");
+        assert_eq!(ca.ca_der().as_ref(), old_der.as_ref(), "the CA on disk is kept");
+        let server_cfg = ca.server_config_for_host("legacy.example").expect("leaf");
+
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(old_der).expect("add root");
+        let client_cfg = Arc::new(
+            rustls::ClientConfig::builder()
+                .with_root_certificates(roots)
+                .with_no_client_auth(),
+        );
+        let name = rustls::pki_types::ServerName::try_from("legacy.example").unwrap();
+        let mut client = rustls::ClientConnection::new(client_cfg, name).unwrap();
+        let mut server = rustls::ServerConnection::new(server_cfg).unwrap();
+        let mut buf = Vec::new();
+        for _ in 0..16 {
+            if !client.is_handshaking() && !server.is_handshaking() {
+                break;
+            }
+            buf.clear();
+            client.write_tls(&mut buf).unwrap();
+            if !buf.is_empty() {
+                server.read_tls(&mut std::io::Cursor::new(&buf)).unwrap();
+                server.process_new_packets().unwrap();
+            }
+            buf.clear();
+            server.write_tls(&mut buf).unwrap();
+            if !buf.is_empty() {
+                client.read_tls(&mut std::io::Cursor::new(&buf)).unwrap();
+                client.process_new_packets().unwrap();
+            }
+        }
+        assert!(!client.is_handshaking(), "leaf of a legacy CA must still verify");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
