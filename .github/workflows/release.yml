@@ -71,9 +71,71 @@ jobs:
           sh tests/sh/sni_rules.test.sh
           sh tests/sh/api_gate.test.sh
 
+  # The 4 Android ABIs build in parallel, at the same time as the tests.
+  compile:
+    name: Build ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: aarch64-linux-android
+            clang: aarch64-linux-android24-clang
+          - target: armv7-linux-androideabi
+            clang: armv7a-linux-androideabi24-clang
+          - target: x86_64-linux-android
+            clang: x86_64-linux-android24-clang
+          - target: i686-linux-android
+            clang: i686-linux-android24-clang
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust stable + target
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: android-${{ matrix.target }}
+
+      - name: Android NDK toolchain
+        env:
+          TARGET: ${{ matrix.target }}
+          CLANG: ${{ matrix.clang }}
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-${ANDROID_NDK_HOME:-}}}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
+            echo "ERROR: Android NDK not found in runner environment" >&2
+            exit 1
+          fi
+          NDK_BIN="${NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          UP="$(printf '%s' "$TARGET" | tr 'a-z-' 'A-Z_')"
+          LO="$(printf '%s' "$TARGET" | tr '-' '_')"
+          {
+            echo "CARGO_TARGET_${UP}_LINKER=${NDK_BIN}/${CLANG}"
+            echo "CC_${LO}=${NDK_BIN}/${CLANG}"
+            echo "AR_${LO}=${NDK_BIN}/llvm-ar"
+          } >> "$GITHUB_ENV"
+          echo "Using NDK: $NDK"
+
+      - name: Cross-compile ihateadsd (minSdk 24)
+        run: cargo build --release --locked --target "${{ matrix.target }}"
+
+      - name: Upload binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bin-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/ihateadsd
+          retention-days: 1
+          if-no-files-found: error
+
   build-universal:
     name: Build 4-ABI Universal Android Module
-    needs: test
+    # Publishes only when the tests passed and all 4 binaries are built.
+    needs: [test, compile]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -81,19 +143,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Rust stable + 4 Android targets
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Download the 4 binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          targets: |-
-            aarch64-linux-android,
-            armv7-linux-androideabi,
-            x86_64-linux-android,
-            i686-linux-android
+          pattern: bin-*
+          path: target/
 
-      - name: Cache Cargo registry & build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: android-4abi
+      - name: Put binaries in place
+        run: |
+          set -euo pipefail
+          for t in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android; do
+            mkdir -p "target/${t}/release"
+            mv "target/bin-${t}/ihateadsd" "target/${t}/release/ihateadsd"
+          done
+          ls -l target/*/release/ihateadsd
 
       - name: Resolve Android NDK & Release Tag
         id: meta
@@ -150,17 +213,6 @@ jobs:
           esac
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Release tag: ${TAG}"
-
-      - name: Cross-compile ihateadsd for all 4 Android ABIs (minSdk 24)
-        run: |
-          for target in \
-            aarch64-linux-android \
-            armv7-linux-androideabi \
-            x86_64-linux-android \
-            i686-linux-android; do
-            echo "==> Building ${target}"
-            cargo build --release --locked --target "${target}"
-          done
 
       - name: Build app icon helper (PackageManager icons, #25)
         run: |

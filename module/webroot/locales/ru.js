@@ -914,6 +914,13 @@
  "Lists {done}/{total}": "Списки {done}/{total}",
  "Setting up": "Настройка",
  "Lists not downloaded": "Списки не загружены",
- "Filter lists not downloaded yet. Tap Update lists.": "Списки фильтров ещё не загружены. Нажмите «Обновить списки»."
+ "Filter lists not downloaded yet. Tap Update lists.": "Списки фильтров ещё не загружены. Нажмите «Обновить списки».",
+ "WebUI auto-close": "Автозакрытие WebUI",
+ "Closes the WebUI port when you stop using it": "Закрывает порт WebUI, когда вы перестаёте ею пользоваться",
+ "5 minutes": "5 минут",
+ "15 minutes": "15 минут",
+ "30 minutes": "30 минут",
+ "1 hour": "1 час",
+ "Always open": "Всегда открыт"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

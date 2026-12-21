@@ -844,6 +844,13 @@
  "Lists {done}/{total}": "列表 {done}/{total}",
  "Setting up": "正在设置",
  "Lists not downloaded": "列表未下载",
- "Filter lists not downloaded yet. Tap Update lists.": "过滤列表尚未下载。请点击“更新规则列表”。"
+ "Filter lists not downloaded yet. Tap Update lists.": "过滤列表尚未下载。请点击“更新规则列表”。",
+ "WebUI auto-close": "WebUI 自动关闭",
+ "Closes the WebUI port when you stop using it": "不使用 WebUI 时关闭其端口",
+ "5 minutes": "5 分钟",
+ "15 minutes": "15 分钟",
+ "30 minutes": "30 分钟",
+ "1 hour": "1 小时",
+ "Always open": "始终开启"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

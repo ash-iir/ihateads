@@ -13,20 +13,27 @@ let failed = 0;
 const check = (n, c, extra) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${n}${!c && extra ? ' -> ' + extra : ''}`); if (!c) failed++; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const GRANT = 'sh /data/adb/modules/ihateads/scripts/iptables.sh grant-foreground 1800 >/dev/null 2>&1';
+const WAKE = '/data/adb/modules/ihateads/bin/ihateadsd --wake-api >/dev/null 2>&1';
 
-async function page(withBridge) {
+// mode 'gate': the port is open but this host is refused until it gets a grant.
+// mode 'closed': the port is closed while unused and opens on a wake.
+async function page(withBridge, mode = 'gate') {
   const html = fs.readFileSync(P + 'index.html', 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://mui.kernelsu.org/', virtualConsole: new VirtualConsole() });
   const w = dom.window;
   if (w.document.readyState !== 'complete') await new Promise((r) => w.addEventListener('load', r));
   Object.defineProperty(w.navigator, 'languages', { value: ['en'], configurable: true });
   w.__WEBUI_TOKEN = 'test-token';
-  const env = { up: false, calls: [], w };
+  const env = { up: false, calls: [], w, open: mode !== 'closed' };
   if (withBridge) {
     w.ksu = {
       exec(cmd, opts, cb) {
         env.calls.push({ cmd, async: typeof cb === 'string' });
-        if (cmd === GRANT) { env.up = true; if (typeof cb === 'string' && w[cb]) w[cb](0, '', ''); }
+        if (cmd === GRANT && env.open) { env.up = true; if (typeof cb === 'string' && w[cb]) w[cb](0, '', ''); }
+        if (cmd === WAKE) {
+          if (mode === 'closed') { env.open = true; env.up = true; }
+          if (typeof cb === 'string' && w[cb]) setTimeout(() => w[cb] && w[cb](0, '', ''), 20);
+        }
         return '';
       },
     };
@@ -63,11 +70,27 @@ async function page(withBridge) {
   check('at most one grant a minute', grants().length === 1, String(grants().length));
   a.w.close();
 
+  // Port closed while the WebUI was not used: the page wakes it at start and on a refused
+  // request, sends that request again and never shows offline.
+  const c = await page(true, 'closed');
+  const cd = c.w.document;
+  await sleep(500);
+  check('closed port: page comes up after the start wake', cd.getElementById('status-title').textContent === 'Protected', cd.getElementById('status-title').textContent);
+  const wakes = () => c.calls.filter((x) => x.cmd === WAKE);
+  check('closed port: woken at page start', wakes().length >= 1, JSON.stringify(c.calls));
+  check('wake uses async exec only', wakes().every((x) => x.async));
+  c.up = false; c.open = false; // closed again after the idle time
+  cd.getElementById('btn-topbar-refresh').click();
+  await sleep(400);
+  check('refused request: woken and sent again, page stays online', cd.getElementById('status-title').textContent === 'Protected', cd.getElementById('status-title').textContent);
+  check('a second wake was sent', wakes().length >= 2, String(wakes().length));
+  c.w.close();
+
   // Plain browser (no root bridge): nothing to ask, nothing thrown.
   const b = await page(false);
   b.w.document.getElementById('btn-topbar-refresh').click();
   await sleep(300);
-  check('no root bridge: no grant, page shows starting/offline', b.calls.length === 0 && !b.up);
+  check('no root bridge: no grant, no wake, page shows starting/offline', b.calls.length === 0 && !b.up);
   b.w.close();
 
   console.log(failed ? `\n${failed} failed` : '\nall ok');

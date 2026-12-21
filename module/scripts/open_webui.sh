@@ -17,14 +17,16 @@ pkg="$(printf '%s' "$top" | grep -o '[A-Za-z][A-Za-z0-9_.]*/[A-Za-z0-9_.$]*' | h
 pkg="${pkg%%/*}"
 [ -n "$pkg" ] || exit 0
 
-# Open once the NEW daemon (started after this script) has its API listening on
-# 127.0.0.1:15380 (0x3C14), so the page does not start on an old daemon that is about to stop
-# or on an "unreachable" state. Give up waiting after 20 s and open anyway.
+# Open once the NEW daemon (started after this script) has its WebUI port open, so the page
+# does not start on an old daemon that is about to stop or on an "unreachable" state. The port
+# only opens while the WebUI is used (issue #28), so it is asked to open (--wake-api waits up
+# to 5 s until it accepts connections). Give up waiting after 20 s and open anyway.
+BIN="/data/adb/modules/${MODID}/bin/ihateadsd"
 new_daemon_up() {
     for p in $(pidof ihateadsd 2>/dev/null); do
         st="$(cut -d' ' -f22 "/proc/$p/stat" 2>/dev/null)"
         [ -n "$st" ] && [ "$st" -gt "$MY_START" ] || continue
-        cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | grep -qi ':3C14 [0-9A-F:]* 0A ' && return 0
+        "$BIN" --wake-api </dev/null >/dev/null 2>&1 && return 0
     done
     return 1
 }

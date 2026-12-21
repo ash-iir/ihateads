@@ -391,6 +391,10 @@ pub struct Config {
     /// Days of statistics to keep (issue #15); 0 = keep until reset.
     #[serde(default)]
     pub stats_retention_days: u32,
+    /// Issue #28: minutes the WebUI port stays open after the last request, one of
+    /// `WEBUI_IDLE_CHOICES`; 0 = always open. Default 15.
+    #[serde(default = "default_webui_idle_minutes")]
+    pub webui_idle_minutes: u32,
     /// Issue #26: automatic filter-list updates every N hours, one of
     /// `LIST_UPDATE_INTERVALS` (0 = off, manual only). Default 24 (the old fixed behaviour).
     #[serde(default = "default_list_update_interval_hours")]
@@ -453,6 +457,14 @@ pub struct Config {
 
 fn default_update_channel() -> String {
     "stable".to_string()
+}
+
+/// Allowed WebUI auto-close times in minutes (issue #28); 0 = always open.
+pub const WEBUI_IDLE_CHOICES: &[u32] = &[5, 15, 30, 60, 0];
+pub const DEFAULT_WEBUI_IDLE_MINUTES: u32 = 15;
+
+fn default_webui_idle_minutes() -> u32 {
+    DEFAULT_WEBUI_IDLE_MINUTES
 }
 
 /// Allowed automatic filter-list update intervals in hours (issue #26); 0 = off.
@@ -1001,6 +1013,7 @@ impl Default for Config {
             firewall_rules: Vec::new(),
             app_rules: Vec::new(),
             stats_retention_days: 0,
+            webui_idle_minutes: default_webui_idle_minutes(),
             list_update_interval_hours: default_list_update_interval_hours(),
             list_update_time: String::new(),
             list_update_wifi_only: false,
@@ -1511,6 +1524,12 @@ impl Config {
                         LIST_UPDATE_INTERVALS
                     ))
                 }
+            }
+        }
+        if let Some(v) = patch.get("webui_idle_minutes") {
+            match v.as_u64() {
+                Some(m) if WEBUI_IDLE_CHOICES.iter().any(|&x| x as u64 == m) => {}
+                _ => return Err(format!("webui_idle_minutes must be one of {:?}", WEBUI_IDLE_CHOICES)),
             }
         }
         if let Some(v) = patch.get("list_update_time") {
@@ -2719,6 +2738,7 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(!cfg.strict_encrypted_dns);
         assert!(cfg.app_rules.is_empty());
         assert_eq!(cfg.stats_retention_days, 0);
+        assert_eq!(cfg.webui_idle_minutes, 15);
         assert!(domain_matches("example.com", "a.Example.COM."));
         assert!(domain_matches("example.com", "example.com"));
         assert!(!domain_matches("example.com", "badexample.com"));

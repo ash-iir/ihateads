@@ -907,6 +907,13 @@
  "Lists {done}/{total}": "القوائم {done}/{total}",
  "Setting up": "جارٍ الإعداد",
  "Lists not downloaded": "القوائم لم تُنزَّل",
- "Filter lists not downloaded yet. Tap Update lists.": "لم تُنزَّل قوائم التصفية بعد. اضغط «تحديث القوائم»."
+ "Filter lists not downloaded yet. Tap Update lists.": "لم تُنزَّل قوائم التصفية بعد. اضغط «تحديث القوائم».",
+ "WebUI auto-close": "إغلاق WebUI تلقائيًا",
+ "Closes the WebUI port when you stop using it": "يغلق منفذ WebUI عندما تتوقف عن استخدامها",
+ "5 minutes": "5 دقائق",
+ "15 minutes": "15 دقيقة",
+ "30 minutes": "30 دقيقة",
+ "1 hour": "ساعة واحدة",
+ "Always open": "مفتوح دائمًا"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

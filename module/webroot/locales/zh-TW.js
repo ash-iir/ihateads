@@ -844,6 +844,13 @@
  "Lists {done}/{total}": "清單 {done}/{total}",
  "Setting up": "正在設定",
  "Lists not downloaded": "清單未下載",
- "Filter lists not downloaded yet. Tap Update lists.": "過濾清單尚未下載。請點選「更新規則清單」。"
+ "Filter lists not downloaded yet. Tap Update lists.": "過濾清單尚未下載。請點選「更新規則清單」。",
+ "WebUI auto-close": "WebUI 自動關閉",
+ "Closes the WebUI port when you stop using it": "不使用 WebUI 時關閉其連接埠",
+ "5 minutes": "5 分鐘",
+ "15 minutes": "15 分鐘",
+ "30 minutes": "30 分鐘",
+ "1 hour": "1 小時",
+ "Always open": "一律開啟"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

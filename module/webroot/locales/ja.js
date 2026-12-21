@@ -844,6 +844,13 @@
  "Lists {done}/{total}": "リスト {done}/{total}",
  "Setting up": "セットアップ中",
  "Lists not downloaded": "リスト未ダウンロード",
- "Filter lists not downloaded yet. Tap Update lists.": "フィルターリストはまだダウンロードされていません。「リストを更新」をタップしてください。"
+ "Filter lists not downloaded yet. Tap Update lists.": "フィルターリストはまだダウンロードされていません。「リストを更新」をタップしてください。",
+ "WebUI auto-close": "WebUI の自動クローズ",
+ "Closes the WebUI port when you stop using it": "WebUI を使っていないときは WebUI のポートを閉じます",
+ "5 minutes": "5 分",
+ "15 minutes": "15 分",
+ "30 minutes": "30 分",
+ "1 hour": "1 時間",
+ "Always open": "常に開く"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

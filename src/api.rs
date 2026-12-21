@@ -99,41 +99,182 @@ fn allowed_cors_origin(origin: Option<&str>, api_port: u16) -> Option<String> {
     }
 }
 
+/// Issue #28: the WebUI port is only open while the WebUI is used. The WebUI (through the
+/// root manager's bridge), the Action button and the install script wake it with a datagram
+/// on this root-only socket (`ihateadsd --wake-api`); it closes again after
+/// `webui_idle_minutes` without a request (0 = always open).
+pub fn api_wake_socket_path() -> std::path::PathBuf {
+    crate::config::data_dir().join("api.wake")
+}
+
+/// `/data/adb/ihateads/webui_open_access` (the same opt-out as the port gate) keeps the
+/// port open all the time, as before v1.0.135.
+fn api_always_open_flag() -> bool {
+    crate::config::data_dir().join("webui_open_access").exists()
+}
+
+fn bind_wake_socket() -> Option<tokio::net::UnixDatagram> {
+    let path = api_wake_socket_path();
+    let _ = std::fs::remove_file(&path);
+    match tokio::net::UnixDatagram::bind(&path) {
+        Ok(sock) => {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+            Some(sock)
+        }
+        Err(e) => {
+            // Fail open for the user: without a wake channel the port stays open (the
+            // iptables gate still hides it from other apps).
+            eprintln!("[api] wake socket {} unavailable ({}); port stays open", path.display(), e);
+            None
+        }
+    }
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Close the port when nothing is in flight and the last request is older than the
+/// chosen idle time (0 = never close).
+fn api_idle_expired(idle_minutes: u32, last_activity: u64, now: u64, in_flight: usize) -> bool {
+    idle_minutes != 0 && in_flight == 0 && now.saturating_sub(last_activity) >= idle_minutes as u64 * 60
+}
+
+/// Keeps the in-flight count and the last-activity stamp right however a connection ends.
+struct ApiActivity {
+    in_flight: Arc<std::sync::atomic::AtomicUsize>,
+    last: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl Drop for ApiActivity {
+    fn drop(&mut self) {
+        use std::sync::atomic::Ordering;
+        self.last.store(now_secs(), Ordering::Relaxed);
+        self.in_flight.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 pub async fn run_api_server(
     config: SharedConfig,
     filter: Arc<FilterEngine>,
     stats: Arc<Stats>,
 ) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
     let port = config.read().await.api_port;
     let addr = format!("127.0.0.1:{}", port);
-    let listener = TcpListener::bind(&addr).await?;
-    eprintln!("[api] listening on http://{}", addr);
     clear_stale_update_status();
-
+    let wake = bind_wake_socket();
     let slots = Arc::new(tokio::sync::Semaphore::new(MAX_API_CONNECTIONS));
+    let in_flight = Arc::new(AtomicUsize::new(0));
+    let last = Arc::new(AtomicU64::new(now_secs()));
+    let mut wake_buf = [0u8; 64];
+
     loop {
-        let (stream, _peer) = match listener.accept().await {
-            Ok(v) => v,
+        let always_open =
+            wake.is_none() || api_always_open_flag() || config.read().await.webui_idle_minutes == 0;
+        if !always_open {
+            if let Some(w) = wake.as_ref() {
+                // Closed: wait for a wake, re-checking now and then whether the user switched
+                // to "always open" meanwhile.
+                tokio::select! {
+                    _ = w.recv(&mut wake_buf) => {}
+                    _ = tokio::time::sleep(Duration::from_secs(30)) => continue,
+                }
+            }
+        }
+        let listener = match TcpListener::bind(&addr).await {
+            Ok(l) => l,
             Err(e) => {
-                // EMFILE/ENFILE/ECONNABORTED: back off briefly instead of ending the
-                // server (and the supervisor's growing restart delay).
-                eprintln!("[api] accept error: {}", e);
-                tokio::time::sleep(Duration::from_millis(200)).await;
+                eprintln!("[api] cannot listen on {}: {}", addr, e);
+                tokio::time::sleep(Duration::from_secs(2)).await;
                 continue;
             }
         };
-        let Ok(permit) = slots.clone().try_acquire_owned() else {
-            drop(stream);
-            continue;
-        };
-        let cfg = config.clone();
-        let flt = filter.clone();
-        let st = stats.clone();
-        tokio::spawn(async move {
-            let _permit = permit;
-            let _ = handle_connection(stream, port, cfg, flt, st).await;
-        });
+        eprintln!("[api] listening on http://{}", addr);
+        last.store(now_secs(), Ordering::Relaxed);
+        let mut tick = tokio::time::interval(Duration::from_secs(15));
+        tick.tick().await;
+        loop {
+            tokio::select! {
+                acc = listener.accept() => {
+                    let (stream, _peer) = match acc {
+                        Ok(v) => v,
+                        Err(e) => {
+                            // EMFILE/ENFILE/ECONNABORTED: back off briefly instead of ending the
+                            // server (and the supervisor's growing restart delay).
+                            eprintln!("[api] accept error: {}", e);
+                            tokio::time::sleep(Duration::from_millis(200)).await;
+                            continue;
+                        }
+                    };
+                    let Ok(permit) = slots.clone().try_acquire_owned() else {
+                        drop(stream);
+                        continue;
+                    };
+                    in_flight.fetch_add(1, Ordering::Relaxed);
+                    last.store(now_secs(), Ordering::Relaxed);
+                    let activity = ApiActivity { in_flight: in_flight.clone(), last: last.clone() };
+                    let cfg = config.clone();
+                    let flt = filter.clone();
+                    let st = stats.clone();
+                    tokio::spawn(async move {
+                        let _permit = permit;
+                        let _activity = activity;
+                        let _ = handle_connection(stream, port, cfg, flt, st).await;
+                    });
+                }
+                r = async {
+                    match wake.as_ref() {
+                        Some(w) => w.recv(&mut wake_buf).await.map(|_| ()),
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if r.is_ok() {
+                        last.store(now_secs(), Ordering::Relaxed);
+                    }
+                }
+                _ = tick.tick() => {
+                    let idle = if wake.is_none() || api_always_open_flag() {
+                        0
+                    } else {
+                        config.read().await.webui_idle_minutes
+                    };
+                    if api_idle_expired(idle, last.load(Ordering::Relaxed), now_secs(), in_flight.load(Ordering::Relaxed)) {
+                        break;
+                    }
+                }
+            }
+        }
+        drop(listener);
+        eprintln!("[api] WebUI not used for a while: port closed until the WebUI opens again");
     }
+}
+
+/// `ihateadsd --wake-api`: open the WebUI port of the running daemon (if it is closed) and
+/// wait until it accepts connections. Exit 0 when it does.
+pub fn cli_wake_api(port: u16, wait: Duration) -> bool {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok() {
+        // Already open: still send a wake so the idle timer starts again.
+        let _ = std::os::unix::net::UnixDatagram::unbound()
+            .and_then(|s| s.send_to(b"wake", api_wake_socket_path()));
+        return true;
+    }
+    let deadline = std::time::Instant::now() + wait;
+    while std::time::Instant::now() < deadline {
+        // Sent again on every try: the daemon may be (re)starting and bind its socket later.
+        let _ = std::os::unix::net::UnixDatagram::unbound()
+            .and_then(|s| s.send_to(b"wake", api_wake_socket_path()));
+        if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
 }
 
 /// Body cap per route: only the config/profile endpoints take large payloads.
@@ -4456,6 +4597,28 @@ mod tests {
         assert!(expected_sha256_for(sums, "other.zip").is_some());
         assert!(expected_sha256_for(sums, "missing.zip").is_none());
         assert!(expected_sha256_for("abc  x.zip", "x.zip").is_none());
+    }
+
+    #[test]
+    fn v135_api_port_closes_only_when_idle_and_nothing_in_flight() {
+        // 15 min idle, last request 14:59 ago -> still open
+        assert!(!api_idle_expired(15, 1000, 1000 + 899, 0));
+        // 15:00 ago, nothing in flight -> close
+        assert!(api_idle_expired(15, 1000, 1000 + 900, 0));
+        // a long request (list update) still running -> stay open
+        assert!(!api_idle_expired(15, 1000, 1000 + 5000, 1));
+        // "always open"
+        assert!(!api_idle_expired(0, 0, u64::MAX, 0));
+        // clock going backwards never closes early
+        assert!(!api_idle_expired(5, 2000, 1000, 0));
+    }
+
+    #[test]
+    fn v135_wake_api_without_daemon_gives_up_quickly() {
+        let t0 = std::time::Instant::now();
+        // An unused port and no wake socket: false within the wait, never a hang.
+        assert!(!cli_wake_api(1, Duration::from_millis(600)));
+        assert!(t0.elapsed() < Duration::from_secs(3));
     }
 
     #[test]

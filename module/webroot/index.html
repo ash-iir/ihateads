@@ -636,6 +636,25 @@
             <select id="set-ui-lang" class="select-sm lang-select" aria-label="Language" data-i18n-aria><option value="auto">Auto</option></select>
           </span>
         </label>
+        <!-- Issue #28: the WebUI port closes when the WebUI is not used -->
+        <label class="cat-row lang-row" for="set-webui-idle">
+          <span class="cat-row-left">
+            <span class="cat-ico ico-purple"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/></svg></span>
+            <span class="cat-row-text">
+              <strong data-i18n>WebUI auto-close</strong>
+              <span class="muted" data-i18n>Closes the WebUI port when you stop using it</span>
+            </span>
+          </span>
+          <span class="cat-row-right">
+            <select id="set-webui-idle" class="select-sm lang-select" aria-label="WebUI auto-close" data-i18n-aria>
+              <option value="5" data-i18n>5 minutes</option>
+              <option value="15" data-i18n>15 minutes</option>
+              <option value="30" data-i18n>30 minutes</option>
+              <option value="60" data-i18n>1 hour</option>
+              <option value="0" data-i18n>Always open</option>
+            </select>
+          </span>
+        </label>
         <button type="button" class="cat-row" data-open-sheet="appearance" data-sheet-title="Appearance" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="8" r="1.2" fill="currentColor"/><circle cx="16" cy="11" r="1.2" fill="currentColor"/><circle cx="8" cy="11" r="1.2" fill="currentColor"/><circle cx="14.5" cy="15" r="1.2" fill="currentColor"/></svg></span>
@@ -1265,7 +1284,7 @@
                 <div class="row-between wg-bar">
                   <span class="muted" data-i18n>Paste or import a `.conf` file</span>
                   <button type="button" id="btn-import-wg" class="btn btn-xs btn-subtle" data-i18n>Import .conf</button>
-                  <input type="file" id="wg-file-input" accept=".conf,.txt" class="hidden">
+                  <input type="file" id="wg-file-input" class="hidden">
                 </div>
                 <textarea id="wg-config" rows="4" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.5.0.2/16&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = al.wg.example.com:51820&#10;AllowedIPs = 0.0.0.0/0"></textarea>
                 <div id="wg-preview" class="ip-chips hidden"></div>
@@ -1592,7 +1611,8 @@
                 <button type="button" class="seg-opt" role="radio" aria-checked="false" data-cert-mode="paste" data-i18n>Paste text</button>
               </div>
               <div id="cert-add-file" class="cert-drop">
-                <input type="file" id="cert-file-input" class="hidden" accept=".pem,.crt,.cer,.der,.p7b,.p7c,.p12,.pfx,.0,.1,.2,.3,.txt,.b64,application/x-x509-ca-cert,application/x-pkcs12,application/pkix-cert">
+                <!-- No accept filter: the root manager's file picker turns it into MIME types and greys out certificate files Android does not know (.pem, .0, .p7b ...). The file is checked when it is read. -->
+                <input type="file" id="cert-file-input" class="hidden">
                 <button type="button" id="btn-cert-choose" class="btn btn-subtle btn-block btn-sm" data-i18n>Choose a file</button>
                 <span id="cert-file-name" class="muted small cert-file-name" data-i18n>PEM, DER, CRT, CER, P7B / P7C, P12 / PFX or an Android hashed file (.0)</span>
               </div>
@@ -1760,8 +1780,8 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="i18n.js?v=6"></script>
+  <script src="i18n.js?v=7"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1141"></script>
+  <script src="app.js?v=1142"></script>
 </body>
 </html>

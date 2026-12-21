@@ -880,6 +880,13 @@
  "Lists {done}/{total}": "सूचियाँ {done}/{total}",
  "Setting up": "सेटअप हो रहा है",
  "Lists not downloaded": "सूचियाँ डाउनलोड नहीं हुईं",
- "Filter lists not downloaded yet. Tap Update lists.": "फ़िल्टर सूचियाँ अभी डाउनलोड नहीं हुईं। \"सूचियाँ अपडेट करें\" दबाएँ।"
+ "Filter lists not downloaded yet. Tap Update lists.": "फ़िल्टर सूचियाँ अभी डाउनलोड नहीं हुईं। \"सूचियाँ अपडेट करें\" दबाएँ।",
+ "WebUI auto-close": "WebUI अपने-आप बंद",
+ "Closes the WebUI port when you stop using it": "WebUI इस्तेमाल न करने पर उसका पोर्ट बंद कर देता है",
+ "5 minutes": "5 मिनट",
+ "15 minutes": "15 मिनट",
+ "30 minutes": "30 मिनट",
+ "1 hour": "1 घंटा",
+ "Always open": "हमेशा खुला"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

@@ -844,6 +844,13 @@
  "Lists {done}/{total}": "Danh sách {done}/{total}",
  "Setting up": "Đang thiết lập",
  "Lists not downloaded": "Chưa tải danh sách",
- "Filter lists not downloaded yet. Tap Update lists.": "Danh sách bộ lọc chưa được tải về. Nhấn \"Cập nhật danh sách\"."
+ "Filter lists not downloaded yet. Tap Update lists.": "Danh sách bộ lọc chưa được tải về. Nhấn \"Cập nhật danh sách\".",
+ "WebUI auto-close": "Tự đóng WebUI",
+ "Closes the WebUI port when you stop using it": "Đóng cổng WebUI khi bạn ngừng dùng",
+ "5 minutes": "5 phút",
+ "15 minutes": "15 phút",
+ "30 minutes": "30 phút",
+ "1 hour": "1 giờ",
+ "Always open": "Luôn mở"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

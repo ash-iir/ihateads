@@ -886,6 +886,13 @@
  "Lists {done}/{total}": "Listas {done}/{total}",
  "Setting up": "Configurando",
  "Lists not downloaded": "Listas não baixadas",
- "Filter lists not downloaded yet. Tap Update lists.": "As listas de filtros ainda não foram baixadas. Toque em \"Atualizar listas\"."
+ "Filter lists not downloaded yet. Tap Update lists.": "As listas de filtros ainda não foram baixadas. Toque em \"Atualizar listas\".",
+ "WebUI auto-close": "Fechar a WebUI automaticamente",
+ "Closes the WebUI port when you stop using it": "Fecha a porta da WebUI quando você para de usá-la",
+ "5 minutes": "5 minutos",
+ "15 minutes": "15 minutos",
+ "30 minutes": "30 minutos",
+ "1 hour": "1 hora",
+ "Always open": "Sempre aberta"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('pt-BR');

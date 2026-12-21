@@ -89,6 +89,42 @@
     return true;
   }
 
+  // Issue #28: the daemon opens its WebUI port only while the WebUI is used (Settings ->
+  // WebUI auto-close). Inside a root manager the page opens it through the root bridge: at
+  // start, when the page comes back to the screen, and when a request finds it closed (that
+  // request is then sent again, so the page never shows "offline" for it). One wake at a time.
+  const WAKE_CMD = '/data/adb/modules/ihateads/bin/ihateadsd --wake-api >/dev/null 2>&1';
+  let wakePromise = null;
+  let lastWakeFail = 0;
+  function wakeApi() {
+    const bridge = rootBridge();
+    if (!bridge) return Promise.resolve(false);
+    if (wakePromise) return wakePromise;
+    if (Date.now() - lastWakeFail < 1500) return Promise.resolve(false);
+    wakePromise = new Promise((resolve) => {
+      const cb = `__ihaWake${Date.now()}${Math.floor(Math.random() * 1e6)}`;
+      const done = (ok) => {
+        clearTimeout(timer);
+        delete window[cb];
+        if (!ok) lastWakeFail = Date.now();
+        wakePromise = null;
+        resolve(ok);
+      };
+      const timer = setTimeout(() => done(false), 7000);
+      window[cb] = (errno) => done(Number(errno) === 0);
+      try {
+        bridge.exec(WAKE_CMD, '{}', cb);
+      } catch {
+        done(false);
+      }
+    });
+    return wakePromise;
+  }
+  if (rootBridge()) {
+    wakeApi();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) wakeApi(); });
+  }
+
   let tokenPromise = null;
   async function ensureToken() {
     if (window.__WEBUI_TOKEN) return;
@@ -825,8 +861,15 @@
       setOnline(true);
       return data;
     } catch (err) {
-      // A refused connection (TypeError) can be the access gate: ask for a grant once a minute.
-      if (err instanceof TypeError) requestApiGrant();
+      if (err instanceof TypeError && rootBridge() && !opts._woke) {
+        // A refused connection: the port may be closed while unused (wake it and send the
+        // request again) or this host may not be allowed yet (ask for a grant once a minute).
+        requestApiGrant();
+        if (await wakeApi()) {
+          clearTimeout(timer);
+          return api(path, { ...opts, _woke: true });
+        }
+      }
       if (err.name === 'AbortError' || err instanceof TypeError) {
         setOnline(false, err.name === 'AbortError' ? t('Request timed out.') : t('Cannot reach ihateadsd API.'));
       }
@@ -2053,6 +2096,7 @@
     $('settings-safesearch-toggle').checked = !!cfg.safe_search_enabled;
     $('settings-dohblock-toggle').checked = !!cfg.block_doh_bypass;
     if ($('settings-sniblock-toggle')) $('settings-sniblock-toggle').checked = !!cfg.sni_block;
+    if ($('set-webui-idle')) $('set-webui-idle').value = String([5, 15, 30, 60, 0].includes(Number(cfg.webui_idle_minutes)) ? Number(cfg.webui_idle_minutes) : 15);
     if ($('stats-retention')) $('stats-retention').value = String([0, 1, 7, 30].includes(Number(cfg.stats_retention_days)) ? Number(cfg.stats_retention_days) : 0);
     if ($('settings-strictdns-toggle')) $('settings-strictdns-toggle').checked = !!cfg.strict_encrypted_dns;
     $('settings-tracking-toggle').checked = cfg.strip_tracking_params !== false;
@@ -6028,6 +6072,14 @@
       refreshDashboard().catch(() => {});
     } catch (err) {
       toast(t('Reset failed: {msg}', { msg: err.message }));
+    }
+  });
+  $('set-webui-idle')?.addEventListener('change', async (e) => {
+    const min = Number(e.target.value);
+    try {
+      await savePartialConfig({ webui_idle_minutes: Number.isFinite(min) ? min : 15 }, t('Saved'));
+    } catch (err) {
+      toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });
   $('stats-retention').addEventListener('change', async (e) => {

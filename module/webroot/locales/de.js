@@ -886,6 +886,13 @@
  "Lists {done}/{total}": "Listen {done}/{total}",
  "Setting up": "Einrichtung läuft",
  "Lists not downloaded": "Listen nicht geladen",
- "Filter lists not downloaded yet. Tap Update lists.": "Filterlisten noch nicht heruntergeladen. Tippe auf „Listen aktualisieren“."
+ "Filter lists not downloaded yet. Tap Update lists.": "Filterlisten noch nicht heruntergeladen. Tippe auf „Listen aktualisieren“.",
+ "WebUI auto-close": "WebUI automatisch schließen",
+ "Closes the WebUI port when you stop using it": "Schließt den WebUI-Port, wenn du sie nicht mehr nutzt",
+ "5 minutes": "5 Minuten",
+ "15 minutes": "15 Minuten",
+ "30 minutes": "30 Minuten",
+ "1 hour": "1 Stunde",
+ "Always open": "Immer offen"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

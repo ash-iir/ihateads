@@ -844,6 +844,13 @@
  "Lists {done}/{total}": "Listeler {done}/{total}",
  "Setting up": "Kuruluyor",
  "Lists not downloaded": "Listeler indirilmedi",
- "Filter lists not downloaded yet. Tap Update lists.": "Filtre listeleri henüz indirilmedi. \"Listeleri güncelle\"ye dokunun."
+ "Filter lists not downloaded yet. Tap Update lists.": "Filtre listeleri henüz indirilmedi. \"Listeleri güncelle\"ye dokunun.",
+ "WebUI auto-close": "WebUI otomatik kapanma",
+ "Closes the WebUI port when you stop using it": "WebUI’yi kullanmayı bıraktığında WebUI portunu kapatır",
+ "5 minutes": "5 dakika",
+ "15 minutes": "15 dakika",
+ "30 minutes": "30 dakika",
+ "1 hour": "1 saat",
+ "Always open": "Her zaman açık"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

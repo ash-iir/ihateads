@@ -880,6 +880,13 @@
  "Lists {done}/{total}": "فہرستیں {done}/{total}",
  "Setting up": "سیٹ اپ ہو رہا ہے",
  "Lists not downloaded": "فہرستیں ڈاؤن لوڈ نہیں ہوئیں",
- "Filter lists not downloaded yet. Tap Update lists.": "فلٹر فہرستیں ابھی ڈاؤن لوڈ نہیں ہوئیں۔ \"فہرستیں اپ ڈیٹ کریں\" دبائیں۔"
+ "Filter lists not downloaded yet. Tap Update lists.": "فلٹر فہرستیں ابھی ڈاؤن لوڈ نہیں ہوئیں۔ \"فہرستیں اپ ڈیٹ کریں\" دبائیں۔",
+ "WebUI auto-close": "WebUI خودکار بند",
+ "Closes the WebUI port when you stop using it": "WebUI استعمال نہ کرنے پر اس کا پورٹ بند کر دیتا ہے",
+ "5 minutes": "5 منٹ",
+ "15 minutes": "15 منٹ",
+ "30 minutes": "30 منٹ",
+ "1 hour": "1 گھنٹہ",
+ "Always open": "ہمیشہ کھلا"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

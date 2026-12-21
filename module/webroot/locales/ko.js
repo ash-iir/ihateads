@@ -844,6 +844,13 @@
  "Lists {done}/{total}": "목록 {done}/{total}",
  "Setting up": "설정 중",
  "Lists not downloaded": "목록 다운로드 안 됨",
- "Filter lists not downloaded yet. Tap Update lists.": "필터 목록이 아직 다운로드되지 않았습니다. \"목록 업데이트\"를 누르세요."
+ "Filter lists not downloaded yet. Tap Update lists.": "필터 목록이 아직 다운로드되지 않았습니다. \"목록 업데이트\"를 누르세요.",
+ "WebUI auto-close": "WebUI 자동 닫기",
+ "Closes the WebUI port when you stop using it": "WebUI를 사용하지 않으면 WebUI 포트를 닫습니다",
+ "5 minutes": "5분",
+ "15 minutes": "15분",
+ "30 minutes": "30분",
+ "1 hour": "1시간",
+ "Always open": "항상 열림"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

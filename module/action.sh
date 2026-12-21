@@ -84,6 +84,8 @@ open_webui_magisk() {
     BEFORE_PKG="$(foreground_pkg)"
     BROWSER_PKG="$(default_browser_pkg)"
     [ -n "$BROWSER_PKG" ] && grant_api "$BROWSER_PKG"
+    # The WebUI port only opens while the WebUI is used (issue #28): open it for the browser.
+    "$DAEMON" --wake-api </dev/null >/dev/null 2>&1 || true
     step "Opening the WebUI in your browser..."
     am start -a android.intent.action.VIEW -d "http://127.0.0.1:${PORT}/?t=${TOKEN}" >/dev/null 2>&1 \
         || step "Could not open a browser. Open http://127.0.0.1:${PORT} manually."

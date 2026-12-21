@@ -844,6 +844,13 @@
  "Lists {done}/{total}": "Daftar {done}/{total}",
  "Setting up": "Menyiapkan",
  "Lists not downloaded": "Daftar belum diunduh",
- "Filter lists not downloaded yet. Tap Update lists.": "Daftar filter belum diunduh. Ketuk \"Perbarui daftar\"."
+ "Filter lists not downloaded yet. Tap Update lists.": "Daftar filter belum diunduh. Ketuk \"Perbarui daftar\".",
+ "WebUI auto-close": "Tutup WebUI otomatis",
+ "Closes the WebUI port when you stop using it": "Menutup port WebUI saat Anda berhenti memakainya",
+ "5 minutes": "5 menit",
+ "15 minutes": "15 menit",
+ "30 minutes": "30 menit",
+ "1 hour": "1 jam",
+ "Always open": "Selalu terbuka"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');
