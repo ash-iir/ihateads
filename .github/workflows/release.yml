@@ -52,6 +52,7 @@ jobs:
           node tests/js/yt_fast_start.test.js
           node tests/js/first_run.test.js
           node tests/js/startup_grace.test.js
+          node tests/js/api_gate.test.js
 
       - name: Validate module shell scripts
         run: |
@@ -68,6 +69,7 @@ jobs:
           sh tests/sh/wg_rules.test.sh
           sh tests/sh/wg_rules_fast.test.sh
           sh tests/sh/sni_rules.test.sh
+          sh tests/sh/api_gate.test.sh
 
   build-universal:
     name: Build 4-ABI Universal Android Module

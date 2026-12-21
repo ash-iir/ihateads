@@ -79,9 +79,54 @@ open_webui_magisk() {
         step "Could not read the WebUI token; open http://127.0.0.1:${PORT} after the daemon starts."
         return 1
     fi
+    # The WebUI port only answers the root manager and apps given a short grant (issue #28),
+    # so the browser that opens the page gets one (30 min; press Action again for more).
+    BEFORE_PKG="$(foreground_pkg)"
+    BROWSER_PKG="$(default_browser_pkg)"
+    [ -n "$BROWSER_PKG" ] && grant_api "$BROWSER_PKG"
     step "Opening the WebUI in your browser..."
     am start -a android.intent.action.VIEW -d "http://127.0.0.1:${PORT}/?t=${TOKEN}" >/dev/null 2>&1 \
         || step "Could not open a browser. Open http://127.0.0.1:${PORT} manually."
+    if [ -z "$BROWSER_PKG" ]; then
+        # No default browser: the user picks one in the chooser. Grant the app that comes up
+        # (it may need one reload of the page).
+        i=0
+        while [ "$i" -lt 40 ]; do
+            sleep 0.5 2>/dev/null || sleep 1
+            P="$(foreground_pkg)"
+            case "$P" in
+                ''|android|com.android.systemui|"$BEFORE_PKG") ;;
+                *) grant_api "$P"; break ;;
+            esac
+            i=$((i + 1))
+        done
+    fi
+}
+
+IPT_SH="${MODDIR}/scripts/iptables.sh"
+grant_api() {
+    [ -f "$IPT_SH" ] && sh "$IPT_SH" grant-package "$1" 1800 </dev/null >/dev/null 2>&1
+}
+
+foreground_pkg() {
+    _top="$(dumpsys activity activities 2>/dev/null | grep -m 1 -E 'topResumedActivity|mResumedActivity')"
+    _p="$(printf '%s' "$_top" | grep -o '[A-Za-z][A-Za-z0-9_.]*/[A-Za-z0-9_.$]*' | head -n 1)"
+    echo "${_p%%/*}"
+}
+
+# Package that opens http links without asking (empty when Android would show a chooser).
+default_browser_pkg() {
+    _a="$(cmd package resolve-activity --brief -a android.intent.action.VIEW -d "http://127.0.0.1:${PORT}/" 2>/dev/null | tail -n 1)"
+    case "$_a" in
+        */*) ;;
+        *) return 0 ;;
+    esac
+    _p="${_a%%/*}"
+    case "$_p" in
+        ''|android|*' '*|*=*) return 0 ;;
+    esac
+    case "$_a" in *ResolverActivity*|*ChooserActivity*) return 0 ;; esac
+    echo "$_p"
 }
 
 step "Downloading lists (this can take up to a minute)..."
