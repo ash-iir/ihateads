@@ -1,0 +1,268 @@
+<a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
+<div align="center">
+
+<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <b>Français</b> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hero-dark.svg">
+  <img src="../.github/assets/design/hero-light.svg" width="100%" alt="IHateAds : bloqueur de publicités root pour Android. Sans redémarrage, sans occuper l'emplacement VPN, avec blocage des publicités sur votre point d'accès aussi.">
+</picture>
+
+<p><b>Le bloqueur de publicités Android qui va bien au-delà d'un fichier hosts.</b><br>
+Un module root pour KernelSU, Magisk et APatch : filtrage DNS et HTTPS au sein des pages, pare-feu par application et blocage au niveau du réseau pour les appareils connectés à votre point d'accès, le tout dans un seul démon Rust. Votre emplacement VPN reste libre.</p>
+
+<a href="https://github.com/ash-iir/ihateads/releases/latest"><img src="../.github/assets/design/cta-download.svg" width="300" alt="Télécharger le dernier ZIP d'IHateAds"></a>
+
+<sub>Un seul ZIP pour tous les téléphones · Android 10–17+ · mises à jour signées et vérifiées · <a href="https://github.com/ash-iir/ihateads/releases">toutes les versions</a></sub>
+
+[![Latest release](https://img.shields.io/github/v/release/ash-iir/ihateads?style=flat&color=0969da&label=release)](https://github.com/ash-iir/ihateads/releases/latest)
+[![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
+[![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
+
+[Installation](#install) · [Fonctionnalités](#features) · [Comparatif](#compare) · [FAQ](#faq)
+
+</div>
+
+## <a name="install"></a>Installation
+
+Nécessite un téléphone rooté sous **Android 10–17+** avec **KernelSU**, **APatch** ou **Magisk**.
+
+1. Téléchargez `ihateads-…-universal.zip` (arm64-v8a, armeabi-v7a, x86_64, x86) depuis les [Releases](https://github.com/ash-iir/ihateads/releases/latest).
+2. Dans votre gestionnaire root, ouvrez **Modules → Install from storage** et sélectionnez le ZIP.
+3. C'est tout. La protection démarre en 2 secondes environ, **sans redémarrage**.
+
+**Ouvrir la WebUI :** touchez **WebUI** à côté d'IHateAds dans KernelSU ou APatch. Sous Magisk, utilisez KsuWebUI ou MMRL.
+
+## <a name="features"></a>Fonctionnalités
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Plus de publicités sur votre téléphone ni sur votre point d'accès.</b> Toutes les applications du téléphone, ainsi que les ordinateurs portables et téléviseurs avec lesquels vous partagez sa connexion.</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-play.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Un Web et un YouTube épurés.</b> Supprime les publicités YouTube, les bannières de cookies, les pop-ups et les murs anti-bloqueurs de publicités.</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-pointer.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Touchez pour masquer n'importe quoi.</b> Sélectionnez une bannière récalcitrante dans la page et elle disparaît définitivement.</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-list.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Voyez ce que contacte chaque application.</b> Journal DNS en direct par application, avec autorisation ou blocage en un geste, et un pare-feu par application.</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-lock.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>WireGuard sans occuper l'emplacement VPN.</b> WireGuard noyau, proxys et Kill Switch ; les autres applications VPN continuent de fonctionner.</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-pulse.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>En cas d'échec, la connexion reste ouverte : jamais de blocage.</b> Si quoi que ce soit s'arrête, les règles sont levées ; les journaux restent en RAM.</p>
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hotspot-dark.svg">
+  <img src="../.github/assets/design/hotspot-light.svg" width="640" alt="Votre téléphone partage son point d'accès avec un téléviseur, un ordinateur portable et une tablette. IHateAds bloque au niveau du réseau les publicités, les traqueurs, les publicités pop-up et la plupart des bannières de cookies pour chacun d'eux, sans rien installer sur ces appareils.">
+</picture>
+</div>
+
+<a name="all-features"></a><a name="-deep-dive-power-features"></a>
+<details>
+<summary><b>Toutes les fonctionnalités</b></summary>
+
+**Moteur DNS chiffré (DoH / DoT / IPv6)**
+- Cache LRU avec mutualisation des connexions DoH et DoT, vidé automatiquement lors des basculements Wi-Fi / données mobiles / double SIM.
+- 4 modes de blocage : `Null IP (0.0.0.0)`, `NXDOMAIN`, `NODATA`, `REFUSED`.
+- Test de vitesse DNS, test de fuite DNS et protection contre le DNS rebinding intégrés, ainsi que SafeSearch en option (Google, YouTube, Bing, DuckDuckGo).
+- Listes DNS sélectionnées issues de HaGeZi, OISD, AdGuard, StevenBlack et Peter Lowe, actualisées automatiquement selon votre planning (de toutes les 6 h à tous les 7 jours, 24 h par défaut, heure de la journée et Wi-Fi uniquement en option) ou manuellement.
+
+**Filtrage HTTPS sélectif**
+- S'applique uniquement aux navigateurs et applications de votre choix (Chrome, DuckDuckGo et Brave configurés automatiquement ; Firefox/Gecko exclus par défaut). Les services bancaires, les paiements, les flux vidéo et les téléchargements passent toujours directement.
+- Moteur de filtrage (adblock-rust) pour les navigateurs filtrés : règles réseau, filtres cosmétiques et scriptlets issus des listes de filtres Web (filtres uBlock avec quick fixes, unbreak, privacy et badware, EasyList, EasyPrivacy, Fanboy, URLhaus, les listes Brave et une liste régionale). Supprime les publicités YouTube, les bannières de consentement aux cookies et les requêtes des traqueurs ; la bibliothèque de scriptlets est téléchargée à l'exécution, comme une liste de filtres.
+- Masque également les murs anti-bloqueurs de publicités et réduit les emplacements publicitaires vides.
+- Sélecteur d'éléments dans la page : touchez une bannière pour la masquer définitivement.
+- Exécute vos propres UserScripts.
+- Ne touche pas aux CAPTCHA (Cloudflare Turnstile, hCaptcha, reCAPTCHA), aux fenêtres de connexion/OAuth ni aux barres de recherche.
+
+**Privacy Shield**
+- Supprime les paramètres de suivi (`utm_*`, `fbclid`, `gclid`, `si` et d'autres) avant que les requêtes ne quittent votre téléphone.
+- Bloque les fuites d'adresse IP locale via WebRTC tout en laissant fonctionner les appels Google Meet, Discord et WhatsApp Web.
+- Envoie les en-têtes Global Privacy Control (GPC) et masque l'empreinte liée à la batterie.
+
+**WireGuard, proxy et pare-feu**
+- WireGuard noyau (`wg0.conf`), profils de proxy SOCKS5 et HTTP avec un Kill Switch strict IPv4 + IPv6, sans utiliser l'emplacement VPN d'Android.
+- Scan Live trouve des proxys publics fonctionnels et remplace celui qui se déconnecte.
+- Split tunneling par inclusion/exclusion, compatible avec le profil professionnel et les applications clonées.
+- Pare-feu par application (Wi-Fi / données mobiles / les deux), Gaming Bypass et une liste App Bypass complète. Règles de contournement SNI/DPI par domaine ou par application.
+
+**Point d'accès 5G et double SIM**
+- Les appareils connectés au point d'accès bénéficient du blocage, au niveau du réseau, des publicités, des traqueurs, des publicités pop-up et de la plupart des bannières de cookies, sans rien installer sur ces appareils.
+- La récupération rapide après un changement de réseau ou de SIM vide automatiquement les sockets obsolètes et le cache DNS.
+- MSS clamping IPv4 + IPv6, pour que le streaming vidéo via le point d'accès ne se bloque pas.
+
+**Une gestion des autorités de certification sans conflit**
+- Confiance des AC sans redémarrage pour Conscrypt APEX et le magasin d'AC utilisateur, Certificate Transparency compris.
+- Rendez n'importe quel certificat d'AC approuvé par le système depuis **Settings → Protection → Certificates** : importez ou collez un fichier PEM, DER, CRT / CER, P7B / P7C, P12 / PFX ou un fichier Android `<hash>.0`, ou activez **Trust user certificates** pour approuver tout ce qui est installé dans les paramètres Android. Aucun autre module n'est nécessaire.
+- Les autres certificats d'AC que vous avez installés restent intacts ; la désactivation et la désinstallation ne retirent que ce qu'IHateAds a ajouté.
+- Vous ne voulez que le DNS ? Désactivez la Root CA (voir la [FAQ](#faq)).
+
+</details>
+
+## <a name="compare"></a>Comparatif
+
+IHateAds offre les huit fonctionnalités, gratuitement et sous licence MIT. Voici comment s'en sortent un bloqueur à fichier hosts, une application basée sur un VPN et le DNS privé.
+
+<picture>
+  <source media="(max-width: 767px) and (prefers-color-scheme: dark)" srcset="../.github/assets/design/compare-dark.svg">
+  <source media="(max-width: 767px)" srcset="../.github/assets/design/compare-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/compare-wide-dark.svg">
+  <source media="(min-width: 768px)" srcset="../.github/assets/design/compare-wide-light.svg">
+  <img src="../.github/assets/design/compare-light.svg" width="100%" alt="Tableau comparatif : IHateAds possède les huit fonctionnalités. AdAway, AdGuard et le DNS privé en manquent chacun plusieurs ou présentent une contrepartie. Le tableau complet figure dans la version texte ci-dessous.">
+</picture>
+
+<details>
+<summary><b>Version texte du comparatif</b></summary>
+
+| Fonctionnalité | IHateAds | AdAway (hosts, root) | AdGuard (application Android) | DNS privé (intégré) |
+| :--- | :---: | :---: | :---: | :---: |
+| Installation et mise à jour sans redémarrage | ✅ Oui, en 2 s environ | ⚠️ Redémarrage parfois nécessaire | ✅ Oui | ✅ Oui |
+| Laisse l'emplacement VPN libre | ✅ Oui | ✅ Oui | ⚠️ Selon le mode ; le mode proxy root évite le VPN | ✅ Oui |
+| Blocage des publicités, traqueurs et pop-ups pour les appareils du point d'accès | ✅ Oui, ainsi que la plupart des bannières de cookies | ⚠️ Partiel | ❌ Non | ❌ Non |
+| Filtrage cosmétique, des cookies et de YouTube dans les pages | ✅ Oui | ❌ Non | ✅ Oui, payant | ❌ Non |
+| Pare-feu Wi-Fi / données mobiles par application | ✅ Oui | ❌ Non | ✅ Oui, payant | ❌ Non |
+| Journal DNS en direct par application, autoriser/bloquer en un geste | ✅ Oui | ❌ Non | ✅ Oui | ⚠️ Sans identification de l'application |
+| WireGuard root, proxy et contournement DPI | ✅ Oui | ❌ Non | ❌ Non | ❌ Non |
+| Open source et gratuit | ✅ Oui, MIT | ✅ Oui | ❌ Non | ⚠️ Service hébergé |
+
+<sub>AdAway = blocage par fichier hosts en mode root · AdGuard = l'application Android · DNS privé = le paramètre intégré d'Android.</sub>
+
+</details>
+
+<details>
+<summary><b>En une ligne chacun</b></summary>
+
+- **Face à AdAway (root) :** aucun redémarrage pour l'installation ou les mises à jour, blocage des publicités, traqueurs et pop-ups pour les appareils du point d'accès, ainsi que filtrage cosmétique HTTPS, pare-feu par application et journal DNS en direct par application.
+- **Face à AdGuard (application) :** le pare-feu par application et le filtrage HTTPS dans les pages sont ici gratuits et open source (payants dans AdGuard), avec en plus le blocage des publicités, traqueurs et pop-ups pour les appareils du point d'accès et WireGuard root.
+- **Face au DNS privé :** bloque par application avec un journal indiquant l'application, filtre l'intérieur des pages et ajoute un pare-feu ainsi que le blocage pour les appareils du point d'accès.
+
+</details>
+
+## <a name="webui"></a>WebUI
+
+Quatre designs véritablement distincts, et pas seulement des couleurs d'accentuation, à changer d'un geste dans **Settings → Appearance**. Adaptée aux écrans AMOLED, disponible en **16 langues** avec prise en charge complète de l'écriture de droite à gauche (RTL).
+
+<div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="Les quatre thèmes de la WebUI sous forme de nuanciers : Spatial Glass, Swiss OLED, Material Expressive et Aurora Alive."></div>
+
+<sub>Les nuanciers reprennent les couleurs propres à chaque thème de la WebUI. Onglets : <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+
+<details>
+<summary><b>Les 4 thèmes et les 16 langues</b></summary>
+
+- **Spatial Glass** (par défaut) : carte d'en-tête scindée, surfaces en verre translucide, dock flottant en forme de pilule.
+- **Swiss OLED** : barre d'alimentation tactique en `#000` pur, télémétrie en police à chasse fixe, onglets nets soulignés par une bordure supérieure.
+- **Material Expressive** : conteneurs tonaux Material 3 avec un bouton d'alimentation qui change de forme.
+- **Aurora Alive** : en-tête d'ambiance animé avec des puces d'état en orbite.
+
+Languages (auto-detected): English, 简体中文, 繁體中文, हिन्दी, اردو, العربية, Español, Português (Brasil), Русский, Bahasa Indonesia, Türkçe, Français, Deutsch, 日本語, 한국어, Tiếng Việt.
+
+</details>
+
+## <a name="under-the-hood"></a>Sous le capot
+
+Un seul binaire Rust (`ihateadsd`) fonctionne derrière des règles iptables / ip6tables, de sorte qu'il n'a jamais besoin de l'emplacement VPN d'Android. Un watchdog (`supervise.sh`) laisse la connexion ouverte s'il venait à s'arrêter.
+
+<details>
+<summary><b>Schéma d'architecture</b></summary>
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/arch-dark.svg">
+  <img src="../.github/assets/design/arch-light.svg" width="480" alt="Les applications et les appareils du point d'accès passent par des règles iptables (sans emplacement VPN) jusqu'au démon Rust ihateadsd, qui assure le DNS (DoH/DoT), le filtrage HTTPS pour les applications choisies et WireGuard/proxy, pour un Internet épuré. Un watchdog laisse la connexion ouverte si le démon s'arrête.">
+</picture>
+
+</details>
+
+<details>
+<summary><b>Sécurité et compilation depuis les sources</b></summary>
+
+- Écrit en **Rust**, un langage sûr en mémoire, avec plus de 290 tests Rust automatisés ainsi que des tests JS et shell, et une **CI GitHub Actions sur 4 ABI** (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`).
+- Chaque version publie un **`SHA256SUMS.txt` signé Ed25519**, que le système de mise à jour intégré vérifie avant l'installation.
+- Les journaux restent uniquement en RAM. Les paramètres sont stockés dans `/data/adb/ihateads/` et sauvegardés automatiquement lors de la désinstallation.
+- Le retrait des AC est non destructif : les autres certificats d'AC que vous avez installés sont conservés lors de la désactivation ou de la désinstallation.
+
+Le ZIP du module est compilé uniquement à partir de ce dépôt (démon Rust dans `src/`, scripts et WebUI dans `module/`). La procédure de référence est [`.github/workflows/release.yml`](../.github/workflows/release.yml) ; en local :
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+# Point CARGO_TARGET_<TRIPLE>_LINKER / CC_<triple> at the Android NDK clang (API 24), as in release.yml
+cargo build --release --locked --target aarch64-linux-android   # repeat for each target
+# Copy each binary to module/bin/<abi>/ihateadsd (arm64-v8a, armeabi-v7a, x86_64, x86), then zip the CONTENTS of module/:
+cd module && zip -r -9 ../ihateads-universal.zip .
+```
+
+`./build_module.sh` crée un ZIP arm64 mono-architecture à partir de `target/release/ihateadsd`.
+
+</details>
+
+## <a name="faq"></a>FAQ
+
+<details>
+<summary><b>Peut-il couper ma connexion Internet ?</b></summary>
+
+Non. Un watchdog (`supervise.sh`) surveille le démon et laisse la connexion ouverte si quoi que ce soit s'arrête : les règles de redirection sont levées et votre connexion Internet continue de fonctionner normalement.
+
+</details>
+
+<details>
+<summary><b>Les applications bancaires, les jeux, les CAPTCHA ou les appels vidéo risquent-ils de ne plus fonctionner ?</b></summary>
+
+Non. Les domaines bancaires, de paiement, des administrations et des CAPTCHA ne sont jamais interceptés. Les appels vidéo (Google Meet, Discord, WhatsApp Web) fonctionnent avec Privacy Shield activé. Ajoutez vos jeux à **Gaming Bypass**, ou placez n'importe quelle application dans la liste **Bypass** pour que son trafic ne soit pas filtré.
+
+</details>
+
+<details>
+<summary><b>J'utilise le DNS privé ou une autre application VPN. Sont-ils compatibles ?</b></summary>
+
+Oui. IHateAds n'occupe jamais l'emplacement VPN d'Android : n'importe quelle application VPN peut donc fonctionner en parallèle. Si le DNS privé est réglé sur un nom d'hôte personnalisé, Android contourne le DNS local (Internet fonctionne toujours) ; réglez le DNS privé sur **Off** ou **Automatic** pour bénéficier du blocage complet des publicités au niveau DNS.
+
+</details>
+
+<details>
+<summary><b>Bloque-t-il les publicités sur les appareils connectés à mon point d'accès ?</b></summary>
+
+Oui. Les ordinateurs portables, tablettes et téléviseurs connectés à votre point d'accès bénéficient du blocage, au niveau du réseau, des publicités, des traqueurs, des publicités pop-up et de la plupart des bannières de cookies, sans rien installer sur ces appareils, ainsi que du MSS clamping IPv4 + IPv6 et d'une récupération rapide lors des basculements double SIM. Le nettoyage au sein des pages, comme le masquage des emplacements publicitaires vides et le filtrage de YouTube, est réservé aux applications du téléphone lui-même. Les appareils disposant de leur propre « DNS sécurisé » codé en dur contournent le DNS du téléphone.
+
+</details>
+
+<details>
+<summary><b>Fonctionne-t-il sous Android 14–17+ ? Et mes autres certificats d'AC ?</b></summary>
+
+Oui. Il prend en charge à la fois Conscrypt APEX (`/apex/com.android.conscrypt/cacerts`) et le magasin d'AC utilisateur (pour le Root Store de Chrome 158+), sans redémarrage. Les autres certificats d'AC que vous avez installés restent intacts lorsqu'IHateAds est installé, mis à jour, désactivé ou désinstallé.
+
+</details>
+
+<details>
+<summary><b>Les applications peuvent-elles approuver mon propre certificat d'AC (pour un proxy de débogage, un serveur domestique ou le travail) ?</b></summary>
+
+Oui, sans module supplémentaire. Ouvrez **Settings → Protection → Certificates** :
+
+- **Add certificate** : importez ou collez un fichier PEM, DER, CRT / CER, P7B / P7C, P12 / PFX (son mot de passe vous sera demandé) ou un fichier Android `<hash>.0`. IHateAds le vérifie, affiche son sujet, son émetteur, sa date d'expiration et son empreinte SHA-256, puis l'ajoute au magasin système (Conscrypt APEX sous Android 14+, `/system/etc/security/cacerts` auparavant), sans redémarrage. Un certificat qui n'est pas marqué comme AC déclenche un avertissement, et c'est vous qui décidez.
+- **Trust user certificates** : approuve également toutes les AC que vous avez installées dans les paramètres Android (tous les utilisateurs et profils professionnels), et suit les ajouts et suppressions que vous y effectuez.
+
+N'ajoutez que des certificats de confiance : une AC approuvée peut lire le trafic HTTPS pour lequel elle est utilisée. Retirer un certificat, désactiver ce paramètre, ou désactiver ou désinstaller IHateAds ne retire que ce qu'IHateAds a ajouté ; vos certificats dans les paramètres Android ne sont jamais modifiés.
+
+</details>
+
+<details>
+<summary><b>Je veux uniquement le filtrage DNS. Puis-je me passer de la Root CA ?</b></summary>
+
+Oui. Désactivez **Settings → Protection → HTTPS Filtering & Bypass → Install Root CA in System** (clé de configuration `"system_ca_trust": false`). IHateAds n'injecte alors jamais son AC dans les magasins système, Conscrypt ou utilisateur, ne monte aucun `tmpfs` et ne touche pas à Certificate Transparency, au démarrage comme après les mises à jour. La désactivation à chaud retire ce qu'IHateAds a ajouté (les AC des autres modules sont conservées). Le filtrage HTTPS est suspendu ; le filtrage DNS, le pare-feu, le point d'accès et WireGuard continuent de fonctionner. Pour refuser dès avant le premier démarrage, créez le fichier `/data/adb/ihateads/disable_ca`.
+
+</details>
+
+<details>
+<summary><b>Est-il disponible sur KernelSU Modules ou MMRL ?</b></summary>
+
+Pas encore. Le référencement dans le catalogue [KernelSU Modules](https://modules.kernelsu.org) et dans le [Magisk Modules Alt-Repo](https://github.com/Magisk-Modules-Alt-Repo) (consultable dans MMRL) est prévu ([#18](https://github.com/ash-iir/ihateads/issues/18)). D'ici là, installez le ZIP depuis les [Releases](https://github.com/ash-iir/ihateads/releases/latest).
+
+</details>
+
+<details>
+<summary><b>Quelque chose ne fonctionne pas. Que puis-je essayer ?</b></summary>
+
+1. Ouvrez la WebUI et vérifiez que la protection est sur **On**.
+2. Touchez le bouton **Action** du module pour actualiser les listes de filtres.
+3. Toujours bloqué ? Passez la protection sur **Off** (Internet continue de fonctionner) et [ouvrez un ticket](https://github.com/ash-iir/ihateads/issues) en indiquant le modèle de votre téléphone, votre version d'Android et votre gestionnaire root.
+
+</details>
+
+<a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
+<div align="center"><sub>Développé en Rust · <a href="../LICENSE">MIT</a> · <a href="../CHANGELOG.md">Journal des modifications</a> · <a href="https://github.com/ash-iir/ihateads/issues">Signaler un problème</a><br>Si IHateAds a rendu votre téléphone plus propre, une ⭐ aide d'autres personnes à le découvrir.</sub></div>

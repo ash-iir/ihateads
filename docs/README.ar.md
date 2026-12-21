@@ -1,0 +1,268 @@
+<a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
+<div align="center">
+
+<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <b>العربية</b> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hero-dark.svg">
+  <img src="../.github/assets/design/hero-light.svg" width="100%" alt="IHateAds: مانع إعلانات بصلاحيات الروت لأندرويد. دون إعادة تشغيل، ودون حجز خانة VPN، مع حظر الإعلانات على نقطة الاتصال أيضًا.">
+</picture>
+
+<p><b>مانع الإعلانات لأندرويد الذي يتجاوز مجرد ملف hosts.</b><br>
+وحدة روت لـ KernelSU وMagisk وAPatch: تصفية DNS وتصفية HTTPS داخل الصفحات، وجدار حماية لكل تطبيق، وحظر على مستوى الشبكة للأجهزة المتصلة بنقطة الاتصال، كل ذلك في خدمة خلفية واحدة مكتوبة بلغة Rust. وتبقى خانة VPN لديك متاحة.</p>
+
+<a href="https://github.com/ash-iir/ihateads/releases/latest"><img src="../.github/assets/design/cta-download.svg" width="300" alt="تنزيل أحدث ملف ZIP من IHateAds"></a>
+
+<sub>ملف ZIP واحد لكل الهواتف · Android 10–17+ · تحديثات موقّعة وموثّقة · <a href="https://github.com/ash-iir/ihateads/releases">جميع الإصدارات</a></sub>
+
+[![Latest release](https://img.shields.io/github/v/release/ash-iir/ihateads?style=flat&color=0969da&label=release)](https://github.com/ash-iir/ihateads/releases/latest)
+[![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
+[![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
+
+[التثبيت](#install) · [الميزات](#features) · [المقارنة](#compare) · [الأسئلة الشائعة](#faq)
+
+</div>
+
+## <a name="install"></a>التثبيت
+
+يتطلب هاتفًا بصلاحيات روت يعمل بنظام **Android 10–17+** مع **KernelSU** أو **APatch** أو **Magisk**.
+
+1. نزّل `ihateads-…-universal.zip` (arm64-v8a، armeabi-v7a، x86_64، x86) من [Releases](https://github.com/ash-iir/ihateads/releases/latest).
+2. في مدير الروت، افتح **Modules → Install from storage** واختر ملف ZIP.
+3. انتهى. تبدأ الحماية خلال ثانيتين تقريبًا، **دون إعادة تشغيل**.
+
+**فتح WebUI:** اضغط على **WebUI** بجانب IHateAds في KernelSU أو APatch. أما على Magisk فاستخدم KsuWebUI أو MMRL.
+
+## <a name="features"></a>الميزات
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>وداعًا للإعلانات على هاتفك ونقطة الاتصال.</b> في كل تطبيق على الهاتف، وكذلك على الحواسيب المحمولة وأجهزة التلفاز التي تشاركها الاتصال.</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-play.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>ويب ويوتيوب بلا إزعاج.</b> يزيل إعلانات YouTube وإشعارات ملفات تعريف الارتباط والنوافذ المنبثقة وجدران مكافحة مانعات الإعلانات.</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-pointer.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>اضغط لإخفاء أي شيء.</b> اختر لافتة مستعصية في الصفحة لتختفي إلى الأبد.</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-list.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>اعرف بمن يتصل كل تطبيق.</b> سجل DNS مباشر لكل تطبيق مع السماح أو الحظر بضغطة واحدة، إضافة إلى جدار حماية لكل تطبيق.</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-lock.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>WireGuard دون حجز خانة VPN.</b> WireGuard على مستوى النواة، وخوادم بروكسي، وKill Switch؛ وتظل تطبيقات VPN الأخرى تعمل.</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-pulse.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>عند العطل يفتح الاتصال، ولا يقطعك أبدًا.</b> إذا توقف أي شيء تُزال القواعد؛ وتبقى السجلات في الذاكرة RAM فقط.</p>
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hotspot-dark.svg">
+  <img src="../.github/assets/design/hotspot-light.svg" width="640" alt="يشارك هاتفك نقطة الاتصال مع تلفاز وحاسوب محمول وجهاز لوحي. يحظر IHateAds الإعلانات وأدوات التتبع والإعلانات المنبثقة ومعظم إشعارات ملفات تعريف الارتباط على مستوى الشبكة لكل جهاز منها، دون تثبيت أي شيء عليها.">
+</picture>
+</div>
+
+<a name="all-features"></a><a name="-deep-dive-power-features"></a>
+<details>
+<summary><b>جميع الميزات</b></summary>
+
+**محرك DNS مشفّر (DoH / DoT / IPv6)**
+- ذاكرة تخزين مؤقت LRU مع تجميع اتصالات DoH وDoT، تُفرَّغ تلقائيًا عند التبديل بين Wi-Fi وبيانات الجوال وثنائي الشريحة.
+- 4 أوضاع للحظر: `Null IP (0.0.0.0)`، `NXDOMAIN`، `NODATA`، `REFUSED`.
+- اختبار سرعة DNS واختبار تسرب DNS وحماية من DNS Rebinding وSafeSearch اختياري (Google وYouTube وBing وDuckDuckGo)، كلها مدمجة.
+- قوائم DNS منتقاة من HaGeZi وOISD وAdGuard وStevenBlack وPeter Lowe، تُحدَّث تلقائيًا وفق الجدول الذي تحدده (من كل 6 ساعات إلى كل 7 أيام، والافتراضي 24 ساعة، مع خيار تحديد وقت من اليوم والتحديث عبر Wi-Fi فقط) أو يدويًا.
+
+**تصفية HTTPS انتقائية**
+- تعمل فقط على المتصفحات والتطبيقات التي تختارها (يُضبط Chrome وDuckDuckGo وBrave تلقائيًا؛ ويُستثنى Firefox/Gecko افتراضيًا). أما الخدمات المصرفية والمدفوعات وبث الفيديو والتنزيلات فتمر دائمًا مباشرة دون تصفية.
+- محرك تصفية (adblock-rust) للمتصفحات الخاضعة للتصفية: قواعد الشبكة والمرشحات التجميلية والسكربتات المصغّرة (scriptlets) من قوائم تصفية الويب (مرشحات uBlock مع الإصلاحات السريعة وunbreak والخصوصية والبرمجيات الضارة، وEasyList وEasyPrivacy وFanboy وURLhaus وقوائم Brave وقائمة إقليمية). يزيل إعلانات YouTube وإشعارات الموافقة على ملفات تعريف الارتباط وطلبات أدوات التتبع؛ وتُنزَّل مكتبة السكربتات المصغّرة أثناء التشغيل مثل قائمة التصفية.
+- يخفي أيضًا جدران مكافحة مانعات الإعلانات ويطوي حاويات الإعلانات الفارغة.
+- أداة اختيار العناصر داخل الصفحة: اضغط على لافتة لإخفائها إلى الأبد.
+- يشغّل سكربتات المستخدم (UserScripts) الخاصة بك.
+- لا يتدخل في اختبارات CAPTCHA (Cloudflare Turnstile وhCaptcha وreCAPTCHA) ونوافذ تسجيل الدخول/OAuth وأشرطة البحث.
+
+**درع الخصوصية**
+- يزيل معاملات التتبع (`utm_*` و`fbclid` و`gclid` و`si` وغيرها) قبل أن تغادر الطلبات هاتفك.
+- يحظر تسرب عنوان IP المحلي عبر WebRTC مع استمرار عمل مكالمات Google Meet وDiscord وWhatsApp Web.
+- يرسل ترويسات Global Privacy Control (GPC) ويخفي بصمة الجهاز المعتمدة على البطارية.
+
+**WireGuard والبروكسي وجدار الحماية**
+- WireGuard على مستوى النواة (`wg0.conf`)، وملفات بروكسي SOCKS5 وHTTP مع Kill Switch صارم لـ IPv4 + IPv6، دون استخدام خانة VPN في أندرويد.
+- تعثر ميزة Scan Live على خوادم بروكسي عامة تعمل، وتستبدل أي خادم يتوقف عن العمل.
+- نفق مُقسَّم بالتضمين/الاستثناء مع دعم ملف العمل والتطبيقات المستنسخة.
+- جدار حماية لكل تطبيق (Wi-Fi / بيانات الجوال / كلاهما)، وGaming Bypass، وقائمة App Bypass كاملة. وقواعد تجاوز SNI/DPI لكل نطاق أو تطبيق.
+
+**نقطة اتصال 5G وثنائي الشريحة**
+- تحظى الأجهزة المتصلة بنقطة الاتصال بحظر الإعلانات وأدوات التتبع والإعلانات المنبثقة ومعظم إشعارات ملفات تعريف الارتباط على مستوى الشبكة، دون تثبيت أي شيء عليها.
+- الاستعادة السريعة بعد تبديل الشبكة أو الشريحة تُفرّغ المقابس القديمة وذاكرة DNS تلقائيًا.
+- ضبط MSS (MSS clamping) لـ IPv4 + IPv6، حتى لا يتعثر بث الفيديو عبر نقطة الاتصال.
+
+**ثقة بشهادات CA دون تعارضات**
+- ثقة بشهادات CA دون إعادة تشغيل لكلٍّ من Conscrypt APEX ومخزن شهادات CA الخاص بالمستخدم، مع معالجة Certificate Transparency.
+- اجعل أي شهادة CA موثوقة على مستوى النظام من **Settings → Protection → Certificates**: ارفع أو الصق ملف PEM أو DER أو CRT / CER أو P7B / P7C أو P12 / PFX أو ملف أندرويد `<hash>.0`، أو فعّل **Trust user certificates** للوثوق بكل ما هو مثبّت في إعدادات أندرويد. لا حاجة إلى أي وحدة أخرى.
+- تبقى شهادات CA الأخرى التي ثبّتّها كما هي؛ والتعطيل أو إلغاء التثبيت يزيل فقط ما أضافه IHateAds.
+- تريد DNS فقط؟ أوقف شهادة الجذر Root CA (راجع [الأسئلة الشائعة](#faq)).
+
+</details>
+
+## <a name="compare"></a>المقارنة
+
+يقدّم IHateAds الإمكانات الثمانية كلها، مجانًا وبرخصة MIT. وإليك كيف يقارن بمانع يعتمد على ملف hosts، وتطبيق يعتمد على VPN، وDNS الخاص.
+
+<picture>
+  <source media="(max-width: 767px) and (prefers-color-scheme: dark)" srcset="../.github/assets/design/compare-dark.svg">
+  <source media="(max-width: 767px)" srcset="../.github/assets/design/compare-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/compare-wide-dark.svg">
+  <source media="(min-width: 768px)" srcset="../.github/assets/design/compare-wide-light.svg">
+  <img src="../.github/assets/design/compare-light.svg" width="100%" alt="مخطط مقارنة: يمتلك IHateAds الإمكانات الثمانية كلها. أما AdAway وAdGuard وDNS الخاص فيفتقد كلٌّ منها عدة إمكانات أو يأتي بقيود. الجدول الكامل في النسخة النصية أدناه.">
+</picture>
+
+<details>
+<summary><b>النسخة النصية من المقارنة</b></summary>
+
+| الإمكانية | IHateAds | AdAway (hosts، روت) | AdGuard (تطبيق أندرويد) | DNS الخاص (مدمج) |
+| :--- | :---: | :---: | :---: | :---: |
+| التثبيت والتحديث دون إعادة تشغيل | ✅ نعم، نحو ثانيتين | ⚠️ قد يتطلب إعادة تشغيل | ✅ نعم | ✅ نعم |
+| يترك خانة VPN متاحة | ✅ نعم | ✅ نعم | ⚠️ يعتمد على الوضع؛ وضع البروكسي بالروت يتجنب VPN | ✅ نعم |
+| حظر الإعلانات وأدوات التتبع والنوافذ المنبثقة لأجهزة نقطة الاتصال | ✅ نعم، ومعظم إشعارات ملفات تعريف الارتباط أيضًا | ⚠️ جزئي | ❌ لا | ❌ لا |
+| تصفية تجميلية وتصفية ملفات تعريف الارتباط ويوتيوب داخل الصفحة | ✅ نعم | ❌ لا | ✅ نعم، مدفوع | ❌ لا |
+| جدار حماية Wi-Fi / بيانات الجوال لكل تطبيق | ✅ نعم | ❌ لا | ✅ نعم، مدفوع | ❌ لا |
+| سجل DNS مباشر لكل تطبيق، سماح/حظر بضغطة واحدة | ✅ نعم | ❌ لا | ✅ نعم | ⚠️ دون تحديد التطبيق |
+| WireGuard بالروت والبروكسي وتجاوز DPI | ✅ نعم | ❌ لا | ❌ لا | ❌ لا |
+| مفتوح المصدر ومجاني | ✅ نعم، MIT | ✅ نعم | ❌ لا | ⚠️ خدمة مستضافة |
+
+<sub>AdAway = الحظر عبر ملف hosts في وضع الروت · AdGuard = تطبيق أندرويد · DNS الخاص = الإعداد المدمج في أندرويد.</sub>
+
+</details>
+
+<details>
+<summary><b>في سطر واحد لكلٍّ منها</b></summary>
+
+- **مقارنةً بـ AdAway (روت):** دون إعادة تشغيل للتثبيت أو التحديث، وحظر الإعلانات وأدوات التتبع والنوافذ المنبثقة لأجهزة نقطة الاتصال، إضافة إلى تصفية HTTPS التجميلية وجدار حماية لكل تطبيق وسجل DNS مباشر لكل تطبيق.
+- **مقارنةً بـ AdGuard (تطبيق):** جدار الحماية لكل تطبيق وتصفية HTTPS داخل الصفحات مجانيان ومفتوحا المصدر هنا (ومدفوعان في AdGuard)، إضافة إلى حظر الإعلانات وأدوات التتبع والنوافذ المنبثقة لأجهزة نقطة الاتصال وWireGuard بالروت.
+- **مقارنةً بـ DNS الخاص:** يحظر لكل تطبيق مع سجل يوضح اسم التطبيق، ويصفّي داخل الصفحات، ويضيف جدار حماية وحظرًا لأجهزة نقطة الاتصال.
+
+</details>
+
+## <a name="webui"></a>WebUI
+
+أربعة تصاميم مختلفة فعلًا، لا مجرد ألوان مميزة، تبدّل بينها بضغطة واحدة من **Settings → Appearance**. ملائمة لشاشات AMOLED، ومتاحة بـ **16 لغة** مع دعم كامل للكتابة من اليمين إلى اليسار.
+
+<div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="سمات WebUI الأربع على شكل عينات ألوان: Spatial Glass وSwiss OLED وMaterial Expressive وAurora Alive."></div>
+
+<sub>تستخدم العينات الألوان الخاصة بكل سمة في WebUI. علامات التبويب: <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+
+<details>
+<summary><b>السمات الأربع واللغات الست عشرة</b></summary>
+
+- **Spatial Glass** (الافتراضية): بطاقة رئيسية مقسومة، وأسطح زجاجية شفافة، وشريط إرساء عائم على شكل كبسولة.
+- **Swiss OLED**: شريط طاقة تكتيكي بلون `#000` خالص، وبيانات قياس بخط أحادي المسافة، وعلامات تبويب حادة بحدّ علوي.
+- **Material Expressive**: حاويات لونية من Material 3 مع زر طاقة متحوّل الشكل.
+- **Aurora Alive**: واجهة رئيسية بخلفية محيطية متحركة مع شارات حالة مدارية.
+
+اللغات (تُكتشف تلقائيًا): English, 简体中文, 繁體中文, हिन्दी, اردو, العربية, Español, Português (Brasil), Русский, Bahasa Indonesia, Türkçe, Français, Deutsch, 日本語, 한국어, Tiếng Việt.
+
+</details>
+
+## <a name="under-the-hood"></a>ما وراء الكواليس
+
+ملف تنفيذي واحد مكتوب بـ Rust (`ihateadsd`) يعمل خلف قواعد iptables / ip6tables، لذا لا يحتاج أبدًا إلى خانة VPN في أندرويد. ويضمن مراقب (`supervise.sh`) فتح الاتصال دون تصفية إذا توقف في أي وقت.
+
+<details>
+<summary><b>مخطط البنية</b></summary>
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/arch-dark.svg">
+  <img src="../.github/assets/design/arch-light.svg" width="480" alt="تمر التطبيقات وأجهزة نقطة الاتصال عبر قواعد iptables (دون خانة VPN) إلى الخدمة الخلفية ihateadsd المكتوبة بـ Rust، التي تتولى DNS ‏(DoH/DoT) وتصفية HTTPS للتطبيقات المختارة وWireGuard/البروكسي، لتقدّم إنترنت نظيفًا. ويفتح مراقبٌ الاتصال دون تصفية إذا توقفت الخدمة.">
+</picture>
+
+</details>
+
+<details>
+<summary><b>الأمان والبناء من الشيفرة المصدرية</b></summary>
+
+- مكتوب بلغة **Rust** الآمنة للذاكرة، مع أكثر من 290 اختبارًا آليًا بـ Rust إضافة إلى اختبارات JS وshell، و**تكامل مستمر عبر GitHub Actions لأربع واجهات ABI** (`arm64-v8a`، `armeabi-v7a`، `x86_64`، `x86`).
+- ينشر كل إصدار **ملف `SHA256SUMS.txt` موقّعًا بـ Ed25519**، يتحقق منه المُحدِّث المدمج في التطبيق قبل التثبيت.
+- تبقى السجلات في الذاكرة RAM فقط. وتُحفظ الإعدادات في `/data/adb/ihateads/` ويُنسخ منها احتياطيًا تلقائيًا عند إلغاء التثبيت.
+- إزالة شهادة CA غير مدمّرة: تبقى شهادات CA الأخرى التي ثبّتّها عند التعطيل أو إلغاء التثبيت.
+
+يُبنى ملف ZIP للوحدة من هذا المستودع فقط (الخدمة الخلفية بـ Rust في `src/`، والسكربتات وWebUI في `module/`). الوصفة المعتمدة هي [`.github/workflows/release.yml`](../.github/workflows/release.yml)؛ ومحليًا:
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+# Point CARGO_TARGET_<TRIPLE>_LINKER / CC_<triple> at the Android NDK clang (API 24), as in release.yml
+cargo build --release --locked --target aarch64-linux-android   # repeat for each target
+# Copy each binary to module/bin/<abi>/ihateadsd (arm64-v8a, armeabi-v7a, x86_64, x86), then zip the CONTENTS of module/:
+cd module && zip -r -9 ../ihateads-universal.zip .
+```
+
+يحزم `./build_module.sh` ملف ZIP لمعمارية arm64 واحدة من `target/release/ihateadsd`.
+
+</details>
+
+## <a name="faq"></a>الأسئلة الشائعة
+
+<details>
+<summary><b>هل يمكن أن يقطع اتصالي بالإنترنت؟</b></summary>
+
+لا. يراقب مراقبٌ (`supervise.sh`) الخدمة الخلفية ويفتح الاتصال دون تصفية إذا توقف أي شيء: تُزال قواعد إعادة التوجيه ويستمر الإنترنت لديك في العمل بشكل طبيعي.
+
+</details>
+
+<details>
+<summary><b>هل ستتعطل التطبيقات المصرفية أو الألعاب أو اختبارات CAPTCHA أو مكالمات الفيديو؟</b></summary>
+
+لا. لا يُعترض أبدًا على نطاقات البنوك والمدفوعات والجهات الحكومية وCAPTCHA. وتعمل مكالمات الفيديو (Google Meet وDiscord وWhatsApp Web) مع تفعيل درع الخصوصية. أضف الألعاب إلى **Gaming Bypass**، أو ضع أي تطبيق في قائمة **Bypass** لترك حركة بياناته دون تصفية.
+
+</details>
+
+<details>
+<summary><b>أستخدم DNS الخاص أو تطبيق VPN آخر. هل يعملان معًا؟</b></summary>
+
+نعم. لا يحجز IHateAds خانة VPN في أندرويد أبدًا، لذا يعمل أي تطبيق VPN إلى جانبه. إذا كان DNS الخاص مضبوطًا على اسم مضيف مخصص، يتجاوز أندرويد خادم DNS المحلي (ويظل الإنترنت يعمل)؛ اضبط DNS الخاص على **Off** أو **Automatic** للحصول على حظر كامل للإعلانات عبر DNS.
+
+</details>
+
+<details>
+<summary><b>هل يحظر الإعلانات على الأجهزة المتصلة بنقطة الاتصال لديّ؟</b></summary>
+
+نعم. تحظى الحواسيب المحمولة والأجهزة اللوحية وأجهزة التلفاز الذكية المتصلة بنقطة الاتصال بحظر الإعلانات وأدوات التتبع والإعلانات المنبثقة ومعظم إشعارات ملفات تعريف الارتباط على مستوى الشبكة، دون تثبيت أي شيء عليها، إضافة إلى ضبط MSS لـ IPv4 + IPv6 والاستعادة السريعة عند التبديل بين الشريحتين. أما التنظيف داخل الصفحات، مثل إخفاء خانات الإعلانات الفارغة وتصفية YouTube، فهو مخصص للتطبيقات على الهاتف نفسه. والأجهزة التي تستخدم "DNS آمنًا" مضمّنًا خاصًا بها تتجاوز DNS الهاتف.
+
+</details>
+
+<details>
+<summary><b>هل يعمل على Android 14–17+؟ وماذا عن شهادات CA الأخرى لديّ؟</b></summary>
+
+نعم. يتعامل مع كلٍّ من Conscrypt APEX ‏(`/apex/com.android.conscrypt/cacerts`) ومخزن شهادات CA الخاص بالمستخدم (لمخزن الجذر Root Store في Chrome 158+) دون إعادة تشغيل. وتبقى شهادات CA الأخرى التي ثبّتّها كما هي عند تثبيت IHateAds أو تحديثه أو تعطيله أو إلغاء تثبيته.
+
+</details>
+
+<details>
+<summary><b>هل يمكن للتطبيقات الوثوق بشهادة CA الخاصة بي (لبروكسي تصحيح الأخطاء أو خادم منزلي أو العمل)؟</b></summary>
+
+نعم، دون أي وحدة إضافية. افتح **Settings → Protection → Certificates**:
+
+- **Add certificate**: ارفع أو الصق ملف PEM أو DER أو CRT / CER أو P7B / P7C أو P12 / PFX (يطلب كلمة المرور الخاصة به) أو ملف أندرويد `<hash>.0`. يتحقق IHateAds منه، ويعرض الجهة المالكة والجهة المُصدِرة وتاريخ الانتهاء وبصمة SHA-256، ثم يضعه في مخزن النظام (Conscrypt APEX على Android 14+، و`/system/etc/security/cacerts` في الإصدارات الأقدم) دون إعادة تشغيل. وإذا لم تكن الشهادة مُعلَّمة على أنها CA فستظهر لك رسالة تحذير، والقرار لك.
+- **Trust user certificates**: يثق أيضًا بكل شهادات CA التي ثبّتّها في إعدادات أندرويد (لجميع المستخدمين وملفات العمل)، ويواكب أي إضافة أو إزالة تجريها هناك.
+
+لا تُضف إلا الشهادات التي تثق بها: فشهادة CA الموثوقة يمكنها قراءة حركة HTTPS التي تُستخدم لها. وإزالة شهادة، أو إيقاف الإعداد، أو تعطيل IHateAds أو إلغاء تثبيته، لا يزيل إلا ما أضافه IHateAds؛ ولا تُغيَّر أبدًا شهاداتك في إعدادات أندرويد.
+
+</details>
+
+<details>
+<summary><b>أريد تصفية DNS فقط. هل يمكنني الاستغناء عن شهادة الجذر Root CA؟</b></summary>
+
+نعم. أوقف **Settings → Protection → HTTPS Filtering & Bypass → Install Root CA in System** (مفتاح الإعداد `"system_ca_trust": false`). عندها لا يحقن IHateAds شهادته أبدًا في مخازن النظام أو Conscrypt أو المستخدم، ولا يركّب أي `tmpfs`، ولا يمسّ Certificate Transparency، سواء عند الإقلاع أو بعد التحديثات. وإيقافه أثناء التشغيل يزيل ما أضافه IHateAds (وتبقى شهادات CA الخاصة بالوحدات الأخرى). تتوقف تصفية HTTPS مؤقتًا، بينما تستمر تصفية DNS وجدار الحماية ونقطة الاتصال وWireGuard في العمل. ولإلغاء الاشتراك قبل التشغيل الأول، أنشئ الملف `/data/adb/ihateads/disable_ca`.
+
+</details>
+
+<details>
+<summary><b>هل هو متاح في KernelSU Modules أو MMRL؟</b></summary>
+
+ليس بعد. إدراجه في كتالوج [KernelSU Modules](https://modules.kernelsu.org) وفي [Magisk Modules Alt-Repo](https://github.com/Magisk-Modules-Alt-Repo) (الذي يمكن تصفحه في MMRL) مُخطَّط له ([#18](https://github.com/ash-iir/ihateads/issues/18)). وحتى ذلك الحين، ثبّت ملف ZIP من [Releases](https://github.com/ash-iir/ihateads/releases/latest).
+
+</details>
+
+<details>
+<summary><b>هناك شيء لا يعمل. ماذا أجرّب؟</b></summary>
+
+1. افتح WebUI وتأكد من أن الحماية في وضع **On**.
+2. اضغط على زر **Action** الخاص بالوحدة لتحديث قوائم التصفية.
+3. ما زالت المشكلة قائمة؟ اضبط الحماية على **Off** (يظل الإنترنت يعمل) و[افتح بلاغًا](https://github.com/ash-iir/ihateads/issues) يتضمن طراز هاتفك وإصدار أندرويد ومدير الروت الذي تستخدمه.
+
+</details>
+
+<a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
+<div align="center"><sub>مبني بـ Rust · <a href="../LICENSE">MIT</a> · <a href="../CHANGELOG.md">سجل التغييرات</a> · <a href="https://github.com/ash-iir/ihateads/issues">الإبلاغ عن مشكلة</a><br>إذا جعل IHateAds هاتفك أنظف، فإن منحه ⭐ يساعد الآخرين على العثور عليه.</sub></div>

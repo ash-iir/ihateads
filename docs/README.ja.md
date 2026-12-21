@@ -1,0 +1,268 @@
+<a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
+<div align="center">
+
+<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <b>日本語</b> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hero-dark.svg">
+  <img src="../.github/assets/design/hero-light.svg" width="100%" alt="IHateAds：Android 向け root 広告ブロッカー。再起動不要、VPN スロットを使わず、テザリング先でも広告をブロック。">
+</picture>
+
+<p><b>hosts ファイルだけでは終わらない Android 広告ブロッカー。</b><br>
+KernelSU・Magisk・APatch 向けの root モジュールです。DNS フィルタリングとページ内 HTTPS フィルタリング、アプリごとのファイアウォール、テザリング接続機器へのネットワークレベルのブロックを、ひとつの Rust デーモンで実現します。VPN スロットは空いたままです。</p>
+
+<a href="https://github.com/ash-iir/ihateads/releases/latest"><img src="../.github/assets/design/cta-download.svg" width="300" alt="最新の IHateAds ZIP をダウンロード"></a>
+
+<sub>すべての端末に対応する 1 つの ZIP · Android 10–17+ · 署名・検証済みのアップデート · <a href="https://github.com/ash-iir/ihateads/releases">すべてのリリース</a></sub>
+
+[![Latest release](https://img.shields.io/github/v/release/ash-iir/ihateads?style=flat&color=0969da&label=release)](https://github.com/ash-iir/ihateads/releases/latest)
+[![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
+[![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
+
+[インストール](#install) · [機能](#features) · [比較](#compare) · [FAQ](#faq)
+
+</div>
+
+## <a name="install"></a>インストール
+
+**Android 10–17+** で、**KernelSU**・**APatch**・**Magisk** のいずれかにより root 化された端末が必要です。
+
+1. [Releases](https://github.com/ash-iir/ihateads/releases/latest) から `ihateads-…-universal.zip`（arm64-v8a、armeabi-v7a、x86_64、x86）をダウンロードします。
+2. root マネージャーで **Modules → Install from storage** を開き、ZIP を選択します。
+3. これで完了です。**再起動なし**で、約 2 秒後に保護が始まります。
+
+**WebUI を開く：** KernelSU または APatch で、IHateAds の横にある **WebUI** をタップします。Magisk の場合は KsuWebUI か MMRL を使います。
+
+## <a name="features"></a>機能
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>スマホでもテザリングでも広告なし。</b> 端末上のすべてのアプリに加え、接続を共有しているノート PC やテレビにも効きます。</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-play.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>すっきりした Web と YouTube。</b> YouTube 広告、Cookie バナー、ポップアップ、広告ブロック対策の壁を取り除きます。</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-pointer.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>タップで何でも非表示に。</b> しつこいバナーをページ上で選ぶだけで、二度と表示されません。</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-list.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>各アプリの通信先がひと目でわかる。</b> アプリごとのリアルタイム DNS ログからワンタップで許可・ブロックでき、アプリごとのファイアウォールも備えています。</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-lock.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>VPN スロットを使わない WireGuard。</b> カーネル WireGuard、プロキシ、Kill Switch を搭載。ほかの VPN アプリもそのまま使えます。</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-pulse.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>フェイルオープン設計で、通信が遮断されることはありません。</b> 何かが停止してもルールは解除され、ログは RAM 上にのみ保持されます。</p>
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hotspot-dark.svg">
+  <img src="../.github/assets/design/hotspot-light.svg" width="640" alt="スマホがテレビ、ノート PC、タブレットとテザリングを共有しています。IHateAds は各機器に何もインストールすることなく、広告、トラッカー、ポップアップ広告、ほとんどの Cookie バナーをネットワークレベルでブロックします。">
+</picture>
+</div>
+
+<a name="all-features"></a><a name="-deep-dive-power-features"></a>
+<details>
+<summary><b>すべての機能</b></summary>
+
+**暗号化 DNS エンジン（DoH / DoT / IPv6）**
+- DoH・DoT のコネクションプーリングに対応した LRU キャッシュ。Wi-Fi / モバイル / デュアル SIM の切り替え時に自動でフラッシュされます。
+- 4 つのブロックモード：`Null IP (0.0.0.0)`、`NXDOMAIN`、`NODATA`、`REFUSED`。
+- DNS 速度テスト、DNS リークテスト、DNS リバインディング保護を内蔵し、SafeSearch（Google、YouTube、Bing、DuckDuckGo）も任意で利用できます。
+- HaGeZi、OISD、AdGuard、StevenBlack、Peter Lowe の厳選 DNS リストを、設定したスケジュール（6 時間ごと〜7 日ごと、既定は 24 時間。時刻指定や Wi-Fi 接続時のみも選択可）で自動更新、または手動で更新します。
+
+**選択型 HTTPS フィルタリング**
+- 指定したブラウザーとアプリにのみ適用されます（Chrome、DuckDuckGo、Brave は自動設定。Firefox/Gecko は既定で対象外）。銀行、決済、動画ストリーム、ダウンロードは常にそのまま通過します。
+- フィルター対象のブラウザー向けフィルターエンジン（adblock-rust）：Web フィルターリスト（quick fixes・unbreak・privacy・badware を含む uBlock フィルター、EasyList、EasyPrivacy、Fanboy、URLhaus、Brave のリスト、地域別リスト）に基づくネットワークルール、コスメティックフィルター、スクリプトレットを適用します。YouTube 広告、Cookie 同意バナー、トラッカーへのリクエストを取り除きます。スクリプトレットライブラリは、フィルターリストと同様に実行時にダウンロードされます。
+- 広告ブロック対策の壁も非表示にし、空になった広告枠を詰めて表示します。
+- ページ内要素ピッカー：バナーをタップすれば、ずっと非表示にできます。
+- 独自の UserScript を実行できます。
+- CAPTCHA（Cloudflare Turnstile、hCaptcha、reCAPTCHA）、ログイン/OAuth ダイアログ、検索バーには手を加えません。
+
+**Privacy Shield**
+- リクエストが端末から送信される前に、トラッキングパラメーター（`utm_*`、`fbclid`、`gclid`、`si` など）を除去します。
+- WebRTC によるローカル IP の漏えいをブロックしつつ、Google Meet、Discord、WhatsApp Web の通話は引き続き利用できます。
+- Global Privacy Control（GPC）ヘッダーを送信し、バッテリー情報によるフィンガープリンティングを防ぎます。
+
+**WireGuard、プロキシ、ファイアウォール**
+- カーネル WireGuard（`wg0.conf`）、SOCKS5・HTTP プロキシプロファイルに、IPv4 + IPv6 対応の厳格な Kill Switch を組み合わせ、Android の VPN スロットを使わずに動作します。
+- Scan Live が利用可能な公開プロキシを見つけ、オフラインになったものを自動で入れ替えます。
+- 包含/除外方式のスプリットトンネリングに対応し、仕事用プロファイルとクローンアプリもサポートします。
+- アプリごとのファイアウォール（Wi-Fi / モバイル / 両方）、Gaming Bypass、完全な App Bypass リスト。ドメインまたはアプリごとの SNI/DPI 回避ルールも設定できます。
+
+**5G・デュアル SIM テザリング**
+- テザリング接続機器では、何もインストールすることなく、広告、トラッカー、ポップアップ広告、ほとんどの Cookie バナーがネットワークレベルでブロックされます。
+- ネットワークや SIM の切り替え後は高速復旧機能が働き、古いソケットと DNS を自動でフラッシュします。
+- IPv4 + IPv6 の MSS クランプにより、テザリング経由の動画ストリーミングが止まりません。
+
+**ほかと共存できる CA 信頼設定**
+- Conscrypt APEX とユーザー CA ストアに対して再起動不要で CA を信頼させ、Certificate Transparency にも対応します。
+- **Settings → Protection → Certificates** から、任意の CA 証明書をシステムで信頼させられます。PEM、DER、CRT / CER、P7B / P7C、P12 / PFX、または Android の `<hash>.0` ファイルをアップロードまたは貼り付けるか、**Trust user certificates** をオンにして Android の設定にインストール済みのものをすべて信頼させます。ほかのモジュールは必要ありません。
+- ご自身でインストールしたほかの CA 証明書には一切触れません。無効化やアンインストールで削除されるのは、IHateAds が追加したものだけです。
+- DNS だけを使いたい場合は、Root CA をオフにしてください（[FAQ](#faq) を参照）。
+
+</details>
+
+## <a name="compare"></a>比較
+
+IHateAds は 8 項目すべてに対応し、MIT ライセンスで無料です。hosts ファイル型ブロッカー、VPN 型アプリ、プライベート DNS との比較は以下のとおりです。
+
+<picture>
+  <source media="(max-width: 767px) and (prefers-color-scheme: dark)" srcset="../.github/assets/design/compare-dark.svg">
+  <source media="(max-width: 767px)" srcset="../.github/assets/design/compare-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/compare-wide-dark.svg">
+  <source media="(min-width: 768px)" srcset="../.github/assets/design/compare-wide-light.svg">
+  <img src="../.github/assets/design/compare-light.svg" width="100%" alt="比較表：IHateAds は 8 つの機能すべてを備えています。AdAway、AdGuard、プライベート DNS は、それぞれいくつかの機能が欠けているか、制約があります。完全な表は下のテキスト版にあります。">
+</picture>
+
+<details>
+<summary><b>比較表（テキスト版）</b></summary>
+
+| 機能 | IHateAds | AdAway（hosts、root） | AdGuard（Android アプリ） | プライベート DNS（標準搭載） |
+| :--- | :---: | :---: | :---: | :---: |
+| 再起動なしでインストール・更新 | ✅ はい、約 2 秒 | ⚠️ 再起動が必要な場合あり | ✅ はい | ✅ はい |
+| VPN スロットを空けたまま使える | ✅ はい | ✅ はい | ⚠️ モードによる。root プロキシモードなら VPN 不使用 | ✅ はい |
+| テザリング接続機器の広告・トラッカー・ポップアップをブロック | ✅ はい、ほとんどの Cookie バナーも | ⚠️ 一部のみ | ❌ いいえ | ❌ いいえ |
+| ページ内のコスメティック・Cookie・YouTube フィルタリング | ✅ はい | ❌ いいえ | ✅ はい（有料） | ❌ いいえ |
+| アプリごとの Wi-Fi / モバイル ファイアウォール | ✅ はい | ❌ いいえ | ✅ はい（有料） | ❌ いいえ |
+| アプリごとのリアルタイム DNS ログ、ワンタップで許可/ブロック | ✅ はい | ❌ いいえ | ✅ はい | ⚠️ アプリの識別なし |
+| root WireGuard、プロキシ、DPI 回避 | ✅ はい | ❌ いいえ | ❌ いいえ | ❌ いいえ |
+| オープンソースかつ無料 | ✅ はい、MIT | ✅ はい | ❌ いいえ | ⚠️ ホスト型サービス |
+
+<sub>AdAway = root モードでの hosts ファイルによるブロック · AdGuard = Android アプリ版 · プライベート DNS = Android 標準の設定。</sub>
+
+</details>
+
+<details>
+<summary><b>ひとことで比較</b></summary>
+
+- **AdAway（root）との違い：** インストールや更新に再起動が不要で、テザリング接続機器の広告・トラッカー・ポップアップもブロック。さらに HTTPS コスメティックフィルタリング、アプリごとのファイアウォール、アプリごとのリアルタイム DNS ログを備えています。
+- **AdGuard（アプリ）との違い：** アプリごとのファイアウォールとページ内 HTTPS フィルタリングを無料・オープンソースで提供（AdGuard では有料）。さらにテザリング接続機器の広告・トラッカー・ポップアップのブロックと root WireGuard も備えています。
+- **プライベート DNS との違い：** アプリ名付きのログでアプリごとにブロックし、ページ内までフィルタリング。さらにファイアウォールとテザリング接続機器のブロックも加わります。
+
+</details>
+
+## <a name="webui"></a>WebUI
+
+アクセントカラーの違いにとどまらない 4 つの独立したデザインを、**Settings → Appearance** からワンタップで切り替えられます。AMOLED に最適化され、完全な RTL 対応の **16 言語**で利用できます。
+
+<div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="WebUI の 4 つのテーマのカラースウォッチ：Spatial Glass、Swiss OLED、Material Expressive、Aurora Alive。"></div>
+
+<sub>スウォッチには、WebUI の各テーマ固有の色を使用しています。タブ：<b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+
+<details>
+<summary><b>4 つのテーマと 16 の言語</b></summary>
+
+- **Spatial Glass**（既定）：分割型ヒーローカード、半透明のガラス調サーフェス、フローティングするピル型ドック。
+- **Swiss OLED**：純黒 `#000` のタクティカルな電源バー、等幅フォントのテレメトリー表示、上辺ボーダーのシャープなタブ。
+- **Material Expressive**：Material 3 のトーナルコンテナーと、形が変化する電源ボタン。
+- **Aurora Alive**：アニメーションするアンビエントなヒーロー部と、周回するステータスチップ。
+
+Languages (auto-detected): English, 简体中文, 繁體中文, हिन्दी, اردو, العربية, Español, Português (Brasil), Русский, Bahasa Indonesia, Türkçe, Français, Deutsch, 日本語, 한국어, Tiếng Việt.
+
+</details>
+
+## <a name="under-the-hood"></a>内部の仕組み
+
+ひとつの Rust バイナリ（`ihateadsd`）が iptables / ip6tables ルールの背後で動作するため、Android の VPN スロットを必要としません。万一停止した場合は、ウォッチドッグ（`supervise.sh`）がフェイルオープンで通信を維持します。
+
+<details>
+<summary><b>アーキテクチャ図</b></summary>
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/arch-dark.svg">
+  <img src="../.github/assets/design/arch-light.svg" width="480" alt="アプリとテザリング接続機器の通信は、iptables ルール（VPN スロット不使用）を経由して Rust デーモン ihateadsd に届きます。ihateadsd は DNS（DoH/DoT）、オプトインしたアプリ向けの HTTPS フィルタリング、WireGuard/プロキシを担い、クリーンなインターネットを提供します。デーモンが停止した場合は、ウォッチドッグがフェイルオープンで通信を維持します。">
+</picture>
+
+</details>
+
+<details>
+<summary><b>セキュリティとソースからのビルド</b></summary>
+
+- メモリ安全な **Rust** で書かれており、290 件以上の自動 Rust テストと JS・シェルのテスト、**4 ABI 対応の GitHub Actions CI**（`arm64-v8a`、`armeabi-v7a`、`x86_64`、`x86`）を備えています。
+- 各リリースでは **Ed25519 で署名された `SHA256SUMS.txt`** を公開しており、アプリ内アップデーターはインストール前にこれを検証します。
+- ログは RAM 上にのみ保持されます。設定は `/data/adb/ihateads/` に保存され、アンインストール時に自動でバックアップされます。
+- CA の削除は非破壊的です。ご自身でインストールしたほかの CA 証明書は、無効化やアンインストールの際もそのまま残ります。
+
+モジュール ZIP は、このリポジトリのみからビルドされます（Rust デーモンは `src/`、スクリプトと WebUI は `module/`）。正式な手順は [`.github/workflows/release.yml`](../.github/workflows/release.yml) です。ローカルでは次のとおりです。
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+# Point CARGO_TARGET_<TRIPLE>_LINKER / CC_<triple> at the Android NDK clang (API 24), as in release.yml
+cargo build --release --locked --target aarch64-linux-android   # repeat for each target
+# Copy each binary to module/bin/<abi>/ihateadsd (arm64-v8a, armeabi-v7a, x86_64, x86), then zip the CONTENTS of module/:
+cd module && zip -r -9 ../ihateads-universal.zip .
+```
+
+`./build_module.sh` は、`target/release/ihateadsd` から arm64 単一アーキテクチャの ZIP を作成します。
+
+</details>
+
+## <a name="faq"></a>FAQ
+
+<details>
+<summary><b>インターネットが切断されることはありますか？</b></summary>
+
+ありません。ウォッチドッグ（`supervise.sh`）がデーモンを監視しており、何かが停止した場合はフェイルオープンで動作します。リダイレクトルールが解除され、インターネットは通常どおり使い続けられます。
+
+</details>
+
+<details>
+<summary><b>銀行アプリ、ゲーム、CAPTCHA、ビデオ通話が動かなくなることはありますか？</b></summary>
+
+ありません。銀行、決済、行政機関、CAPTCHA のドメインは一切傍受されません。ビデオ通話（Google Meet、Discord、WhatsApp Web）は Privacy Shield をオンにしたままでも使えます。ゲームは **Gaming Bypass** に追加するか、任意のアプリを **Bypass** リストに入れれば、その通信はフィルタリングされません。
+
+</details>
+
+<details>
+<summary><b>プライベート DNS やほかの VPN アプリを使っています。併用できますか？</b></summary>
+
+はい。IHateAds は Android の VPN スロットを一切使わないため、どの VPN アプリとも併用できます。プライベート DNS にカスタムのホスト名を設定している場合、Android はローカル DNS を経由しません（インターネットは引き続き使えます）。DNS による広告ブロックを完全に機能させるには、プライベート DNS を **Off** または **Automatic** に設定してください。
+
+</details>
+
+<details>
+<summary><b>テザリングに接続した機器でも広告をブロックできますか？</b></summary>
+
+はい。テザリングに接続したノート PC、タブレット、スマートテレビでは、何もインストールすることなく、広告、トラッカー、ポップアップ広告、ほとんどの Cookie バナーがネットワークレベルでブロックされます。さらに IPv4 + IPv6 の MSS クランプと、デュアル SIM 切り替え時の高速復旧にも対応しています。空の広告枠の非表示や YouTube のフィルタリングといったページ内のクリーンアップは、端末本体のアプリのみが対象です。独自の「セキュア DNS」がハードコードされている機器は、端末の DNS を経由しません。
+
+</details>
+
+<details>
+<summary><b>Android 14–17+ で動作しますか？ ほかの CA 証明書はどうなりますか？</b></summary>
+
+はい。Conscrypt APEX（`/apex/com.android.conscrypt/cacerts`）とユーザー CA ストア（Chrome 158+ の Root Store 向け）の両方に、再起動なしで対応しています。IHateAds のインストール、更新、無効化、アンインストールの際も、ご自身でインストールしたほかの CA 証明書には一切触れません。
+
+</details>
+
+<details>
+<summary><b>自分の CA 証明書をアプリに信頼させられますか？（デバッグ用プロキシ、自宅サーバー、仕事用など）</b></summary>
+
+はい。追加のモジュールは必要ありません。**Settings → Protection → Certificates** を開きます。
+
+- **Add certificate**：PEM、DER、CRT / CER、P7B / P7C、P12 / PFX（パスワードの入力を求められます）、または Android の `<hash>.0` ファイルをアップロードするか貼り付けます。IHateAds が証明書を検証し、サブジェクト、発行者、有効期限、SHA-256 フィンガープリントを表示したうえで、再起動なしでシステムストア（Android 14+ では Conscrypt APEX、それ以前は `/system/etc/security/cacerts`）に追加します。CA として指定されていない証明書には警告が表示され、追加するかどうかはご自身で判断できます。
+- **Trust user certificates**：Android の設定でインストールしたすべての CA（全ユーザーおよび仕事用プロファイル）も信頼させ、そこでの追加や削除にも自動で追従します。
+
+追加するのは信頼できる証明書だけにしてください。信頼された CA は、それが使われる HTTPS 通信を読み取ることができます。証明書の削除、この設定のオフ、IHateAds の無効化やアンインストールで取り除かれるのは、IHateAds が追加したものだけです。Android の設定にある証明書が変更されることはありません。
+
+</details>
+
+<details>
+<summary><b>DNS フィルタリングだけを使いたいです。Root CA を使わずに済みますか？</b></summary>
+
+はい。**Settings → Protection → HTTPS Filtering & Bypass → Install Root CA in System** をオフにしてください（設定キー `"system_ca_trust": false`）。これにより IHateAds は、起動時もアップデート後も、システム・Conscrypt・ユーザーのいずれのストアにも自身の CA を挿入せず、`tmpfs` もマウントせず、Certificate Transparency にも手を加えません。動作中にオフにすると、IHateAds が追加したものが削除されます（ほかのモジュールの CA は残ります）。HTTPS フィルタリングは一時停止しますが、DNS フィルタリング、ファイアウォール、テザリング、WireGuard は引き続き動作します。初回起動前から無効にしておくには、`/data/adb/ihateads/disable_ca` ファイルを作成してください。
+
+</details>
+
+<details>
+<summary><b>KernelSU Modules や MMRL で入手できますか？</b></summary>
+
+まだです。[KernelSU Modules](https://modules.kernelsu.org) カタログと [Magisk Modules Alt-Repo](https://github.com/Magisk-Modules-Alt-Repo)（MMRL で閲覧可能）への掲載を予定しています（[#18](https://github.com/ash-iir/ihateads/issues/18)）。それまでは、[Releases](https://github.com/ash-iir/ihateads/releases/latest) から ZIP をインストールしてください。
+
+</details>
+
+<details>
+<summary><b>うまく動作しません。何を試せばよいですか？</b></summary>
+
+1. WebUI を開き、保護が **On** になっているか確認します。
+2. モジュールの **Action** ボタンをタップして、フィルターリストを更新します。
+3. それでも解決しない場合は、保護を **Off** にして（インターネットは引き続き使えます）、端末の機種、Android のバージョン、root マネージャーを添えて [Issue を作成](https://github.com/ash-iir/ihateads/issues)してください。
+
+</details>
+
+<a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
+<div align="center"><sub>Rust 製 · <a href="../LICENSE">MIT</a> · <a href="../CHANGELOG.md">変更履歴</a> · <a href="https://github.com/ash-iir/ihateads/issues">問題を報告</a><br>IHateAds でスマホがすっきりしたら、⭐ を付けて、ほかの人が見つけやすくなるよう応援してください。</sub></div>

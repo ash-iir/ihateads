@@ -1,0 +1,268 @@
+<a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
+<div align="center">
+
+<p><sub>🌐 <a href="../README.md">English</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hero-dark.svg">
+  <img src="../.github/assets/design/hero-light.svg" width="100%" alt="IHateAds：Android root 广告拦截器。无需重启，不占用 VPN 槽位，热点设备同样能拦截广告。">
+</picture>
+
+<p><b>不只是 hosts 文件的 Android 广告拦截器。</b><br>
+一款适用于 KernelSU、Magisk 和 APatch 的 root 模块：DNS 与页面内 HTTPS 过滤、按应用防火墙，以及为热点设备提供的网络层拦截，全部集成在一个 Rust 守护进程中。你的 VPN 槽位始终空闲。</p>
+
+<a href="https://github.com/ash-iir/ihateads/releases/latest"><img src="../.github/assets/design/cta-download.svg" width="300" alt="下载最新的 IHateAds ZIP"></a>
+
+<sub>一个 ZIP 适配所有手机 · Android 10–17+ · 经签名校验的更新 · <a href="https://github.com/ash-iir/ihateads/releases">所有版本</a></sub>
+
+[![Latest release](https://img.shields.io/github/v/release/ash-iir/ihateads?style=flat&color=0969da&label=release)](https://github.com/ash-iir/ihateads/releases/latest)
+[![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
+[![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
+
+[安装](#install) · [功能](#features) · [对比](#compare) · [常见问题](#faq)
+
+</div>
+
+## <a name="install"></a>安装
+
+需要一部已 root 的手机，运行 **Android 10–17+**，并装有 **KernelSU**、**APatch** 或 **Magisk**。
+
+1. 从 [Releases](https://github.com/ash-iir/ihateads/releases/latest) 下载 `ihateads-…-universal.zip`（arm64-v8a、armeabi-v7a、x86_64、x86）。
+2. 在 root 管理器中打开 **Modules → Install from storage**，选择该 ZIP。
+3. 完成。保护约 2 秒后即生效，**无需重启**。
+
+**打开 WebUI**：在 KernelSU 或 APatch 中点按 IHateAds 旁边的 **WebUI**。使用 Magisk 时，请通过 KsuWebUI 或 MMRL 打开。
+
+## <a name="features"></a>功能
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>手机和热点都告别广告。</b>手机上的每个应用，以及共享你热点的笔记本电脑和电视，全部覆盖。</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-play.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>清爽的网页和 YouTube。</b>移除 YouTube 广告、Cookie 横幅、弹窗和反广告拦截墙。</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-pointer.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>点一下，想隐藏什么都行。</b>在页面中选中顽固的横幅，它就永远消失。</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-list.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>看清每个应用在联系谁。</b>实时的按应用 DNS 日志，一键允许或拦截，另有按应用防火墙。</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-lock.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>使用 WireGuard，无需占用 VPN 槽位。</b>内核级 WireGuard、代理和 Kill Switch；其他 VPN 应用照常可用。</p>
+
+<p><a href="#all-features"><img src="../.github/assets/design/icon-pulse.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>故障时自动放行，绝不会把你锁在网外。</b>一旦有任何组件停止，规则即被清除；日志只保存在内存中。</p>
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hotspot-dark.svg">
+  <img src="../.github/assets/design/hotspot-light.svg" width="640" alt="你的手机把热点共享给一台电视、一台笔记本电脑和一台平板。IHateAds 在网络层为每台设备拦截广告、跟踪器、弹出式广告和大部分 Cookie 横幅，这些设备上无需安装任何东西。">
+</picture>
+</div>
+
+<a name="all-features"></a><a name="-deep-dive-power-features"></a>
+<details>
+<summary><b>全部功能</b></summary>
+
+**加密 DNS 引擎（DoH / DoT / IPv6）**
+- LRU 缓存，配合 DoH 和 DoT 连接池；在 Wi-Fi / 移动数据 / 双卡切换时自动清空。
+- 4 种拦截模式：`Null IP (0.0.0.0)`、`NXDOMAIN`、`NODATA`、`REFUSED`。
+- 内置 DNS 测速、DNS 泄露检测、DNS 重绑定防护，以及可选的安全搜索（Google、YouTube、Bing、DuckDuckGo）。
+- 精选来自 HaGeZi、OISD、AdGuard、StevenBlack 和 Peter Lowe 的 DNS 列表，可按你设定的计划自动更新（每 6 小时至 7 天，默认 24 小时，可选指定时间和仅限 Wi-Fi），也可手动更新。
+
+**选择性 HTTPS 过滤**
+- 仅对你选择的浏览器和应用生效（Chrome、DuckDuckGo 和 Brave 自动配置；Firefox/Gecko 默认排除）。银行、支付、视频流和下载始终直接放行。
+- 为已过滤的浏览器提供过滤引擎（adblock-rust）：使用网页过滤列表中的网络规则、元素隐藏过滤器和 scriptlet（uBlock filters 及其 quick fixes、unbreak、privacy 和 badware 列表，EasyList、EasyPrivacy、Fanboy、URLhaus、Brave 列表以及一份地区列表）。可移除 YouTube 广告、Cookie 同意横幅和跟踪器请求；scriptlet 库会像过滤列表一样在运行时下载。
+- 还能隐藏反广告拦截墙，并折叠空白的广告容器。
+- 页面内元素选择器：点按横幅即可永久隐藏。
+- 运行你自己的 UserScripts。
+- 不干扰 CAPTCHA（Cloudflare Turnstile、hCaptcha、reCAPTCHA）、登录/OAuth 对话框和搜索栏。
+
+**隐私护盾（Privacy Shield）**
+- 在请求离开手机之前剥离跟踪参数（`utm_*`、`fbclid`、`gclid`、`si` 等）。
+- 阻止 WebRTC 本地 IP 泄露，同时 Google Meet、Discord 和 WhatsApp Web 通话照常可用。
+- 发送全球隐私控制（GPC）标头，并屏蔽电池指纹识别。
+
+**WireGuard、代理与防火墙**
+- 内核 WireGuard（`wg0.conf`）、SOCKS5 和 HTTP 代理配置，带严格的 IPv4 + IPv6 Kill Switch，且无需占用 Android 的 VPN 槽位。
+- Scan Live 会查找可用的公共代理，并替换掉已离线的代理。
+- 包含/排除式分流，支持工作资料和应用分身。
+- 按应用防火墙（Wi-Fi / 移动数据 / 两者）、游戏绕过（Gaming Bypass）以及完整的应用绕过列表。可按域名或应用设置 SNI/DPI 绕过规则。
+
+**5G 与双卡热点**
+- 热点设备可在网络层拦截广告、跟踪器、弹出式广告和大部分 Cookie 横幅，设备上无需安装任何东西。
+- 网络或 SIM 卡切换后快速恢复，自动清除失效的套接字和 DNS。
+- IPv4 + IPv6 MSS 钳制，热点上的视频播放不会卡顿。
+
+**和谐共处的 CA 信任**
+- 为 Conscrypt APEX 和用户 CA 存储提供零重启 CA 信任，并妥善处理证书透明度（Certificate Transparency）。
+- 在 **Settings → Protection → Certificates** 中可将任意 CA 证书设为系统信任：上传或粘贴 PEM、DER、CRT / CER、P7B / P7C、P12 / PFX 或 Android `<hash>.0` 文件，或开启 **Trust user certificates**，信任 Android 设置中已安装的全部证书。无需其他模块。
+- 你安装的其他 CA 证书不受影响；停用和卸载只会移除 IHateAds 添加的内容。
+- 只想用 DNS？关闭 Root CA 即可（参见[常见问题](#faq)）。
+
+</details>
+
+## <a name="compare"></a>对比
+
+这八项 IHateAds 全都能做到，基于 MIT 协议免费提供。下面是 hosts 文件拦截器、基于 VPN 的应用和私人 DNS 的对比情况。
+
+<picture>
+  <source media="(max-width: 767px) and (prefers-color-scheme: dark)" srcset="../.github/assets/design/compare-dark.svg">
+  <source media="(max-width: 767px)" srcset="../.github/assets/design/compare-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/compare-wide-dark.svg">
+  <source media="(min-width: 768px)" srcset="../.github/assets/design/compare-wide-light.svg">
+  <img src="../.github/assets/design/compare-light.svg" width="100%" alt="对比图：IHateAds 具备全部八项能力。AdAway、AdGuard 和私人 DNS 各自缺少若干项，或存在限制。完整表格见下方文字版。">
+</picture>
+
+<details>
+<summary><b>对比的文字版</b></summary>
+
+| 能力 | IHateAds | AdAway（hosts，root） | AdGuard（Android 应用） | 私人 DNS（系统内置） |
+| :--- | :---: | :---: | :---: | :---: |
+| 安装和更新无需重启 | ✅ 是，约 2 秒 | ⚠️ 可能需要重启 | ✅ 是 | ✅ 是 |
+| 不占用 VPN 槽位 | ✅ 是 | ✅ 是 | ⚠️ 取决于模式；root 代理模式可避开 VPN | ✅ 是 |
+| 为热点设备拦截广告、跟踪器和弹窗 | ✅ 是，还包括大部分 Cookie 横幅 | ⚠️ 部分 | ❌ 否 | ❌ 否 |
+| 页面内元素隐藏、Cookie 和 YouTube 过滤 | ✅ 是 | ❌ 否 | ✅ 是，付费 | ❌ 否 |
+| 按应用的 Wi-Fi / 移动数据防火墙 | ✅ 是 | ❌ 否 | ✅ 是，付费 | ❌ 否 |
+| 实时按应用 DNS 日志，一键允许/拦截 | ✅ 是 | ❌ 否 | ✅ 是 | ⚠️ 无应用标识 |
+| Root WireGuard、代理和 DPI 绕过 | ✅ 是 | ❌ 否 | ❌ 否 | ❌ 否 |
+| 开源且免费 | ✅ 是，MIT | ✅ 是 | ❌ 否 | ⚠️ 托管服务 |
+
+<sub>AdAway = root 模式下的 hosts 文件拦截 · AdGuard = Android 应用 · 私人 DNS = Android 的内置设置。</sub>
+
+</details>
+
+<details>
+<summary><b>一句话对比</b></summary>
+
+- **对比 AdAway（root）**：安装或更新无需重启，可为热点设备拦截广告、跟踪器和弹窗，另有 HTTPS 元素隐藏过滤、按应用防火墙和实时按应用 DNS 日志。
+- **对比 AdGuard（应用）**：按应用防火墙和页面内 HTTPS 过滤在这里免费且开源（在 AdGuard 中需付费），另外还能为热点设备拦截广告、跟踪器和弹窗，并提供 root WireGuard。
+- **对比私人 DNS**：按应用拦截并提供标注应用的日志，可在页面内过滤，还增加了防火墙和热点设备拦截。
+
+</details>
+
+## <a name="webui"></a>WebUI
+
+四套截然不同的设计，而不只是换个强调色，在 **Settings → Appearance** 中一键切换。适配 AMOLED，支持 **16 种语言**，完整支持 RTL。
+
+<div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="以色块展示的四款 WebUI 主题：Spatial Glass、Swiss OLED、Material Expressive 和 Aurora Alive。"></div>
+
+<sub>色块均采用 WebUI 中各主题自身的配色。标签页：<b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+
+<details>
+<summary><b>4 款主题与 16 种语言</b></summary>
+
+- **Spatial Glass**（默认）：分栏式主卡片、半透明玻璃质感界面、悬浮胶囊式底栏。
+- **Swiss OLED**：纯 `#000` 战术风电源栏、等宽字体遥测数据、利落的顶部边框标签页。
+- **Material Expressive**：Material 3 色调容器，搭配可变形的电源按钮。
+- **Aurora Alive**：动态氛围主卡片，配有环绕式状态标签。
+
+语言（自动检测）：English, 简体中文, 繁體中文, हिन्दी, اردو, العربية, Español, Português (Brasil), Русский, Bahasa Indonesia, Türkçe, Français, Deutsch, 日本語, 한국어, Tiếng Việt.
+
+</details>
+
+## <a name="under-the-hood"></a>技术原理
+
+单个 Rust 二进制文件（`ihateadsd`）运行在 iptables / ip6tables 规则之后，因此从不需要占用 Android 的 VPN 槽位。看门狗（`supervise.sh`）会在它意外停止时自动放行。
+
+<details>
+<summary><b>架构图</b></summary>
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/arch-dark.svg">
+  <img src="../.github/assets/design/arch-light.svg" width="480" alt="应用和热点设备经由 iptables 规则（不占用 VPN 槽位）进入 ihateadsd Rust 守护进程，由它运行 DNS（DoH/DoT）、为选择加入的应用提供 HTTPS 过滤以及 WireGuard/代理，带来干净的网络。守护进程停止时，看门狗会自动放行。">
+</picture>
+
+</details>
+
+<details>
+<summary><b>安全性与从源码构建</b></summary>
+
+- 采用内存安全的 **Rust** 编写，拥有 290 多项自动化 Rust 测试以及 JS 和 shell 测试，并通过 **4-ABI GitHub Actions CI**（`arm64-v8a`、`armeabi-v7a`、`x86_64`、`x86`）构建。
+- 每个版本都会发布**经 Ed25519 签名的 `SHA256SUMS.txt`**，应用内更新程序会在安装前进行校验。
+- 日志仅保存在内存中。设置保存在 `/data/adb/ihateads/`，卸载时会自动备份。
+- CA 移除是非破坏性的：停用或卸载时，你安装的其他 CA 证书都会保留。
+
+模块 ZIP 仅从本仓库构建（Rust 守护进程位于 `src/`，脚本和 WebUI 位于 `module/`）。权威构建流程见 [`.github/workflows/release.yml`](../.github/workflows/release.yml)；本地构建方法如下：
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+# Point CARGO_TARGET_<TRIPLE>_LINKER / CC_<triple> at the Android NDK clang (API 24), as in release.yml
+cargo build --release --locked --target aarch64-linux-android   # repeat for each target
+# Copy each binary to module/bin/<abi>/ihateadsd (arm64-v8a, armeabi-v7a, x86_64, x86), then zip the CONTENTS of module/:
+cd module && zip -r -9 ../ihateads-universal.zip .
+```
+
+`./build_module.sh` 会从 `target/release/ihateadsd` 打包一个仅含 arm64 单架构的 ZIP。
+
+</details>
+
+## <a name="faq"></a>常见问题
+
+<details>
+<summary><b>它会不会让我断网？</b></summary>
+
+不会。看门狗（`supervise.sh`）会监控守护进程，一旦有任何组件停止就自动放行：重定向规则被清除，你的网络照常工作。
+
+</details>
+
+<details>
+<summary><b>银行应用、游戏、CAPTCHA 或视频通话会受影响吗？</b></summary>
+
+不会。银行、支付、政府和 CAPTCHA 相关域名绝不会被截获。开启隐私护盾时，视频通话（Google Meet、Discord、WhatsApp Web）照常可用。可以把游戏加入 **Gaming Bypass**，或把任意应用加入 **Bypass** 列表，使其流量不经过滤。
+
+</details>
+
+<details>
+<summary><b>我在用私人 DNS 或其他 VPN 应用，能一起使用吗？</b></summary>
+
+可以。IHateAds 从不占用 Android 的 VPN 槽位，因此任何 VPN 应用都能与它同时运行。如果私人 DNS 设置为自定义主机名，Android 会绕过本地 DNS（网络仍可正常使用）；要获得完整的 DNS 广告拦截，请将私人 DNS 设为 **Off** 或 **Automatic**。
+
+</details>
+
+<details>
+<summary><b>它能为连接到我热点的设备拦截广告吗？</b></summary>
+
+能。连接你热点的笔记本电脑、平板和智能电视可在网络层拦截广告、跟踪器、弹出式广告和大部分 Cookie 横幅，设备上无需安装任何东西，此外还有 IPv4 + IPv6 MSS 钳制和双卡切换快速恢复。页面内清理（例如隐藏空白广告位和过滤 YouTube）仅适用于手机本身的应用。自带硬编码“安全 DNS”的设备会绕过手机的 DNS。
+
+</details>
+
+<details>
+<summary><b>它支持 Android 14–17+ 吗？我的其他 CA 证书会怎样？</b></summary>
+
+支持。它同时处理 Conscrypt APEX（`/apex/com.android.conscrypt/cacerts`）和用户 CA 存储（用于 Chrome 158+ 根证书存储），且无需重启。IHateAds 在安装、更新、停用或卸载时，都不会改动你安装的其他 CA 证书。
+
+</details>
+
+<details>
+<summary><b>能让应用信任我自己的 CA 证书吗（用于调试代理、家庭服务器或工作）？</b></summary>
+
+可以，而且无需额外模块。打开 **Settings → Protection → Certificates**：
+
+- **Add certificate**：上传或粘贴 PEM、DER、CRT / CER、P7B / P7C、P12 / PFX（会要求输入密码）或 Android `<hash>.0` 文件。IHateAds 会对其进行检查，显示其主体、颁发者、有效期和 SHA-256 指纹，并将其写入系统存储（Android 14+ 上为 Conscrypt APEX，更早版本为 `/system/etc/security/cacerts`），无需重启。未标记为 CA 的证书会显示警告，由你决定是否继续。
+- **Trust user certificates**：同时信任你在 Android 设置中安装的每一个 CA（涵盖所有用户和工作资料），并在你于该处添加或移除证书时同步更新。
+
+请只添加你信任的证书：受信任的 CA 能够读取其所用于的 HTTPS 流量。移除证书、关闭该设置、停用或卸载 IHateAds，都只会移除 IHateAds 添加的内容；你在 Android 设置中的证书永远不会被更改。
+
+</details>
+
+<details>
+<summary><b>我只想要 DNS 过滤，可以不装 Root CA 吗？</b></summary>
+
+可以。关闭 **Settings → Protection → HTTPS Filtering & Bypass → Install Root CA in System**（配置项 `"system_ca_trust": false`）。此后无论是开机时还是更新后，IHateAds 都不会把它的 CA 注入系统、Conscrypt 或用户存储，不挂载任何 `tmpfs`，也不触碰证书透明度。在运行中关闭此项会移除 IHateAds 添加的内容（其他模块的 CA 保持不变）。HTTPS 过滤将暂停；DNS 过滤、防火墙、热点和 WireGuard 照常工作。若想在首次启动前就选择退出，请创建文件 `/data/adb/ihateads/disable_ca`。
+
+</details>
+
+<details>
+<summary><b>它上架 KernelSU Modules 或 MMRL 了吗？</b></summary>
+
+还没有。上架 [KernelSU Modules](https://modules.kernelsu.org) 目录和 [Magisk Modules Alt-Repo](https://github.com/Magisk-Modules-Alt-Repo)（可在 MMRL 中浏览）已在计划中（[#18](https://github.com/ash-iir/ihateads/issues/18)）。在此之前，请从 [Releases](https://github.com/ash-iir/ihateads/releases/latest) 安装 ZIP。
+
+</details>
+
+<details>
+<summary><b>有功能不正常，我该怎么办？</b></summary>
+
+1. 打开 WebUI，确认保护状态为 **On**。
+2. 点按模块的 **Action** 按钮刷新过滤列表。
+3. 仍未解决？将保护切换为 **Off**（网络仍可正常使用），然后[提交 issue](https://github.com/ash-iir/ihateads/issues)，并附上你的手机型号、Android 版本和 root 管理器。
+
+</details>
+
+<a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
+<div align="center"><sub>使用 Rust 构建 · <a href="../LICENSE">MIT</a> · <a href="../CHANGELOG.md">更新日志</a> · <a href="https://github.com/ash-iir/ihateads/issues">报告问题</a><br>如果 IHateAds 让你的手机更清爽，点一个 ⭐ 能帮助更多人发现它。</sub></div>

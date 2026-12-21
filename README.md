@@ -1,6 +1,8 @@
 <a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
 <div align="center">
 
+<p><sub>🌐 <b>English</b> · <a href="docs/README.zh-CN.md">简体中文</a> · <a href="docs/README.zh-TW.md">繁體中文</a> · <a href="docs/README.hi.md">हिन्दी</a> · <a href="docs/README.es.md">Español</a> · <a href="docs/README.ar.md">العربية</a> · <a href="docs/README.pt-BR.md">Português</a> · <a href="docs/README.fr.md">Français</a> · <a href="docs/README.de.md">Deutsch</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.ko.md">한국어</a> · <a href="docs/README.tr.md">Türkçe</a> · <a href="docs/README.vi.md">Tiếng Việt</a></sub></p>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/design/hero-dark.svg">
   <img src=".github/assets/design/hero-light.svg" width="100%" alt="IHateAds: root ad blocker for Android. No reboot, no VPN slot, ad blocking on your hotspot too.">
@@ -30,10 +32,6 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 3. Done. Protection starts in about 2 seconds, with **no reboot**.
 
 **Open the WebUI:** tap **WebUI** next to IHateAds in KernelSU or APatch. On Magisk, use KsuWebUI or MMRL.
-
-**Hidden from other apps:** the WebUI port (`127.0.0.1:15380`) and the other local ports only answer root, system, your root manager (KernelSU and forks, APatch, Magisk, KsuWebUI, MMRL) and, on Magisk, the browser the Action button opens (for 30 minutes; press Action again for more). Every other app sees closed ports, so it cannot tell IHateAds is installed. The WebUI port is also closed while you do not use the WebUI (Settings → System → WebUI auto-close). To open the ports to every local app as before, create `/data/adb/ihateads/webui_open_access`.
-
-**Update:** tap **Update** in the WebUI, or flash the new ZIP. Every update is Ed25519 + SHA-256 verified and applies live, with no reboot.
 
 ## <a name="-1-click-experience--everything-in-one-tap"></a>Features
 
