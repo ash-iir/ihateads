@@ -145,15 +145,19 @@ fn api_idle_expired(idle_minutes: u32, last_activity: u64, now: u64, in_flight: 
 }
 
 /// Keeps the in-flight count and the last-activity stamp right however a connection ends.
+/// A health probe connection does not count as use.
 struct ApiActivity {
     in_flight: Arc<std::sync::atomic::AtomicUsize>,
     last: Arc<std::sync::atomic::AtomicU64>,
+    probe: std::sync::atomic::AtomicBool,
 }
 
 impl Drop for ApiActivity {
     fn drop(&mut self) {
         use std::sync::atomic::Ordering;
-        self.last.store(now_secs(), Ordering::Relaxed);
+        if !self.probe.load(Ordering::Relaxed) {
+            self.last.store(now_secs(), Ordering::Relaxed);
+        }
         self.in_flight.fetch_sub(1, Ordering::Relaxed);
     }
 }
@@ -181,7 +185,11 @@ pub async fn run_api_server(
                 // Closed: wait for a wake, re-checking now and then whether the user switched
                 // to "always open" meanwhile.
                 tokio::select! {
-                    _ = w.recv(&mut wake_buf) => {}
+                    r = w.recv_from(&mut wake_buf) => {
+                        if answer_ping(w, &wake_buf, r).await {
+                            continue;
+                        }
+                    }
                     _ = tokio::time::sleep(Duration::from_secs(30)) => continue,
                 }
             }
@@ -215,26 +223,33 @@ pub async fn run_api_server(
                         drop(stream);
                         continue;
                     };
+                    // Activity is stamped when the request ends (ApiActivity::drop); while it
+                    // runs, in_flight keeps the port open.
                     in_flight.fetch_add(1, Ordering::Relaxed);
-                    last.store(now_secs(), Ordering::Relaxed);
-                    let activity = ApiActivity { in_flight: in_flight.clone(), last: last.clone() };
+                    let activity = ApiActivity {
+                        in_flight: in_flight.clone(),
+                        last: last.clone(),
+                        probe: std::sync::atomic::AtomicBool::new(false),
+                    };
                     let cfg = config.clone();
                     let flt = filter.clone();
                     let st = stats.clone();
                     tokio::spawn(async move {
                         let _permit = permit;
                         let _activity = activity;
-                        let _ = handle_connection(stream, port, cfg, flt, st).await;
+                        let _ = handle_connection(stream, port, cfg, flt, st, Some(&_activity.probe)).await;
                     });
                 }
                 r = async {
                     match wake.as_ref() {
-                        Some(w) => w.recv(&mut wake_buf).await.map(|_| ()),
+                        Some(w) => w.recv_from(&mut wake_buf).await,
                         None => std::future::pending().await,
                     }
                 } => {
-                    if r.is_ok() {
-                        last.store(now_secs(), Ordering::Relaxed);
+                    if let Some(w) = wake.as_ref() {
+                        if r.is_ok() && !answer_ping(w, &wake_buf, r).await {
+                            last.store(now_secs(), Ordering::Relaxed);
+                        }
                     }
                 }
                 _ = tick.tick() => {
@@ -252,6 +267,39 @@ pub async fn run_api_server(
         drop(listener);
         eprintln!("[api] WebUI not used for a while: port closed until the WebUI opens again");
     }
+}
+
+/// `ping` on the wake socket is the supervisor's liveness probe while the port is closed:
+/// answered with `pong` from the API task itself, and it opens nothing. Returns true for a ping.
+async fn answer_ping(
+    w: &tokio::net::UnixDatagram,
+    buf: &[u8],
+    r: std::io::Result<(usize, tokio::net::unix::SocketAddr)>,
+) -> bool {
+    let Ok((n, from)) = r else { return false };
+    if &buf[..n.min(buf.len())] != b"ping" {
+        return false;
+    }
+    if let Some(path) = from.as_pathname() {
+        let _ = w.send_to(b"pong", path).await;
+    }
+    true
+}
+
+/// Liveness probe through the wake socket (used by `--health` when the port is closed).
+pub fn cli_ping_api(timeout: Duration) -> bool {
+    let me = crate::config::data_dir().join(format!("api.ping.{}", std::process::id()));
+    let _ = std::fs::remove_file(&me);
+    let Ok(sock) = std::os::unix::net::UnixDatagram::bind(&me) else {
+        return false;
+    };
+    let _ = sock.set_read_timeout(Some(timeout));
+    let ok = sock.send_to(b"ping", api_wake_socket_path()).is_ok() && {
+        let mut buf = [0u8; 8];
+        matches!(sock.recv(&mut buf), Ok(4) if &buf[..4] == b"pong")
+    };
+    let _ = std::fs::remove_file(&me);
+    ok
 }
 
 /// `ihateadsd --wake-api`: open the WebUI port of the running daemon (if it is closed) and
@@ -317,6 +365,7 @@ async fn handle_connection(
     config: SharedConfig,
     filter: Arc<FilterEngine>,
     stats: Arc<Stats>,
+    probe: Option<&std::sync::atomic::AtomicBool>,
 ) -> std::io::Result<()> {
     let peer = raw_stream.peer_addr().ok();
     let local = raw_stream.local_addr().ok();
@@ -393,6 +442,13 @@ async fn handle_connection(
         Some((p, q)) => (p, Some(q)),
         None => (raw_target, None),
     };
+    // The supervisor's liveness probe (`--health`) is not WebUI use: it must not keep the
+    // WebUI port open (issue #28).
+    if method == "GET" && path == "/api/health" {
+        if let Some(flag) = probe {
+            flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 
     // Every API call must present the WebUI token. The check runs right after the
     // headers, before any body is read, so unauthenticated clients cannot make the
@@ -4611,6 +4667,26 @@ mod tests {
         assert!(!api_idle_expired(0, 0, u64::MAX, 0));
         // clock going backwards never closes early
         assert!(!api_idle_expired(5, 2000, 1000, 0));
+    }
+
+    #[tokio::test]
+    async fn v135_ping_is_answered_and_is_not_a_wake() {
+        let dir = std::env::temp_dir().join(format!("iha_ping_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let server = tokio::net::UnixDatagram::bind(dir.join("srv")).unwrap();
+        let client = tokio::net::UnixDatagram::bind(dir.join("cli")).unwrap();
+        let mut buf = [0u8; 64];
+        client.send_to(b"ping", dir.join("srv")).await.unwrap();
+        let r = server.recv_from(&mut buf).await;
+        assert!(answer_ping(&server, &buf, r).await, "ping recognised");
+        let mut got = [0u8; 8];
+        let n = client.recv(&mut got).await.unwrap();
+        assert_eq!(&got[..n], b"pong");
+        client.send_to(b"wake", dir.join("srv")).await.unwrap();
+        let r = server.recv_from(&mut buf).await;
+        assert!(!answer_ping(&server, &buf, r).await, "wake is not a ping");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

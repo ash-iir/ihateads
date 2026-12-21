@@ -755,6 +755,12 @@ fn cli_health() -> i32 {
         println!("ok: api 127.0.0.1:{} answered", api_port);
         return 0;
     }
+    // The WebUI port is closed while the WebUI is not used (issue #28): ask the API task
+    // through its root-only wake socket instead (opens nothing).
+    if api::cli_ping_api(Duration::from_secs(4)) {
+        println!("ok: api answered on its wake socket (port closed while unused)");
+        return 0;
+    }
     if probe_dns_answers(dns_port, Duration::from_secs(5)) {
         println!("ok: dns 127.0.0.1:{} answered (api did not)", dns_port);
         return 0;
