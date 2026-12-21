@@ -1740,11 +1740,15 @@ fn webroot_dir() -> PathBuf {
 
 /// Android root-manager / WebUI host apps whose UID may read the WebUI token from
 /// the daemon-served index page (KernelSU, KernelSU Next, SukiSU, APatch, Magisk
-/// variants, KsuWebUI standalone and MMRL).
+/// variants, KsuWebUI standalone and MMRL). Keep in sync with `API_TRUSTED_PACKAGES` in
+/// `module/scripts/iptables.sh`, which lets the same apps through the WebUI access gate.
 const TOKEN_TRUSTED_PACKAGES: &[&str] = &[
     "me.weishu.kernelsu",
     "com.rifsxd.ksunext",
     "com.sukisu.ultra",
+    "com.sukisu.nova",
+    "org.bakasu.bakasu",
+    "com.resukisu.resukisu",
     "me.bmax.apatch",
     "com.topjohnwu.magisk",
     "io.github.vvb2060.magisk",

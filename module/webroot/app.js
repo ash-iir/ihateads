@@ -66,6 +66,29 @@
     });
   }
 
+  // Issue #28: the API port only answers root / system, the root-manager apps IHateAds knows
+  // and apps with a short grant; every other app sees a closed port. A WebUI host it does not
+  // know yet (a new KernelSU fork) asks for a grant for the app on screen, i.e. itself, through
+  // its root bridge when the daemon cannot be reached, at most once a minute. Async exec only:
+  // the grant rebuilds firewall rules and must not block the page.
+  const GRANT_CMD = 'sh /data/adb/modules/ihateads/scripts/iptables.sh grant-foreground 1800 >/dev/null 2>&1';
+  let lastGrantAt = 0;
+  function requestApiGrant() {
+    const bridge = rootBridge();
+    if (!bridge || Date.now() - lastGrantAt < 60000) return false;
+    lastGrantAt = Date.now();
+    const cb = `__ihaGrant${Date.now()}${Math.floor(Math.random() * 1e6)}`;
+    window[cb] = () => { delete window[cb]; };
+    setTimeout(() => { delete window[cb]; }, 30000);
+    try {
+      bridge.exec(GRANT_CMD, '{}', cb);
+    } catch {
+      delete window[cb];
+      return false;
+    }
+    return true;
+  }
+
   let tokenPromise = null;
   async function ensureToken() {
     if (window.__WEBUI_TOKEN) return;
@@ -802,6 +825,8 @@
       setOnline(true);
       return data;
     } catch (err) {
+      // A refused connection (TypeError) can be the access gate: ask for a grant once a minute.
+      if (err instanceof TypeError) requestApiGrant();
       if (err.name === 'AbortError' || err instanceof TypeError) {
         setOnline(false, err.name === 'AbortError' ? t('Request timed out.') : t('Cannot reach ihateadsd API.'));
       }

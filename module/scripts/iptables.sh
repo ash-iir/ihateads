@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # IHateAds iptables / ip6tables traffic redirection manager
-# Usage: iptables.sh {start|stop|reload|sync|status}
+# Usage: iptables.sh {start|stop|reload|sync|status|grant|grant-package|grant-foreground}
 #
 # Fail-open design (v1.0.103):
 # - A redirect is only installed for a listener that is verified to be bound by the
@@ -42,6 +42,12 @@ DNS6IN_CHAIN="IHATEADS_DNS6IN"
 DNS6_BLK_LEGACY="IHATEADS_DNS6_BLK"
 MSS_CHAIN="IHATEADS_MSS"
 TTL_CHAIN="IHATEADS_TTL"
+# WebUI / API gate (issue #28): the API listens on 127.0.0.1:API_PORT. Without a gate any app
+# can connect to it (even with no token) and so learn that IHateAds is installed. New loopback
+# connections to that port are only let through for root / system / shell, the daemon's GID,
+# the root-manager / WebUI host apps and the short grants the Action button and the WebUI's
+# root bridge ask for; every other app gets a TCP reset, exactly what a closed port answers.
+API_CHAIN="IHATEADS_API"
 
 # Marks live above Android's own socket-mark bits (netId 16 bits + flags = bits 0-20), so an
 # app's normal mark (its network's netId, which grows with every reconnect) can never equal
@@ -56,6 +62,7 @@ DNS_PORT="15353"
 DNS6_PORT="15355"
 HTTP_PORT="15354"
 SNI_PORT="15356"
+API_PORT="15380"
 SNI_BLOCK="false"
 # proxy.route_https / proxy.vpn_mode (WireGuard), read only while sni_block is on
 PROXY_ROUTE_HTTPS="true"
@@ -71,12 +78,20 @@ EXCLUDED_UIDS=""
 DNS_DIRECT_UIDS=""
 GAMING_UIDS=""
 FIREWALL_RULES=""
+# Root-manager / WebUI host apps whose WebUI talks to the API (keep in sync with
+# TOKEN_TRUSTED_PACKAGES in src/api.rs and the managers in scripts/open_webui.sh).
+API_TRUSTED_PACKAGES="me.weishu.kernelsu com.rifsxd.ksunext com.sukisu.ultra com.sukisu.nova org.bakasu.bakasu com.resukisu.resukisu me.bmax.apatch com.topjohnwu.magisk io.github.vvb2060.magisk io.github.huskydg.magisk io.github.a13e300.ksuwebui com.dergoogler.mmrl com.dergoogler.mmrl.wx"
+# Opt-out: with this file present the API port is left open to every local app (pre-1.0.133).
+API_OPEN_FLAG="${DATA_DIR}/webui_open_access"
 # Dedicated daemon GID bypassed to prevent redirect loops without bypassing netd (UID 0 / GID 0)
 BYPASS_GID="${IHATEADS_BYPASS_GID:-19999}"
 
 PID_FILE="${DATA_DIR}/ihateadsd.pid"
 # RAM-only runtime files (overridable for off-device tests only).
 RUN_DIR="${IHATEADS_RUN_DIR:-/dev}"
+# Temporary API grants, one "<uid> <expiry epoch s>" per line (RAM only, gone on reboot).
+API_GRANTS_FILE="${RUN_DIR}/.ihateads_api_grants"
+PACKAGES_LIST="${IHATEADS_PACKAGES_LIST:-/data/system/packages.list}"
 # Applied-state record used by `sync` to detect drift.
 STATE_FILE="${RUN_DIR}/.ihateads_ipt.state"
 # Cached Private DNS mode: "<settings mtime> <mode> <checked_at>"
@@ -381,6 +396,9 @@ load_config() {
         val="$(json_get_top_scalar sni_block_port)"
         case "$val" in ''|0|*[!0-9]*) ;; *) SNI_PORT="$val" ;; esac
 
+        val="$(json_get_top_scalar api_port)"
+        case "$val" in ''|0|*[!0-9]*) ;; *) API_PORT="$val" ;; esac
+
         HTTPS_UIDS="$(json_get_uint_array https_uids)"
         SNI_PROXY_UIDS="$(json_get_sni_proxy_uids)"
         EXCLUDED_UIDS="$(expand_uids_all_users "$(json_get_uint_array excluded_uids)")"
@@ -636,6 +654,7 @@ stop_rules() {
     cleanup_chain ipt4 filter "$QUIC_CHAIN" OUTPUT
     cleanup_chain ipt4 nat "$SNI_CHAIN" OUTPUT
     cleanup_chain ipt4 filter "$FW_CHAIN" OUTPUT
+    cleanup_chain ipt4 filter "$API_CHAIN" OUTPUT
     cleanup_chain ipt4 mangle "$MSS_CHAIN" FORWARD
     cleanup_chain ipt4 mangle "$TTL_CHAIN" POSTROUTING
 
@@ -897,7 +916,15 @@ compute_desired() {
         _fw_net="$(get_active_net_type)"
     fi
 
-    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',')"
+    # WebUI / API gate: whenever the daemon runs (also with protection paused), unless opted out.
+    W_API=0
+    API_ALLOW_UIDS=""
+    if [ "$DAEMON_ALIVE" -eq 1 ] && [ ! -e "$API_OPEN_FLAG" ]; then
+        W_API=1
+        API_ALLOW_UIDS="$(printf '%s\n' $(api_trusted_uids) $(api_grant_uids) | grep -E '^[0-9]+$' | sort -un | tr '\n' ' ')"
+    fi
+
+    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
 }
 
 start_input_guard_v6() {
@@ -1333,6 +1360,92 @@ start_firewall() {
     fi
 }
 
+# ---------------------------------------------------------------------------
+# WebUI / API gate (issue #28)
+# ---------------------------------------------------------------------------
+# uid of <package> in user 0 from packages.list (empty when unknown).
+package_uid() {
+    [ -r "$PACKAGES_LIST" ] || return 0
+    awk -v p="$1" '$1 == p && $2 ~ /^[0-9]+$/ { print $2; exit }' "$PACKAGES_LIST" 2>/dev/null
+}
+
+# Root-manager / WebUI host apps installed now, in every user.
+api_trusted_uids() {
+    [ -r "$PACKAGES_LIST" ] || return 0
+    _atu="$(awk -v list=" $API_TRUSTED_PACKAGES " '$2 ~ /^[0-9]+$/ && index(list, " " $1 " ") { print $2 }' "$PACKAGES_LIST" 2>/dev/null | tr '\n' ' ')"
+    expand_uids_all_users "$_atu"
+}
+
+now_epoch() {
+    _ne="$(date +%s 2>/dev/null)"
+    case "$_ne" in ''|*[!0-9]*) _ne=0 ;; esac
+    echo "$_ne"
+}
+
+# UIDs with a grant that has not expired yet (sorted, unique, space separated).
+api_grant_uids() {
+    [ -r "$API_GRANTS_FILE" ] || return 0
+    awk -v now="$(now_epoch)" '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $2 + 0 > now + 0 { print $1 }' \
+        "$API_GRANTS_FILE" 2>/dev/null | sort -un | tr '\n' ' '
+}
+
+# api_grant_add <uid> [seconds]: let <uid> (and the same app in the other users) reach the
+# API for a while (default 30 min, at most 2 h). Expired lines are dropped on the way.
+api_grant_add() {
+    _gu="$1"; _gs="${2:-1800}"
+    case "$_gu" in ''|*[!0-9]*) echo "[ihateads-iptables] grant: not a uid: $_gu" >&2; return 1 ;; esac
+    case "$_gs" in ''|*[!0-9]*) _gs=1800 ;; esac
+    [ "$_gs" -gt 7200 ] && _gs=7200
+    [ "$_gs" -lt 60 ] && _gs=60
+    _now="$(now_epoch)"
+    _exp=$((_now + _gs))
+    {
+        [ -r "$API_GRANTS_FILE" ] && awk -v now="$_now" '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $2 + 0 > now + 0' "$API_GRANTS_FILE" 2>/dev/null
+        for _gx in $(expand_uids_all_users "$_gu"); do
+            echo "$_gx $_exp"
+        done
+    } > "$API_GRANTS_FILE.tmp" 2>/dev/null && chmod 0600 "$API_GRANTS_FILE.tmp" 2>/dev/null \
+        && mv -f "$API_GRANTS_FILE.tmp" "$API_GRANTS_FILE" 2>/dev/null
+    echo "[ihateads-iptables] API access granted to uid $_gu for ${_gs}s."
+}
+
+# Package of the activity on screen (empty when it cannot be read).
+foreground_package() {
+    _top="$(dumpsys activity activities 2>/dev/null | grep -m 1 -E 'topResumedActivity|mResumedActivity')"
+    _fp="$(printf '%s' "$_top" | grep -o '[A-Za-z][A-Za-z0-9_.]*/[A-Za-z0-9_.$]*' | head -n 1)"
+    echo "${_fp%%/*}"
+}
+
+# start_api_gate <0|1>
+start_api_gate() {
+    if [ "$1" -ne 1 ]; then
+        cleanup_chain ipt4 filter "$API_CHAIN" OUTPUT
+        return 0
+    fi
+    prep_chain ipt4 filter "$API_CHAIN" OUTPUT
+    IPT_ADD_ERR=0
+    # Only new loopback TCP connections to the API port are looked at; everything else
+    # leaves the chain at once.
+    ipt4 -t filter -A "$API_CHAIN" ! -o lo -j RETURN
+    ipt4 -t filter -A "$API_CHAIN" ! -p tcp -j RETURN
+    ipt4 -t filter -A "$API_CHAIN" -p tcp ! --dport "$API_PORT" -j RETURN
+    ipt4 -t filter -A "$API_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+    # root, system, shell and the other platform UIDs, in every user
+    for _su in $(list_user_ids); do
+        case "$_su" in ''|*[!0-9]*) continue ;; esac
+        ipt4 -t filter -A "$API_CHAIN" -m owner --uid-owner "$((_su * 100000))-$((_su * 100000 + 9999))" -j RETURN
+    done
+    for uid in $API_ALLOW_UIDS; do
+        case "$uid" in ''|*[!0-9]*) continue ;; esac
+        ipt4 -t filter -A "$API_CHAIN" -m owner --uid-owner "$uid" -j RETURN
+    done
+    # Same fail-open rule as the redirects: if an allow rule did not go in, the reject is left
+    # out (the port stays reachable, as before) and the next sync retries.
+    redirect_guard "the WebUI access gate" || { ensure_jump ipt4 filter OUTPUT "$API_CHAIN" 1; return 0; }
+    ipt4 -t filter -A "$API_CHAIN" -p tcp --dport "$API_PORT" -j REJECT --reject-with tcp-reset
+    ensure_jump ipt4 filter OUTPUT "$API_CHAIN" 1
+}
+
 # Hotspot / 5G cellular tethering MSS clamping (fixes SIM-switch MTU PMTUD blackholes)
 # and guarded TTL/HL normalization (prevents p0f TTL hop-count tunnel heuristic).
 start_hotspot_mangle() {
@@ -1441,6 +1554,7 @@ start_rules() {
     start_http_mitm "$W_HTTP4" "$W_HTTP6"
     start_sni_block "$W_SNI4" "$W_SNI6"
     start_firewall "$W_FW"
+    start_api_gate "$W_API"
     if [ "$ENABLED" = "true" ]; then
         start_hotspot_mangle 1
     else
@@ -1521,6 +1635,8 @@ show_status() {
     ipt4 -t nat -L "$SNI_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
     echo "=== IHateAds IPv4 FILTER (${FW_CHAIN} Per-App Firewall) ==="
     ipt4 -t filter -L "$FW_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
+    echo "=== IHateAds IPv4 FILTER (${API_CHAIN} WebUI access gate) ==="
+    ipt4 -t filter -L "$API_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
     echo "=== IHateAds IPv4 NAT (${HTTP_CHAIN}) ==="
     ipt4 -t nat -L "$HTTP_CHAIN" -n -v 2>/dev/null || echo "(inactive)"
     echo "=== IHateAds IPv4 FILTER (${HTTP_CHAIN} QUIC reject) ==="
@@ -1602,6 +1718,9 @@ case "${1:-status}" in
     sync)
         acquire_lock || exit 2
         ;;
+    grant|grant-package|grant-foreground)
+        acquire_lock || { echo "[ihateads-iptables] lock busy for 30s; grant not applied" >&2; exit 2; }
+        ;;
 esac
 
 case "${1:-status}" in
@@ -1620,11 +1739,35 @@ case "${1:-status}" in
         check_hooks
         exit $?
         ;;
+    grant)
+        # grant <uid> [seconds]: short WebUI access for one app (Magisk Action button browser).
+        api_grant_add "$2" "$3" || exit 1
+        start_rules
+        ;;
+    grant-package)
+        # grant-package <package> [seconds]
+        _gp_uid="$(package_uid "$2")"
+        [ -n "$_gp_uid" ] || { echo "[ihateads-iptables] grant: unknown package: $2" >&2; exit 1; }
+        api_grant_add "$_gp_uid" "$3" || exit 1
+        start_rules
+        ;;
+    grant-foreground)
+        # grant-foreground [seconds]: the app on screen, i.e. the root manager whose WebUI asks
+        # through its root bridge (a manager that is not in API_TRUSTED_PACKAGES).
+        _gf_pkg="$(foreground_package)"
+        case "$_gf_pkg" in
+            ''|android|com.android.systemui) echo "[ihateads-iptables] grant: no app on screen" >&2; exit 1 ;;
+        esac
+        _gf_uid="$(package_uid "$_gf_pkg")"
+        [ -n "$_gf_uid" ] || { echo "[ihateads-iptables] grant: unknown package: $_gf_pkg" >&2; exit 1; }
+        api_grant_add "$_gf_uid" "$2" || exit 1
+        start_rules
+        ;;
     status)
         show_status
         ;;
     *)
-        echo "Usage: $0 {start|stop|reload|sync|check|status}" >&2
+        echo "Usage: $0 {start|stop|reload|sync|check|status|grant <uid> [s]|grant-package <pkg> [s]|grant-foreground [s]}" >&2
         exit 1
         ;;
 esac

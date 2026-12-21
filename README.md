@@ -31,6 +31,8 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 
 **Open the WebUI:** tap **WebUI** next to IHateAds in KernelSU or APatch. On Magisk, use KsuWebUI or MMRL.
 
+**Who can reach the WebUI:** its local port (`127.0.0.1:15380`) only answers root, system, your root manager (KernelSU and forks, APatch, Magisk, KsuWebUI, MMRL) and, on Magisk, the browser the Action button opens (for 30 minutes; press Action again for more). Every other app sees a closed port, so it cannot tell IHateAds is installed. To open the port to every local app as before, create `/data/adb/ihateads/webui_open_access`.
+
 **Update:** tap **Update** in the WebUI, or flash the new ZIP. Every update is Ed25519 + SHA-256 verified and applies live, with no reboot.
 
 ## <a name="-1-click-experience--everything-in-one-tap"></a>Features
