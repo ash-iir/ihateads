@@ -154,7 +154,7 @@ pub fn cached_run_at_start(id: &str) -> bool {
 
 /// Load every cached remote script from disk (called once at startup).
 /// Bumped whenever `wrap_script` output changes, so browsers fetch the new copy.
-pub const WRAP_REV: &str = "w4";
+pub const WRAP_REV: &str = "w5";
 
 fn wrap_marker() -> String {
     format!("({})", WRAP_REV)
@@ -449,12 +449,15 @@ pub fn wrap_script_with(id: &str, src: &str, meta: &Meta, extras: &Extras) -> St
     out.push_str(&js_string(&meta.version));
     out.push_str("},scriptHandler:'IHateAds'};GM.info=GM_info;\n");
     if meta.run_at.trim().eq_ignore_ascii_case("document-start") {
-        out.push_str("try{\n");
+        // A document-start script that fails only because the page has no <body> yet is run
+        // once more when the document is ready, like script managers that inject a little later.
+        let safe = id.replace(['\'', '\\'], "");
+        out.push_str("function __ihaMain(){\n");
         push_requires(&mut out, extras);
         out.push_str(src);
-        out.push_str("\n}catch(e){try{console.warn('[IHateAds] userscript ");
-        out.push_str(&id.replace(['\'', '\\'], ""));
-        out.push_str(" failed',e)}catch(_){}}\n})();\n");
+        out.push_str("\n}\nfunction __ihaWarn(e){try{console.warn('[IHateAds] userscript ");
+        out.push_str(&safe);
+        out.push_str(" failed',e)}catch(_){}}\ntry{__ihaMain()}catch(e){if(!document.body&&document.readyState==='loading'&&e instanceof TypeError){document.addEventListener('DOMContentLoaded',function(){try{__ihaMain()}catch(e2){__ihaWarn(e2)}},{once:true})}else{__ihaWarn(e)}}\n})();\n");
     } else {
         out.push_str("function __ihaRun(){try{\n");
         push_requires(&mut out, extras);
@@ -740,7 +743,7 @@ mod tests {
         let body = w.find("window.__r=LIB;").unwrap();
         assert!(lib < body);
         assert!(w.contains("__RES={\"css\":\"a{}\"}"));
-        assert!(w.lines().next().unwrap().contains("(w4)"));
+        assert!(w.lines().next().unwrap().contains("(w5)"));
         // The header stays near the top, so the cached copy still parses.
         assert_eq!(parse_meta(&w).connects, vec!["api.example.com"]);
     }
@@ -770,7 +773,9 @@ mod tests {
     fn wrap_script_run_at_and_gm_download() {
         let start_src = "// ==UserScript==\n// @name Start\n// @run-at document-start\n// ==/UserScript==\nwindow.__start=1;";
         let start_w = wrap_script("start-id", start_src, &parse_meta(start_src));
-        assert!(!start_w.contains("DOMContentLoaded"));
+        // Runs at once; only a failure for want of <body> is retried when the document is ready.
+        assert!(!start_w.contains("function __ihaRun()"));
+        assert!(start_w.contains("try{__ihaMain()}catch(e){if(!document.body&&document.readyState==='loading'&&e instanceof TypeError)"));
         assert!(start_w.contains("function GM_download("));
         assert!(start_w.contains("download:function("));
 
