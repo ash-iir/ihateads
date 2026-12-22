@@ -1,7 +1,7 @@
 <a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
 <div align="center">
 
-<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <b>Deutsch</b> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
+<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.ru.md">Русский</a> · <a href="README.ur.md">اردو</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.fr.md">Français</a> · <b>Deutsch</b> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hero-dark.svg">
@@ -69,7 +69,7 @@ Voraussetzung ist ein gerootetes Smartphone mit **Android 10–17+** und **Kerne
 - Filter-Engine (adblock-rust) für die gefilterten Browser: Netzwerkregeln, kosmetische Filter und Scriptlets aus den Web-Filterlisten (uBlock-Filter mit Quick Fixes, Unbreak, Privacy und Badware, EasyList, EasyPrivacy, Fanboy, URLhaus, die Brave-Listen und eine regionale Liste). Entfernt YouTube-Werbung, Cookie-Zustimmungsbanner und Tracker-Anfragen; die Scriptlet-Bibliothek wird zur Laufzeit wie eine Filterliste heruntergeladen.
 - Blendet zudem Anti-Adblock-Sperren aus und lässt leere Werbecontainer zusammenfallen.
 - Elementauswahl direkt in der Seite: Tippen Sie auf ein Banner, um es dauerhaft auszublenden.
-- Führt Ihre eigenen UserScripts aus.
+- Führt Ihre eigenen UserScripts mit der Standard-`GM_*`-Skript-API aus: Installation mit einem Tipp aus Skript-Stores (zeigt vorher, was ein Skript verlangt), seitenübergreifende Anfragen nur zu den `@connect`-Hosts des Skripts, Menübefehle, Downloads in den Download-Ordner, Update-Prüfung, letzte Fehler und Optionen pro Skript: auf gewählten Seiten ausschalten, auf mobilen Seiten (`m.`) ausführen oder seine Seiten als Desktop-Version laden.
 - Lässt CAPTCHAs (Cloudflare Turnstile, hCaptcha, reCAPTCHA), Anmelde-/OAuth-Dialoge und Suchleisten unangetastet.
 
 **Privacy Shield**

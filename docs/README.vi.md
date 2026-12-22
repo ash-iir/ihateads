@@ -1,7 +1,7 @@
 <a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
 <div align="center">
 
-<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <b>Tiếng Việt</b></sub></p>
+<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.ru.md">Русский</a> · <a href="README.ur.md">اردو</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <b>Tiếng Việt</b></sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hero-dark.svg">
@@ -69,7 +69,7 @@ Cần một điện thoại đã root chạy **Android 10–17+** với **Kernel
 - Công cụ lọc (adblock-rust) cho các trình duyệt được lọc: quy tắc mạng, bộ lọc giao diện và scriptlet từ các danh sách bộ lọc web (bộ lọc uBlock với các bản sửa nhanh, unbreak, quyền riêng tư và phần mềm độc hại, EasyList, EasyPrivacy, Fanboy, URLhaus, các danh sách của Brave và một danh sách theo khu vực). Loại bỏ quảng cáo YouTube, banner đồng ý cookie và yêu cầu của trình theo dõi; thư viện scriptlet được tải xuống khi chạy giống như một danh sách bộ lọc.
 - Đồng thời ẩn các bức tường chống chặn quảng cáo và thu gọn các khung quảng cáo trống.
 - Bộ chọn phần tử ngay trong trang: chạm vào một banner để ẩn nó vĩnh viễn.
-- Chạy UserScript của riêng bạn.
+- Chạy UserScript của riêng bạn với API script `GM_*` tiêu chuẩn: cài một chạm từ các kho script (hiện trước những gì script yêu cầu), yêu cầu liên trang chỉ tới các host `@connect` của script, lệnh menu, tải về thư mục Download, kiểm tra cập nhật, lỗi gần đây, và tùy chọn cho từng script: tắt trên các trang chọn, chạy trên trang di động (`m.`) hoặc tải các trang của nó ở phiên bản máy tính.
 - Không can thiệp vào CAPTCHA (Cloudflare Turnstile, hCaptcha, reCAPTCHA), hộp thoại đăng nhập/OAuth và thanh tìm kiếm.
 
 **Privacy Shield**

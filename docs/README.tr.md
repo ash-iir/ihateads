@@ -1,7 +1,7 @@
 <a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
 <div align="center">
 
-<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <b>Türkçe</b> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
+<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.ru.md">Русский</a> · <a href="README.ur.md">اردو</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <b>Türkçe</b> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hero-dark.svg">
@@ -69,7 +69,7 @@ KernelSU, Magisk ve APatch için bir root modülü: DNS ve sayfa içi HTTPS filt
 - Filtrelenen tarayıcılar için filtre motoru (adblock-rust): web filtre listelerinden ağ kuralları, kozmetik filtreler ve scriptlet'ler (hızlı düzeltmeler, unbreak, gizlilik ve zararlı yazılım için uBlock filtreleri, EasyList, EasyPrivacy, Fanboy, URLhaus, Brave listeleri ve bir bölgesel liste). YouTube reklamlarını, çerez onay bannerlarını ve izleyici isteklerini kaldırır; scriptlet kütüphanesi bir filtre listesi gibi çalışma anında indirilir.
 - Reklam engelleyici karşıtı duvarları da gizler ve boş reklam alanlarını daraltır.
 - Sayfa içi öğe seçici: bir bannera dokunun, kalıcı olarak gizlensin.
-- Kendi UserScript'lerinizi çalıştırır.
+- Kendi UserScript'lerinizi standart `GM_*` betik API'siyle çalıştırır: betik mağazalarından tek dokunuşla kurulum (önce betiğin ne istediğini gösterir), yalnızca betiğin `@connect` sunucularına siteler arası istekler, menü komutları, Download klasörüne indirme, güncelleme denetimi, son hatalar ve betik başına seçenekler: seçilen sitelerde kapatma, mobil (`m.`) sitelerde çalıştırma veya sitelerini masaüstü sürümüyle yükleme.
 - CAPTCHA'lara (Cloudflare Turnstile, hCaptcha, reCAPTCHA), giriş/OAuth pencerelerine ve arama çubuklarına dokunmaz.
 
 **Privacy Shield**

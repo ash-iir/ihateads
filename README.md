@@ -1,7 +1,7 @@
 <a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
 <div align="center">
 
-<p><sub>🌐 <b>English</b> · <a href="docs/README.zh-CN.md">简体中文</a> · <a href="docs/README.zh-TW.md">繁體中文</a> · <a href="docs/README.hi.md">हिन्दी</a> · <a href="docs/README.es.md">Español</a> · <a href="docs/README.ar.md">العربية</a> · <a href="docs/README.pt-BR.md">Português</a> · <a href="docs/README.fr.md">Français</a> · <a href="docs/README.de.md">Deutsch</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.ko.md">한국어</a> · <a href="docs/README.tr.md">Türkçe</a> · <a href="docs/README.vi.md">Tiếng Việt</a></sub></p>
+<p><sub>🌐 <b>English</b> · <a href="docs/README.zh-CN.md">简体中文</a> · <a href="docs/README.zh-TW.md">繁體中文</a> · <a href="docs/README.hi.md">हिन्दी</a> · <a href="docs/README.es.md">Español</a> · <a href="docs/README.ar.md">العربية</a> · <a href="docs/README.pt-BR.md">Português</a> · <a href="docs/README.ru.md">Русский</a> · <a href="docs/README.ur.md">اردو</a> · <a href="docs/README.id.md">Bahasa Indonesia</a> · <a href="docs/README.fr.md">Français</a> · <a href="docs/README.de.md">Deutsch</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.ko.md">한국어</a> · <a href="docs/README.tr.md">Türkçe</a> · <a href="docs/README.vi.md">Tiếng Việt</a></sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/design/hero-dark.svg">
@@ -69,7 +69,7 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 - Filter engine (adblock-rust) for the filtered browsers: network rules, cosmetic filters and scriptlets from the web filter lists (uBlock filters with quick fixes, unbreak, privacy and badware, EasyList, EasyPrivacy, Fanboy, URLhaus, the Brave lists and a regional list). Removes YouTube ads, cookie consent banners and tracker requests; the scriptlet library is downloaded at run time like a filter list.
 - Also hides anti-adblock walls and collapses empty ad containers.
 - In-page element picker: tap a banner to hide it for good.
-- Runs your own UserScripts.
+- Runs your own UserScripts with the standard `GM_*` script API: one-tap install from script stores (shows what a script asks for first), cross-site requests limited to the script's `@connect` hosts, menu commands, downloads to the Download folder, update checks, recent errors, and per-script options to switch a script off on chosen sites, run it on mobile (`m.`) sites or load its sites as the desktop site.
 - Leaves CAPTCHAs (Cloudflare Turnstile, hCaptcha, reCAPTCHA), login/OAuth dialogs and search bars alone.
 
 **Privacy Shield**

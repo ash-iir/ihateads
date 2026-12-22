@@ -1,7 +1,7 @@
 <a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
 <div align="center">
 
-<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <b>العربية</b> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
+<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <b>العربية</b> · <a href="README.pt-BR.md">Português</a> · <a href="README.ru.md">Русский</a> · <a href="README.ur.md">اردو</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hero-dark.svg">
@@ -69,7 +69,7 @@
 - محرك تصفية (adblock-rust) للمتصفحات الخاضعة للتصفية: قواعد الشبكة والمرشحات التجميلية والسكربتات المصغّرة (scriptlets) من قوائم تصفية الويب (مرشحات uBlock مع الإصلاحات السريعة وunbreak والخصوصية والبرمجيات الضارة، وEasyList وEasyPrivacy وFanboy وURLhaus وقوائم Brave وقائمة إقليمية). يزيل إعلانات YouTube وإشعارات الموافقة على ملفات تعريف الارتباط وطلبات أدوات التتبع؛ وتُنزَّل مكتبة السكربتات المصغّرة أثناء التشغيل مثل قائمة التصفية.
 - يخفي أيضًا جدران مكافحة مانعات الإعلانات ويطوي حاويات الإعلانات الفارغة.
 - أداة اختيار العناصر داخل الصفحة: اضغط على لافتة لإخفائها إلى الأبد.
-- يشغّل سكربتات المستخدم (UserScripts) الخاصة بك.
+- يشغّل سكربتات المستخدم (UserScripts) الخاصة بك بواجهة `GM_*` القياسية: تثبيت بلمسة من متاجر السكربتات (مع عرض ما يطلبه السكربت أولًا)، وطلبات بين المواقع مقصورة على مضيفات `@connect`، وأوامر القائمة، والتنزيل إلى مجلد Download، وفحص التحديثات، وآخر الأخطاء، وخيارات لكل سكربت لإيقافه على مواقع تختارها أو تشغيله على مواقع الجوال (`m.`) أو تحميل مواقعه بنسخة سطح المكتب.
 - لا يتدخل في اختبارات CAPTCHA (Cloudflare Turnstile وhCaptcha وreCAPTCHA) ونوافذ تسجيل الدخول/OAuth وأشرطة البحث.
 
 **درع الخصوصية**

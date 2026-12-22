@@ -1,7 +1,7 @@
 <a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
 <div align="center">
 
-<p><sub>🌐 <a href="../README.md">English</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
+<p><sub>🌐 <a href="../README.md">English</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.ru.md">Русский</a> · <a href="README.ur.md">اردو</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hero-dark.svg">
@@ -69,7 +69,7 @@
 - 为已过滤的浏览器提供过滤引擎（adblock-rust）：使用网页过滤列表中的网络规则、元素隐藏过滤器和 scriptlet（uBlock filters 及其 quick fixes、unbreak、privacy 和 badware 列表，EasyList、EasyPrivacy、Fanboy、URLhaus、Brave 列表以及一份地区列表）。可移除 YouTube 广告、Cookie 同意横幅和跟踪器请求；scriptlet 库会像过滤列表一样在运行时下载。
 - 还能隐藏反广告拦截墙，并折叠空白的广告容器。
 - 页面内元素选择器：点按横幅即可永久隐藏。
-- 运行你自己的 UserScripts。
+- 以标准 `GM_*` 脚本 API 运行你自己的 UserScripts：从脚本商店一键安装（安装前显示脚本所需权限），跨站请求仅限脚本的 `@connect` 主机，菜单命令，下载到 Download 文件夹，更新检查，最近错误，以及每个脚本的选项：在指定网站关闭、在移动版（`m.`）网站运行，或以桌面版加载其网站。
 - 不干扰 CAPTCHA（Cloudflare Turnstile、hCaptcha、reCAPTCHA）、登录/OAuth 对话框和搜索栏。
 
 **隐私护盾（Privacy Shield）**

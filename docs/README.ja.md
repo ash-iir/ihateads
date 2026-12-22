@@ -1,7 +1,7 @@
 <a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
 <div align="center">
 
-<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <b>日本語</b> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
+<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.ru.md">Русский</a> · <a href="README.ur.md">اردو</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <b>日本語</b> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hero-dark.svg">
@@ -69,7 +69,7 @@ KernelSU・Magisk・APatch 向けの root モジュールです。DNS フィル�
 - フィルター対象のブラウザー向けフィルターエンジン（adblock-rust）：Web フィルターリスト（quick fixes・unbreak・privacy・badware を含む uBlock フィルター、EasyList、EasyPrivacy、Fanboy、URLhaus、Brave のリスト、地域別リスト）に基づくネットワークルール、コスメティックフィルター、スクリプトレットを適用します。YouTube 広告、Cookie 同意バナー、トラッカーへのリクエストを取り除きます。スクリプトレットライブラリは、フィルターリストと同様に実行時にダウンロードされます。
 - 広告ブロック対策の壁も非表示にし、空になった広告枠を詰めて表示します。
 - ページ内要素ピッカー：バナーをタップすれば、ずっと非表示にできます。
-- 独自の UserScript を実行できます。
+- 独自の UserScript を標準の `GM_*` スクリプト API で実行できます: スクリプトストアからワンタップでインストール（先に要求内容を表示）、スクリプトの `@connect` ホストに限ったクロスサイト通信、メニューコマンド、Download フォルダーへのダウンロード、更新チェック、最近のエラー表示、そしてスクリプトごとのオプション（指定サイトでオフ、モバイル版 `m.` サイトでも実行、対象サイトをデスクトップ版で表示）。
 - CAPTCHA（Cloudflare Turnstile、hCaptcha、reCAPTCHA）、ログイン/OAuth ダイアログ、検索バーには手を加えません。
 
 **Privacy Shield**

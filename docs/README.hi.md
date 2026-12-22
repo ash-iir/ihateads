@@ -1,7 +1,7 @@
 <a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
 <div align="center">
 
-<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <b>हिन्दी</b> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
+<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <b>हिन्दी</b> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.ru.md">Русский</a> · <a href="README.ur.md">اردو</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hero-dark.svg">
@@ -69,7 +69,7 @@ KernelSU, Magisk और APatch के लिए एक root मॉड्यू�
 - फ़िल्टर किए गए ब्राउज़रों के लिए फ़िल्टर इंजन (adblock-rust): वेब फ़िल्टर सूचियों से नेटवर्क नियम, कॉस्मेटिक फ़िल्टर और scriptlets (quick fixes, unbreak, privacy और badware के साथ uBlock filters, EasyList, EasyPrivacy, Fanboy, URLhaus, Brave की सूचियाँ और एक क्षेत्रीय सूची)। YouTube ऐड, कुकी सहमति बैनर और ट्रैकर अनुरोध हटाता है; scriptlet लाइब्रेरी किसी फ़िल्टर सूची की तरह रन टाइम पर डाउनलोड होती है।
 - ऐंटी-ऐडब्लॉक दीवारें भी छिपाता है और खाली ऐड कंटेनर समेट देता है।
 - पेज के भीतर एलिमेंट पिकर: किसी बैनर पर टैप करें और उसे हमेशा के लिए छिपा दें।
-- आपकी अपनी UserScripts चलाता है।
+- आपकी अपनी UserScripts मानक `GM_*` स्क्रिप्ट API के साथ चलाता है: स्क्रिप्ट स्टोर से एक टैप में इंस्टॉल (पहले दिखाता है कि स्क्रिप्ट क्या माँगती है), क्रॉस-साइट अनुरोध केवल स्क्रिप्ट के `@connect` होस्ट तक, मेनू कमांड, Download फ़ोल्डर में डाउनलोड, अपडेट जाँच, हाल की त्रुटियाँ, और हर स्क्रिप्ट के विकल्प: चुनी हुई साइटों पर बंद करना, मोबाइल (`m.`) साइटों पर चलाना या उसकी साइटों को डेस्कटॉप साइट के रूप में लोड करना।
 - CAPTCHA (Cloudflare Turnstile, hCaptcha, reCAPTCHA), लॉगिन/OAuth डायलॉग और सर्च बार को नहीं छेड़ता।
 
 **Privacy Shield**

@@ -1,7 +1,7 @@
 <a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
 <div align="center">
 
-<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <b>Português</b> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
+<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <b>Português</b> · <a href="README.ru.md">Русский</a> · <a href="README.ur.md">اردو</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hero-dark.svg">
@@ -69,7 +69,7 @@ Requer um celular com root no **Android 10–17+** com **KernelSU**, **APatch** 
 - Mecanismo de filtragem (adblock-rust) para os navegadores filtrados: regras de rede, filtros cosméticos e scriptlets das listas de filtros da web (filtros do uBlock com correções rápidas, unbreak, privacidade e badware, EasyList, EasyPrivacy, Fanboy, URLhaus, as listas do Brave e uma lista regional). Remove anúncios do YouTube, banners de consentimento de cookies e requisições de rastreadores; a biblioteca de scriptlets é baixada em tempo de execução, como uma lista de filtros.
 - Também oculta bloqueios anti-adblock e recolhe contêineres de anúncios vazios.
 - Seletor de elementos na página: toque em um banner para ocultá-lo de vez.
-- Executa seus próprios UserScripts.
+- Executa seus próprios UserScripts com a API padrão `GM_*`: instalação com um toque pelas lojas de scripts (mostrando antes o que o script pede), requisições entre sites limitadas aos hosts `@connect` do script, comandos de menu, downloads para a pasta Download, verificação de atualizações, erros recentes e opções por script para desativá-lo em sites escolhidos, executá-lo em sites móveis (`m.`) ou carregar seus sites na versão desktop.
 - Não interfere em CAPTCHAs (Cloudflare Turnstile, hCaptcha, reCAPTCHA), janelas de login/OAuth nem barras de pesquisa.
 
 **Escudo de privacidade**

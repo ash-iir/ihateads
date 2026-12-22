@@ -1,7 +1,7 @@
 <a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
 <div align="center">
 
-<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <b>Français</b> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
+<p><sub>🌐 <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.ru.md">Русский</a> · <a href="README.ur.md">اردو</a> · <a href="README.id.md">Bahasa Indonesia</a> · <b>Français</b> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/design/hero-dark.svg">
@@ -69,7 +69,7 @@ Nécessite un téléphone rooté sous **Android 10–17+** avec **KernelSU**, **
 - Moteur de filtrage (adblock-rust) pour les navigateurs filtrés : règles réseau, filtres cosmétiques et scriptlets issus des listes de filtres Web (filtres uBlock avec quick fixes, unbreak, privacy et badware, EasyList, EasyPrivacy, Fanboy, URLhaus, les listes Brave et une liste régionale). Supprime les publicités YouTube, les bannières de consentement aux cookies et les requêtes des traqueurs ; la bibliothèque de scriptlets est téléchargée à l'exécution, comme une liste de filtres.
 - Masque également les murs anti-bloqueurs de publicités et réduit les emplacements publicitaires vides.
 - Sélecteur d'éléments dans la page : touchez une bannière pour la masquer définitivement.
-- Exécute vos propres UserScripts.
+- Exécute vos propres UserScripts avec l’API de script standard `GM_*` : installation en un geste depuis les stores de scripts (avec ce que le script demande, avant), requêtes inter-sites limitées aux hôtes `@connect` du script, commandes de menu, téléchargements dans le dossier Download, vérification des mises à jour, erreurs récentes et options par script pour le désactiver sur certains sites, l’exécuter sur les sites mobiles (`m.`) ou charger ses sites en version ordinateur.
 - Ne touche pas aux CAPTCHA (Cloudflare Turnstile, hCaptcha, reCAPTCHA), aux fenêtres de connexion/OAuth ni aux barres de recherche.
 
 **Privacy Shield**
