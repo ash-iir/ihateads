@@ -95,6 +95,8 @@ pub struct CachedScript {
     pub connects: Vec<String>,
     /// Wrapped by an older build: still served, but downloaded again at the next chance.
     pub stale: bool,
+    /// The script's URL patterns, checked by the daemon before injecting it.
+    pub rule: Arc<crate::us_match::UrlRule>,
 }
 
 fn cache() -> &'static RwLock<HashMap<String, CachedScript>> {
@@ -144,6 +146,31 @@ pub fn cached_connects(id: &str) -> Option<Vec<String>> {
     cache().read().ok().and_then(|c| c.get(id).map(|s| s.connects.clone()))
 }
 
+/// Put a wrapped script into the cache (tests only).
+#[cfg(test)]
+pub fn insert_cached_for_test(id: &str, src: &str) {
+    let meta = parse_meta(src);
+    let body = wrap_script(id, src, &meta);
+    if let Ok(mut c) = cache().write() {
+        c.insert(
+            id.to_string(),
+            CachedScript {
+                version: if meta.version.is_empty() { "1".into() } else { meta.version.clone() },
+                body: Arc::new(body),
+                run_at_start: meta.run_at == "document-start",
+                connects: meta.connects.clone(),
+                stale: false,
+                rule: Arc::new(crate::us_match::UrlRule::from_meta(&meta)),
+            },
+        );
+    }
+}
+
+/// URL patterns of a cached remote script (None = not downloaded yet).
+pub fn cached_rule(id: &str) -> Option<Arc<crate::us_match::UrlRule>> {
+    cache().read().ok().and_then(|c| c.get(id).map(|s| s.rule.clone()))
+}
+
 pub fn cached_run_at_start(id: &str) -> bool {
     cache()
         .read()
@@ -154,7 +181,7 @@ pub fn cached_run_at_start(id: &str) -> bool {
 
 /// Load every cached remote script from disk (called once at startup).
 /// Bumped whenever `wrap_script` output changes, so browsers fetch the new copy.
-pub const WRAP_REV: &str = "w6";
+pub const WRAP_REV: &str = "w7";
 
 fn wrap_marker() -> String {
     format!("({})", WRAP_REV)
@@ -200,6 +227,7 @@ pub fn load_from_disk(scripts: &[UserScript]) {
                     version,
                     body: Arc::new(body),
                     run_at_start,
+                    rule: Arc::new(crate::us_match::UrlRule::from_meta(&meta)),
                     connects: meta.connects,
                     stale,
                 },
@@ -305,7 +333,7 @@ pub fn parse_meta(src: &str) -> Meta {
 }
 
 /// Convert a userscript glob (`*://*.example.com/*`) into a JS regex source.
-fn glob_to_regex(glob: &str) -> String {
+pub(crate) fn glob_to_regex(glob: &str) -> String {
     let g = glob.trim();
     // `/regex/` style @include
     if g.len() > 2 && g.starts_with('/') && g.ends_with('/') {
@@ -329,7 +357,7 @@ fn glob_to_regex(glob: &str) -> String {
 /// Convert a Chrome/Tampermonkey `@match` pattern into a JS regex source.
 /// `*://*.example.com/*` matches `example.com` and its subdomains on http(s) only, and the
 /// host wildcard never spills into the path or query (review filter #13).
-fn match_pattern_to_regex(pat: &str) -> String {
+pub(crate) fn match_pattern_to_regex(pat: &str) -> String {
     let p = pat.trim();
     let Some((scheme, rest)) = p.split_once("://") else {
         return glob_to_regex(p);
@@ -436,7 +464,11 @@ pub fn wrap_script_with(id: &str, src: &str, meta: &Meta, extras: &Extras) -> St
     out.push_str(&inc);
     out.push_str("),__exc=__mkRe(");
     out.push_str(&exc);
-    out.push_str(");if(__inc.length&&!__inc.some(function(r){return r.test(__u)}))return;if(__exc.some(function(r){return r.test(__u)}))return;\n");
+    out.push_str(");\n");
+    // With the "mobile sites" option the tag carries `m=1`: `m.` / `mobile.` hosts are also
+    // tested as `www.` and the bare domain (same rule as the daemon's `us_match`).
+    out.push_str("var __cs=document.currentScript,__us=[__u];try{if(__cs&&/[?&]m=1(?:&|$)/.test(__cs.src||'')){var __h=location.hostname.toLowerCase(),__b=__h.indexOf('m.')===0?__h.slice(2):(__h.indexOf('mobile.')===0?__h.slice(7):'');if(__b.indexOf('.')>0){['www.'+__b,__b].forEach(function(h){var x=new URL(__u);x.hostname=h;__us.push(x.href)})}}}catch(e){}\n");
+    out.push_str("if(__inc.length&&!__us.some(function(u){return __inc.some(function(r){return r.test(u)})}))return;if(__us.some(function(u){return __exc.some(function(r){return r.test(u)})}))return;\n");
     if meta.noframes {
         out.push_str("try{if(window.top!==window.self)return}catch(e){return}\n");
     }
@@ -703,6 +735,7 @@ pub async fn update_remote(config: &SharedConfig) -> Vec<ScriptUpdateResult> {
                             run_at_start: meta.run_at == "document-start",
                             connects: meta.connects.clone(),
                             stale: false,
+                            rule: Arc::new(crate::us_match::UrlRule::from_meta(&meta)),
                         },
                     );
                 }
@@ -817,7 +850,7 @@ mod tests {
         let body = w.find("window.__r=LIB;").unwrap();
         assert!(lib < body);
         assert!(w.contains("__RES={\"css\":\"a{}\"}"));
-        assert!(w.lines().next().unwrap().contains("(w6)"));
+        assert!(w.lines().next().unwrap().contains("(w7)"));
         // The header stays near the top, so the cached copy still parses.
         assert_eq!(parse_meta(&w).connects, vec!["api.example.com"]);
     }

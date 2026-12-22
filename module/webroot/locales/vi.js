@@ -851,6 +851,11 @@
  "15 minutes": "15 phút",
  "30 minutes": "30 phút",
  "1 hour": "1 giờ",
- "Always open": "Luôn mở"
+ "Always open": "Luôn mở",
+ "Script options": "Tùy chọn script",
+ "Mobile sites": "Trang di động",
+ "Also run on the m. and mobile. versions of the sites this script names.": "Cũng chạy trên phiên bản m. và mobile. của các trang mà script này chỉ định.",
+ "Desktop mode": "Chế độ máy tính",
+ "Load the sites this script names as the desktop site.": "Tải các trang mà script này chỉ định ở phiên bản máy tính."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

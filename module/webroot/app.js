@@ -186,6 +186,10 @@
   if (!window.__WEBUI_TOKEN) ensureToken();
 
   const RING_CIRC = 2 * Math.PI * 50; // 314.16
+  const TUNE_SVG =
+    '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>';
+  // Userscript rows whose options panel is open (by id).
+  const usOptsOpen = new Set();
   const TRASH_SVG =
     '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
 
@@ -2514,6 +2518,7 @@
             <div class="log-meta">${srcChip}${verChip}${remote ? '' : domChips + extra}</div>
           </div>
           <div class="list-actions">
+            <button type="button" class="btn btn-icon us-opts-btn${usOptsOpen.has(u.id) ? ' active' : ''}" data-us-opts="${idx}" aria-expanded="${usOptsOpen.has(u.id)}" aria-label="${esc(t('Script options'))}">${TUNE_SVG}</button>
             <label class="switch switch-sm">
               <input type="checkbox" data-us-toggle="${idx}" ${u.enabled ? 'checked' : ''}>
               <span class="slider"></span>
@@ -2524,10 +2529,22 @@
                 : ''
             }
           </div>
-        </div>`;
+        </div>${usOptsOpen.has(u.id) ? renderUsOpts(u, idx) : ''}`;
       })
       .join('');
     renderDiscoverUserScripts();
+  }
+
+  // Per-script options, shown under the script's row.
+  function renderUsOpts(u, idx) {
+    const opt = (key, title, desc) => `<label class="us-opt">
+        <span class="us-opt-text"><span class="us-opt-title">${esc(title)}</span><span class="setting-desc">${esc(desc)}</span></span>
+        <span class="switch switch-sm"><input type="checkbox" data-us-opt="${key}" data-us-idx="${idx}" ${u[key] ? 'checked' : ''}><span class="slider"></span></span>
+      </label>`;
+    return `<div class="us-opts" data-us-opts-for="${esc(u.id)}">
+      ${opt('mobile_hosts', t('Mobile sites'), t('Also run on the m. and mobile. versions of the sites this script names.'))}
+      ${opt('desktop_mode', t('Desktop mode'), t('Load the sites this script names as the desktop site.'))}
+    </div>`;
   }
 
   const POPULAR_USERSCRIPTS = [
@@ -3779,6 +3796,18 @@
 
   // UserScripts events
   $('userscripts-list').addEventListener('change', async (e) => {
+    const optKey = e.target.dataset.usOpt;
+    if (optKey === 'mobile_hosts' || optKey === 'desktop_mode') {
+      const i = Number(e.target.dataset.usIdx);
+      const next = state.userscripts.map((u, j) => (j === i ? { ...u, [optKey]: e.target.checked } : u));
+      try {
+        await savePartialConfig({ userscripts: next }, t('UserScript updated'));
+      } catch (err) {
+        e.target.checked = !e.target.checked;
+        toast(t('Save failed: {msg}', { msg: err.message }));
+      }
+      return;
+    }
     const idx = e.target.dataset.usToggle;
     if (idx === undefined) return;
     const next = state.userscripts.map((u, i) => (i === Number(idx) ? { ...u, enabled: e.target.checked } : u));
@@ -3797,6 +3826,15 @@
   });
 
   $('userscripts-list').addEventListener('click', async (e) => {
+    const ob = e.target.closest('[data-us-opts]');
+    if (ob) {
+      const u = state.userscripts[Number(ob.dataset.usOpts)];
+      if (!u) return;
+      if (usOptsOpen.has(u.id)) usOptsOpen.delete(u.id);
+      else usOptsOpen.add(u.id);
+      renderUserScripts();
+      return;
+    }
     const btn = e.target.closest('[data-us-del]');
     if (!btn) return;
     const idx = Number(btn.dataset.usDel);

@@ -851,6 +851,11 @@
  "15 minutes": "15 分鐘",
  "30 minutes": "30 分鐘",
  "1 hour": "1 小時",
- "Always open": "一律開啟"
+ "Always open": "一律開啟",
+ "Script options": "腳本選項",
+ "Mobile sites": "行動版網站",
+ "Also run on the m. and mobile. versions of the sites this script names.": "也在此腳本所列網站的 m. 與 mobile. 版本上執行。",
+ "Desktop mode": "桌面模式",
+ "Load the sites this script names as the desktop site.": "以桌面版載入此腳本所列的網站。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

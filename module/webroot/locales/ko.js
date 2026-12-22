@@ -851,6 +851,11 @@
  "15 minutes": "15분",
  "30 minutes": "30분",
  "1 hour": "1시간",
- "Always open": "항상 열림"
+ "Always open": "항상 열림",
+ "Script options": "스크립트 옵션",
+ "Mobile sites": "모바일 사이트",
+ "Also run on the m. and mobile. versions of the sites this script names.": "이 스크립트가 지정한 사이트의 m. 및 mobile. 버전에서도 실행합니다.",
+ "Desktop mode": "데스크톱 모드",
+ "Load the sites this script names as the desktop site.": "이 스크립트가 지정한 사이트를 데스크톱 사이트로 불러옵니다."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

@@ -275,6 +275,18 @@ pub struct UserScript {
     /// Unix time of the last successful remote download.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub updated: u64,
+    /// Also run on the mobile host of a site the script names (`m.` / `mobile.` are
+    /// matched as `www.` and the bare domain). Off by default.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mobile_hosts: bool,
+    /// Load the sites the script names as the desktop site (desktop browser
+    /// User-Agent for that site). Off by default.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub desktop_mode: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 fn is_zero_u64(v: &u64) -> bool {

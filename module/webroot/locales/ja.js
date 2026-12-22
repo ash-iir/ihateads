@@ -851,6 +851,11 @@
  "15 minutes": "15 分",
  "30 minutes": "30 分",
  "1 hour": "1 時間",
- "Always open": "常に開く"
+ "Always open": "常に開く",
+ "Script options": "スクリプトのオプション",
+ "Mobile sites": "モバイルサイト",
+ "Also run on the m. and mobile. versions of the sites this script names.": "このスクリプトが指定するサイトの m. 版と mobile. 版でも実行します。",
+ "Desktop mode": "デスクトップモード",
+ "Load the sites this script names as the desktop site.": "このスクリプトが指定するサイトをデスクトップ版で読み込みます。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

@@ -851,6 +851,11 @@
  "15 minutes": "15 分钟",
  "30 minutes": "30 分钟",
  "1 hour": "1 小时",
- "Always open": "始终开启"
+ "Always open": "始终开启",
+ "Script options": "脚本选项",
+ "Mobile sites": "移动版网站",
+ "Also run on the m. and mobile. versions of the sites this script names.": "也在此脚本所列网站的 m. 和 mobile. 版本上运行。",
+ "Desktop mode": "桌面模式",
+ "Load the sites this script names as the desktop site.": "以桌面版加载此脚本所列的网站。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

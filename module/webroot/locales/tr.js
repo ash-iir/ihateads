@@ -851,6 +851,11 @@
  "15 minutes": "15 dakika",
  "30 minutes": "30 dakika",
  "1 hour": "1 saat",
- "Always open": "Her zaman açık"
+ "Always open": "Her zaman açık",
+ "Script options": "Betik seçenekleri",
+ "Mobile sites": "Mobil siteler",
+ "Also run on the m. and mobile. versions of the sites this script names.": "Bu betiğin belirttiği sitelerin m. ve mobile. sürümlerinde de çalıştır.",
+ "Desktop mode": "Masaüstü modu",
+ "Load the sites this script names as the desktop site.": "Bu betiğin belirttiği siteleri masaüstü sürümüyle yükle."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

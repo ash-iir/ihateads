@@ -21,6 +21,7 @@ mod requester;
 mod sniblock;
 mod stats;
 mod userscripts;
+mod us_match;
 mod web_resources;
 mod webfilter;
 

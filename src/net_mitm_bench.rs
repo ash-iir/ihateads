@@ -164,6 +164,7 @@ fn bench_html_pipeline_as_shipped() {
                 filter: f.clone(),
                 strip_scripts: true,
                 collapse: true,
+                desktop: false,
                 css,
                 anti_adblock: true,
                 privacy_shield: true,

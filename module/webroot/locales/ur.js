@@ -887,6 +887,11 @@
  "15 minutes": "15 منٹ",
  "30 minutes": "30 منٹ",
  "1 hour": "1 گھنٹہ",
- "Always open": "ہمیشہ کھلا"
+ "Always open": "ہمیشہ کھلا",
+ "Script options": "اسکرپٹ کے اختیارات",
+ "Mobile sites": "موبائل سائٹس",
+ "Also run on the m. and mobile. versions of the sites this script names.": "اس اسکرپٹ میں درج سائٹس کے m. اور mobile. ورژنز پر بھی چلائیں۔",
+ "Desktop mode": "ڈیسک ٹاپ موڈ",
+ "Load the sites this script names as the desktop site.": "اس اسکرپٹ میں درج سائٹس کو ڈیسک ٹاپ سائٹ کے طور پر لوڈ کریں۔"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

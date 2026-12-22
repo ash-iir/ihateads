@@ -893,6 +893,11 @@
  "15 minutes": "15 Minuten",
  "30 minutes": "30 Minuten",
  "1 hour": "1 Stunde",
- "Always open": "Immer offen"
+ "Always open": "Immer offen",
+ "Script options": "Skriptoptionen",
+ "Mobile sites": "Mobile Seiten",
+ "Also run on the m. and mobile. versions of the sites this script names.": "Auch auf den m.- und mobile.-Versionen der Seiten ausführen, die dieses Skript nennt.",
+ "Desktop mode": "Desktop-Modus",
+ "Load the sites this script names as the desktop site.": "Die Seiten, die dieses Skript nennt, als Desktop-Version laden."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

@@ -1917,6 +1917,7 @@ where
             element_picker_enabled,
             collapse_empty_ads,
             fb_desktop_ua,
+            us_desktop,
             mut matched_scripts,
         ) = {
             let cfg = config.read().await;
@@ -1927,6 +1928,9 @@ where
                         (!is_yt && !is_reddit)
                             || (s.id != "adguard-extra" && s.id != "adguard-popup-blocker")
                     })
+                    // Only pages the script can run on get its `<script src>` (the in-page
+                    // guard still has the final word).
+                    .filter(|s| userscript_may_run(s, &full_url))
                     .cloned()
                     .collect::<Vec<_>>()
             } else {
@@ -1935,6 +1939,9 @@ where
             let fb_ua = cfg.enabled
                 && !domain.is_empty()
                 && should_rewrite_fb_desktop_ua(&domain, &target, &cfg.userscripts);
+            let us_desktop = cfg.enabled
+                && !domain.is_empty()
+                && userscript_desktop_site(&cfg.userscripts, &domain);
             (
                 cfg.enabled,
                 cfg.anti_adblock_enabled,
@@ -1943,6 +1950,7 @@ where
                 cfg.element_picker_enabled,
                 cfg.collapse_empty_ads,
                 fb_ua,
+                us_desktop,
                 matched,
             )
         };
@@ -2204,6 +2212,7 @@ where
                                     source,
                                     version: String::new(),
                                     updated: 0,
+                                    ..Default::default()
                                 });
                                 let _ = cfg.save();
                                 new_id = Some(id);
@@ -2389,7 +2398,7 @@ where
 
         // Force Desktop Chrome UA on Facebook /messages, /t/, and messenger.com when
         // facebook-web-clean is enabled so Meta serves the web inbox instead of app-nag redirect.
-        if fb_desktop_ua {
+        if fb_desktop_ua || us_desktop {
             apply_desktop_ua_headers(&mut req.headers);
         }
 
@@ -2419,7 +2428,9 @@ where
         } else {
             None
         };
+        let us_desktop_page = us_desktop && inject_candidate;
         let other_payload = has_userscripts
+            || us_desktop_page
             || web_page.is_some()
             || eff_anti_adblock
             || privacy_shield_enabled
@@ -2649,6 +2660,7 @@ where
                             || eff_collapse
                             || is_us_store
                             || has_userscripts
+                            || us_desktop_page
                             || web_page.as_ref().is_some_and(|w| w.scripts));
                     let has_styles =
                         styles_ok && (pipe_css.is_some() || eff_picker || web_page.is_some());
@@ -2661,6 +2673,7 @@ where
                         filter: filter.clone(),
                         strip_scripts: enabled,
                         collapse: eff_collapse && scripts_ok,
+                        desktop: us_desktop_page && scripts_ok,
                         css: pipe_css,
                         anti_adblock: enabled && eff_anti_adblock && scripts_ok,
                         privacy_shield: enabled && privacy_shield_enabled && scripts_ok,
@@ -3695,6 +3708,41 @@ pub fn strip_tracking_params_from_target(target: &str) -> String {
     out
 }
 
+/// The daemon's own check of a remote script's `@match` / `@include` / `@exclude` for a
+/// page URL. Scripts with inline code (no patterns) and scripts not downloaded yet pass.
+pub fn userscript_may_run(s: &UserScript, url: &str) -> bool {
+    if !crate::userscripts::is_remote(s) {
+        return true;
+    }
+    match crate::userscripts::cached_rule(&s.id) {
+        Some(r) => r.may_run(url, s.mobile_hosts),
+        None => true,
+    }
+}
+
+/// True when an enabled script in desktop mode names this host: its sites load as the
+/// desktop site. Scripts that run on all sites never switch every site.
+pub fn userscript_desktop_site(scripts: &[UserScript], domain: &str) -> bool {
+    let norm = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    scripts.iter().any(|s| {
+        s.enabled
+            && s.desktop_mode
+            && if crate::userscripts::is_remote(s) {
+                crate::userscripts::cached_rule(&s.id)
+                    .map(|r| r.names_host(&norm, s.mobile_hosts))
+                    .unwrap_or(false)
+            } else {
+                s.domains
+                    .iter()
+                    .any(|p| p.trim() != "*" && userscript_domain_matches(&norm, p))
+            }
+    })
+}
+
+/// Page scripts on a desktop-mode site see a desktop browser, matching the desktop
+/// `User-Agent` the site's requests carry.
+const DESKTOP_NAV_SCRIPTLET: &str = "<script data-ihateads=\"desktop\">(function(){try{var ua=\"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\";var P=Navigator.prototype;function d(o,k,v){try{Object.defineProperty(o,k,{get:function(){return v},configurable:true})}catch(e){}}d(P,'userAgent',ua);d(P,'appVersion',ua.slice(8));d(P,'platform','Linux x86_64');var u=navigator.userAgentData;if(u){var b=u.brands;d(P,'userAgentData',{brands:b,mobile:false,platform:'Linux',getHighEntropyValues:function(h){return u.getHighEntropyValues(h).then(function(r){r.mobile=false;r.platform='Linux';return r})},toJSON:function(){return{brands:b,mobile:false,platform:'Linux'}}})}}catch(e){}})();</script>";
+
 /// Returns enabled `UserScript` entries matching `domain`.
 pub fn matching_userscripts<'a>(scripts: &'a [UserScript], domain: &str) -> Vec<&'a UserScript> {
     let norm = domain.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -4660,6 +4708,8 @@ struct HtmlPipelineInput {
     filter: Arc<FilterEngine>,
     strip_scripts: bool,
     collapse: bool,
+    /// Site is in desktop mode for a userscript: report a desktop browser to page scripts.
+    desktop: bool,
     css: Option<Arc<str>>,
     anti_adblock: bool,
     privacy_shield: bool,
@@ -4697,6 +4747,7 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         filter,
         strip_scripts,
         collapse,
+        desktop,
         css,
         anti_adblock,
         privacy_shield,
@@ -4735,6 +4786,11 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
     // the original page, so the anti-adblock scriptlet's `cf-turnstile` text is irrelevant.
     let body = if collapse {
         inject_head_scriptlet_checked(&body, COLLAPSE_ADS_SCRIPTLET, csp_nonce.as_deref())
+    } else {
+        body
+    };
+    let body = if desktop {
+        inject_head_scriptlet_checked(&body, DESKTOP_NAV_SCRIPTLET, csp_nonce.as_deref())
     } else {
         body
     };
@@ -5071,6 +5127,9 @@ fn inject_html_payload_checked(
                     bundle.push_str(&ver);
                     bundle.push('.');
                     bundle.push_str(crate::userscripts::WRAP_REV);
+                    if us.mobile_hosts {
+                        bundle.push_str("&amp;m=1");
+                    }
                     bundle.push_str("\"></script>");
                     continue;
                 }
@@ -5584,6 +5643,50 @@ mod tests {
         let e = out2.find("data-id=\"early\"").unwrap();
         let l = out2.find("data-id=\"late\"").unwrap();
         assert!(e < l && out2.ends_with("</script></body>"), "{}", out2);
+    }
+
+    #[test]
+    fn test_userscript_server_match_mobile_and_desktop_mode() {
+        let src = "// ==UserScript==\n// @name Spot\n// @version 2\n// @match *://open.spotify.com/*\n// @match https://www.youtube.com/watch*\n// ==/UserScript==\nwindow.__s=1;\n";
+        crate::userscripts::insert_cached_for_test("v137-spot", src);
+        let mut us = UserScript {
+            id: "v137-spot".into(),
+            name: "Spot".into(),
+            enabled: true,
+            domains: vec!["*".into()],
+            source_url: "https://example.org/spot.user.js".into(),
+            ..Default::default()
+        };
+        // daemon-side @match: only pages the script can run on
+        assert!(userscript_may_run(&us, "https://open.spotify.com/track/1"));
+        assert!(userscript_may_run(&us, "https://www.youtube.com/watch?v=1"));
+        assert!(!userscript_may_run(&us, "https://example.com/"));
+        assert!(!userscript_may_run(&us, "https://m.youtube.com/watch?v=1"));
+        us.mobile_hosts = true;
+        assert!(userscript_may_run(&us, "https://m.youtube.com/watch?v=1"));
+        assert!(!userscript_may_run(&us, "https://m.youtube.com/feed"));
+        // tag carries m=1 so the in-page guard tests the desktop host too
+        let html = b"<html><head></head><body></body></html>";
+        let refs = vec![&us];
+        let out = String::from_utf8(inject_html_payload(html, None, false, false, &refs, None, false)).unwrap();
+        assert!(out.contains("v137-spot.js?v=2.w7&amp;m=1\""), "{}", out);
+        // desktop mode: off by default, then only for hosts the script names
+        let mut list = vec![us.clone()];
+        assert!(!userscript_desktop_site(&list, "open.spotify.com"));
+        list[0].desktop_mode = true;
+        assert!(userscript_desktop_site(&list, "open.spotify.com"));
+        assert!(userscript_desktop_site(&list, "m.youtube.com"));
+        assert!(!userscript_desktop_site(&list, "example.com"));
+        list[0].enabled = false;
+        assert!(!userscript_desktop_site(&list, "open.spotify.com"));
+        // an all-sites inline script never puts every site in desktop mode
+        let all = vec![UserScript { id: "x".into(), enabled: true, desktop_mode: true, domains: vec!["*".into()], code: "1".into(), ..Default::default() }];
+        assert!(!userscript_desktop_site(&all, "open.spotify.com"));
+        let one = vec![UserScript { id: "y".into(), enabled: true, desktop_mode: true, domains: vec!["spotify.com".into()], code: "1".into(), ..Default::default() }];
+        assert!(userscript_desktop_site(&one, "open.spotify.com"));
+        // the desktop scriptlet goes in right after <head>
+        let page = inject_head_scriptlet_checked(b"<html><head><title>t</title></head></html>", DESKTOP_NAV_SCRIPTLET, None);
+        assert!(String::from_utf8(page).unwrap().starts_with("<html><head><script data-ihateads=\"desktop\">"));
     }
 
     #[test]
@@ -6628,6 +6731,7 @@ mod tests {
             filter: filter.clone(),
             strip_scripts: true,
             collapse: false,
+            desktop: false,
             css: Some(".ad-banner { display: none; }".into()),
             anti_adblock: false,
             privacy_shield: false,
@@ -6658,6 +6762,7 @@ mod tests {
             filter,
             strip_scripts: true,
             collapse: false,
+            desktop: false,
             css: None,
             anti_adblock: true,
             privacy_shield: false,
@@ -6727,6 +6832,7 @@ mod tests {
             filter: filter.clone(),
             strip_scripts: true,
             collapse: false,
+            desktop: false,
             css: None,
             anti_adblock: false,
             privacy_shield: false,
@@ -6752,6 +6858,7 @@ mod tests {
             filter,
             strip_scripts: true,
             collapse: false,
+            desktop: false,
             css: None,
             anti_adblock: true,
             privacy_shield: false,
@@ -6810,6 +6917,7 @@ mod tests {
             filter,
             strip_scripts: true,
             collapse: false,
+            desktop: false,
             css: Some(".promotedlink { display: none; }".into()),
             anti_adblock: false,
             privacy_shield: true,

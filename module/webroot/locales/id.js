@@ -851,6 +851,11 @@
  "15 minutes": "15 menit",
  "30 minutes": "30 menit",
  "1 hour": "1 jam",
- "Always open": "Selalu terbuka"
+ "Always open": "Selalu terbuka",
+ "Script options": "Opsi skrip",
+ "Mobile sites": "Situs seluler",
+ "Also run on the m. and mobile. versions of the sites this script names.": "Jalankan juga di versi m. dan mobile. dari situs yang disebut skrip ini.",
+ "Desktop mode": "Mode desktop",
+ "Load the sites this script names as the desktop site.": "Muat situs yang disebut skrip ini sebagai situs desktop."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

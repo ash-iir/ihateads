@@ -317,6 +317,7 @@ dependencies = [
  "flate2",
  "libc",
  "rcgen",
+ "regex",
  "ring",
  "rustls",
  "rustls-pemfile",

@@ -137,6 +137,7 @@ fn pipeline_checks_cloudflare_once_on_the_original_page() {
         filter: FilterEngine::new(),
         strip_scripts: true,
         collapse: true,
+        desktop: false,
         css: Some(Arc::from("#cookie-wall-xyz { display: none !important; }")),
         anti_adblock: true,
         privacy_shield: true,

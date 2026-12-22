@@ -22,6 +22,8 @@ brotli-decompressor = "4"
 # (no single-thread mode, so one engine is shared by every connection).
 adblock = { version = "0.13.10", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
 base64 = "0.23"
+# Server-side @match / @include check for userscripts (already in the tree via adblock).
+regex = "1"
 
 [profile.release]
 opt-level = "z"
