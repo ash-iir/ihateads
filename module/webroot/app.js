@@ -4240,11 +4240,32 @@
     if (!document.hidden) pollTimer = setTimeout(runPoll, pollDelayMs);
   }
 
+  // Scripts added from the browser (in-page installer) show up as soon as the WebUI is back on screen.
+  let usSyncInFlight = false;
+  async function syncUserScripts() {
+    if (usSyncInFlight) return;
+    usSyncInFlight = true;
+    try {
+      const cfg = await api('/api/config');
+      const next = Array.isArray(cfg.userscripts) ? cfg.userscripts : [];
+      if (JSON.stringify(next) !== JSON.stringify(state.userscripts || [])) {
+        state.userscripts = next;
+        renderUserScripts();
+        renderDiscoverUserScripts();
+      }
+    } catch (_) {
+      // Offline: the next poll shows it.
+    } finally {
+      usSyncInFlight = false;
+    }
+  }
+
   document.addEventListener('visibilitychange', () => {
     clearTimeout(pollTimer);
     if (!document.hidden) {
       pollDelayMs = 2500;
       runPoll();
+      syncUserScripts();
     }
   });
   pollTimer = setTimeout(runPoll, pollDelayMs);

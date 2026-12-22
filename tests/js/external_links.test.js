@@ -23,7 +23,12 @@ async function page(withBridge) {
   if (withBridge) {
     w.ksu = { exec(cmd, opts, cb) { env.calls.push({ cmd, async: typeof cb === 'string' }); if (typeof cb === 'string' && w[cb]) w[cb](0, '', ''); return ''; } };
   }
-  w.fetch = async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '{}' });
+  env.cfg = { userscripts: [] };
+  w.fetch = async (url) => {
+    const u = new URL(url, 'http://127.0.0.1:15380');
+    const data = u.pathname === '/api/config' ? env.cfg : {};
+    return { ok: true, status: 200, json: async () => data, text: async () => JSON.stringify(data) };
+  };
   for (const f of ['locales/en.js', 'i18n.js']) w.eval(fs.readFileSync(P + f, 'utf8'));
   w.eval('window.I18N && I18N.init();');
   try { w.eval(fs.readFileSync(P + 'app.js', 'utf8')); } catch (e) { console.log('app.js err', e.message); }
@@ -61,6 +66,17 @@ function clickLink(w, href) {
   await sleep(200);
   check('no root bridge: link opens as usual', !clickLink(b.w, 'https://greasyfork.org/en/scripts'));
   b.w.close();
+
+  // A script installed from the browser shows up when the WebUI comes back on screen.
+  const c = await page(true);
+  await sleep(300);
+  c.cfg = { userscripts: [{ id: 'demo', name: 'Demo Script', enabled: true, domains: ['*'], code: '', source_url: 'https://greasyfork.org/x.user.js' }] };
+  Object.defineProperty(c.w.document, 'hidden', { value: false, configurable: true });
+  c.w.document.dispatchEvent(new c.w.Event('visibilitychange'));
+  await sleep(300);
+  const list = c.w.document.getElementById('userscripts-list');
+  check('installed list refreshes when the WebUI is back on screen', list && list.textContent.includes('Demo Script'), list && list.textContent.slice(0, 200));
+  c.w.close();
 
   console.log(failed ? `${failed} FAILED` : 'all passed');
   process.exit(failed ? 1 : 0);

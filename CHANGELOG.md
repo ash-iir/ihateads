@@ -1,5 +1,6 @@
-## [1.0.136] - 2026-12-22 — Script stores open in the browser
+## [1.0.136] - 2026-12-22 — Script stores open in the browser, installed scripts show up at once
 - **Script stores and other outside links open in the default browser (`module/webroot/app.js`)**: inside the root manager, GreasyFork, OpenUserJS, ScriptCat, release notes and the download link opened in the manager's own view, where the in-page installer cannot run, so tapping a script's install button only showed its source. These links now open in the phone's default browser, where the 5 s installer adds the script to IHateAds. Only plain `https://` links are passed on; outside a root manager links open as before.
+- **Installed scripts show up at once (`module/webroot/app.js`)**: a script added from the browser now appears in **Site Scripts → Installed** as soon as the WebUI is back on screen, without closing and opening it again.
 - **Tests**: `tests/js/external_links.test.js`.
 
 ## [1.0.135] - 2026-12-21 — WebUI port open only while used, certificate files can be picked, faster builds
