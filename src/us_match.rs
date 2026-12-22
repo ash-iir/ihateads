@@ -44,6 +44,8 @@ pub struct UrlRule {
     inc: Vec<Pat>,
     exc: Vec<Pat>,
     inc_hosts: Vec<HostPat>,
+    /// `@noframes`: never injected into iframe documents.
+    pub noframes: bool,
 }
 
 fn build(src: &str) -> Pat {
@@ -146,7 +148,7 @@ impl UrlRule {
                     .map(|g| build(&crate::userscripts::match_pattern_to_regex(g))),
             )
             .collect();
-        UrlRule { all, inc, exc, inc_hosts }
+        UrlRule { all, inc, exc, inc_hosts, noframes: meta.noframes }
     }
 
     fn one(&self, url: &str) -> (bool, bool) {

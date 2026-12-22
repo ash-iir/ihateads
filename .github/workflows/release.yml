@@ -55,6 +55,7 @@ jobs:
           node tests/js/external_links.test.js
           node tests/js/gm_xhr.test.js
           node tests/js/us_errors.test.js
+          node tests/js/us_menu.test.js
           node tests/js/api_gate.test.js
 
       - name: Validate module shell scripts

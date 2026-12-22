@@ -1735,6 +1735,70 @@ fn us_endpoint_same_origin(req: &ParsedHeaders, domain: &str, method: &str) -> b
             .unwrap_or(true)
 }
 
+/// `POST /__ihateads_us__/dl`: `GM_download` saves a file in the Download folder.
+async fn us_dl_endpoint<C>(
+    client: &mut ConnBuf<C>,
+    req: &ParsedHeaders,
+    domain: &str,
+    method: &str,
+    config: &SharedConfig,
+) -> std::io::Result<bool>
+where
+    C: AsyncRead + AsyncWrite + Unpin,
+{
+    let n = req.content_length().unwrap_or(0);
+    let origin_ok = req
+        .get("origin")
+        .map(|o| o.trim().trim_end_matches('/').eq_ignore_ascii_case(&format!("https://{}", domain)))
+        .unwrap_or(false)
+        && us_endpoint_same_origin(req, domain, method);
+    let (status, body): (&str, serde_json::Value) = if !method.eq_ignore_ascii_case("POST") {
+        ("405 Method Not Allowed", serde_json::json!({"ok": false, "error": "method"}))
+    } else if !origin_ok {
+        ("403 Forbidden", serde_json::json!({"ok": false, "error": "forbidden"}))
+    } else if req.is_chunked() || n > 64 * 1024 {
+        ("413 Payload Too Large", serde_json::json!({"ok": false, "error": "payload too large"}))
+    } else {
+        let bytes = if n > 0 { client.read_exact_vec(n).await? } else { Vec::new() };
+        match serde_json::from_slice::<crate::us_download::DlReq>(&bytes) {
+            Err(_) => ("400 Bad Request", serde_json::json!({"ok": false, "error": "invalid JSON body"})),
+            Ok(dr) => {
+                let connects = {
+                    let cfg = config.read().await;
+                    let runs_here = matching_userscripts(&cfg.userscripts, domain).iter().any(|s| s.id == dr.id);
+                    if runs_here && crate::userscripts::cached_can_download(&dr.id) {
+                        crate::userscripts::cached_connects(&dr.id)
+                    } else {
+                        None
+                    }
+                };
+                match connects {
+                    None => ("403 Forbidden", serde_json::json!({"ok": false, "error": "script may not download here"})),
+                    Some(mut c) => {
+                        // The page's own host is always allowed, as for a browser download.
+                        c.push("self".into());
+                        let ua = req.get("user-agent").map(|s| s.to_string());
+                        match crate::us_download::save(&dr, domain, &c, ua.as_deref()).await {
+                            Ok((name, bytes)) => ("200 OK", serde_json::json!({"ok": true, "name": name, "bytes": bytes})),
+                            Err(e) => ("502 Bad Gateway", serde_json::json!({"ok": false, "error": e})),
+                        }
+                    }
+                }
+            }
+        }
+    };
+    let body = body.to_string();
+    let resp = format!(
+        "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n{}",
+        status,
+        body.len(),
+        body
+    );
+    client.inner.write_all(resp.as_bytes()).await?;
+    client.inner.flush().await?;
+    Ok(true)
+}
+
 /// `POST /__ihateads_us__/err`: a userscript reports an error (kept in memory for the WebUI).
 async fn us_err_endpoint<C>(
     client: &mut ConnBuf<C>,
@@ -1951,6 +2015,10 @@ where
             None => wants_html,
         };
         let match_html_scripts = is_get && !is_range && !is_media && wants_html && is_document_request;
+        let is_frame_request = req
+            .get("sec-fetch-dest")
+            .map(|d| d.trim().eq_ignore_ascii_case("iframe") || d.trim().eq_ignore_ascii_case("frame"))
+            .unwrap_or(false);
 
         let is_yt = !domain.is_empty() && is_youtube_domain(&domain);
         let is_reddit = !domain.is_empty() && is_reddit_domain(&domain);
@@ -1976,6 +2044,8 @@ where
                     // Only pages the script can run on get its `<script src>` (the in-page
                     // guard still has the final word).
                     .filter(|s| userscript_may_run(s, &full_url))
+                    // `@noframes` scripts are not added to iframe documents.
+                    .filter(|s| !(is_frame_request && userscript_noframes(s)))
                     .cloned()
                     .collect::<Vec<_>>()
             } else {
@@ -2016,6 +2086,14 @@ where
                 || target.starts_with(&format!("{}?", crate::gm_values::KV_PATH)))
         {
             if Box::pin(us_kv_endpoint(client, &req, &domain, &method, &target, config)).await? {
+                return Ok(());
+            }
+            continue;
+        }
+
+        // Same-origin endpoint where `GM_download` saves a file in the Download folder.
+        if enabled && !domain.is_empty() && target == crate::us_download::DL_PATH {
+            if Box::pin(us_dl_endpoint(client, &req, &domain, &method, config)).await? {
                 return Ok(());
             }
             continue;
@@ -3774,6 +3852,12 @@ pub fn userscript_may_run(s: &UserScript, url: &str) -> bool {
         Some(r) => r.may_run(url, s.mobile_hosts),
         None => true,
     }
+}
+
+/// A remote script declared `@noframes`.
+pub fn userscript_noframes(s: &UserScript) -> bool {
+    crate::userscripts::is_remote(s)
+        && crate::userscripts::cached_rule(&s.id).map(|r| r.noframes).unwrap_or(false)
 }
 
 /// True when an enabled script in desktop mode names this host: its sites load as the
@@ -5789,6 +5873,10 @@ mod tests {
         assert!(userscript_may_run(&us, "https://www.youtube.com/watch?v=1"));
         assert!(!userscript_may_run(&us, "https://example.com/"));
         assert!(!userscript_may_run(&us, "https://m.youtube.com/watch?v=1"));
+        assert!(!userscript_noframes(&us));
+        crate::userscripts::insert_cached_for_test("v137-nf", "// ==UserScript==\n// @noframes\n// ==/UserScript==\n1;\n");
+        let nf = UserScript { id: "v137-nf".into(), enabled: true, source_url: "https://e.org/a.user.js".into(), ..Default::default() };
+        assert!(userscript_noframes(&nf));
         us.mobile_hosts = true;
         assert!(userscript_may_run(&us, "https://m.youtube.com/watch?v=1"));
         assert!(!userscript_may_run(&us, "https://m.youtube.com/feed"));
@@ -5796,7 +5884,7 @@ mod tests {
         let html = b"<html><head></head><body></body></html>";
         let refs = vec![&us];
         let out = String::from_utf8(inject_html_payload(html, None, false, false, &refs, None, false)).unwrap();
-        assert!(out.contains("v137-spot.js?v=2.w8&amp;m=1\""), "{}", out);
+        assert!(out.contains("v137-spot.js?v=2.w10&amp;m=1\""), "{}", out);
         // desktop mode: off by default, then only for hosts the script names
         let mut list = vec![us.clone()];
         assert!(!userscript_desktop_site(&list, "open.spotify.com"));

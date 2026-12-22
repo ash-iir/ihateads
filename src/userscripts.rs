@@ -22,6 +22,8 @@ pub const VIRTUAL_PREFIX: &str = "/__ihateads_us__/";
 const MAX_SCRIPT_BYTES: usize = 4 * 1024 * 1024;
 /// At most this many `@require` / `@resource` entries per script.
 const MAX_REQUIRES: usize = 16;
+/// Cap on an `@updateURL` metadata file.
+const MAX_META_BYTES: usize = 256 * 1024;
 /// Cap on one `@resource` (text).
 const MAX_RESOURCE_BYTES: usize = 1024 * 1024;
 
@@ -97,6 +99,53 @@ pub struct CachedScript {
     pub stale: bool,
     /// The script's URL patterns, checked by the daemon before injecting it.
     pub rule: Arc<crate::us_match::UrlRule>,
+    /// `@updateURL` / `@downloadURL` of the cached copy (https only, else empty).
+    pub update_url: String,
+    pub download_url: String,
+    /// `@grant GM_download` / `GM.download`: may save files through the daemon.
+    pub can_download: bool,
+}
+
+fn grants_download(meta: &Meta) -> bool {
+    meta.grants.iter().any(|g| g == "GM_download" || g == "GM.download")
+}
+
+/// The script may save files with `GM_download` (cached copy declares the grant).
+pub fn cached_can_download(id: &str) -> bool {
+    cache().read().ok().and_then(|c| c.get(id).map(|s| s.can_download)).unwrap_or(false)
+}
+
+fn https_or_empty(u: &str) -> String {
+    let u = u.trim();
+    if u.starts_with("https://") && !u.contains(char::is_whitespace) {
+        u.to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// Compare two `@version` strings the way script managers do: dot-separated parts,
+/// numeric parts as numbers, other parts as text; missing parts count as 0.
+pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let pa: Vec<&str> = a.trim().split(['.', '-', '+']).collect();
+    let pb: Vec<&str> = b.trim().split(['.', '-', '+']).collect();
+    for i in 0..pa.len().max(pb.len()) {
+        let x = pa.get(i).copied().unwrap_or("0");
+        let y = pb.get(i).copied().unwrap_or("0");
+        let o = match (x.parse::<u64>(), y.parse::<u64>()) {
+            (Ok(m), Ok(n)) => m.cmp(&n),
+            _ => {
+                // "2a" vs "2": compare the leading number, then the rest as text
+                let lead = |s: &str| s.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse::<u64>().unwrap_or(0);
+                lead(x).cmp(&lead(y)).then_with(|| x.cmp(y))
+            }
+        };
+        if o != Ordering::Equal {
+            return o;
+        }
+    }
+    Ordering::Equal
 }
 
 fn cache() -> &'static RwLock<HashMap<String, CachedScript>> {
@@ -161,6 +210,9 @@ pub fn insert_cached_for_test(id: &str, src: &str) {
                 connects: meta.connects.clone(),
                 stale: false,
                 rule: Arc::new(crate::us_match::UrlRule::from_meta(&meta)),
+                update_url: https_or_empty(&meta.update_url),
+                download_url: https_or_empty(&meta.download_url),
+can_download: grants_download(&meta),
             },
         );
     }
@@ -181,7 +233,7 @@ pub fn cached_run_at_start(id: &str) -> bool {
 
 /// Load every cached remote script from disk (called once at startup).
 /// Bumped whenever `wrap_script` output changes, so browsers fetch the new copy.
-pub const WRAP_REV: &str = "w8";
+pub const WRAP_REV: &str = "w10";
 
 fn wrap_marker() -> String {
     format!("({})", WRAP_REV)
@@ -228,6 +280,9 @@ pub fn load_from_disk(scripts: &[UserScript]) {
                     body: Arc::new(body),
                     run_at_start,
                     rule: Arc::new(crate::us_match::UrlRule::from_meta(&meta)),
+                    update_url: https_or_empty(&meta.update_url),
+                    download_url: https_or_empty(&meta.download_url),
+can_download: grants_download(&meta),
                     connects: meta.connects,
                     stale,
                 },
@@ -279,6 +334,10 @@ pub struct Meta {
     pub author: String,
     /// `@noframes`: top-level documents only.
     pub noframes: bool,
+    /// `@updateURL`: small file (usually `.meta.js`) whose `@version` says if an update exists.
+    pub update_url: String,
+    /// `@downloadURL`: where the full script is downloaded from on update.
+    pub download_url: String,
 }
 
 /// Parse the `// ==UserScript== ... // ==/UserScript==` header.
@@ -309,6 +368,8 @@ pub fn parse_meta(src: &str) -> Meta {
             "description" if m.description.is_empty() => m.description = val,
             "author" if m.author.is_empty() => m.author = val,
             "noframes" => m.noframes = true,
+            "updateURL" if m.update_url.is_empty() => m.update_url = val,
+            "downloadURL" if m.download_url.is_empty() => m.download_url = val,
             "version" => m.version = val,
             "match" if !val.is_empty() => m.matches.push(val),
             "include" if !val.is_empty() => m.includes.push(val),
@@ -595,8 +656,17 @@ function GM_notification(d,t){try{var o=typeof d==='object'&&d?d:{text:d,title:t
 (function(){try{if(window.__ihaUrlChange)return;window.__ihaUrlChange=1;var last=location.href;function chk(){if(location.href!==last){var u=location.href;last=u;try{var ev=new Event('urlchange');ev.url=u;window.dispatchEvent(ev);if(typeof window.onurlchange==='function')window.onurlchange({url:u})}catch(e){}}}['pushState','replaceState'].forEach(function(m){var f=history[m];if(typeof f==='function')history[m]=function(){var r=f.apply(this,arguments);setTimeout(chk,0);return r}});window.addEventListener('popstate',chk);window.addEventListener('hashchange',chk)}catch(e){}})();
 if(window.onurlchange===undefined)window.onurlchange=null;
 function GM_addStyle(c){var s=document.createElement('style');s.textContent=c;(document.head||document.documentElement).appendChild(s);return s}
-function GM_registerMenuCommand(){return 0}
-function GM_unregisterMenuCommand(){}
+var __MN=0;function __ihaMenu(){var u=window.__ihateadsUS;if(!u)return null;if(!u.__menu)Object.defineProperty(u,'__menu',{value:{items:[],host:null,box:null,btn:null}});return u.__menu}
+function __ihaEl(t,css,txt){var e=document.createElement(t);for(var k in css)e.style[k]=css[k];if(txt!=null)e.textContent=txt;return e}
+function __ihaMenuDraw(){var m=__ihaMenu();if(!m)return;try{if(!m.items.length){if(m.host){m.host.remove();m.host=null}return}
+if(!document.body){if(!m.wait){m.wait=1;document.addEventListener('DOMContentLoaded',function(){m.wait=0;__ihaMenuDraw()},{once:true})}return}
+if(!m.host||!m.host.isConnected){var h=__ihaEl('div',{position:'fixed',right:'12px',bottom:'88px',zIndex:'2147483647',display:'flex',flexDirection:'column',alignItems:'flex-end',gap:'8px',fontFamily:'system-ui,sans-serif'});h.setAttribute('data-ihateads','menu');var r=h.attachShadow?h.attachShadow({mode:'closed'}):h;
+var box=__ihaEl('div',{display:'none',flexDirection:'column',minWidth:'180px',maxWidth:'70vw',maxHeight:'60vh',overflowY:'auto',background:'rgba(24,24,27,.96)',borderRadius:'12px',padding:'6px',boxShadow:'0 6px 24px rgba(0,0,0,.35)'});
+var btn=__ihaEl('button',{width:'40px',height:'40px',borderRadius:'20px',border:'none',background:'rgba(24,24,27,.85)',color:'#fff',fontSize:'20px',lineHeight:'40px',padding:'0',boxShadow:'0 2px 10px rgba(0,0,0,.3)',cursor:'pointer'},'\u22EE');btn.setAttribute('aria-label','Script commands');btn.addEventListener('click',function(ev){ev.stopPropagation();box.style.display=box.style.display==='none'?'flex':'none'});
+r.appendChild(box);r.appendChild(btn);document.documentElement.addEventListener('click',function(){box.style.display='none'},true);(document.body||document.documentElement).appendChild(h);m.host=h;m.box=box;m.btn=btn}
+var b=m.box;while(b.firstChild)b.removeChild(b.firstChild);m.items.forEach(function(it){var x=__ihaEl('button',{display:'block',textAlign:'left',width:'100%',border:'none',background:'transparent',color:'#f4f4f5',fontSize:'14px',padding:'10px 12px',borderRadius:'8px',cursor:'pointer'},it.name);if(it.title)x.title=it.title;x.addEventListener('click',function(ev){ev.stopPropagation();b.style.display='none';try{it.cb(ev)}catch(e){__ihaReport(e)}});b.appendChild(x)})}catch(e){}}
+function GM_registerMenuCommand(name,cb,o){var m=__ihaMenu();if(!m||typeof cb!=='function')return 0;var opt=(o&&typeof o==='object')?o:{};var id=opt.id!=null?opt.id:++__MN;var key=__ID+'\u0000'+id;var it={key:key,name:String(name),cb:cb,title:opt.title||''};var i=-1;m.items.forEach(function(x,j){if(x.key===key)i=j});if(i>=0)m.items[i]=it;else m.items.push(it);__ihaMenuDraw();return id}
+function GM_unregisterMenuCommand(id){var m=__ihaMenu();if(!m)return;var key=__ID+'\u0000'+id;m.items=m.items.filter(function(x){return x.key!==key});__ihaMenuDraw()}
 function GM_openInTab(u,opt){var w=null;try{w=window.open(u,'_blank')}catch(e){}var t={closed:!w,onclose:null,close:function(){try{w&&w.close()}catch(e){}t.closed=true;if(typeof t.onclose==='function')try{t.onclose()}catch(e){}}};return t}
 function GM_xmlhttpRequest(o){o=o||{};var ctl=null,done=false,tm=null,rt=String(o.responseType||'').toLowerCase();
 function fire(n,x){try{if(typeof o[n]==='function')o[n](x)}catch(e){try{console.warn('[IHateAds] GM_xmlhttpRequest '+n,e)}catch(_){}}}
@@ -623,10 +693,16 @@ return x})}).then(function(x){if(done)return;done=true;if(tm)clearTimeout(tm);va
 if(o.timeout>0)tm=setTimeout(function(){try{ctl&&ctl.abort()}catch(e){}fail('ontimeout',new Error('timeout'))},o.timeout);
 return {abort:function(){if(done)return;done=true;if(tm)clearTimeout(tm);try{ctl&&ctl.abort()}catch(e){}var x={status:0,readyState:4,context:o.context};fire('onabort',x);fire('onloadend',x)}}}
 function GM_download(u,n){var o=(typeof u==='object'&&u)?u:{url:u,name:n};
+function __old(){
 function viaLink(href,name){var a=document.createElement('a');a.href=href;if(name)a.download=name;a.rel='noopener';a.style.display='none';(document.body||document.documentElement).appendChild(a);a.click();setTimeout(function(){try{a.remove()}catch(_){}},1000)}
 var same=false;try{same=new URL(o.url,location.href).origin===location.origin||/^(blob|data):/i.test(String(o.url))}catch(e){}
 if(same){try{viaLink(o.url,o.name);if(o.onload)try{o.onload({})}catch(_){}}catch(e){if(o.onerror)try{o.onerror({error:String(e)})}catch(_){}}return {abort:function(){}}}
 return GM_xmlhttpRequest({url:o.url,method:'GET',headers:o.headers,responseType:'blob',timeout:o.timeout,onload:function(x){if(x.status>=200&&x.status<300&&x.response){var b=URL.createObjectURL(x.response);viaLink(b,o.name);setTimeout(function(){try{URL.revokeObjectURL(b)}catch(_){}},60000);if(o.onload)try{o.onload(x)}catch(_){}}else{try{viaLink(o.url,o.name)}catch(_){}if(o.onerror)try{o.onerror({error:'HTTP '+x.status})}catch(_){}}},onerror:function(x){try{viaLink(o.url,o.name)}catch(_){}if(o.onerror)try{o.onerror(x)}catch(_){}},ontimeout:function(x){if(o.ontimeout)try{o.ontimeout(x)}catch(_){}}})}
+var abs=null;try{abs=new URL(o.url,location.href).href}catch(e){}
+if(abs&&/^https:/i.test(abs)){var ab=false,hd=[];if(o.headers&&typeof o.headers==='object'){for(var k in o.headers)hd.push([String(k),String(o.headers[k])])}
+var inner=null;fetch('/__ihateads_us__/dl',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',body:JSON.stringify({id:__ID,url:abs,name:o.name||'',headers:hd})}).then(function(r){return r.json()}).then(function(j){if(ab)return;if(j&&j.ok){if(o.onload)try{o.onload({name:j.name,bytes:j.bytes,finalUrl:abs})}catch(_){}}else{inner=__old()}}).catch(function(){if(!ab)inner=__old()});
+return {abort:function(){ab=true;try{inner&&inner.abort()}catch(_){}}}}
+return __old()}
 var GM={getValue:function(k,d){return Promise.resolve(GM_getValue(k,d))},setValue:function(k,v){return Promise.resolve(GM_setValue(k,v))},deleteValue:function(k){return Promise.resolve(GM_deleteValue(k))},listValues:function(){return Promise.resolve(GM_listValues())},xmlHttpRequest:function(o){o=o||{};var h;var pr=new Promise(function(res,rej){var c={};for(var k in o)c[k]=o[k];c.onload=function(x){if(o.onload)o.onload(x);res(x)};c.onerror=function(x){if(o.onerror)o.onerror(x);rej(x)};c.ontimeout=function(x){if(o.ontimeout)o.ontimeout(x);rej(x)};c.onabort=function(x){if(o.onabort)o.onabort(x);rej(x)};h=GM_xmlhttpRequest(c)});pr.abort=function(){h&&h.abort()};return pr},addStyle:GM_addStyle,openInTab:GM_openInTab,download:function(u,n){var o=(typeof u==='object'&&u)?u:{url:u,name:n};return new Promise(function(res,rej){var c={};for(var k in o)c[k]=o[k];c.onload=function(x){if(o.onload)o.onload(x);res(x)};c.onerror=function(x){if(o.onerror)o.onerror(x);rej(x)};GM_download(c)})},getResourceUrl:function(n){return Promise.resolve(GM_getResourceURL(n))},getResourceText:function(n){return Promise.resolve(GM_getResourceText(n))},setClipboard:function(d){return Promise.resolve(GM_setClipboard(d))},notification:function(d,t){return Promise.resolve(GM_notification(d,t))},registerMenuCommand:GM_registerMenuCommand,unregisterMenuCommand:GM_unregisterMenuCommand,getValues:function(k){return Promise.resolve(GM_getValues(k))},setValues:function(o){return Promise.resolve(GM_setValues(o))},deleteValues:function(k){return Promise.resolve(GM_deleteValues(k))},addValueChangeListener:function(k,c){return Promise.resolve(GM_addValueChangeListener(k,c))},removeValueChangeListener:function(i){return Promise.resolve(GM_removeValueChangeListener(i))},addElement:function(p,t,a){return Promise.resolve(GM_addElement(p,t,a))},log:function(){return Promise.resolve(GM_log.apply(null,arguments))},getTab:function(){return Promise.resolve(GM_getTab())},saveTab:function(t){return Promise.resolve(GM_saveTab(t))},getTabs:function(){return Promise.resolve(GM_getTabs())},cookie:{list:function(d){return Promise.reject(new Error('not supported'))},set:function(d){return Promise.reject(new Error('not supported'))},delete:function(d){return Promise.reject(new Error('not supported'))}}};
 "#;
 
@@ -681,6 +757,33 @@ pub async fn update_remote(config: &SharedConfig) -> Vec<ScriptUpdateResult> {
                 error: Some("source must be https://".into()),
             });
             continue;
+        }
+        // Script-manager update check: with an `@updateURL`, fetch only its metadata and
+        // download the script again only when its `@version` is newer than the cached copy.
+        let cached = cache().read().ok().and_then(|c| c.get(&id).cloned());
+        let mut url = url;
+        if let Some(c) = cached.as_ref().filter(|c| !c.stale) {
+            if !c.update_url.is_empty() {
+                if let Ok(m) = crate::filter::fetch_url_limited(&c.update_url, 5, MAX_META_BYTES).await {
+                    let remote = parse_meta(&m).version;
+                    if !remote.is_empty()
+                        && compare_versions(&remote, &c.version) != std::cmp::Ordering::Greater
+                    {
+                        results.push(ScriptUpdateResult {
+                            id,
+                            name: us.name.clone(),
+                            ok: true,
+                            version: c.version.clone(),
+                            bytes: 0,
+                            error: None,
+                        });
+                        continue;
+                    }
+                }
+            }
+            if !c.download_url.is_empty() {
+                url = c.download_url.clone();
+            }
         }
         match crate::filter::fetch_url_limited(&url, 5, MAX_SCRIPT_BYTES).await {
             Ok(src) if src.len() > MAX_SCRIPT_BYTES => results.push(ScriptUpdateResult {
@@ -739,6 +842,9 @@ pub async fn update_remote(config: &SharedConfig) -> Vec<ScriptUpdateResult> {
                             connects: meta.connects.clone(),
                             stale: false,
                             rule: Arc::new(crate::us_match::UrlRule::from_meta(&meta)),
+                            update_url: https_or_empty(&meta.update_url),
+                            download_url: https_or_empty(&meta.download_url),
+can_download: grants_download(&meta),
                         },
                     );
                 }
@@ -784,6 +890,21 @@ mod tests {
     use super::*;
 
     const SAMPLE: &str = "// ==UserScript==\n// @name  Demo\n// @version 1.2.3\n// @match *://*.example.com/*\n// @exclude *://example.com/skip*\n// @run-at document-start\n// @grant GM_getValue\n// ==/UserScript==\nwindow.__demo=1;\n";
+
+    #[test]
+    fn v137_versions_and_update_urls() {
+        use std::cmp::Ordering::*;
+        assert_eq!(compare_versions("1.10", "1.9"), Greater);
+        assert_eq!(compare_versions("1.0", "1"), Equal);
+        assert_eq!(compare_versions("2.0.1", "2.0.10"), Less);
+        assert_eq!(compare_versions("2024.12.1", "2024.11.30"), Greater);
+        assert_eq!(compare_versions("1.2b", "1.2a"), Greater);
+        let m = parse_meta("// ==UserScript==\n// @updateURL https://u.example/x.meta.js\n// @downloadURL https://u.example/x.user.js\n// ==/UserScript==\n");
+        assert_eq!(m.update_url, "https://u.example/x.meta.js");
+        assert_eq!(m.download_url, "https://u.example/x.user.js");
+        assert_eq!(https_or_empty("http://u.example/x"), "");
+        assert_eq!(https_or_empty(" https://u.example/x "), "https://u.example/x");
+    }
 
     #[test]
     fn parses_meta() {
@@ -853,7 +974,7 @@ mod tests {
         let body = w.find("window.__r=LIB;").unwrap();
         assert!(lib < body);
         assert!(w.contains("__RES={\"css\":\"a{}\"}"));
-        assert!(w.lines().next().unwrap().contains("(w8)"));
+        assert!(w.lines().next().unwrap().contains("(w10)"));
         // The header stays near the top, so the cached copy still parses.
         assert_eq!(parse_meta(&w).connects, vec!["api.example.com"]);
     }

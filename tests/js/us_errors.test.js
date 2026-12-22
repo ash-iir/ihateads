@@ -26,14 +26,14 @@ function sandbox(withTT) {
     fetch: (u, init) => { posts.push({ u, init }); return Promise.resolve({}); },
     __ihateadsUS: {},
     document: {
-      createElement: (t) => ({ tagName: t, setAttribute(k, v) { this[k] = v; } }),
+      createElement: (t) => ({ tagName: t, style: {}, click() {}, remove() {}, setAttribute(k, v) { this[k] = v; } }),
       head: { appendChild(e) { appended.push(e); } }, documentElement: { appendChild(e) { appended.push(e); } }, body: { appendChild(e) { appended.push(e); } },
     },
   };
   if (withTT) ctx.trustedTypes = { createPolicy(name, r) { if (policies.includes(name)) throw new Error('dup'); policies.push(name); return { createScript: (s) => ({ tt: 'script', s: r.createScript(s) }), createHTML: (s) => ({ tt: 'html', s: r.createHTML(s) }), createScriptURL: (s) => ({ tt: 'url', s: r.createScriptURL(s) }) }; } };
   ctx.window = ctx;
   vm.createContext(ctx);
-  const run = (id) => vm.runInContext(`(function(){var __P='iha_gm_${id}_',__ID='${id}',__RES={};\n${shim}\nthis.api={report:__ihaReport,addElement:GM_addElement,TT:__TT};}).call(this);`, ctx);
+  const run = (id) => vm.runInContext(`(function(){var __P='iha_gm_${id}_',__ID='${id}',__RES={};\n${shim}\nthis.api={report:__ihaReport,addElement:GM_addElement,TT:__TT,download:GM_download};}).call(this);`, ctx);
   return { ctx, posts, listeners, policies, appended, run };
 }
 
@@ -69,6 +69,22 @@ function sandbox(withTT) {
   const n = sandbox(false); n.run('plain');
   const el2 = n.ctx.api.addElement('script', { textContent: 'y=1' });
   check('without Trusted Types script text is a plain string', el2.textContent === 'y=1' && n.ctx.api.TT === null);
+  // GM_download: https files go to the daemon's Download-folder endpoint first
+  const d = sandbox(false); d.run('dl');
+  d.ctx.fetch = (u, init) => { d.posts.push({ u, init }); return Promise.resolve({ json: () => Promise.resolve({ ok: true, name: 'v.mp4', bytes: 5 }) }); };
+  let got = null;
+  d.ctx.api.download({ url: '/media/v.mp4', name: 'v.mp4', headers: { Referer: 'https://github.com/' }, onload: (x) => { got = x; } });
+  await new Promise((r) => setTimeout(r, 10));
+  const dlBody = d.posts[0] && JSON.parse(d.posts[0].init.body);
+  check('GM_download posts to /__ihateads_us__/dl without cookies', d.posts[0].u === '/__ihateads_us__/dl' && d.posts[0].init.credentials === 'omit');
+  check('GM_download sends absolute url, name, headers, id', dlBody.url === 'https://github.com/media/v.mp4' && dlBody.name === 'v.mp4' && dlBody.id === 'dl' && dlBody.headers[0][0] === 'Referer');
+  check('GM_download onload gets the saved name', got && got.name === 'v.mp4');
+  // daemon refuses (e.g. file type): falls back to the browser download path
+  const f = sandbox(false); f.run('dl2');
+  f.ctx.fetch = (u, init) => { f.posts.push({ u, init }); return Promise.resolve({ json: () => Promise.resolve({ ok: false, error: 'file type not allowed' }) }); };
+  f.ctx.api.download({ url: '/file.bin', name: 'file.bin' });
+  await new Promise((r) => setTimeout(r, 10));
+  check('refused download falls back to the browser', f.posts.length === 1 && f.appended.length === 1 && f.appended[0].download === 'file.bin');
   console.log(failed ? `${failed} FAILED` : 'all userscript error/TT checks passed');
   process.exit(failed ? 1 : 0);
 })();
