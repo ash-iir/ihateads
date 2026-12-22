@@ -277,3 +277,33 @@ mod tests {
         assert!(y.names_host("m.youtube.com", true));
     }
 }
+
+#[cfg(test)]
+#[test]
+fn perf_may_run_is_cheap() {
+    // 20 scripts x 5 patterns, 10k page checks (debug build ~0.3 ms per page, release far less).
+    let rules: Vec<UrlRule> = (0..20)
+        .map(|i| {
+            let mut h = String::from("// ==UserScript==\n");
+            for j in 0..5 {
+                h.push_str(&format!("// @match *://*.site{}x{}.com/path/*\n", i, j));
+            }
+            h.push_str("// @exclude *://*/login*\n// ==/UserScript==\n");
+            UrlRule::from_meta(&crate::userscripts::parse_meta(&h))
+        })
+        .collect();
+    let t = std::time::Instant::now();
+    let mut hits = 0;
+    for k in 0..10_000 {
+        let url = format!("https://www.example{}.com/some/long/path?q={}", k % 7, k);
+        for r in &rules {
+            if r.may_run(&url, true) {
+                hits += 1;
+            }
+        }
+    }
+    let per_page = t.elapsed() / 10_000;
+    eprintln!("may_run: {:?} per page (20 scripts)", per_page);
+    assert_eq!(hits, 0);
+    assert!(per_page < std::time::Duration::from_millis(5), "{:?}", per_page);
+}
