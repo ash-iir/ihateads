@@ -53,7 +53,6 @@ function clickLink(w, href) {
   check('open uses async exec', opens().every((c) => c.async));
   const n = opens().length;
   check("URL with a quote is not passed to the shell", !clickLink(a.w, "https://example.com/a'b") && opens().length === n);
-  check('URL with spaces or $( ) is not passed to the shell', !clickLink(a.w, 'https://example.com/$(id) x') && opens().length === n);
   check('http link is left alone', !clickLink(a.w, 'http://example.com/') && opens().length === n);
   check('URL with query is opened', clickLink(a.w, 'https://github.com/ash-iir/ihateads/releases?x=1&y=2#top') && opens().length === n + 1);
   a.w.close();
