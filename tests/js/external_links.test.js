@@ -76,6 +76,10 @@ function clickLink(w, href) {
   await sleep(300);
   const list = c.w.document.getElementById('userscripts-list');
   check('installed list refreshes when the WebUI is back on screen', list && list.textContent.includes('Demo Script'), list && list.textContent.slice(0, 200));
+  c.cfg = { userscripts: [...c.cfg.userscripts, { id: 'demo2', name: 'Second Script', enabled: true, domains: ['*'], code: '', source_url: 'https://greasyfork.org/y.user.js' }] };
+  c.w.dispatchEvent(new c.w.Event('focus'));
+  await sleep(300);
+  check('installed list refreshes on window focus', list.textContent.includes('Second Script'), list.textContent.slice(0, 200));
   c.w.close();
 
   console.log(failed ? `${failed} FAILED` : 'all passed');

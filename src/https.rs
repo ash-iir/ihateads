@@ -4863,6 +4863,8 @@ fn inject_html_payload_checked(
                     bundle.push_str(&id);
                     bundle.push_str(".js?v=");
                     bundle.push_str(&ver);
+                    bundle.push('.');
+                    bundle.push_str(crate::userscripts::WRAP_REV);
                     bundle.push_str("\"></script>");
                     continue;
                 }

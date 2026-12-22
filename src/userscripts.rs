@@ -81,12 +81,35 @@ pub fn cached_run_at_start(id: &str) -> bool {
 }
 
 /// Load every cached remote script from disk (called once at startup).
+/// Bumped whenever `wrap_script` output changes, so browsers fetch the new copy.
+pub const WRAP_REV: &str = "w2";
+
+const OLD_MKRE: &str = "try{r.push(new RegExp(a[i]))}catch(e){}";
+const NEW_MKRE: &str = "try{r.push(new RegExp(a[i],'i'))}catch(e){}";
+
+/// Bring a cached script wrapped by an older build up to the current wrapper.
+fn upgrade_wrapper(body: String) -> String {
+    let head_end = body.char_indices().nth(4096).map(|(i, _)| i).unwrap_or(body.len());
+    match body[..head_end].find(OLD_MKRE) {
+        Some(pos) => {
+            let mut out = String::with_capacity(body.len() + 4);
+            out.push_str(&body[..pos]);
+            out.push_str(NEW_MKRE);
+            out.push_str(&body[pos + OLD_MKRE.len()..]);
+            out
+        }
+        None => body,
+    }
+}
+
 pub fn load_from_disk(scripts: &[UserScript]) {
     let dir = cache_dir();
     let mut map = HashMap::new();
     for us in scripts.iter().filter(|u| is_remote(u)) {
         let Some(id) = safe_id(&us.id) else { continue };
         if let Ok(body) = std::fs::read_to_string(dir.join(format!("{}.js", id))) {
+            // Copies wrapped by an older build match @match / @include case-sensitively.
+            let body = upgrade_wrapper(body);
             let version = if us.version.is_empty() {
                 "0".to_string()
             } else {
@@ -283,7 +306,9 @@ pub fn wrap_script(id: &str, src: &str, meta: &Meta) -> String {
     out.push_str("])return;(window.__ihateadsUS=window.__ihateadsUS||{})[");
     out.push_str(&js_string(id));
     out.push_str("]=1;\n");
-    out.push_str("function __mkRe(a){var r=[];for(var i=0;i<a.length;i++){try{r.push(new RegExp(a[i]))}catch(e){}}return r}\n");
+    out.push_str("function __mkRe(a){var r=[];for(var i=0;i<a.length;i++){");
+    out.push_str(NEW_MKRE);
+    out.push_str("}return r}\n");
     out.push_str("var __u=location.href,__inc=__mkRe(");
     out.push_str(&inc);
     out.push_str("),__exc=__mkRe(");
@@ -524,11 +549,23 @@ mod tests {
     }
 
     #[test]
+    fn v136_match_is_case_insensitive_and_old_cache_upgrades() {
+        let src = "// ==UserScript==\n// @include https://www.tikTok.com/*\n// ==/UserScript==\nwindow.__ok=1;";
+        let w = wrap_script("ci", src, &parse_meta(src));
+        assert!(w.contains(NEW_MKRE));
+        assert!(!w.contains(OLD_MKRE));
+        let old = w.replace(NEW_MKRE, OLD_MKRE);
+        let up = upgrade_wrapper(old);
+        assert_eq!(up, w);
+        assert_eq!(upgrade_wrapper(w.clone()), w);
+    }
+
+    #[test]
     fn wrap_script_isolates_invalid_regex() {
         let src = "// ==UserScript==\n// @include /[unclosed/\n// @include *://example.com/*\n// ==/UserScript==\nwindow.__ok=1;";
         let w = wrap_script("bad-re", src, &parse_meta(src));
         assert!(w.contains("function __mkRe(a)"));
-        assert!(w.contains("try{r.push(new RegExp(a[i]))}catch(e){}"));
+        assert!(w.contains("try{r.push(new RegExp(a[i],'i'))}catch(e){}"));
         assert!(w.contains("\"[unclosed\""));
     }
 

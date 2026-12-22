@@ -4230,6 +4230,7 @@
           renderListsUpdate(st);
         }
         else if (state.tab === 'logs' && $('logs-autorefresh').checked) await refreshLogs();
+        if (usSheetOpen() && Date.now() - lastUsSync > 4000) syncUserScripts();
       } catch (_) {
         // Errors handled inside refreshDashboard/refreshLogs via setOnline(false)
       } finally {
@@ -4241,10 +4242,19 @@
   }
 
   // Scripts added from the browser (in-page installer) show up as soon as the WebUI is back on screen.
+  // Some root managers do not report the page as hidden while another app is in front, so the
+  // list is also re-read on focus and every few seconds while Site Scripts is open.
   let usSyncInFlight = false;
+  let lastUsSync = 0;
+  function usSheetOpen() {
+    const sheet = $('category-sheet');
+    const panel = document.querySelector('#category-sheet-body .sheet-panel[data-sheet-panel="userscripts"]');
+    return !!(sheet && !sheet.classList.contains('hidden') && panel && panel.classList.contains('active'));
+  }
   async function syncUserScripts() {
     if (usSyncInFlight) return;
     usSyncInFlight = true;
+    lastUsSync = Date.now();
     try {
       const cfg = await api('/api/config');
       const next = Array.isArray(cfg.userscripts) ? cfg.userscripts : [];
@@ -4268,6 +4278,8 @@
       syncUserScripts();
     }
   });
+  window.addEventListener('focus', () => syncUserScripts());
+  window.addEventListener('pageshow', () => syncUserScripts());
   pollTimer = setTimeout(runPoll, pollDelayMs);
   // Grace ended with the daemon still down: show the real offline state at once.
   setTimeout(() => {
