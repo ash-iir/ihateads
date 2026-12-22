@@ -66,6 +66,37 @@
     });
   }
 
+  // Links to outside pages (script stores, release notes) open in the phone's default browser
+  // when the page runs inside a root manager: its own WebView is not HTTPS-filtered, so the
+  // in-page script installer cannot run there. Async exec; without a root bridge the link
+  // opens as usual.
+  const EXT_URL_RE = /^https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?:[/?#][A-Za-z0-9._~!$&()*+,;=:@%/?#-]*)?$/;
+  function openExternalCmd(url) {
+    if (typeof url !== 'string' || url.length > 2048 || !EXT_URL_RE.test(url) || url.includes("'")) return '';
+    return `am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -f 0x10000000 -d '${url}' >/dev/null 2>&1`;
+  }
+  function openExternal(url) {
+    const bridge = rootBridge();
+    const cmd = openExternalCmd(url);
+    if (!bridge || !cmd) return false;
+    const cb = `__ihaOpen${Date.now()}${Math.floor(Math.random() * 1e6)}`;
+    window[cb] = () => { delete window[cb]; };
+    setTimeout(() => { delete window[cb]; }, 30000);
+    try {
+      bridge.exec(cmd, '{}', cb);
+    } catch {
+      delete window[cb];
+      return false;
+    }
+    return true;
+  }
+  document.addEventListener('click', (ev) => {
+    if (ev.defaultPrevented || ev.button > 0) return;
+    const a = ev.target && ev.target.closest ? ev.target.closest('a[target="_blank"][href^="https://"]') : null;
+    if (!a) return;
+    if (openExternal(a.href)) ev.preventDefault();
+  });
+
   // Issue #28: the API port only answers root / system, the root-manager apps IHateAds knows
   // and apps with a short grant; every other app sees a closed port. A WebUI host it does not
   // know yet (a new KernelSU fork) asks for a grant for the app on screen, i.e. itself, through
