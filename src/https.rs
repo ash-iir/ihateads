@@ -1799,6 +1799,76 @@ where
     Ok(true)
 }
 
+/// `POST /__ihateads_us__/inspect` (script store pages): what a `.user.js` asks for, shown by
+/// the in-page installer before the user installs it (sites, `@grant`, `@connect`, libraries).
+async fn us_inspect_endpoint<C>(
+    client: &mut ConnBuf<C>,
+    req: &ParsedHeaders,
+    domain: &str,
+    method: &str,
+) -> std::io::Result<bool>
+where
+    C: AsyncRead + AsyncWrite + Unpin,
+{
+    #[derive(serde::Deserialize)]
+    struct InspectReq {
+        url: String,
+    }
+    let n = req.content_length().unwrap_or(0);
+    let (status, body): (&str, serde_json::Value) = if !method.eq_ignore_ascii_case("POST")
+        || !us_endpoint_same_origin(req, domain, method)
+    {
+        ("403 Forbidden", serde_json::json!({"ok": false, "error": "forbidden"}))
+    } else if req.is_chunked() || n > 4096 {
+        ("413 Payload Too Large", serde_json::json!({"ok": false, "error": "payload too large"}))
+    } else {
+        let bytes = if n > 0 { client.read_exact_vec(n).await? } else { Vec::new() };
+        match serde_json::from_slice::<InspectReq>(&bytes)
+            .map_err(|_| "invalid JSON body".to_string())
+            .and_then(|r| validate_userscript_install_url(&r.url).map_err(|e| e.to_string()))
+        {
+            Err(e) => ("400 Bad Request", serde_json::json!({"ok": false, "error": e})),
+            Ok(url) => match crate::filter::fetch_url_limited(&url, 5, 4 * 1024 * 1024).await {
+                Ok(src) if src.contains("==UserScript==") => {
+                    let m = crate::userscripts::parse_meta(&src);
+                    ("200 OK", userscript_meta_json(&m))
+                }
+                Ok(_) => ("422 Unprocessable Entity", serde_json::json!({"ok": false, "error": "not a userscript"})),
+                Err(e) => ("502 Bad Gateway", serde_json::json!({"ok": false, "error": e})),
+            },
+        }
+    };
+    let body = body.to_string();
+    let resp = format!(
+        "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n{}",
+        status,
+        body.len(),
+        body
+    );
+    client.inner.write_all(resp.as_bytes()).await?;
+    client.inner.flush().await?;
+    Ok(true)
+}
+
+/// The parts of a script header the WebUI and the installer show.
+pub fn userscript_meta_json(m: &crate::userscripts::Meta) -> serde_json::Value {
+    let sites: Vec<&String> = m.matches.iter().chain(m.includes.iter()).collect();
+    serde_json::json!({
+        "ok": true,
+        "name": m.name,
+        "version": m.version,
+        "author": m.author,
+        "description": m.description,
+        "sites": sites,
+        "excludes": m.excludes.iter().chain(m.exclude_matches.iter()).collect::<Vec<_>>(),
+        "grants": m.grants,
+        "connects": m.connects,
+        "requires": m.requires,
+        "run_at": m.run_at,
+        "update_url": m.update_url,
+    })
+}
+
 /// `POST /__ihateads_us__/err`: a userscript reports an error (kept in memory for the WebUI).
 async fn us_err_endpoint<C>(
     client: &mut ConnBuf<C>,
@@ -2086,6 +2156,18 @@ where
                 || target.starts_with(&format!("{}?", crate::gm_values::KV_PATH)))
         {
             if Box::pin(us_kv_endpoint(client, &req, &domain, &method, &target, config)).await? {
+                return Ok(());
+            }
+            continue;
+        }
+
+        // Store pages: what a script asks for, shown before it is installed.
+        if enabled
+            && !domain.is_empty()
+            && is_userscript_store_domain(&domain)
+            && target == "/__ihateads_us__/inspect"
+        {
+            if Box::pin(us_inspect_endpoint(client, &req, &domain, &method)).await? {
                 return Ok(());
             }
             continue;
@@ -3899,6 +3981,10 @@ pub fn matching_userscripts<'a>(scripts: &'a [UserScript], domain: &str) -> Vec<
                     !s.code.trim().is_empty()
                 })
                 && s.domains.iter().any(|pat| userscript_domain_matches(&norm, pat))
+                && !s
+                    .disabled_sites
+                    .iter()
+                    .any(|pat| pat.trim() != "*" && userscript_domain_matches(&norm, pat))
         })
         .collect()
 }
@@ -5833,6 +5919,33 @@ mod tests {
         let e = out2.find("data-id=\"early\"").unwrap();
         let l = out2.find("data-id=\"late\"").unwrap();
         assert!(e < l && out2.ends_with("</script></body>"), "{}", out2);
+    }
+
+    #[test]
+    fn test_userscript_disabled_sites_and_meta_json() {
+        let mk = |d: Vec<&str>| UserScript {
+            id: "local-x".into(),
+            enabled: true,
+            domains: vec!["*".into()],
+            code: "1".into(),
+            disabled_sites: d.into_iter().map(String::from).collect(),
+            ..Default::default()
+        };
+        let a = vec![mk(vec![])];
+        assert_eq!(matching_userscripts(&a, "www.example.com").len(), 1);
+        let b = vec![mk(vec!["example.com"])];
+        assert!(matching_userscripts(&b, "www.example.com").is_empty());
+        assert!(matching_userscripts(&b, "example.com").is_empty());
+        assert_eq!(matching_userscripts(&b, "example.org").len(), 1);
+        // "*" in the off-list never switches a script off everywhere by accident
+        let c = vec![mk(vec!["*"])];
+        assert_eq!(matching_userscripts(&c, "example.org").len(), 1);
+        let m = crate::userscripts::parse_meta("// ==UserScript==\n// @name N\n// @match *://a.com/*\n// @include https://b.com/*\n// @grant GM_download\n// @connect api.b.com\n// ==/UserScript==\n");
+        let j = userscript_meta_json(&m);
+        assert_eq!(j["name"], "N");
+        assert_eq!(j["sites"].as_array().unwrap().len(), 2);
+        assert_eq!(j["grants"][0], "GM_download");
+        assert_eq!(j["connects"][0], "api.b.com");
     }
 
     #[test]

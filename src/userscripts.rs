@@ -104,6 +104,16 @@ pub struct CachedScript {
     pub download_url: String,
     /// `@grant GM_download` / `GM.download`: may save files through the daemon.
     pub can_download: bool,
+    /// The parsed header (shown in the WebUI).
+    pub meta: Arc<Meta>,
+}
+
+/// Parsed headers of every cached remote script.
+pub fn cached_metas() -> Vec<(String, Arc<Meta>)> {
+    cache()
+        .read()
+        .map(|c| c.iter().map(|(k, v)| (k.clone(), v.meta.clone())).collect())
+        .unwrap_or_default()
 }
 
 fn grants_download(meta: &Meta) -> bool {
@@ -213,6 +223,7 @@ pub fn insert_cached_for_test(id: &str, src: &str) {
                 update_url: https_or_empty(&meta.update_url),
                 download_url: https_or_empty(&meta.download_url),
 can_download: grants_download(&meta),
+meta: Arc::new(meta.clone()),
             },
         );
     }
@@ -283,6 +294,7 @@ pub fn load_from_disk(scripts: &[UserScript]) {
                     update_url: https_or_empty(&meta.update_url),
                     download_url: https_or_empty(&meta.download_url),
 can_download: grants_download(&meta),
+meta: Arc::new(meta.clone()),
                     connects: meta.connects,
                     stale,
                 },
@@ -845,6 +857,7 @@ pub async fn update_remote(config: &SharedConfig) -> Vec<ScriptUpdateResult> {
                             update_url: https_or_empty(&meta.update_url),
                             download_url: https_or_empty(&meta.download_url),
 can_download: grants_download(&meta),
+meta: Arc::new(meta.clone()),
                         },
                     );
                 }

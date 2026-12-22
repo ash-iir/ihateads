@@ -859,6 +859,18 @@
  "Load the sites this script names as the desktop site.": "このスクリプトが指定するサイトをデスクトップ版で読み込みます。",
  "Recent errors": "最近のエラー",
  "Clear": "クリア",
- "No errors since the daemon started.": "サービス起動以降、エラーはありません。"
+ "No errors since the daemon started.": "サービス起動以降、エラーはありません。",
+ "Off on these sites": "これらのサイトではオフ",
+ "Runs on every site it matches.": "一致するすべてのサイトで実行されます。",
+ "Version": "バージョン",
+ "Runs on": "実行先",
+ "All sites": "すべてのサイト",
+ "Permissions": "権限",
+ "None": "なし",
+ "Connects to": "接続先",
+ "Only the site it runs on": "実行中のサイトのみ",
+ "Edit script": "スクリプトを編集",
+ "Save": "保存",
+ "Enter a site like example.com": "example.com のようなサイトを入力してください"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

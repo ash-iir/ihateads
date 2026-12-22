@@ -859,6 +859,18 @@
  "Load the sites this script names as the desktop site.": "Bu betiğin belirttiği siteleri masaüstü sürümüyle yükle.",
  "Recent errors": "Son hatalar",
  "Clear": "Temizle",
- "No errors since the daemon started.": "Hizmet başladığından beri hata yok."
+ "No errors since the daemon started.": "Hizmet başladığından beri hata yok.",
+ "Off on these sites": "Bu sitelerde kapalı",
+ "Runs on every site it matches.": "Eşleşen her sitede çalışır.",
+ "Version": "Sürüm",
+ "Runs on": "Çalıştığı yer",
+ "All sites": "Tüm siteler",
+ "Permissions": "İzinler",
+ "None": "Yok",
+ "Connects to": "Bağlandığı yer",
+ "Only the site it runs on": "Yalnızca çalıştığı site",
+ "Edit script": "Betiği düzenle",
+ "Save": "Kaydet",
+ "Enter a site like example.com": "example.com gibi bir site girin"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

@@ -859,6 +859,18 @@
  "Load the sites this script names as the desktop site.": "Muat situs yang disebut skrip ini sebagai situs desktop.",
  "Recent errors": "Galat terbaru",
  "Clear": "Hapus",
- "No errors since the daemon started.": "Tidak ada galat sejak layanan dimulai."
+ "No errors since the daemon started.": "Tidak ada galat sejak layanan dimulai.",
+ "Off on these sites": "Nonaktif di situs ini",
+ "Runs on every site it matches.": "Berjalan di setiap situs yang cocok.",
+ "Version": "Versi",
+ "Runs on": "Berjalan di",
+ "All sites": "Semua situs",
+ "Permissions": "Izin",
+ "None": "Tidak ada",
+ "Connects to": "Terhubung ke",
+ "Only the site it runs on": "Hanya situs tempat ia berjalan",
+ "Edit script": "Edit skrip",
+ "Save": "Simpan",
+ "Enter a site like example.com": "Masukkan situs seperti example.com"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

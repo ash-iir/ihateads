@@ -859,6 +859,18 @@
  "Load the sites this script names as the desktop site.": "이 스크립트가 지정한 사이트를 데스크톱 사이트로 불러옵니다.",
  "Recent errors": "최근 오류",
  "Clear": "지우기",
- "No errors since the daemon started.": "서비스 시작 이후 오류가 없습니다."
+ "No errors since the daemon started.": "서비스 시작 이후 오류가 없습니다.",
+ "Off on these sites": "이 사이트에서는 끔",
+ "Runs on every site it matches.": "일치하는 모든 사이트에서 실행됩니다.",
+ "Version": "버전",
+ "Runs on": "실행 위치",
+ "All sites": "모든 사이트",
+ "Permissions": "권한",
+ "None": "없음",
+ "Connects to": "연결 대상",
+ "Only the site it runs on": "실행 중인 사이트만",
+ "Edit script": "스크립트 편집",
+ "Save": "저장",
+ "Enter a site like example.com": "example.com 같은 사이트를 입력하세요"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

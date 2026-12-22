@@ -2736,6 +2736,20 @@ html[data-ui-theme="material"] .dns-subtab.active { box-shadow: none; }
 .us-err { padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--danger, #ef4444) 8%, transparent); }
 .us-err-meta { font-size: 11px; color: var(--muted); }
 .us-err-msg { font-size: 12px; word-break: break-word; font-family: ui-monospace, monospace; }
+.us-meta { display: flex; flex-direction: column; gap: 3px; font-size: 12px; word-break: break-word; }
+.us-meta-k { color: var(--muted); margin-right: 4px; }
+.us-off { display: flex; flex-direction: column; gap: 6px; }
+.us-off-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.us-off-chip { display: inline-flex; align-items: center; gap: 4px; }
+.us-chip-x { border: none; background: transparent; color: inherit; font-size: 14px; line-height: 1; padding: 0 2px; cursor: pointer; }
+.us-off-add { display: flex; gap: 6px; }
+.us-off-add input { flex: 1; min-width: 0; }
+.us-edit { display: flex; flex-direction: column; gap: 8px; }
+.us-edit[open] { gap: 8px; }
+.us-edit summary { cursor: pointer; list-style: none; }
+.us-edit summary::-webkit-details-marker { display: none; }
+.us-edit-code, .us-edit-domains { width: 100%; margin-top: 6px; }
+.us-edit-code { font-family: ui-monospace, monospace; font-size: 12px; }
 .us-add-details { cursor: default; }
 .us-add-summary {
   list-style: none;

@@ -922,6 +922,18 @@
  "Load the sites this script names as the desktop site.": "حمّل المواقع التي يحددها هذا السكربت بنسخة سطح المكتب.",
  "Recent errors": "الأخطاء الأخيرة",
  "Clear": "مسح",
- "No errors since the daemon started.": "لا أخطاء منذ بدء الخدمة."
+ "No errors since the daemon started.": "لا أخطاء منذ بدء الخدمة.",
+ "Off on these sites": "متوقف على هذه المواقع",
+ "Runs on every site it matches.": "يعمل على كل موقع يطابقه.",
+ "Version": "الإصدار",
+ "Runs on": "يعمل على",
+ "All sites": "كل المواقع",
+ "Permissions": "الأذونات",
+ "None": "لا شيء",
+ "Connects to": "يتصل بـ",
+ "Only the site it runs on": "الموقع الذي يعمل عليه فقط",
+ "Edit script": "تعديل السكربت",
+ "Save": "حفظ",
+ "Enter a site like example.com": "أدخل موقعًا مثل example.com"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

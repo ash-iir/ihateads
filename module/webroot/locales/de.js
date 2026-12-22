@@ -901,6 +901,18 @@
  "Load the sites this script names as the desktop site.": "Die Seiten, die dieses Skript nennt, als Desktop-Version laden.",
  "Recent errors": "Letzte Fehler",
  "Clear": "Leeren",
- "No errors since the daemon started.": "Keine Fehler seit dem Start des Dienstes."
+ "No errors since the daemon started.": "Keine Fehler seit dem Start des Dienstes.",
+ "Off on these sites": "Aus auf diesen Seiten",
+ "Runs on every site it matches.": "Läuft auf jeder passenden Seite.",
+ "Version": "Version",
+ "Runs on": "Läuft auf",
+ "All sites": "Alle Seiten",
+ "Permissions": "Berechtigungen",
+ "None": "Keine",
+ "Connects to": "Verbindet sich mit",
+ "Only the site it runs on": "Nur die Seite, auf der es läuft",
+ "Edit script": "Skript bearbeiten",
+ "Save": "Speichern",
+ "Enter a site like example.com": "Gib eine Seite wie example.com ein"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

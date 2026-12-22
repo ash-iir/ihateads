@@ -192,15 +192,19 @@
   const usOptsOpen = new Set();
   // Recent userscript errors from the daemon (memory only), by script id.
   let usErrors = {};
+  // Header of each downloaded script (sites, @grant, @connect, version), by id.
+  let usMeta = {};
   async function loadUsErrors() {
     try {
-      const r = await api('/api/userscripts/errors');
+      const [r, m] = await Promise.all([api('/api/userscripts/errors'), api('/api/userscripts/meta')]);
       usErrors = (r && r.errors) || {};
+      usMeta = (m && m.meta) || {};
     } catch {
       return;
     }
-    if (usOptsOpen.size) renderUserScripts();
+    if (usOptsOpen.size && !document.activeElement?.closest?.('.us-opts')) renderUserScripts();
   }
+  const usList = (a, none) => (a && a.length ? a.slice(0, 6).join(', ') + (a.length > 6 ? ` (+${a.length - 6})` : '') : none);
   const TRASH_SVG =
     '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
 
@@ -2561,9 +2565,35 @@
         <div class="us-errs-head"><span class="us-opt-title">${esc(t('Recent errors'))}</span>${errs.length ? `<button type="button" class="btn btn-xs" data-us-errclear="${esc(u.id)}">${esc(t('Clear'))}</button>` : ''}</div>
         ${errRows || `<div class="setting-desc">${esc(t('No errors since the daemon started.'))}</div>`}
       </div>`;
+    const off = u.disabled_sites || [];
+    const offBlock = `<div class="us-off">
+        <span class="us-opt-title">${esc(t('Off on these sites'))}</span>
+        <div class="us-off-chips">${off.map((h, i) => `<span class="badge us-off-chip">${esc(h)}<button type="button" class="us-chip-x" data-us-offdel="${idx}:${i}" aria-label="${esc(t('Remove'))}">×</button></span>`).join('') || `<span class="setting-desc">${esc(t('Runs on every site it matches.'))}</span>`}</div>
+        <div class="us-off-add"><input type="text" class="us-off-input" data-us-offin="${idx}" placeholder="example.com" autocapitalize="off" spellcheck="false"><button type="button" class="btn btn-xs" data-us-offadd="${idx}">${esc(t('Add'))}</button></div>
+      </div>`;
+    const m = usMeta[u.id];
+    const grants = m ? (m.grants || []).filter((g) => g && g !== 'none') : [];
+    const metaBlock = m
+      ? `<div class="us-meta">
+          ${m.version ? `<div><span class="us-meta-k">${esc(t('Version'))}</span> ${esc(m.version)}</div>` : ''}
+          <div><span class="us-meta-k">${esc(t('Runs on'))}</span> ${esc(usList(m.sites, t('All sites')))}</div>
+          <div><span class="us-meta-k">${esc(t('Permissions'))}</span> ${esc(usList(grants, t('None')))}</div>
+          <div><span class="us-meta-k">${esc(t('Connects to'))}</span> ${esc(usList(m.connects, t('Only the site it runs on')))}</div>
+        </div>`
+      : '';
+    const editBlock = u.source_url
+      ? ''
+      : `<details class="us-edit"><summary class="us-opt-title">${esc(t('Edit script'))}</summary>
+          <input type="text" class="us-edit-domains" data-us-editdom="${idx}" value="${esc((u.domains || []).join(', '))}" placeholder="${esc(t('Domains (comma-separated, or *)'))}">
+          <textarea class="us-edit-code" data-us-editcode="${idx}" rows="8" spellcheck="false">${esc(u.code || '')}</textarea>
+          <button type="button" class="btn btn-primary btn-xs" data-us-editsave="${idx}">${esc(t('Save'))}</button>
+        </details>`;
     return `<div class="us-opts" data-us-opts-for="${esc(u.id)}">
+      ${metaBlock}
       ${opt('mobile_hosts', t('Mobile sites'), t('Also run on the m. and mobile. versions of the sites this script names.'))}
       ${opt('desktop_mode', t('Desktop mode'), t('Load the sites this script names as the desktop site.'))}
+      ${offBlock}
+      ${editBlock}
       ${u.source_url ? errBlock : ''}
     </div>`;
   }
@@ -3857,6 +3887,48 @@
       if (usOptsOpen.has(u.id)) loadUsErrors();
       return;
     }
+    const saveUs = async (next, msg) => {
+      try {
+        await savePartialConfig({ userscripts: next }, msg);
+      } catch (err) {
+        toast(t('Save failed: {msg}', { msg: err.message }));
+      }
+    };
+    const offAdd = e.target.closest('[data-us-offadd]');
+    if (offAdd) {
+      const i = Number(offAdd.dataset.usOffadd);
+      const inp = document.querySelector(`[data-us-offin="${i}"]`);
+      let host = String(inp?.value || '').trim().toLowerCase();
+      try { if (/^[a-z]+:\/\//.test(host)) host = new URL(host).hostname; } catch {}
+      host = host.replace(/^\*\./, '').replace(/\/.*$/, '');
+      if (!/^[a-z0-9.-]+\.[a-z0-9-]+$/.test(host)) {
+        toast(t('Enter a site like example.com'));
+        return;
+      }
+      const next = state.userscripts.map((u, j) => (j === i ? { ...u, disabled_sites: [...new Set([...(u.disabled_sites || []), host])] } : u));
+      await saveUs(next, t('UserScript updated'));
+      return;
+    }
+    const offDel = e.target.closest('[data-us-offdel]');
+    if (offDel) {
+      const [i, k] = offDel.dataset.usOffdel.split(':').map(Number);
+      const next = state.userscripts.map((u, j) => (j === i ? { ...u, disabled_sites: (u.disabled_sites || []).filter((_, x) => x !== k) } : u));
+      await saveUs(next, t('UserScript updated'));
+      return;
+    }
+    const edSave = e.target.closest('[data-us-editsave]');
+    if (edSave) {
+      const i = Number(edSave.dataset.usEditsave);
+      const code = document.querySelector(`[data-us-editcode="${i}"]`)?.value || '';
+      const domains = (document.querySelector(`[data-us-editdom="${i}"]`)?.value || '').split(',').map((x) => x.trim()).filter(Boolean);
+      if (!code.trim() || !domains.length) {
+        toast(t('Add a script URL, or code + domains'));
+        return;
+      }
+      const next = state.userscripts.map((u, j) => (j === i ? { ...u, code, domains } : u));
+      await saveUs(next, t('UserScript updated'));
+      return;
+    }
     const ec = e.target.closest('[data-us-errclear]');
     if (ec) {
       const id = ec.dataset.usErrclear;
@@ -4945,6 +5017,11 @@
   $('btn-export-backup')?.addEventListener('click', async () => {
     try {
       const cfg = await api('/api/config');
+      // Saved values of userscripts (GM_setValue) travel with the backup.
+      try {
+        const v = await api('/api/userscripts/values');
+        if (v && v.values && Object.keys(v.values).length) cfg.userscript_values = v.values;
+      } catch {}
       const jsonStr = JSON.stringify(cfg, null, 2);
       const copied = await copyText(jsonStr);
       try {
@@ -4964,6 +5041,15 @@
     }
   });
 
+  // Restore a backup: userscript values go to their own store, the rest to the config.
+  async function restoreBackup(parsed) {
+    const values = parsed.userscript_values;
+    delete parsed.userscript_values;
+    await savePartialConfig(parsed, t('Backup restored & applied'));
+    if (values && typeof values === 'object' && !Array.isArray(values)) {
+      await api('/api/userscripts/values', { method: 'POST', body: values, timeout: 20000 }).catch(() => {});
+    }
+  }
   $('btn-import-backup')?.addEventListener('click', () => $('backup-file-input')?.click());
   $('btn-import-paste')?.addEventListener('click', async () => {
     const raw = window.prompt(t('Paste exported IHateAds backup JSON:'));
@@ -4973,7 +5059,7 @@
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new Error(t('Invalid backup JSON'));
       }
-      await savePartialConfig(parsed, t('Backup restored & applied'));
+      await restoreBackup(parsed);
     } catch (err) {
       toast(t('Import failed: {msg}', { msg: err.message }), 3500);
     }
@@ -4988,7 +5074,7 @@
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
           throw new Error(t('Invalid backup JSON'));
         }
-        await savePartialConfig(parsed, t('Backup restored & applied'));
+        await restoreBackup(parsed);
       } catch (err) {
         toast(t('Import failed: {msg}', { msg: err.message }), 3500);
       }

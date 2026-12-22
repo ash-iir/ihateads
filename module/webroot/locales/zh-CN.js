@@ -859,6 +859,18 @@
  "Load the sites this script names as the desktop site.": "以桌面版加载此脚本所列的网站。",
  "Recent errors": "最近的错误",
  "Clear": "清除",
- "No errors since the daemon started.": "服务启动以来没有错误。"
+ "No errors since the daemon started.": "服务启动以来没有错误。",
+ "Off on these sites": "在这些网站上关闭",
+ "Runs on every site it matches.": "在所有匹配的网站上运行。",
+ "Version": "版本",
+ "Runs on": "运行于",
+ "All sites": "所有网站",
+ "Permissions": "权限",
+ "None": "无",
+ "Connects to": "连接到",
+ "Only the site it runs on": "仅限其运行的网站",
+ "Edit script": "编辑脚本",
+ "Save": "保存",
+ "Enter a site like example.com": "请输入网站，例如 example.com"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

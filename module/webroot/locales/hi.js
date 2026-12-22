@@ -895,6 +895,18 @@
  "Load the sites this script names as the desktop site.": "इस स्क्रिप्ट में दी गई साइटों को डेस्कटॉप साइट के रूप में लोड करें।",
  "Recent errors": "हाल की त्रुटियाँ",
  "Clear": "साफ़ करें",
- "No errors since the daemon started.": "सेवा शुरू होने के बाद से कोई त्रुटि नहीं।"
+ "No errors since the daemon started.": "सेवा शुरू होने के बाद से कोई त्रुटि नहीं।",
+ "Off on these sites": "इन साइटों पर बंद",
+ "Runs on every site it matches.": "मेल खाने वाली हर साइट पर चलता है।",
+ "Version": "संस्करण",
+ "Runs on": "चलता है",
+ "All sites": "सभी साइटें",
+ "Permissions": "अनुमतियाँ",
+ "None": "कोई नहीं",
+ "Connects to": "इनसे जुड़ता है",
+ "Only the site it runs on": "केवल वही साइट जिस पर यह चलता है",
+ "Edit script": "स्क्रिप्ट संपादित करें",
+ "Save": "सहेजें",
+ "Enter a site like example.com": "example.com जैसी साइट लिखें"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

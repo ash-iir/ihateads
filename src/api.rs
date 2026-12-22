@@ -332,6 +332,8 @@ fn max_body_for(method: &str, path: &str) -> usize {
         | ("POST", "/api/proxy/profiles")
         | ("POST", "/api/certs/preview")
         | ("POST", "/api/certs/install") => MAX_REQUEST_BYTES,
+        // Userscript values restored from a backup (each script's store is capped at 4 MB).
+        ("POST", "/api/userscripts/values") => 8 * 1024 * 1024,
         _ => MAX_SMALL_BODY_BYTES,
     }
 }
@@ -978,6 +980,50 @@ async fn handle_connection(
         // Recent userscript errors (in memory), shown in Site Scripts -> script options.
         ("GET", "/api/userscripts/errors") => {
             write_json(&mut stream, 200, &json!({ "ok": true, "errors": crate::us_errors::snapshot() })).await?;
+        }
+        // Header of each downloaded script (sites, @grant, @connect, version) for the WebUI.
+        ("GET", "/api/userscripts/meta") => {
+            let mut out = serde_json::Map::new();
+            for (id, m) in crate::userscripts::cached_metas() {
+                out.insert(id, crate::https::userscript_meta_json(&m));
+            }
+            write_json(&mut stream, 200, &json!({ "ok": true, "meta": out })).await?;
+        }
+        // Saved values (GM_setValue) of every installed script, for the settings backup.
+        ("GET", "/api/userscripts/values") => {
+            let ids: Vec<String> = config.read().await.userscripts.iter().map(|u| u.id.clone()).collect();
+            let mut out = serde_json::Map::new();
+            for id in ids {
+                if crate::userscripts::safe_id(&id).is_none() {
+                    continue;
+                }
+                let m = crate::gm_values::get_map(&id);
+                if !m.is_empty() {
+                    out.insert(id, serde_json::Value::Object(m));
+                }
+            }
+            write_json(&mut stream, 200, &json!({ "ok": true, "values": out })).await?;
+        }
+        // Restore saved values from a backup: merged into each script's store.
+        ("POST", "/api/userscripts/values") => {
+            let parsed = serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(body);
+            match parsed {
+                Err(_) => write_json(&mut stream, 400, &json!({ "ok": false, "error": "invalid JSON body" })).await?,
+                Ok(map) => {
+                    let mut restored = 0usize;
+                    let mut errors = Vec::new();
+                    for (id, v) in map {
+                        let (Some(id), serde_json::Value::Object(set)) = (crate::userscripts::safe_id(&id), v) else {
+                            continue;
+                        };
+                        match crate::gm_values::apply(&crate::gm_values::Update { id: id.clone(), set, del: vec![] }) {
+                            Ok(()) => restored += 1,
+                            Err(e) => errors.push(format!("{}: {}", id, e)),
+                        }
+                    }
+                    write_json(&mut stream, 200, &json!({ "ok": errors.is_empty(), "restored": restored, "errors": errors })).await?;
+                }
+            }
         }
         ("POST", "/api/userscripts/errors/clear") => {
             let id = serde_json::from_slice::<serde_json::Value>(body)

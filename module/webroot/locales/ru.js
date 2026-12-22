@@ -929,6 +929,18 @@
  "Load the sites this script names as the desktop site.": "Открывать сайты, указанные в этом скрипте, в версии для ПК.",
  "Recent errors": "Последние ошибки",
  "Clear": "Очистить",
- "No errors since the daemon started.": "Ошибок с момента запуска службы нет."
+ "No errors since the daemon started.": "Ошибок с момента запуска службы нет.",
+ "Off on these sites": "Отключён на этих сайтах",
+ "Runs on every site it matches.": "Работает на всех подходящих сайтах.",
+ "Version": "Версия",
+ "Runs on": "Работает на",
+ "All sites": "Все сайты",
+ "Permissions": "Разрешения",
+ "None": "Нет",
+ "Connects to": "Подключается к",
+ "Only the site it runs on": "Только сайт, на котором работает",
+ "Edit script": "Изменить скрипт",
+ "Save": "Сохранить",
+ "Enter a site like example.com": "Введите сайт, например example.com"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

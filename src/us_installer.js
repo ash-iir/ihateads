@@ -228,6 +228,34 @@
       addMetaRow('Script URL', activeUrl);
       modal.appendChild(mMeta);
 
+      // What the script asks for, read by IHateAds before installing.
+      var inspectUrl = activeUrl;
+      var listOf = function(a, none) {
+        if (!a || !a.length) return none;
+        var shown = a.slice(0, 6).join(', ');
+        return a.length > 6 ? shown + ' (+' + (a.length - 6) + ')' : shown;
+      };
+      try {
+        fetch('/__ihateads_us__/inspect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'omit',
+          cache: 'no-store',
+          body: JSON.stringify({ url: inspectUrl })
+        })
+          .then(function(r) { return r.json(); })
+          .then(function(m) {
+            if (!m || !m.ok || activeUrl !== inspectUrl || !shadow) return;
+            if (m.version) addMetaRow('Version', m.version);
+            addMetaRow('Runs on', listOf(m.sites, 'All sites'));
+            var grants = (m.grants || []).filter(function(g) { return g && g !== 'none'; });
+            addMetaRow('Permissions (@grant)', listOf(grants, 'None'));
+            addMetaRow('Connects to (@connect)', listOf(m.connects, 'Only the site it runs on'));
+            if (m.requires && m.requires.length) addMetaRow('Libraries (@require)', listOf(m.requires, ''));
+          })
+          .catch(function() {});
+      } catch (e) {}
+
       var mHint = document.createElement('div');
       mHint.className = 'm-hint';
       mHint.textContent = 'UserScripts run with full page access on matching sites. Only install scripts from authors you trust.';

@@ -283,6 +283,9 @@ pub struct UserScript {
     /// User-Agent for that site). Off by default.
     #[serde(default, skip_serializing_if = "is_false")]
     pub desktop_mode: bool,
+    /// Sites (host and its subdomains) where the user switched this script off.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_sites: Vec<String>,
 }
 
 fn is_false(v: &bool) -> bool {

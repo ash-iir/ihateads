@@ -859,6 +859,18 @@
  "Load the sites this script names as the desktop site.": "Tải các trang mà script này chỉ định ở phiên bản máy tính.",
  "Recent errors": "Lỗi gần đây",
  "Clear": "Xóa",
- "No errors since the daemon started.": "Không có lỗi kể từ khi dịch vụ khởi động."
+ "No errors since the daemon started.": "Không có lỗi kể từ khi dịch vụ khởi động.",
+ "Off on these sites": "Tắt trên các trang này",
+ "Runs on every site it matches.": "Chạy trên mọi trang khớp.",
+ "Version": "Phiên bản",
+ "Runs on": "Chạy trên",
+ "All sites": "Mọi trang",
+ "Permissions": "Quyền",
+ "None": "Không có",
+ "Connects to": "Kết nối tới",
+ "Only the site it runs on": "Chỉ trang mà nó chạy",
+ "Edit script": "Sửa script",
+ "Save": "Lưu",
+ "Enter a site like example.com": "Nhập trang như example.com"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

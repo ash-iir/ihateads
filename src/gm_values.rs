@@ -91,6 +91,12 @@ pub fn apply(up: &Update) -> Result<(), String> {
     Ok(())
 }
 
+/// All values of one script (for the settings backup).
+pub fn get_map(id: &str) -> Map<String, Value> {
+    let mut s = store().lock().unwrap_or_else(|e| e.into_inner());
+    s.entry(id.to_string()).or_insert_with(|| load(id)).clone()
+}
+
 /// Forget a removed script's values.
 #[allow(dead_code)]
 pub fn remove(id: &str) {

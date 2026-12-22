@@ -859,6 +859,18 @@
  "Load the sites this script names as the desktop site.": "以桌面版載入此腳本所列的網站。",
  "Recent errors": "最近的錯誤",
  "Clear": "清除",
- "No errors since the daemon started.": "服務啟動以來沒有錯誤。"
+ "No errors since the daemon started.": "服務啟動以來沒有錯誤。",
+ "Off on these sites": "在這些網站上關閉",
+ "Runs on every site it matches.": "在所有符合的網站上執行。",
+ "Version": "版本",
+ "Runs on": "執行於",
+ "All sites": "所有網站",
+ "Permissions": "權限",
+ "None": "無",
+ "Connects to": "連線到",
+ "Only the site it runs on": "僅限其執行的網站",
+ "Edit script": "編輯腳本",
+ "Save": "儲存",
+ "Enter a site like example.com": "請輸入網站，例如 example.com"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');
