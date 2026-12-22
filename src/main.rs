@@ -8,6 +8,7 @@ mod certs_api;
 mod config;
 mod dns;
 mod filter;
+mod gm_values;
 mod gm_xhr;
 #[cfg(test)]
 mod fuzz_smoke_tests;

@@ -15,19 +15,25 @@ const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'userscripts
 const start = src.indexOf('const GM_SHIM: &str = r#"') + 'const GM_SHIM: &str = r#"'.length;
 const shim = src.slice(start, src.indexOf('"#;', start));
 
-function sandbox(handler) {
+function sandbox(handler, kv) {
   const calls = [];
+  const kvGets = [];
+  function XHR() {}
+  XHR.prototype.open = function (m, u, a) { this.m = m; this.u = u; this.async = a; };
+  XHR.prototype.send = function () { kvGets.push(this.u); if (kv === undefined) { this.status = 0; throw new Error('no xhr'); } this.status = 200; this.responseText = JSON.stringify(kv); };
   const ctx = {
     location: new URL('https://www.tiktok.com/@a/video/1'),
     URL, Response, Blob, AbortController, atob, btoa, escape, unescape, console, setTimeout, clearTimeout, Promise, JSON,
-    localStorage: { getItem: () => null, setItem() {}, removeItem() {}, key: () => null, length: 0 },
+    XMLHttpRequest: XHR,
+    sessionStorage: { _m: {}, getItem(k) { return this._m[k] ?? null; }, setItem(k, v) { this._m[k] = String(v); } },
+    localStorage: { _m: {}, getItem(k) { return this._m[k] ?? null; }, setItem(k, v) { this._m[k] = String(v); if (!this._k.includes(k)) this._k.push(k); }, removeItem(k) { delete this._m[k]; this._k = this._k.filter((x) => x !== k); }, _k: [], key(i) { return this._k[i] ?? null; }, get length() { return this._k.length; } },
     document: { createElement: () => ({ style: {}, click() {}, remove() {} }), head: { appendChild() {} }, documentElement: { appendChild() {} }, body: { appendChild() {} } },
     fetch: async (u, init) => { calls.push({ u, init }); return handler(u, init); },
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  vm.runInContext("var __P='iha_gm_t_',__ID='demo-script';\n" + shim, ctx);
-  return { ctx, calls };
+  vm.runInContext("var __P='iha_gm_t_',__ID='demo-script',__RES={};\n" + shim, ctx);
+  return { ctx, calls, kvGets };
 }
 
 const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
@@ -81,6 +87,37 @@ const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
   f.ctx.GM_xmlhttpRequest({ url: 'https://api.tikwm.com/', timeout: 30, ontimeout: () => { to++; }, onload: () => { ol++; } });
   await sleep(120);
   check('timeout', to === 1 && ol === 0, `${to} ${ol}`);
+
+  // Shared values: loaded once from the daemon, written back in one batched POST.
+  const g = sandbox(async () => new Response('{"ok":true}', { status: 200 }), { seen: 3, cfg: { a: 1 } });
+  check('value from daemon store', g.ctx.GM_getValue('seen') === 3 && g.ctx.GM_getValue('nope', 'd') === 'd');
+  check('store loaded once', g.kvGets.length === 1 && g.kvGets[0] === '/__ihateads_us__/kv?id=demo-script', JSON.stringify(g.kvGets));
+  const cfg = g.ctx.GM_getValue('cfg'); cfg.a = 9;
+  check('returned objects are copies', g.ctx.GM_getValue('cfg').a === 1);
+  let changed = null;
+  g.ctx.GM_addValueChangeListener('seen', (k, o, n, remote) => { changed = [k, o, n, remote]; });
+  g.ctx.GM_setValue('seen', 4); g.ctx.GM_setValue('x', 'y'); g.ctx.GM_deleteValue('cfg');
+  check('listener fires', changed && changed[0] === 'seen' && changed[1] === 3 && changed[2] === 4 && changed[3] === false, JSON.stringify(changed));
+  check('listValues', JSON.stringify(g.ctx.GM_listValues().sort()) === '["seen","x"]', JSON.stringify(g.ctx.GM_listValues()));
+  await sleep(20);
+  const posts = g.calls.filter((c) => c.u === '/__ihateads_us__/kv');
+  const pb = posts[0] ? JSON.parse(posts[0].init.body) : {};
+  check('one batched POST without cookies', posts.length === 1 && posts[0].init.credentials === 'omit' && pb.id === 'demo-script' && pb.set.seen === 4 && pb.set.x === 'y' && pb.del[0] === 'cfg', JSON.stringify(pb));
+  const gv = await g.ctx.GM.getValue('seen');
+  check('GM.getValue promise', gv === 4);
+
+  // Daemon store unreachable: falls back to the page's storage, values still work.
+  const h = sandbox(async () => new Response('', { status: 200 }));
+  h.ctx.GM_setValue('k', { v: 1 });
+  check('fallback storage', h.ctx.GM_getValue('k').v === 1 && h.ctx.localStorage.getItem('iha_gm_t_k') === '{"v":1}');
+
+  // Other GM functions.
+  const t = g.ctx.GM_openInTab('https://example.com/');
+  check('GM_openInTab returns a tab object', t && typeof t.close === 'function');
+  g.ctx.GM_saveTab({ a: 1 });
+  check('GM_getTab / saveTab', g.ctx.GM_getTab().a === 1);
+  let ck = null; g.ctx.GM_cookie.list({}, (r, e) => { ck = e; });
+  check('GM_cookie is refused', ck instanceof Error || (ck && ck.message === 'not supported'));
 
   console.log(failed ? `${failed} FAILED` : 'all passed');
   process.exit(failed ? 1 : 0);

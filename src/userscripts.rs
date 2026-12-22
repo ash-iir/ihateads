@@ -154,7 +154,7 @@ pub fn cached_run_at_start(id: &str) -> bool {
 
 /// Load every cached remote script from disk (called once at startup).
 /// Bumped whenever `wrap_script` output changes, so browsers fetch the new copy.
-pub const WRAP_REV: &str = "w5";
+pub const WRAP_REV: &str = "w6";
 
 fn wrap_marker() -> String {
     format!("({})", WRAP_REV)
@@ -246,6 +246,11 @@ pub struct Meta {
     pub requires: Vec<String>,
     /// `@resource name url`.
     pub resources: Vec<(String, String)>,
+    pub namespace: String,
+    pub description: String,
+    pub author: String,
+    /// `@noframes`: top-level documents only.
+    pub noframes: bool,
 }
 
 /// Parse the `// ==UserScript== ... // ==/UserScript==` header.
@@ -272,6 +277,10 @@ pub fn parse_meta(src: &str) -> Meta {
         let val = parts.next().unwrap_or("").trim().to_string();
         match key {
             "name" if m.name.is_empty() => m.name = val,
+            "namespace" if m.namespace.is_empty() => m.namespace = val,
+            "description" if m.description.is_empty() => m.description = val,
+            "author" if m.author.is_empty() => m.author = val,
+            "noframes" => m.noframes = true,
             "version" => m.version = val,
             "match" if !val.is_empty() => m.matches.push(val),
             "include" if !val.is_empty() => m.includes.push(val),
@@ -428,6 +437,9 @@ pub fn wrap_script_with(id: &str, src: &str, meta: &Meta, extras: &Extras) -> St
     out.push_str("),__exc=__mkRe(");
     out.push_str(&exc);
     out.push_str(");if(__inc.length&&!__inc.some(function(r){return r.test(__u)}))return;if(__exc.some(function(r){return r.test(__u)}))return;\n");
+    if meta.noframes {
+        out.push_str("try{if(window.top!==window.self)return}catch(e){return}\n");
+    }
     out.push_str("var __P=");
     out.push_str(&js_string(&prefix));
     out.push_str(",__ID=");
@@ -443,11 +455,7 @@ pub fn wrap_script_with(id: &str, src: &str, meta: &Meta, extras: &Extras) -> St
     }
     out.push_str("};\n");
     out.push_str(GM_SHIM);
-    out.push_str("var GM_info={script:{name:");
-    out.push_str(&js_string(&meta.name));
-    out.push_str(",version:");
-    out.push_str(&js_string(&meta.version));
-    out.push_str("},scriptHandler:'IHateAds'};GM.info=GM_info;\n");
+    out.push_str(&gm_info_js(id, src, meta));
     if meta.run_at.trim().eq_ignore_ascii_case("document-start") {
         // A document-start script that fails only because the page has no <body> yet is run
         // once more when the document is ready, like script managers that inject a little later.
@@ -464,9 +472,53 @@ pub fn wrap_script_with(id: &str, src: &str, meta: &Meta, extras: &Extras) -> St
         out.push_str(src);
         out.push_str("\n}catch(e){try{console.warn('[IHateAds] userscript ");
         out.push_str(&id.replace(['\'', '\\'], ""));
-        out.push_str(" failed',e)}catch(_){}}}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',__ihaRun,{once:true});}else{__ihaRun();}\n})();\n");
+        let run_at = meta.run_at.trim().to_ascii_lowercase();
+        if run_at == "document-body" {
+            out.push_str(" failed',e)}catch(_){}}}if(document.body){__ihaRun()}else{var __ob=new MutationObserver(function(){if(document.body){__ob.disconnect();__ihaRun()}});__ob.observe(document.documentElement,{childList:true})}\n})();\n");
+        } else if run_at == "document-idle" {
+            out.push_str(" failed',e)}catch(_){}}}function __ihaIdle(){setTimeout(__ihaRun,0)}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',__ihaIdle,{once:true});}else{__ihaIdle();}\n})();\n");
+        } else {
+            out.push_str(" failed',e)}catch(_){}}}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',__ihaRun,{once:true});}else{__ihaRun();}\n})();\n");
+        }
     }
     out
+}
+
+fn js_str_array(v: &[String]) -> String {
+    format!("[{}]", v.iter().map(|s| js_string(s)).collect::<Vec<_>>().join(","))
+}
+
+/// `GM_info` as script managers fill it (the fields scripts read).
+fn gm_info_js(id: &str, src: &str, meta: &Meta) -> String {
+    let run_at = if meta.run_at.is_empty() { "document-end" } else { meta.run_at.as_str() };
+    let resources = format!(
+        "[{}]",
+        meta.resources
+            .iter()
+            .map(|(n, u)| format!("{{name:{},url:{}}}", js_string(n), js_string(u)))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    format!(
+        "var GM_info={{script:{{name:{name},namespace:{ns},description:{desc},author:{author},version:{ver},matches:{matches},includes:{includes},excludes:{excludes},grant:{grant},connects:{connects},requires:{requires},resources:{resources},'run-at':{run_at},runAt:{run_at},noframes:{noframes},uuid:{uuid}}},scriptMetaStr:{meta_str},scriptHandler:'IHateAds',version:{hv},injectInto:'page',isIncognito:false}};GM.info=GM_info;\n",
+        name = js_string(&meta.name),
+        ns = js_string(&meta.namespace),
+        desc = js_string(&meta.description),
+        author = js_string(&meta.author),
+        ver = js_string(&meta.version),
+        matches = js_str_array(&meta.matches),
+        includes = js_str_array(&meta.includes),
+        excludes = js_str_array(&meta.excludes),
+        grant = js_str_array(&meta.grants),
+        connects = js_str_array(&meta.connects),
+        requires = js_str_array(&meta.requires),
+        resources = resources,
+        run_at = js_string(run_at),
+        noframes = meta.noframes,
+        uuid = js_string(id),
+        meta_str = js_string(&header_block(src)),
+        hv = js_string(env!("CARGO_PKG_VERSION")),
+    )
 }
 
 fn push_requires(out: &mut String, extras: &Extras) {
@@ -477,10 +529,30 @@ fn push_requires(out: &mut String, extras: &Extras) {
 }
 
 const GM_SHIM: &str = r#"var unsafeWindow=window;
-function GM_getValue(k,d){try{var v=localStorage.getItem(__P+k);return v===null?d:JSON.parse(v)}catch(e){return d}}
-function GM_setValue(k,v){try{localStorage.setItem(__P+k,JSON.stringify(v))}catch(e){}}
-function GM_deleteValue(k){try{localStorage.removeItem(__P+k)}catch(e){}}
-function GM_listValues(){var r=[];try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf(__P)===0)r.push(k.slice(__P.length))}}catch(e){}return r}
+var __V=null,__VLS=false,__VQ=null,__VL={},__VLn=0;
+function __vclone(v){if(v===undefined)return undefined;try{return JSON.parse(JSON.stringify(v))}catch(e){return v}}
+function __vload(){if(__V)return __V;__V={};var ok=false;try{var x=new XMLHttpRequest();x.open('GET','/__ihateads_us__/kv?id='+encodeURIComponent(__ID),false);x.send(null);if(x.status===200){var o=JSON.parse(x.responseText);if(o&&typeof o==='object'&&!Array.isArray(o)){__V=o;ok=true}}}catch(e){}
+var mig={},n=0;try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf(__P)===0){var nm=k.slice(__P.length);if(!Object.prototype.hasOwnProperty.call(__V,nm)){try{__V[nm]=JSON.parse(localStorage.getItem(k));mig[nm]=__V[nm];n++}catch(e){}}}}}catch(e){}
+if(!ok){__VLS=true}else if(n){__vpush(mig,[])}return __V}
+function __vpush(set,del){if(__VLS){try{for(var k in set)localStorage.setItem(__P+k,JSON.stringify(set[k]));del.forEach(function(k){localStorage.removeItem(__P+k)})}catch(e){}return}
+if(!__VQ){__VQ={set:{},del:{}};setTimeout(function(){var q=__VQ;__VQ=null;var d=Object.keys(q.del);try{fetch('/__ihateads_us__/kv',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',keepalive:true,body:JSON.stringify({id:__ID,set:q.set,del:d})}).catch(function(){})}catch(e){}},0)}
+for(var k in set){__VQ.set[k]=set[k];delete __VQ.del[k]}del.forEach(function(k){delete __VQ.set[k];__VQ.del[k]=1})}
+function __vfire(k,o,n){for(var id in __VL){var l=__VL[id];if(l.k===k){try{l.cb(k,o,n,false)}catch(e){}}}}
+function GM_getValue(k,d){var v=__vload();return Object.prototype.hasOwnProperty.call(v,k)?__vclone(v[k]):d}
+function GM_setValue(k,val){var v=__vload();var o=v[k];v[k]=__vclone(val);var s={};s[k]=v[k];__vpush(s,[]);__vfire(k,o,v[k])}
+function GM_deleteValue(k){var v=__vload();if(!Object.prototype.hasOwnProperty.call(v,k))return;var o=v[k];delete v[k];__vpush({},[k]);__vfire(k,o,undefined)}
+function GM_listValues(){return Object.keys(__vload())}
+function GM_getValues(ks){var v=__vload(),r={};if(Array.isArray(ks)){ks.forEach(function(k){if(Object.prototype.hasOwnProperty.call(v,k))r[k]=__vclone(v[k])})}else if(ks&&typeof ks==='object'){for(var k in ks)r[k]=Object.prototype.hasOwnProperty.call(v,k)?__vclone(v[k]):ks[k]}else{for(var k2 in v)r[k2]=__vclone(v[k2])}return r}
+function GM_setValues(o){for(var k in o)GM_setValue(k,o[k])}
+function GM_deleteValues(ks){(ks||[]).forEach(GM_deleteValue)}
+function GM_addValueChangeListener(k,cb){var id=++__VLn;__VL[id]={k:k,cb:cb};return id}
+function GM_removeValueChangeListener(id){delete __VL[id]}
+function GM_log(){try{console.log.apply(console,['[IHateAds]'].concat([].slice.call(arguments)))}catch(e){}}
+function GM_addElement(p,t,a){if(typeof p==='string'){a=t;t=p;p=null}var e=document.createElement(t);a=a||{};for(var k in a){if(k==='textContent')e.textContent=a[k];else{try{e.setAttribute(k,a[k])}catch(_){}}}(p||(/^(script|style|link|meta)$/i.test(t)?(document.head||document.documentElement):(document.body||document.documentElement))).appendChild(e);return e}
+function GM_getTab(cb){var t={};try{t=JSON.parse(sessionStorage.getItem(__P+'__tab')||'{}')}catch(e){}if(typeof cb==='function')cb(t);return t}
+function GM_saveTab(t){try{sessionStorage.setItem(__P+'__tab',JSON.stringify(t||{}))}catch(e){}}
+function GM_getTabs(cb){var r={0:GM_getTab()};if(typeof cb==='function')cb(r);return r}
+var GM_cookie={list:function(d,cb){if(cb)cb(undefined,new Error('not supported'))},set:function(d,cb){if(cb)cb(new Error('not supported'))},delete:function(d,cb){if(cb)cb(new Error('not supported'))}};
 function GM_getResourceText(n){return Object.prototype.hasOwnProperty.call(__RES,n)?__RES[n]:null}
 function GM_getResourceURL(n){var t=GM_getResourceText(n);if(t===null)return null;try{return URL.createObjectURL(new Blob([t]))}catch(e){return 'data:text/plain;charset=utf-8,'+encodeURIComponent(t)}}
 function GM_setClipboard(d){try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(String(d)).catch(function(){});return}}catch(e){}try{var t=document.createElement('textarea');t.value=String(d);t.style.position='fixed';t.style.opacity='0';(document.body||document.documentElement).appendChild(t);t.select();document.execCommand('copy');t.remove()}catch(e){}}
@@ -490,13 +562,15 @@ if(window.onurlchange===undefined)window.onurlchange=null;
 function GM_addStyle(c){var s=document.createElement('style');s.textContent=c;(document.head||document.documentElement).appendChild(s);return s}
 function GM_registerMenuCommand(){return 0}
 function GM_unregisterMenuCommand(){}
-function GM_openInTab(u){try{window.open(u,'_blank')}catch(e){}}
+function GM_openInTab(u,opt){var w=null;try{w=window.open(u,'_blank')}catch(e){}var t={closed:!w,onclose:null,close:function(){try{w&&w.close()}catch(e){}t.closed=true;if(typeof t.onclose==='function')try{t.onclose()}catch(e){}}};return t}
 function GM_xmlhttpRequest(o){o=o||{};var ctl=null,done=false,tm=null,rt=String(o.responseType||'').toLowerCase();
 function fire(n,x){try{if(typeof o[n]==='function')o[n](x)}catch(e){try{console.warn('[IHateAds] GM_xmlhttpRequest '+n,e)}catch(_){}}}
 function fail(n,e){if(done)return;done=true;if(tm)clearTimeout(tm);var x={status:0,statusText:'',readyState:4,finalUrl:'',responseHeaders:'',responseText:'',response:null,context:o.context,error:String((e&&e.message)||e||'')};fire(n,x);fire('onloadend',x)}
 var url;try{url=new URL(o.url,location.href)}catch(e){setTimeout(function(){fail('onerror',e)},0);return {abort:function(){}}}
 var hdrs=[];if(o.headers&&typeof o.headers==='object'){for(var k in o.headers){if(Object.prototype.hasOwnProperty.call(o.headers,k))hdrs.push([String(k),String(o.headers[k])])}}
+if(o.user&&!hdrs.some(function(a){return a[0].toLowerCase()==='authorization'})){try{hdrs.push(['Authorization','Basic '+btoa(unescape(encodeURIComponent(o.user+':'+(o.password||''))))])}catch(e){}}
 try{ctl=new AbortController()}catch(e){}
+setTimeout(function(){if(!done)fire('onloadstart',{readyState:1,status:0,context:o.context})},0);
 var sig=ctl?ctl.signal:undefined,p;
 if(url.origin===location.origin){var h={};hdrs.forEach(function(a){h[a[0]]=a[1]});
 p=fetch(url.href,{method:o.method||'GET',headers:h,body:o.data,credentials:o.anonymous?'omit':'include',signal:sig}).then(function(r){var rh='';r.headers.forEach(function(v,k){rh+=k+': '+v+'\r\n'});return {r:r,status:r.status,statusText:r.statusText,finalUrl:r.url,rh:rh}})}
@@ -510,7 +584,7 @@ return {r:r,status:Number(st),statusText:r.headers.get('X-Iha-Status-Text')||'',
 p.then(function(m){var g=rt==='arraybuffer'?m.r.arrayBuffer():rt==='blob'?m.r.blob():m.r.text();return g.then(function(v){var x={status:m.status,statusText:m.statusText,readyState:4,finalUrl:m.finalUrl,responseHeaders:m.rh,context:o.context};
 if(rt==='arraybuffer'||rt==='blob'){if(rt==='blob'){var mt=/(?:^|\n)content-type:\s*([^\r\n;]+)/i.exec(m.rh);if(mt)v=new Blob([v],{type:mt[1].trim()})}x.response=v;x.responseText=''}
 else{x.responseText=v;x.response=v;if(rt==='json'){try{x.response=JSON.parse(v)}catch(e){x.response=null}}else if(rt==='document'){try{x.response=new DOMParser().parseFromString(v,'text/html')}catch(e){}}}
-return x})}).then(function(x){if(done)return;done=true;if(tm)clearTimeout(tm);fire('onreadystatechange',x);fire('onload',x);fire('onloadend',x)}).catch(function(e){if(e&&e.name==='AbortError')return;fail('onerror',e)});
+return x})}).then(function(x){if(done)return;done=true;if(tm)clearTimeout(tm);var sz=x.response&&(x.response.size||x.response.byteLength)||(x.responseText||'').length;fire('onprogress',{lengthComputable:true,loaded:sz,total:sz,done:sz,totalSize:sz,readyState:3,status:x.status,context:o.context});fire('onreadystatechange',x);fire('onload',x);fire('onloadend',x)}).catch(function(e){if(e&&e.name==='AbortError')return;fail('onerror',e)});
 if(o.timeout>0)tm=setTimeout(function(){try{ctl&&ctl.abort()}catch(e){}fail('ontimeout',new Error('timeout'))},o.timeout);
 return {abort:function(){if(done)return;done=true;if(tm)clearTimeout(tm);try{ctl&&ctl.abort()}catch(e){}var x={status:0,readyState:4,context:o.context};fire('onabort',x);fire('onloadend',x)}}}
 function GM_download(u,n){var o=(typeof u==='object'&&u)?u:{url:u,name:n};
@@ -518,7 +592,7 @@ function viaLink(href,name){var a=document.createElement('a');a.href=href;if(nam
 var same=false;try{same=new URL(o.url,location.href).origin===location.origin||/^(blob|data):/i.test(String(o.url))}catch(e){}
 if(same){try{viaLink(o.url,o.name);if(o.onload)try{o.onload({})}catch(_){}}catch(e){if(o.onerror)try{o.onerror({error:String(e)})}catch(_){}}return {abort:function(){}}}
 return GM_xmlhttpRequest({url:o.url,method:'GET',headers:o.headers,responseType:'blob',timeout:o.timeout,onload:function(x){if(x.status>=200&&x.status<300&&x.response){var b=URL.createObjectURL(x.response);viaLink(b,o.name);setTimeout(function(){try{URL.revokeObjectURL(b)}catch(_){}},60000);if(o.onload)try{o.onload(x)}catch(_){}}else{try{viaLink(o.url,o.name)}catch(_){}if(o.onerror)try{o.onerror({error:'HTTP '+x.status})}catch(_){}}},onerror:function(x){try{viaLink(o.url,o.name)}catch(_){}if(o.onerror)try{o.onerror(x)}catch(_){}},ontimeout:function(x){if(o.ontimeout)try{o.ontimeout(x)}catch(_){}}})}
-var GM={getValue:function(k,d){return Promise.resolve(GM_getValue(k,d))},setValue:function(k,v){return Promise.resolve(GM_setValue(k,v))},deleteValue:function(k){return Promise.resolve(GM_deleteValue(k))},listValues:function(){return Promise.resolve(GM_listValues())},xmlHttpRequest:function(o){o=o||{};var h;var pr=new Promise(function(res,rej){var c={};for(var k in o)c[k]=o[k];c.onload=function(x){if(o.onload)o.onload(x);res(x)};c.onerror=function(x){if(o.onerror)o.onerror(x);rej(x)};c.ontimeout=function(x){if(o.ontimeout)o.ontimeout(x);rej(x)};c.onabort=function(x){if(o.onabort)o.onabort(x);rej(x)};h=GM_xmlhttpRequest(c)});pr.abort=function(){h&&h.abort()};return pr},addStyle:GM_addStyle,openInTab:GM_openInTab,download:function(u,n){var o=(typeof u==='object'&&u)?u:{url:u,name:n};return new Promise(function(res,rej){var c={};for(var k in o)c[k]=o[k];c.onload=function(x){if(o.onload)o.onload(x);res(x)};c.onerror=function(x){if(o.onerror)o.onerror(x);rej(x)};GM_download(c)})},getResourceUrl:function(n){return Promise.resolve(GM_getResourceURL(n))},getResourceText:function(n){return Promise.resolve(GM_getResourceText(n))},setClipboard:function(d){return Promise.resolve(GM_setClipboard(d))},notification:function(d,t){return Promise.resolve(GM_notification(d,t))},registerMenuCommand:GM_registerMenuCommand};
+var GM={getValue:function(k,d){return Promise.resolve(GM_getValue(k,d))},setValue:function(k,v){return Promise.resolve(GM_setValue(k,v))},deleteValue:function(k){return Promise.resolve(GM_deleteValue(k))},listValues:function(){return Promise.resolve(GM_listValues())},xmlHttpRequest:function(o){o=o||{};var h;var pr=new Promise(function(res,rej){var c={};for(var k in o)c[k]=o[k];c.onload=function(x){if(o.onload)o.onload(x);res(x)};c.onerror=function(x){if(o.onerror)o.onerror(x);rej(x)};c.ontimeout=function(x){if(o.ontimeout)o.ontimeout(x);rej(x)};c.onabort=function(x){if(o.onabort)o.onabort(x);rej(x)};h=GM_xmlhttpRequest(c)});pr.abort=function(){h&&h.abort()};return pr},addStyle:GM_addStyle,openInTab:GM_openInTab,download:function(u,n){var o=(typeof u==='object'&&u)?u:{url:u,name:n};return new Promise(function(res,rej){var c={};for(var k in o)c[k]=o[k];c.onload=function(x){if(o.onload)o.onload(x);res(x)};c.onerror=function(x){if(o.onerror)o.onerror(x);rej(x)};GM_download(c)})},getResourceUrl:function(n){return Promise.resolve(GM_getResourceURL(n))},getResourceText:function(n){return Promise.resolve(GM_getResourceText(n))},setClipboard:function(d){return Promise.resolve(GM_setClipboard(d))},notification:function(d,t){return Promise.resolve(GM_notification(d,t))},registerMenuCommand:GM_registerMenuCommand,unregisterMenuCommand:GM_unregisterMenuCommand,getValues:function(k){return Promise.resolve(GM_getValues(k))},setValues:function(o){return Promise.resolve(GM_setValues(o))},deleteValues:function(k){return Promise.resolve(GM_deleteValues(k))},addValueChangeListener:function(k,c){return Promise.resolve(GM_addValueChangeListener(k,c))},removeValueChangeListener:function(i){return Promise.resolve(GM_removeValueChangeListener(i))},addElement:function(p,t,a){return Promise.resolve(GM_addElement(p,t,a))},log:function(){return Promise.resolve(GM_log.apply(null,arguments))},getTab:function(){return Promise.resolve(GM_getTab())},saveTab:function(t){return Promise.resolve(GM_saveTab(t))},getTabs:function(){return Promise.resolve(GM_getTabs())},cookie:{list:function(d){return Promise.reject(new Error('not supported'))},set:function(d){return Promise.reject(new Error('not supported'))},delete:function(d){return Promise.reject(new Error('not supported'))}}};
 "#;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -743,9 +817,25 @@ mod tests {
         let body = w.find("window.__r=LIB;").unwrap();
         assert!(lib < body);
         assert!(w.contains("__RES={\"css\":\"a{}\"}"));
-        assert!(w.lines().next().unwrap().contains("(w5)"));
+        assert!(w.lines().next().unwrap().contains("(w6)"));
         // The header stays near the top, so the cached copy still parses.
         assert_eq!(parse_meta(&w).connects, vec!["api.example.com"]);
+    }
+
+    #[test]
+    fn v136_gm_info_noframes_and_run_at() {
+        let src = "// ==UserScript==\n// @name N\n// @namespace ns.example\n// @description D\n// @author A\n// @noframes\n// @run-at document-body\n// @grant GM_getValue\n// ==/UserScript==\nx();";
+        let meta = parse_meta(src);
+        assert!(meta.noframes);
+        assert_eq!(meta.namespace, "ns.example");
+        let w = wrap_script("n", src, &meta);
+        assert!(w.contains("if(window.top!==window.self)return"));
+        assert!(w.contains("namespace:\"ns.example\""));
+        assert!(w.contains("runAt:\"document-body\""));
+        assert!(w.contains("scriptMetaStr:"));
+        assert!(w.contains("new MutationObserver(function(){if(document.body)"));
+        let idle_src = "// ==UserScript==\n// @run-at document-idle\n// ==/UserScript==\nx();";
+        assert!(wrap_script("i", idle_src, &parse_meta(idle_src)).contains("__ihaIdle"));
     }
 
     #[test]
