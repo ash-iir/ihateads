@@ -856,6 +856,9 @@
  "Mobile sites": "モバイルサイト",
  "Also run on the m. and mobile. versions of the sites this script names.": "このスクリプトが指定するサイトの m. 版と mobile. 版でも実行します。",
  "Desktop mode": "デスクトップモード",
- "Load the sites this script names as the desktop site.": "このスクリプトが指定するサイトをデスクトップ版で読み込みます。"
+ "Load the sites this script names as the desktop site.": "このスクリプトが指定するサイトをデスクトップ版で読み込みます。",
+ "Recent errors": "最近のエラー",
+ "Clear": "クリア",
+ "No errors since the daemon started.": "サービス起動以降、エラーはありません。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

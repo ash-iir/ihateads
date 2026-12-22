@@ -919,6 +919,9 @@
  "Mobile sites": "مواقع الجوال",
  "Also run on the m. and mobile. versions of the sites this script names.": "شغّله أيضًا على نسخ m. وmobile. من المواقع التي يحددها هذا السكربت.",
  "Desktop mode": "وضع سطح المكتب",
- "Load the sites this script names as the desktop site.": "حمّل المواقع التي يحددها هذا السكربت بنسخة سطح المكتب."
+ "Load the sites this script names as the desktop site.": "حمّل المواقع التي يحددها هذا السكربت بنسخة سطح المكتب.",
+ "Recent errors": "الأخطاء الأخيرة",
+ "Clear": "مسح",
+ "No errors since the daemon started.": "لا أخطاء منذ بدء الخدمة."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

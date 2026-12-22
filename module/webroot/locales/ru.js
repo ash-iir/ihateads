@@ -926,6 +926,9 @@
  "Mobile sites": "Мобильные сайты",
  "Also run on the m. and mobile. versions of the sites this script names.": "Запускать также на версиях m. и mobile. сайтов, указанных в этом скрипте.",
  "Desktop mode": "Режим ПК",
- "Load the sites this script names as the desktop site.": "Открывать сайты, указанные в этом скрипте, в версии для ПК."
+ "Load the sites this script names as the desktop site.": "Открывать сайты, указанные в этом скрипте, в версии для ПК.",
+ "Recent errors": "Последние ошибки",
+ "Clear": "Очистить",
+ "No errors since the daemon started.": "Ошибок с момента запуска службы нет."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

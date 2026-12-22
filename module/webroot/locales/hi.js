@@ -892,6 +892,9 @@
  "Mobile sites": "मोबाइल साइटें",
  "Also run on the m. and mobile. versions of the sites this script names.": "इस स्क्रिप्ट में दी गई साइटों के m. और mobile. संस्करणों पर भी चलाएँ।",
  "Desktop mode": "डेस्कटॉप मोड",
- "Load the sites this script names as the desktop site.": "इस स्क्रिप्ट में दी गई साइटों को डेस्कटॉप साइट के रूप में लोड करें।"
+ "Load the sites this script names as the desktop site.": "इस स्क्रिप्ट में दी गई साइटों को डेस्कटॉप साइट के रूप में लोड करें।",
+ "Recent errors": "हाल की त्रुटियाँ",
+ "Clear": "साफ़ करें",
+ "No errors since the daemon started.": "सेवा शुरू होने के बाद से कोई त्रुटि नहीं।"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

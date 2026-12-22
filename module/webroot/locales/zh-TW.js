@@ -856,6 +856,9 @@
  "Mobile sites": "行動版網站",
  "Also run on the m. and mobile. versions of the sites this script names.": "也在此腳本所列網站的 m. 與 mobile. 版本上執行。",
  "Desktop mode": "桌面模式",
- "Load the sites this script names as the desktop site.": "以桌面版載入此腳本所列的網站。"
+ "Load the sites this script names as the desktop site.": "以桌面版載入此腳本所列的網站。",
+ "Recent errors": "最近的錯誤",
+ "Clear": "清除",
+ "No errors since the daemon started.": "服務啟動以來沒有錯誤。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

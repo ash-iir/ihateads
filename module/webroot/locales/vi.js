@@ -856,6 +856,9 @@
  "Mobile sites": "Trang di động",
  "Also run on the m. and mobile. versions of the sites this script names.": "Cũng chạy trên phiên bản m. và mobile. của các trang mà script này chỉ định.",
  "Desktop mode": "Chế độ máy tính",
- "Load the sites this script names as the desktop site.": "Tải các trang mà script này chỉ định ở phiên bản máy tính."
+ "Load the sites this script names as the desktop site.": "Tải các trang mà script này chỉ định ở phiên bản máy tính.",
+ "Recent errors": "Lỗi gần đây",
+ "Clear": "Xóa",
+ "No errors since the daemon started.": "Không có lỗi kể từ khi dịch vụ khởi động."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

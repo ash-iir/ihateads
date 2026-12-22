@@ -975,6 +975,17 @@ async fn handle_connection(
                 write_json(&mut stream, 500, &json!({ "ok": false, "error": e })).await?;
             }
         },
+        // Recent userscript errors (in memory), shown in Site Scripts -> script options.
+        ("GET", "/api/userscripts/errors") => {
+            write_json(&mut stream, 200, &json!({ "ok": true, "errors": crate::us_errors::snapshot() })).await?;
+        }
+        ("POST", "/api/userscripts/errors/clear") => {
+            let id = serde_json::from_slice::<serde_json::Value>(body)
+                .ok()
+                .and_then(|v| v.get("id").and_then(|i| i.as_str()).map(|s| s.to_string()));
+            crate::us_errors::clear(id.as_deref());
+            write_json(&mut stream, 200, &json!({ "ok": true })).await?;
+        }
         // v1.0.127: Settings -> Certificates (custom CAs + user-certificate trust).
         ("GET", "/api/certs") => {
             let payload = {

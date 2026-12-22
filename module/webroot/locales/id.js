@@ -856,6 +856,9 @@
  "Mobile sites": "Situs seluler",
  "Also run on the m. and mobile. versions of the sites this script names.": "Jalankan juga di versi m. dan mobile. dari situs yang disebut skrip ini.",
  "Desktop mode": "Mode desktop",
- "Load the sites this script names as the desktop site.": "Muat situs yang disebut skrip ini sebagai situs desktop."
+ "Load the sites this script names as the desktop site.": "Muat situs yang disebut skrip ini sebagai situs desktop.",
+ "Recent errors": "Galat terbaru",
+ "Clear": "Hapus",
+ "No errors since the daemon started.": "Tidak ada galat sejak layanan dimulai."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

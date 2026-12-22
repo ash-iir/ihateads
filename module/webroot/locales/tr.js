@@ -856,6 +856,9 @@
  "Mobile sites": "Mobil siteler",
  "Also run on the m. and mobile. versions of the sites this script names.": "Bu betiğin belirttiği sitelerin m. ve mobile. sürümlerinde de çalıştır.",
  "Desktop mode": "Masaüstü modu",
- "Load the sites this script names as the desktop site.": "Bu betiğin belirttiği siteleri masaüstü sürümüyle yükle."
+ "Load the sites this script names as the desktop site.": "Bu betiğin belirttiği siteleri masaüstü sürümüyle yükle.",
+ "Recent errors": "Son hatalar",
+ "Clear": "Temizle",
+ "No errors since the daemon started.": "Hizmet başladığından beri hata yok."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

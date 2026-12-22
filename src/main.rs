@@ -22,6 +22,7 @@ mod sniblock;
 mod stats;
 mod userscripts;
 mod us_match;
+mod us_errors;
 mod web_resources;
 mod webfilter;
 

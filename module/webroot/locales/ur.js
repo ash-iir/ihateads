@@ -892,6 +892,9 @@
  "Mobile sites": "موبائل سائٹس",
  "Also run on the m. and mobile. versions of the sites this script names.": "اس اسکرپٹ میں درج سائٹس کے m. اور mobile. ورژنز پر بھی چلائیں۔",
  "Desktop mode": "ڈیسک ٹاپ موڈ",
- "Load the sites this script names as the desktop site.": "اس اسکرپٹ میں درج سائٹس کو ڈیسک ٹاپ سائٹ کے طور پر لوڈ کریں۔"
+ "Load the sites this script names as the desktop site.": "اس اسکرپٹ میں درج سائٹس کو ڈیسک ٹاپ سائٹ کے طور پر لوڈ کریں۔",
+ "Recent errors": "حالیہ خرابیاں",
+ "Clear": "صاف کریں",
+ "No errors since the daemon started.": "سروس شروع ہونے کے بعد سے کوئی خرابی نہیں۔"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

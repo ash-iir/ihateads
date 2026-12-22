@@ -1719,6 +1719,63 @@ where
 
 /// `GET|POST /__ihateads_us__/kv`: a remote UserScript's shared values (see `gm_values`).
 /// Returns whether the connection must close.
+/// A userscript endpoint request comes from the page itself (same origin, fetch/XHR).
+fn us_endpoint_same_origin(req: &ParsedHeaders, domain: &str, method: &str) -> bool {
+    let page_origin = format!("https://{}", domain.to_ascii_lowercase());
+    req.get("sec-fetch-site")
+        .map(|v| v.trim().eq_ignore_ascii_case("same-origin"))
+        .unwrap_or(true)
+        && req
+            .get("origin")
+            .map(|o| o.trim().trim_end_matches('/').eq_ignore_ascii_case(&page_origin))
+            .unwrap_or(!method.eq_ignore_ascii_case("POST"))
+        && req
+            .get("sec-fetch-dest")
+            .map(|v| v.trim().eq_ignore_ascii_case("empty"))
+            .unwrap_or(true)
+}
+
+/// `POST /__ihateads_us__/err`: a userscript reports an error (kept in memory for the WebUI).
+async fn us_err_endpoint<C>(
+    client: &mut ConnBuf<C>,
+    req: &ParsedHeaders,
+    domain: &str,
+    method: &str,
+) -> std::io::Result<bool>
+where
+    C: AsyncRead + AsyncWrite + Unpin,
+{
+    let n = req.content_length().unwrap_or(0);
+    let status = if !method.eq_ignore_ascii_case("POST") {
+        "405 Method Not Allowed"
+    } else if !us_endpoint_same_origin(req, domain, method) {
+        "403 Forbidden"
+    } else if req.is_chunked() || n > crate::us_errors::MAX_BODY {
+        "413 Payload Too Large"
+    } else {
+        let bytes = if n > 0 { client.read_exact_vec(n).await? } else { Vec::new() };
+        match serde_json::from_slice::<crate::us_errors::Report>(&bytes) {
+            Ok(r) => match crate::userscripts::safe_id(&r.id) {
+                Some(id) if crate::userscripts::cached_version(&id).is_some() => {
+                    crate::us_errors::record(&id, domain, &r.message, crate::stats::unix_now());
+                    "204 No Content"
+                }
+                _ => "403 Forbidden",
+            },
+            Err(_) => "400 Bad Request",
+        }
+    };
+    let closes = req.wants_close() || !status.starts_with("204");
+    let resp = format!(
+        "HTTP/1.1 {}\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: {}\r\n\r\n",
+        status,
+        if closes { "close" } else { "keep-alive" }
+    );
+    client.inner.write_all(resp.as_bytes()).await?;
+    client.inner.flush().await?;
+    Ok(closes)
+}
+
 async fn us_kv_endpoint<C>(
     client: &mut ConnBuf<C>,
     req: &ParsedHeaders,
@@ -1732,19 +1789,7 @@ where
 {
     let is_get = method.eq_ignore_ascii_case("GET");
     let req_close = req.wants_close();
-    let page_origin = format!("https://{}", domain.to_ascii_lowercase());
-    let same_site = req
-        .get("sec-fetch-site")
-        .map(|v| v.trim().eq_ignore_ascii_case("same-origin"))
-        .unwrap_or(true)
-        && req
-            .get("origin")
-            .map(|o| o.trim().trim_end_matches('/').eq_ignore_ascii_case(&page_origin))
-            .unwrap_or(!method.eq_ignore_ascii_case("POST"))
-        && req
-            .get("sec-fetch-dest")
-            .map(|v| v.trim().eq_ignore_ascii_case("empty"))
-            .unwrap_or(true);
+    let same_site = us_endpoint_same_origin(req, domain, method);
     let runs_here = |cfg: &crate::config::Config, id: &str| {
         crate::userscripts::safe_id(id).is_some()
             && matching_userscripts(&cfg.userscripts, domain).iter().any(|s| s.id == id)
@@ -1971,6 +2016,14 @@ where
                 || target.starts_with(&format!("{}?", crate::gm_values::KV_PATH)))
         {
             if Box::pin(us_kv_endpoint(client, &req, &domain, &method, &target, config)).await? {
+                return Ok(());
+            }
+            continue;
+        }
+
+        // Same-origin endpoint where a remote UserScript reports its errors (WebUI error log).
+        if enabled && !domain.is_empty() && target == crate::us_errors::ERR_PATH {
+            if Box::pin(us_err_endpoint(client, &req, &domain, &method)).await? {
                 return Ok(());
             }
             continue;
@@ -2701,6 +2754,9 @@ where
                                 has_scripts,
                                 has_styles,
                             );
+                            if has_userscripts && scripts_ok {
+                                apply_userscript_csp(&mut resp_hdrs.headers);
+                            }
                             resp_hdrs.headers.retain(|(k, _)| {
                                 !k.eq_ignore_ascii_case("content-length")
                                     && !k.eq_ignore_ascii_case("transfer-encoding")
@@ -4080,6 +4136,56 @@ fn csp_add_nonce_to_policy(policy: &str, nonce: &str, scripts: bool, styles: boo
         changed = true;
     }
     changed.then(|| directives.join("; "))
+}
+
+/// What remote userscripts need from a page's CSP, added (never removed) only on pages that
+/// get a userscript: `'self'` for `connect-src` (their same-origin `/__ihateads_us__/` value,
+/// cross-site request and error endpoints), and the `ihateads-us` Trusted Types policy name
+/// (used by `GM_addElement`). `'none'` directives are left alone.
+fn csp_add_userscript_needs(policy: &str) -> Option<String> {
+    let mut directives: Vec<String> = policy
+        .split(';')
+        .map(|d| d.trim().to_string())
+        .filter(|d| !d.is_empty())
+        .collect();
+    let has_tok = |d: &str, t: &str| d.split_whitespace().skip(1).any(|x| x.eq_ignore_ascii_case(t));
+    let open_all = |d: &str| d.split_whitespace().skip(1).any(|x| x == "*" || x.eq_ignore_ascii_case("https:"));
+    let mut changed = false;
+    if let Some(i) = directives.iter().position(|d| csp_directive_name(d) == "connect-src") {
+        let d = directives[i].clone();
+        if !csp_directive_is_none(&d) && !has_tok(&d, "'self'") && !open_all(&d) {
+            directives[i] = format!("{} 'self'", d);
+            changed = true;
+        }
+    } else if let Some(d) = directives.iter().find(|d| csp_directive_name(d) == "default-src").cloned() {
+        if !csp_directive_is_none(&d) && !has_tok(&d, "'self'") && !open_all(&d) {
+            let rest: Vec<&str> = d.split_whitespace().skip(1).collect();
+            directives.push(format!("connect-src {} 'self'", rest.join(" ")).replace("  ", " "));
+            changed = true;
+        }
+    }
+    if let Some(i) = directives.iter().position(|d| csp_directive_name(d) == "trusted-types") {
+        let d = directives[i].clone();
+        let toks: Vec<&str> = d.split_whitespace().skip(1).collect();
+        let none = toks.iter().any(|t| t.eq_ignore_ascii_case("'none'"));
+        if !none && !toks.contains(&"*") && !toks.contains(&"ihateads-us") {
+            directives[i] = format!("{} ihateads-us", d);
+            changed = true;
+        }
+    }
+    changed.then(|| directives.join("; "))
+}
+
+/// Adds `csp_add_userscript_needs` to every CSP header of a page that gets a userscript.
+pub fn apply_userscript_csp(headers: &mut [(String, String)]) {
+    for (k, v) in headers.iter_mut() {
+        if csp_header_kind(k).is_none() {
+            continue;
+        }
+        if let Some(nv) = csp_add_userscript_needs(v) {
+            *v = nv;
+        }
+    }
 }
 
 /// Applies a `CspInjectionPlan` to the response headers: every `Content-Security-Policy` and
@@ -5646,6 +5752,27 @@ mod tests {
     }
 
     #[test]
+    fn test_userscript_csp_needs() {
+        // connect-src without 'self' gets it; trusted-types allowlist gets our policy name
+        let p = "default-src 'none'; script-src 'nonce-a'; connect-src https://api.github.com; require-trusted-types-for 'script'; trusted-types github-policy";
+        let out = csp_add_userscript_needs(p).unwrap();
+        assert!(out.contains("connect-src https://api.github.com 'self'"), "{}", out);
+        assert!(out.contains("trusted-types github-policy ihateads-us"), "{}", out);
+        assert!(out.contains("default-src 'none'"));
+        // no connect-src: derived from default-src
+        let out2 = csp_add_userscript_needs("default-src https://cdn.x.com; script-src 'self'").unwrap();
+        assert!(out2.contains("connect-src https://cdn.x.com 'self'"), "{}", out2);
+        // nothing to do
+        assert!(csp_add_userscript_needs("connect-src 'self' https:; trusted-types *").is_none());
+        assert!(csp_add_userscript_needs("connect-src 'none'; trusted-types 'none'").is_none());
+        assert!(csp_add_userscript_needs("default-src 'none'").is_none());
+        let mut h = vec![("Content-Security-Policy".to_string(), "connect-src https://a.com".to_string()), ("X".to_string(), "connect-src https://a.com".to_string())];
+        apply_userscript_csp(&mut h);
+        assert_eq!(h[0].1, "connect-src https://a.com 'self'");
+        assert_eq!(h[1].1, "connect-src https://a.com");
+    }
+
+    #[test]
     fn test_userscript_server_match_mobile_and_desktop_mode() {
         let src = "// ==UserScript==\n// @name Spot\n// @version 2\n// @match *://open.spotify.com/*\n// @match https://www.youtube.com/watch*\n// ==/UserScript==\nwindow.__s=1;\n";
         crate::userscripts::insert_cached_for_test("v137-spot", src);
@@ -5669,7 +5796,7 @@ mod tests {
         let html = b"<html><head></head><body></body></html>";
         let refs = vec![&us];
         let out = String::from_utf8(inject_html_payload(html, None, false, false, &refs, None, false)).unwrap();
-        assert!(out.contains("v137-spot.js?v=2.w7&amp;m=1\""), "{}", out);
+        assert!(out.contains("v137-spot.js?v=2.w8&amp;m=1\""), "{}", out);
         // desktop mode: off by default, then only for hosts the script names
         let mut list = vec![us.clone()];
         assert!(!userscript_desktop_site(&list, "open.spotify.com"));

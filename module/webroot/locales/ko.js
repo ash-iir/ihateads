@@ -856,6 +856,9 @@
  "Mobile sites": "모바일 사이트",
  "Also run on the m. and mobile. versions of the sites this script names.": "이 스크립트가 지정한 사이트의 m. 및 mobile. 버전에서도 실행합니다.",
  "Desktop mode": "데스크톱 모드",
- "Load the sites this script names as the desktop site.": "이 스크립트가 지정한 사이트를 데스크톱 사이트로 불러옵니다."
+ "Load the sites this script names as the desktop site.": "이 스크립트가 지정한 사이트를 데스크톱 사이트로 불러옵니다.",
+ "Recent errors": "최근 오류",
+ "Clear": "지우기",
+ "No errors since the daemon started.": "서비스 시작 이후 오류가 없습니다."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

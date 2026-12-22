@@ -190,6 +190,17 @@
     '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>';
   // Userscript rows whose options panel is open (by id).
   const usOptsOpen = new Set();
+  // Recent userscript errors from the daemon (memory only), by script id.
+  let usErrors = {};
+  async function loadUsErrors() {
+    try {
+      const r = await api('/api/userscripts/errors');
+      usErrors = (r && r.errors) || {};
+    } catch {
+      return;
+    }
+    if (usOptsOpen.size) renderUserScripts();
+  }
   const TRASH_SVG =
     '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
 
@@ -2541,9 +2552,19 @@
         <span class="us-opt-text"><span class="us-opt-title">${esc(title)}</span><span class="setting-desc">${esc(desc)}</span></span>
         <span class="switch switch-sm"><input type="checkbox" data-us-opt="${key}" data-us-idx="${idx}" ${u[key] ? 'checked' : ''}><span class="slider"></span></span>
       </label>`;
+    const errs = usErrors[u.id] || [];
+    const errRows = errs
+      .slice(0, 5)
+      .map((e) => `<div class="us-err"><div class="us-err-meta">${esc(fmtWhen(e.time))} · ${esc(e.host || '')}${e.count > 1 ? ` · ×${e.count}` : ''}</div><div class="us-err-msg">${esc(e.message)}</div></div>`)
+      .join('');
+    const errBlock = `<div class="us-errs">
+        <div class="us-errs-head"><span class="us-opt-title">${esc(t('Recent errors'))}</span>${errs.length ? `<button type="button" class="btn btn-xs" data-us-errclear="${esc(u.id)}">${esc(t('Clear'))}</button>` : ''}</div>
+        ${errRows || `<div class="setting-desc">${esc(t('No errors since the daemon started.'))}</div>`}
+      </div>`;
     return `<div class="us-opts" data-us-opts-for="${esc(u.id)}">
       ${opt('mobile_hosts', t('Mobile sites'), t('Also run on the m. and mobile. versions of the sites this script names.'))}
       ${opt('desktop_mode', t('Desktop mode'), t('Load the sites this script names as the desktop site.'))}
+      ${u.source_url ? errBlock : ''}
     </div>`;
   }
 
@@ -3833,6 +3854,19 @@
       if (usOptsOpen.has(u.id)) usOptsOpen.delete(u.id);
       else usOptsOpen.add(u.id);
       renderUserScripts();
+      if (usOptsOpen.has(u.id)) loadUsErrors();
+      return;
+    }
+    const ec = e.target.closest('[data-us-errclear]');
+    if (ec) {
+      const id = ec.dataset.usErrclear;
+      try {
+        await api('/api/userscripts/errors/clear', { method: 'POST', body: { id } });
+        delete usErrors[id];
+        renderUserScripts();
+      } catch (err) {
+        toast(t('Save failed: {msg}', { msg: err.message }));
+      }
       return;
     }
     const btn = e.target.closest('[data-us-del]');
@@ -4294,6 +4328,7 @@
     usSyncInFlight = true;
     lastUsSync = Date.now();
     try {
+      if (usOptsOpen.size) loadUsErrors();
       const cfg = await api('/api/config');
       const next = Array.isArray(cfg.userscripts) ? cfg.userscripts : [];
       if (JSON.stringify(next) !== JSON.stringify(state.userscripts || [])) {

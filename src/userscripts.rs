@@ -181,7 +181,7 @@ pub fn cached_run_at_start(id: &str) -> bool {
 
 /// Load every cached remote script from disk (called once at startup).
 /// Bumped whenever `wrap_script` output changes, so browsers fetch the new copy.
-pub const WRAP_REV: &str = "w7";
+pub const WRAP_REV: &str = "w8";
 
 fn wrap_marker() -> String {
     format!("({})", WRAP_REV)
@@ -497,7 +497,7 @@ pub fn wrap_script_with(id: &str, src: &str, meta: &Meta, extras: &Extras) -> St
         out.push_str(src);
         out.push_str("\n}\nfunction __ihaWarn(e){try{console.warn('[IHateAds] userscript ");
         out.push_str(&safe);
-        out.push_str(" failed',e)}catch(_){}}\ntry{__ihaMain()}catch(e){if(!document.body&&document.readyState==='loading'&&e instanceof TypeError){document.addEventListener('DOMContentLoaded',function(){try{__ihaMain()}catch(e2){__ihaWarn(e2)}},{once:true})}else{__ihaWarn(e)}}\n})();\n");
+        out.push_str(" failed',e)}catch(_){}__ihaReport(e)}\ntry{__ihaMain()}catch(e){if(!document.body&&document.readyState==='loading'&&e instanceof TypeError){document.addEventListener('DOMContentLoaded',function(){try{__ihaMain()}catch(e2){__ihaWarn(e2)}},{once:true})}else{__ihaWarn(e)}}\n})();\n");
     } else {
         out.push_str("function __ihaRun(){try{\n");
         push_requires(&mut out, extras);
@@ -506,11 +506,11 @@ pub fn wrap_script_with(id: &str, src: &str, meta: &Meta, extras: &Extras) -> St
         out.push_str(&id.replace(['\'', '\\'], ""));
         let run_at = meta.run_at.trim().to_ascii_lowercase();
         if run_at == "document-body" {
-            out.push_str(" failed',e)}catch(_){}}}if(document.body){__ihaRun()}else{var __ob=new MutationObserver(function(){if(document.body){__ob.disconnect();__ihaRun()}});__ob.observe(document.documentElement,{childList:true})}\n})();\n");
+            out.push_str(" failed',e)}catch(_){}__ihaReport(e)}}if(document.body){__ihaRun()}else{var __ob=new MutationObserver(function(){if(document.body){__ob.disconnect();__ihaRun()}});__ob.observe(document.documentElement,{childList:true})}\n})();\n");
         } else if run_at == "document-idle" {
-            out.push_str(" failed',e)}catch(_){}}}function __ihaIdle(){setTimeout(__ihaRun,0)}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',__ihaIdle,{once:true});}else{__ihaIdle();}\n})();\n");
+            out.push_str(" failed',e)}catch(_){}__ihaReport(e)}}function __ihaIdle(){setTimeout(__ihaRun,0)}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',__ihaIdle,{once:true});}else{__ihaIdle();}\n})();\n");
         } else {
-            out.push_str(" failed',e)}catch(_){}}}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',__ihaRun,{once:true});}else{__ihaRun();}\n})();\n");
+            out.push_str(" failed',e)}catch(_){}__ihaReport(e)}}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',__ihaRun,{once:true});}else{__ihaRun();}\n})();\n");
         }
     }
     out
@@ -561,6 +561,9 @@ fn push_requires(out: &mut String, extras: &Extras) {
 }
 
 const GM_SHIM: &str = r#"var unsafeWindow=window;
+var __ERRN=0;function __ihaReport(e){try{if(++__ERRN>10)return;var m=String((e&&(e.stack||e.message))||e).split('\n').slice(0,4).join(' | ').replace(/\?[^\s)|]*/g,'');fetch('/__ihateads_us__/err',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',keepalive:true,body:JSON.stringify({id:__ID,message:m})}).catch(function(){})}catch(_){}}
+try{window.addEventListener('error',function(ev){try{if(ev&&ev.filename&&ev.filename.indexOf('/__ihateads_us__/'+__ID+'.js')!==-1)__ihaReport(ev.error||ev.message)}catch(_){}})}catch(_){}
+var __TT=(function(){try{var u=window.__ihateadsUS;if(u&&u.__tt!==undefined)return u.__tt;var p=null;if(window.trustedTypes&&trustedTypes.createPolicy){var f=function(x){return x};p=trustedTypes.createPolicy('ihateads-us',{createHTML:f,createScript:f,createScriptURL:f})}if(u)Object.defineProperty(u,'__tt',{value:p});return p}catch(e){return null}})();
 var __V=null,__VLS=false,__VQ=null,__VL={},__VLn=0;
 function __vclone(v){if(v===undefined)return undefined;try{return JSON.parse(JSON.stringify(v))}catch(e){return v}}
 function __vload(){if(__V)return __V;__V={};var ok=false;try{var x=new XMLHttpRequest();x.open('GET','/__ihateads_us__/kv?id='+encodeURIComponent(__ID),false);x.send(null);if(x.status===200){var o=JSON.parse(x.responseText);if(o&&typeof o==='object'&&!Array.isArray(o)){__V=o;ok=true}}}catch(e){}
@@ -580,7 +583,7 @@ function GM_deleteValues(ks){(ks||[]).forEach(GM_deleteValue)}
 function GM_addValueChangeListener(k,cb){var id=++__VLn;__VL[id]={k:k,cb:cb};return id}
 function GM_removeValueChangeListener(id){delete __VL[id]}
 function GM_log(){try{console.log.apply(console,['[IHateAds]'].concat([].slice.call(arguments)))}catch(e){}}
-function GM_addElement(p,t,a){if(typeof p==='string'){a=t;t=p;p=null}var e=document.createElement(t);a=a||{};for(var k in a){if(k==='textContent')e.textContent=a[k];else{try{e.setAttribute(k,a[k])}catch(_){}}}(p||(/^(script|style|link|meta)$/i.test(t)?(document.head||document.documentElement):(document.body||document.documentElement))).appendChild(e);return e}
+function GM_addElement(p,t,a){if(typeof p==='string'){a=t;t=p;p=null}var e=document.createElement(t),sc=/^script$/i.test(t);a=a||{};for(var k in a){var v=a[k];if(k==='textContent'){e.textContent=(sc&&__TT)?__TT.createScript(String(v)):v}else if(k==='innerHTML'){e.innerHTML=__TT?__TT.createHTML(String(v)):v}else{try{if(sc&&k==='src'&&__TT){e.src=__TT.createScriptURL(String(v))}else{e.setAttribute(k,v)}}catch(_){}}}(p||(/^(script|style|link|meta)$/i.test(t)?(document.head||document.documentElement):(document.body||document.documentElement))).appendChild(e);return e}
 function GM_getTab(cb){var t={};try{t=JSON.parse(sessionStorage.getItem(__P+'__tab')||'{}')}catch(e){}if(typeof cb==='function')cb(t);return t}
 function GM_saveTab(t){try{sessionStorage.setItem(__P+'__tab',JSON.stringify(t||{}))}catch(e){}}
 function GM_getTabs(cb){var r={0:GM_getTab()};if(typeof cb==='function')cb(r);return r}
@@ -850,7 +853,7 @@ mod tests {
         let body = w.find("window.__r=LIB;").unwrap();
         assert!(lib < body);
         assert!(w.contains("__RES={\"css\":\"a{}\"}"));
-        assert!(w.lines().next().unwrap().contains("(w7)"));
+        assert!(w.lines().next().unwrap().contains("(w8)"));
         // The header stays near the top, so the cached copy still parses.
         assert_eq!(parse_meta(&w).connects, vec!["api.example.com"]);
     }

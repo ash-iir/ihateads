@@ -2731,6 +2731,11 @@ html[data-ui-theme="material"] .dns-subtab.active { box-shadow: none; }
 }
 .us-opt-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .us-opt-title { font-size: 13px; font-weight: 600; }
+.us-errs { display: flex; flex-direction: column; gap: 6px; padding-top: 2px; }
+.us-errs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.us-err { padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--danger, #ef4444) 8%, transparent); }
+.us-err-meta { font-size: 11px; color: var(--muted); }
+.us-err-msg { font-size: 12px; word-break: break-word; font-family: ui-monospace, monospace; }
 .us-add-details { cursor: default; }
 .us-add-summary {
   list-style: none;

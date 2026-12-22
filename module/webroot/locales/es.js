@@ -898,6 +898,9 @@
  "Mobile sites": "Sitios móviles",
  "Also run on the m. and mobile. versions of the sites this script names.": "Ejecutar también en las versiones m. y mobile. de los sitios que indica este script.",
  "Desktop mode": "Modo escritorio",
- "Load the sites this script names as the desktop site.": "Cargar los sitios que indica este script en su versión de escritorio."
+ "Load the sites this script names as the desktop site.": "Cargar los sitios que indica este script en su versión de escritorio.",
+ "Recent errors": "Errores recientes",
+ "Clear": "Borrar",
+ "No errors since the daemon started.": "Sin errores desde que se inició el servicio."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('es');
