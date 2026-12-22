@@ -20,6 +20,70 @@ pub const VIRTUAL_PREFIX: &str = "/__ihateads_us__/";
 
 /// Hard cap on a downloaded script (AdGuard Extra is ~0.9 MB).
 const MAX_SCRIPT_BYTES: usize = 4 * 1024 * 1024;
+/// At most this many `@require` / `@resource` entries per script.
+const MAX_REQUIRES: usize = 16;
+/// Cap on one `@resource` (text).
+const MAX_RESOURCE_BYTES: usize = 1024 * 1024;
+
+/// Libraries and resources a script declares, fetched with it.
+#[derive(Debug, Default, Clone)]
+pub struct Extras {
+    pub requires: Vec<String>,
+    pub resources: Vec<(String, String)>,
+}
+
+async fn fetch_extras(meta: &Meta) -> Result<Extras, String> {
+    let mut ex = Extras::default();
+    let mut total = 0usize;
+    for u in &meta.requires {
+        let u = u.trim();
+        if !u.starts_with("https://") {
+            return Err(format!("@require must be https: {}", u));
+        }
+        let code = crate::filter::fetch_url_limited(u, 5, MAX_SCRIPT_BYTES)
+            .await
+            .map_err(|e| format!("@require {}: {}", u, e))?;
+        total += code.len();
+        if total > MAX_SCRIPT_BYTES {
+            return Err("@require libraries too large".into());
+        }
+        ex.requires.push(code);
+    }
+    for (name, u) in &meta.resources {
+        let u = u.trim();
+        if !u.starts_with("https://") {
+            continue;
+        }
+        if let Ok(text) = crate::filter::fetch_url_limited(u, 5, MAX_RESOURCE_BYTES).await {
+            total += text.len();
+            if total > MAX_SCRIPT_BYTES {
+                return Err("@resource data too large".into());
+            }
+            ex.resources.push((name.clone(), text));
+        }
+    }
+    Ok(ex)
+}
+
+/// The `==UserScript==` block of a script, kept at the top of the wrapped file.
+fn header_block(src: &str) -> String {
+    let mut out = String::new();
+    let mut inside = false;
+    for line in src.lines().take(400) {
+        let t = line.trim();
+        if t.starts_with("//") && t.contains("==UserScript==") {
+            inside = true;
+        }
+        if inside {
+            out.push_str(t);
+            out.push('\n');
+        }
+        if t.starts_with("//") && t.contains("==/UserScript==") {
+            break;
+        }
+    }
+    if inside { out } else { String::new() }
+}
 
 #[derive(Debug, Clone)]
 pub struct CachedScript {
@@ -90,7 +154,7 @@ pub fn cached_run_at_start(id: &str) -> bool {
 
 /// Load every cached remote script from disk (called once at startup).
 /// Bumped whenever `wrap_script` output changes, so browsers fetch the new copy.
-pub const WRAP_REV: &str = "w3";
+pub const WRAP_REV: &str = "w4";
 
 fn wrap_marker() -> String {
     format!("({})", WRAP_REV)
@@ -178,6 +242,10 @@ pub struct Meta {
     pub run_at: String,
     /// `@connect` hosts.
     pub connects: Vec<String>,
+    /// `@require` URLs (libraries run before the script).
+    pub requires: Vec<String>,
+    /// `@resource name url`.
+    pub resources: Vec<(String, String)>,
 }
 
 /// Parse the `// ==UserScript== ... // ==/UserScript==` header.
@@ -212,6 +280,15 @@ pub fn parse_meta(src: &str) -> Meta {
             "run-at" if !val.is_empty() => m.run_at = val.to_ascii_lowercase(),
             "grant" if !val.is_empty() => m.grants.push(val),
             "connect" if !val.is_empty() && m.connects.len() < 256 => m.connects.push(val),
+            "require" if !val.is_empty() && m.requires.len() < MAX_REQUIRES => m.requires.push(val),
+            "resource" if !val.is_empty() && m.resources.len() < MAX_REQUIRES => {
+                let mut it = val.splitn(2, char::is_whitespace);
+                let name = it.next().unwrap_or("").trim().to_string();
+                let url = it.next().unwrap_or("").trim().to_string();
+                if !name.is_empty() && !url.is_empty() {
+                    m.resources.push((name, url));
+                }
+            }
             _ => {}
         }
     }
@@ -305,7 +382,13 @@ fn regex_source_array(globs: &[String], match_patterns: &[String]) -> String {
 }
 
 /// Build the file served to pages: GM shim + URL guard + original script.
+#[cfg(test)]
 pub fn wrap_script(id: &str, src: &str, meta: &Meta) -> String {
+    wrap_script_with(id, src, meta, &Extras::default())
+}
+
+/// `wrap_script` with the script's `@require` libraries and `@resource` texts.
+pub fn wrap_script_with(id: &str, src: &str, meta: &Meta, extras: &Extras) -> String {
     let all_sites = (meta.matches.is_empty() && meta.includes.is_empty())
         || meta
             .matches
@@ -327,7 +410,11 @@ pub fn wrap_script(id: &str, src: &str, meta: &Meta) -> String {
     out.push_str(&id.replace("*/", ""));
     out.push(' ');
     out.push_str(&wrap_marker());
-    out.push_str(" */\n(function(){\n");
+    out.push_str(" */\n");
+    if !extras.requires.is_empty() || !extras.resources.is_empty() {
+        out.push_str(&header_block(src));
+    }
+    out.push_str("(function(){\n");
     out.push_str("if(window.__ihateadsUS&&window.__ihateadsUS[");
     out.push_str(&js_string(id));
     out.push_str("])return;(window.__ihateadsUS=window.__ihateadsUS||{})[");
@@ -345,7 +432,16 @@ pub fn wrap_script(id: &str, src: &str, meta: &Meta) -> String {
     out.push_str(&js_string(&prefix));
     out.push_str(",__ID=");
     out.push_str(&js_string(id));
-    out.push_str(";\n");
+    out.push_str(",__RES={");
+    for (i, (name, text)) in extras.resources.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&js_string(name));
+        out.push(':');
+        out.push_str(&js_string(text));
+    }
+    out.push_str("};\n");
     out.push_str(GM_SHIM);
     out.push_str("var GM_info={script:{name:");
     out.push_str(&js_string(&meta.name));
@@ -354,12 +450,14 @@ pub fn wrap_script(id: &str, src: &str, meta: &Meta) -> String {
     out.push_str("},scriptHandler:'IHateAds'};GM.info=GM_info;\n");
     if meta.run_at.trim().eq_ignore_ascii_case("document-start") {
         out.push_str("try{\n");
+        push_requires(&mut out, extras);
         out.push_str(src);
         out.push_str("\n}catch(e){try{console.warn('[IHateAds] userscript ");
         out.push_str(&id.replace(['\'', '\\'], ""));
         out.push_str(" failed',e)}catch(_){}}\n})();\n");
     } else {
         out.push_str("function __ihaRun(){try{\n");
+        push_requires(&mut out, extras);
         out.push_str(src);
         out.push_str("\n}catch(e){try{console.warn('[IHateAds] userscript ");
         out.push_str(&id.replace(['\'', '\\'], ""));
@@ -368,13 +466,24 @@ pub fn wrap_script(id: &str, src: &str, meta: &Meta) -> String {
     out
 }
 
+fn push_requires(out: &mut String, extras: &Extras) {
+    for code in &extras.requires {
+        out.push_str(code);
+        out.push_str("\n;\n");
+    }
+}
+
 const GM_SHIM: &str = r#"var unsafeWindow=window;
 function GM_getValue(k,d){try{var v=localStorage.getItem(__P+k);return v===null?d:JSON.parse(v)}catch(e){return d}}
 function GM_setValue(k,v){try{localStorage.setItem(__P+k,JSON.stringify(v))}catch(e){}}
 function GM_deleteValue(k){try{localStorage.removeItem(__P+k)}catch(e){}}
 function GM_listValues(){var r=[];try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf(__P)===0)r.push(k.slice(__P.length))}}catch(e){}return r}
-function GM_getResourceURL(){return ''}
-function GM_getResourceText(){return ''}
+function GM_getResourceText(n){return Object.prototype.hasOwnProperty.call(__RES,n)?__RES[n]:null}
+function GM_getResourceURL(n){var t=GM_getResourceText(n);if(t===null)return null;try{return URL.createObjectURL(new Blob([t]))}catch(e){return 'data:text/plain;charset=utf-8,'+encodeURIComponent(t)}}
+function GM_setClipboard(d){try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(String(d)).catch(function(){});return}}catch(e){}try{var t=document.createElement('textarea');t.value=String(d);t.style.position='fixed';t.style.opacity='0';(document.body||document.documentElement).appendChild(t);t.select();document.execCommand('copy');t.remove()}catch(e){}}
+function GM_notification(d,t){try{var o=typeof d==='object'&&d?d:{text:d,title:t};console.info('[IHateAds] '+(o.title?o.title+': ':'')+(o.text||''))}catch(e){}}
+(function(){try{if(window.__ihaUrlChange)return;window.__ihaUrlChange=1;var last=location.href;function chk(){if(location.href!==last){var u=location.href;last=u;try{var ev=new Event('urlchange');ev.url=u;window.dispatchEvent(ev);if(typeof window.onurlchange==='function')window.onurlchange({url:u})}catch(e){}}}['pushState','replaceState'].forEach(function(m){var f=history[m];if(typeof f==='function')history[m]=function(){var r=f.apply(this,arguments);setTimeout(chk,0);return r}});window.addEventListener('popstate',chk);window.addEventListener('hashchange',chk)}catch(e){}})();
+if(window.onurlchange===undefined)window.onurlchange=null;
 function GM_addStyle(c){var s=document.createElement('style');s.textContent=c;(document.head||document.documentElement).appendChild(s);return s}
 function GM_registerMenuCommand(){return 0}
 function GM_unregisterMenuCommand(){}
@@ -406,7 +515,7 @@ function viaLink(href,name){var a=document.createElement('a');a.href=href;if(nam
 var same=false;try{same=new URL(o.url,location.href).origin===location.origin||/^(blob|data):/i.test(String(o.url))}catch(e){}
 if(same){try{viaLink(o.url,o.name);if(o.onload)try{o.onload({})}catch(_){}}catch(e){if(o.onerror)try{o.onerror({error:String(e)})}catch(_){}}return {abort:function(){}}}
 return GM_xmlhttpRequest({url:o.url,method:'GET',headers:o.headers,responseType:'blob',timeout:o.timeout,onload:function(x){if(x.status>=200&&x.status<300&&x.response){var b=URL.createObjectURL(x.response);viaLink(b,o.name);setTimeout(function(){try{URL.revokeObjectURL(b)}catch(_){}},60000);if(o.onload)try{o.onload(x)}catch(_){}}else{try{viaLink(o.url,o.name)}catch(_){}if(o.onerror)try{o.onerror({error:'HTTP '+x.status})}catch(_){}}},onerror:function(x){try{viaLink(o.url,o.name)}catch(_){}if(o.onerror)try{o.onerror(x)}catch(_){}},ontimeout:function(x){if(o.ontimeout)try{o.ontimeout(x)}catch(_){}}})}
-var GM={getValue:function(k,d){return Promise.resolve(GM_getValue(k,d))},setValue:function(k,v){return Promise.resolve(GM_setValue(k,v))},deleteValue:function(k){return Promise.resolve(GM_deleteValue(k))},listValues:function(){return Promise.resolve(GM_listValues())},xmlHttpRequest:function(o){o=o||{};var h;var pr=new Promise(function(res,rej){var c={};for(var k in o)c[k]=o[k];c.onload=function(x){if(o.onload)o.onload(x);res(x)};c.onerror=function(x){if(o.onerror)o.onerror(x);rej(x)};c.ontimeout=function(x){if(o.ontimeout)o.ontimeout(x);rej(x)};c.onabort=function(x){if(o.onabort)o.onabort(x);rej(x)};h=GM_xmlhttpRequest(c)});pr.abort=function(){h&&h.abort()};return pr},addStyle:GM_addStyle,openInTab:GM_openInTab,download:function(u,n){var o=(typeof u==='object'&&u)?u:{url:u,name:n};return new Promise(function(res,rej){var c={};for(var k in o)c[k]=o[k];c.onload=function(x){if(o.onload)o.onload(x);res(x)};c.onerror=function(x){if(o.onerror)o.onerror(x);rej(x)};GM_download(c)})},getResourceUrl:function(){return Promise.resolve('')},registerMenuCommand:GM_registerMenuCommand};
+var GM={getValue:function(k,d){return Promise.resolve(GM_getValue(k,d))},setValue:function(k,v){return Promise.resolve(GM_setValue(k,v))},deleteValue:function(k){return Promise.resolve(GM_deleteValue(k))},listValues:function(){return Promise.resolve(GM_listValues())},xmlHttpRequest:function(o){o=o||{};var h;var pr=new Promise(function(res,rej){var c={};for(var k in o)c[k]=o[k];c.onload=function(x){if(o.onload)o.onload(x);res(x)};c.onerror=function(x){if(o.onerror)o.onerror(x);rej(x)};c.ontimeout=function(x){if(o.ontimeout)o.ontimeout(x);rej(x)};c.onabort=function(x){if(o.onabort)o.onabort(x);rej(x)};h=GM_xmlhttpRequest(c)});pr.abort=function(){h&&h.abort()};return pr},addStyle:GM_addStyle,openInTab:GM_openInTab,download:function(u,n){var o=(typeof u==='object'&&u)?u:{url:u,name:n};return new Promise(function(res,rej){var c={};for(var k in o)c[k]=o[k];c.onload=function(x){if(o.onload)o.onload(x);res(x)};c.onerror=function(x){if(o.onerror)o.onerror(x);rej(x)};GM_download(c)})},getResourceUrl:function(n){return Promise.resolve(GM_getResourceURL(n))},getResourceText:function(n){return Promise.resolve(GM_getResourceText(n))},setClipboard:function(d){return Promise.resolve(GM_setClipboard(d))},notification:function(d,t){return Promise.resolve(GM_notification(d,t))},registerMenuCommand:GM_registerMenuCommand};
 "#;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -485,7 +594,21 @@ pub async fn update_remote(config: &SharedConfig) -> Vec<ScriptUpdateResult> {
                 } else {
                     meta.version.clone()
                 };
-                let body = wrap_script(&id, &src, &meta);
+                let extras = match fetch_extras(&meta).await {
+                    Ok(e) => e,
+                    Err(e) => {
+                        results.push(ScriptUpdateResult {
+                            id,
+                            name: us.name.clone(),
+                            ok: false,
+                            version: String::new(),
+                            bytes: src.len(),
+                            error: Some(e),
+                        });
+                        continue;
+                    }
+                };
+                let body = wrap_script_with(&id, &src, &meta, &extras);
                 let path = dir.join(format!("{}.js", id));
                 let tmp = dir.join(format!("{}.js.tmp", id));
                 let write_ok = tokio::fs::write(&tmp, body.as_bytes()).await.is_ok()
@@ -602,6 +725,24 @@ mod tests {
     fn glob_regex() {
         assert_eq!(glob_to_regex("*://a.com/*"), "^.*:\\/\\/a\\.com\\/.*$");
         assert_eq!(glob_to_regex("/^https?:/"), "^https?:");
+    }
+
+    #[test]
+    fn v136_require_and_resource_are_wrapped_before_the_script() {
+        let src = "// ==UserScript==\n// @name R\n// @require https://example.com/lib.js\n// @resource css https://example.com/a.css\n// @connect api.example.com\n// ==/UserScript==\nwindow.__r=LIB;";
+        let meta = parse_meta(src);
+        assert_eq!(meta.requires, vec!["https://example.com/lib.js"]);
+        assert_eq!(meta.resources, vec![("css".to_string(), "https://example.com/a.css".to_string())]);
+        assert_eq!(meta.connects, vec!["api.example.com"]);
+        let ex = Extras { requires: vec!["var LIB=1;".into()], resources: vec![("css".into(), "a{}".into())] };
+        let w = wrap_script_with("r", src, &meta, &ex);
+        let lib = w.find("var LIB=1;").unwrap();
+        let body = w.find("window.__r=LIB;").unwrap();
+        assert!(lib < body);
+        assert!(w.contains("__RES={\"css\":\"a{}\"}"));
+        assert!(w.lines().next().unwrap().contains("(w4)"));
+        // The header stays near the top, so the cached copy still parses.
+        assert_eq!(parse_meta(&w).connects, vec!["api.example.com"]);
     }
 
     #[test]
