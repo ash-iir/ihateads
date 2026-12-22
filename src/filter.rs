@@ -3741,7 +3741,7 @@ fn count_non_comment_lines(content: &str) -> usize {
 
 /// Resolve IPv4 A records directly via UDP/53 (bypassing Android `netd` so list updates
 /// never stall or loop through local DNS interception).
-async fn resolve_ipv4_udp(host: &str) -> Vec<std::net::Ipv4Addr> {
+pub(crate) async fn resolve_ipv4_udp(host: &str) -> Vec<std::net::Ipv4Addr> {
     if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
         return vec![ip];
     }
@@ -4568,7 +4568,7 @@ async fn fetch_list_to_tmp(
 }
 
 /// Resolve a `Location` header against the current request URL, keeping the port.
-fn resolve_redirect(is_https: bool, host: &str, port: u16, path: &str, loc: &str) -> Result<String, String> {
+pub(crate) fn resolve_redirect(is_https: bool, host: &str, port: u16, path: &str, loc: &str) -> Result<String, String> {
     let loc = loc.trim();
     if loc.is_empty() {
         return Err("empty redirect Location".to_string());
@@ -4601,7 +4601,7 @@ fn resolve_redirect(is_https: bool, host: &str, port: u16, path: &str, loc: &str
     Ok(format!("{}://{}{}{}", scheme, authority, dir, loc))
 }
 
-fn parse_http_url(url: &str) -> Result<(bool, String, u16, String), String> {
+pub(crate) fn parse_http_url(url: &str) -> Result<(bool, String, u16, String), String> {
     let (is_https, rest, default_port) = if let Some(r) = url.strip_prefix("https://") {
         (true, r, 443u16)
     } else if let Some(r) = url.strip_prefix("http://") {

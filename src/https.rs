@@ -1900,6 +1900,99 @@ where
             continue;
         }
 
+        // Same-origin virtual endpoint for GM_xmlhttpRequest of remote UserScripts: the daemon
+        // makes the script's cross-origin request, only to its `@connect` hosts, without cookies.
+        if enabled
+            && !domain.is_empty()
+            && method.eq_ignore_ascii_case("POST")
+            && target == crate::gm_xhr::XHR_PATH
+        {
+            let req_close = req.wants_close();
+            let send_json = |status: &str, msg: &str| {
+                let body = serde_json::json!({ "ok": false, "error": msg }).to_string();
+                format!(
+                    "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+                    status,
+                    body.len(),
+                    body
+                )
+            };
+            // Same-origin page requests only (a fetch from the page always sends Origin on POST).
+            let origin_ok = match req.get("origin") {
+                Some(o) => {
+                    let o = o.trim().trim_end_matches('/').to_ascii_lowercase();
+                    o == format!("https://{}", domain.to_ascii_lowercase())
+                }
+                None => false,
+            } && req
+                .get("sec-fetch-site")
+                .map(|v| v.trim().eq_ignore_ascii_case("same-origin"))
+                .unwrap_or(true);
+            let req_content_len = req.content_length().unwrap_or(0);
+            if !origin_ok || req.is_chunked() || req_content_len > crate::gm_xhr::MAX_REQ_BYTES {
+                let resp = send_json(
+                    if origin_ok { "413 Payload Too Large" } else { "403 Forbidden" },
+                    if origin_ok { "payload too large" } else { "forbidden" },
+                );
+                client.inner.write_all(resp.as_bytes()).await?;
+                client.inner.flush().await?;
+                return Ok(());
+            }
+            let body_bytes = if req_content_len > 0 {
+                client.read_exact_vec(req_content_len).await?
+            } else {
+                Vec::new()
+            };
+            let parsed = serde_json::from_slice::<crate::gm_xhr::XhrReq>(&body_bytes);
+            let ua = req.get("user-agent").map(|s| s.to_string());
+            let resp: Vec<u8> = match parsed {
+                Err(_) => send_json("400 Bad Request", "invalid JSON body").into_bytes(),
+                Ok(xr) => {
+                    let connects = {
+                        let cfg = config.read().await;
+                        let runs_here = matching_userscripts(&cfg.userscripts, &domain)
+                            .iter()
+                            .any(|s| s.id == xr.id);
+                        if runs_here {
+                            crate::userscripts::cached_connects(&xr.id)
+                        } else {
+                            None
+                        }
+                    };
+                    match connects {
+                        None => send_json("403 Forbidden", "script does not run on this site").into_bytes(),
+                        Some(c) => match crate::gm_xhr::perform(&xr, &domain, &c, ua.as_deref()).await {
+                            Err(e) => send_json("502 Bad Gateway", &e).into_bytes(),
+                            Ok(r) => {
+                                let clean = |v: &str| -> String {
+                                    v.chars().filter(|c| (' '..='~').contains(c)).take(2048).collect()
+                                };
+                                let mut head = format!(
+                                    "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Iha-Status: {}\r\nX-Iha-Status-Text: {}\r\nX-Iha-Final-Url: {}\r\nX-Iha-Headers: {}\r\nConnection: {}\r\n\r\n",
+                                    r.body.len(),
+                                    r.status,
+                                    clean(&r.status_text),
+                                    clean(&r.final_url),
+                                    crate::gm_xhr::headers_b64(&r.headers),
+                                    if req_close { "close" } else { "keep-alive" }
+                                )
+                                .into_bytes();
+                                head.extend_from_slice(&r.body);
+                                head
+                            }
+                        },
+                    }
+                }
+            };
+            let closes = req_close || !resp.starts_with(b"HTTP/1.1 200");
+            client.inner.write_all(&resp).await?;
+            client.inner.flush().await?;
+            if closes {
+                return Ok(());
+            }
+            continue;
+        }
+
         // Same-origin virtual endpoint for In-Browser 1-Click UserScript Installer.
         if enabled
             && !domain.is_empty()

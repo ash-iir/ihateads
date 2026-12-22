@@ -27,6 +27,10 @@ pub struct CachedScript {
     pub body: Arc<String>,
     /// Script declared `@run-at document-start` (should be injected right after `<head>`).
     pub run_at_start: bool,
+    /// `@connect` hosts `GM_xmlhttpRequest` may reach (see `gm_xhr`).
+    pub connects: Vec<String>,
+    /// Wrapped by an older build: still served, but downloaded again at the next chance.
+    pub stale: bool,
 }
 
 fn cache() -> &'static RwLock<HashMap<String, CachedScript>> {
@@ -72,6 +76,10 @@ pub fn cached_body(id: &str) -> Option<Arc<String>> {
 /// injector should place its `<script src>` right after `<head>`, before page scripts
 /// (review filter #13; the injection itself lives in `https.rs`).
 #[allow(dead_code)]
+pub fn cached_connects(id: &str) -> Option<Vec<String>> {
+    cache().read().ok().and_then(|c| c.get(id).map(|s| s.connects.clone()))
+}
+
 pub fn cached_run_at_start(id: &str) -> bool {
     cache()
         .read()
@@ -82,7 +90,11 @@ pub fn cached_run_at_start(id: &str) -> bool {
 
 /// Load every cached remote script from disk (called once at startup).
 /// Bumped whenever `wrap_script` output changes, so browsers fetch the new copy.
-pub const WRAP_REV: &str = "w2";
+pub const WRAP_REV: &str = "w3";
+
+fn wrap_marker() -> String {
+    format!("({})", WRAP_REV)
+}
 
 const OLD_MKRE: &str = "try{r.push(new RegExp(a[i]))}catch(e){}";
 const NEW_MKRE: &str = "try{r.push(new RegExp(a[i],'i'))}catch(e){}";
@@ -115,13 +127,17 @@ pub fn load_from_disk(scripts: &[UserScript]) {
             } else {
                 us.version.clone()
             };
-            let run_at_start = parse_meta(&body).run_at == "document-start";
+            let meta = parse_meta(&body);
+            let run_at_start = meta.run_at == "document-start";
+            let stale = !body.lines().next().unwrap_or("").contains(&wrap_marker());
             map.insert(
                 id,
                 CachedScript {
                     version,
                     body: Arc::new(body),
                     run_at_start,
+                    connects: meta.connects,
+                    stale,
                 },
             );
         }
@@ -136,7 +152,13 @@ pub fn any_missing(scripts: &[UserScript]) -> bool {
     scripts
         .iter()
         .filter(|u| u.enabled && is_remote(u))
-        .any(|u| cached_version(&u.id).is_none())
+        .any(|u| {
+            cache()
+                .read()
+                .ok()
+                .map(|c| c.get(&u.id).map(|s| s.stale).unwrap_or(true))
+                .unwrap_or(true)
+        })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -154,6 +176,8 @@ pub struct Meta {
     pub grants: Vec<String>,
     /// `@run-at` value (`document-start`, `document-end`, `document-idle`).
     pub run_at: String,
+    /// `@connect` hosts.
+    pub connects: Vec<String>,
 }
 
 /// Parse the `// ==UserScript== ... // ==/UserScript==` header.
@@ -187,6 +211,7 @@ pub fn parse_meta(src: &str) -> Meta {
             "exclude" if !val.is_empty() => m.excludes.push(val),
             "run-at" if !val.is_empty() => m.run_at = val.to_ascii_lowercase(),
             "grant" if !val.is_empty() => m.grants.push(val),
+            "connect" if !val.is_empty() && m.connects.len() < 256 => m.connects.push(val),
             _ => {}
         }
     }
@@ -300,6 +325,8 @@ pub fn wrap_script(id: &str, src: &str, meta: &Meta) -> String {
     let mut out = String::with_capacity(src.len() + 2048);
     out.push_str("/* IHateAds remote UserScript: ");
     out.push_str(&id.replace("*/", ""));
+    out.push(' ');
+    out.push_str(&wrap_marker());
     out.push_str(" */\n(function(){\n");
     out.push_str("if(window.__ihateadsUS&&window.__ihateadsUS[");
     out.push_str(&js_string(id));
@@ -316,6 +343,8 @@ pub fn wrap_script(id: &str, src: &str, meta: &Meta) -> String {
     out.push_str(");if(__inc.length&&!__inc.some(function(r){return r.test(__u)}))return;if(__exc.some(function(r){return r.test(__u)}))return;\n");
     out.push_str("var __P=");
     out.push_str(&js_string(&prefix));
+    out.push_str(",__ID=");
+    out.push_str(&js_string(id));
     out.push_str(";\n");
     out.push_str(GM_SHIM);
     out.push_str("var GM_info={script:{name:");
@@ -350,9 +379,34 @@ function GM_addStyle(c){var s=document.createElement('style');s.textContent=c;(d
 function GM_registerMenuCommand(){return 0}
 function GM_unregisterMenuCommand(){}
 function GM_openInTab(u){try{window.open(u,'_blank')}catch(e){}}
-function GM_download(u,n){var o=(typeof u==='object'&&u)?u:{url:u,name:n};try{var a=document.createElement('a');a.href=o.url;if(o.name)a.download=o.name;a.rel='noopener';a.style.display='none';(document.body||document.documentElement).appendChild(a);a.click();setTimeout(function(){try{a.remove()}catch(_){}},1000);if(o.onload)try{o.onload()}catch(_){}}catch(e){if(o.onerror)try{o.onerror(e)}catch(_){}}return {abort:function(){}}}
-function GM_xmlhttpRequest(o){o=o||{};try{fetch(o.url,{method:o.method||'GET',headers:o.headers,body:o.data,credentials:'include'}).then(function(r){return r.text().then(function(t){var x={status:r.status,statusText:r.statusText,responseText:t,response:t,finalUrl:r.url,readyState:4};o.onload&&o.onload(x);o.onloadend&&o.onloadend(x)})}).catch(function(e){o.onerror&&o.onerror(e);o.onloadend&&o.onloadend(e)})}catch(e){o.onerror&&o.onerror(e)}return {abort:function(){}}}
-var GM={getValue:function(k,d){return Promise.resolve(GM_getValue(k,d))},setValue:function(k,v){return Promise.resolve(GM_setValue(k,v))},deleteValue:function(k){return Promise.resolve(GM_deleteValue(k))},listValues:function(){return Promise.resolve(GM_listValues())},xmlHttpRequest:GM_xmlhttpRequest,addStyle:GM_addStyle,openInTab:GM_openInTab,download:function(u,n){return Promise.resolve(GM_download(u,n))},getResourceUrl:function(){return Promise.resolve('')},registerMenuCommand:GM_registerMenuCommand};
+function GM_xmlhttpRequest(o){o=o||{};var ctl=null,done=false,tm=null,rt=String(o.responseType||'').toLowerCase();
+function fire(n,x){try{if(typeof o[n]==='function')o[n](x)}catch(e){try{console.warn('[IHateAds] GM_xmlhttpRequest '+n,e)}catch(_){}}}
+function fail(n,e){if(done)return;done=true;if(tm)clearTimeout(tm);var x={status:0,statusText:'',readyState:4,finalUrl:'',responseHeaders:'',responseText:'',response:null,context:o.context,error:String((e&&e.message)||e||'')};fire(n,x);fire('onloadend',x)}
+var url;try{url=new URL(o.url,location.href)}catch(e){setTimeout(function(){fail('onerror',e)},0);return {abort:function(){}}}
+var hdrs=[];if(o.headers&&typeof o.headers==='object'){for(var k in o.headers){if(Object.prototype.hasOwnProperty.call(o.headers,k))hdrs.push([String(k),String(o.headers[k])])}}
+try{ctl=new AbortController()}catch(e){}
+var sig=ctl?ctl.signal:undefined,p;
+if(url.origin===location.origin){var h={};hdrs.forEach(function(a){h[a[0]]=a[1]});
+p=fetch(url.href,{method:o.method||'GET',headers:h,body:o.data,credentials:o.anonymous?'omit':'include',signal:sig}).then(function(r){var rh='';r.headers.forEach(function(v,k){rh+=k+': '+v+'\r\n'});return {r:r,status:r.status,statusText:r.statusText,finalUrl:r.url,rh:rh}})}
+else{var b64=false,d=o.data,pre;
+if(d==null){pre=Promise.resolve(null)}else if(typeof d==='string'){pre=Promise.resolve(d)}else{var rq=new Response(d),ct=rq.headers.get('content-type');if(ct&&!hdrs.some(function(a){return a[0].toLowerCase()==='content-type'}))hdrs.push(['Content-Type',ct]);
+pre=rq.arrayBuffer().then(function(ab){var u=new Uint8Array(ab),s='';for(var i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));b64=true;return btoa(s)})}
+p=pre.then(function(dd){return fetch('/__ihateads_us__/xhr',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',signal:sig,body:JSON.stringify({id:__ID,url:url.href,method:o.method||'GET',headers:hdrs,data:dd,data_b64:b64,big:rt==='blob'||rt==='arraybuffer'})})}).then(function(r){var st=r.headers.get('X-Iha-Status');
+if(st===null){return r.text().then(function(t){var m='';try{m=JSON.parse(t).error}catch(e){m=t}throw new Error(m||('HTTP '+r.status))})}
+var rh='';try{rh=decodeURIComponent(escape(atob(r.headers.get('X-Iha-Headers')||'')))}catch(e){}
+return {r:r,status:Number(st),statusText:r.headers.get('X-Iha-Status-Text')||'',finalUrl:r.headers.get('X-Iha-Final-Url')||url.href,rh:rh}})}
+p.then(function(m){var g=rt==='arraybuffer'?m.r.arrayBuffer():rt==='blob'?m.r.blob():m.r.text();return g.then(function(v){var x={status:m.status,statusText:m.statusText,readyState:4,finalUrl:m.finalUrl,responseHeaders:m.rh,context:o.context};
+if(rt==='arraybuffer'||rt==='blob'){if(rt==='blob'){var mt=/(?:^|\n)content-type:\s*([^\r\n;]+)/i.exec(m.rh);if(mt)v=new Blob([v],{type:mt[1].trim()})}x.response=v;x.responseText=''}
+else{x.responseText=v;x.response=v;if(rt==='json'){try{x.response=JSON.parse(v)}catch(e){x.response=null}}else if(rt==='document'){try{x.response=new DOMParser().parseFromString(v,'text/html')}catch(e){}}}
+return x})}).then(function(x){if(done)return;done=true;if(tm)clearTimeout(tm);fire('onreadystatechange',x);fire('onload',x);fire('onloadend',x)}).catch(function(e){if(e&&e.name==='AbortError')return;fail('onerror',e)});
+if(o.timeout>0)tm=setTimeout(function(){try{ctl&&ctl.abort()}catch(e){}fail('ontimeout',new Error('timeout'))},o.timeout);
+return {abort:function(){if(done)return;done=true;if(tm)clearTimeout(tm);try{ctl&&ctl.abort()}catch(e){}var x={status:0,readyState:4,context:o.context};fire('onabort',x);fire('onloadend',x)}}}
+function GM_download(u,n){var o=(typeof u==='object'&&u)?u:{url:u,name:n};
+function viaLink(href,name){var a=document.createElement('a');a.href=href;if(name)a.download=name;a.rel='noopener';a.style.display='none';(document.body||document.documentElement).appendChild(a);a.click();setTimeout(function(){try{a.remove()}catch(_){}},1000)}
+var same=false;try{same=new URL(o.url,location.href).origin===location.origin||/^(blob|data):/i.test(String(o.url))}catch(e){}
+if(same){try{viaLink(o.url,o.name);if(o.onload)try{o.onload({})}catch(_){}}catch(e){if(o.onerror)try{o.onerror({error:String(e)})}catch(_){}}return {abort:function(){}}}
+return GM_xmlhttpRequest({url:o.url,method:'GET',headers:o.headers,responseType:'blob',timeout:o.timeout,onload:function(x){if(x.status>=200&&x.status<300&&x.response){var b=URL.createObjectURL(x.response);viaLink(b,o.name);setTimeout(function(){try{URL.revokeObjectURL(b)}catch(_){}},60000);if(o.onload)try{o.onload(x)}catch(_){}}else{try{viaLink(o.url,o.name)}catch(_){}if(o.onerror)try{o.onerror({error:'HTTP '+x.status})}catch(_){}}},onerror:function(x){try{viaLink(o.url,o.name)}catch(_){}if(o.onerror)try{o.onerror(x)}catch(_){}},ontimeout:function(x){if(o.ontimeout)try{o.ontimeout(x)}catch(_){}}})}
+var GM={getValue:function(k,d){return Promise.resolve(GM_getValue(k,d))},setValue:function(k,v){return Promise.resolve(GM_setValue(k,v))},deleteValue:function(k){return Promise.resolve(GM_deleteValue(k))},listValues:function(){return Promise.resolve(GM_listValues())},xmlHttpRequest:function(o){o=o||{};var h;var pr=new Promise(function(res,rej){var c={};for(var k in o)c[k]=o[k];c.onload=function(x){if(o.onload)o.onload(x);res(x)};c.onerror=function(x){if(o.onerror)o.onerror(x);rej(x)};c.ontimeout=function(x){if(o.ontimeout)o.ontimeout(x);rej(x)};c.onabort=function(x){if(o.onabort)o.onabort(x);rej(x)};h=GM_xmlhttpRequest(c)});pr.abort=function(){h&&h.abort()};return pr},addStyle:GM_addStyle,openInTab:GM_openInTab,download:function(u,n){var o=(typeof u==='object'&&u)?u:{url:u,name:n};return new Promise(function(res,rej){var c={};for(var k in o)c[k]=o[k];c.onload=function(x){if(o.onload)o.onload(x);res(x)};c.onerror=function(x){if(o.onerror)o.onerror(x);rej(x)};GM_download(c)})},getResourceUrl:function(){return Promise.resolve('')},registerMenuCommand:GM_registerMenuCommand};
 "#;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -447,6 +501,8 @@ pub async fn update_remote(config: &SharedConfig) -> Vec<ScriptUpdateResult> {
                             version: version.clone(),
                             body: Arc::new(body),
                             run_at_start: meta.run_at == "document-start",
+                            connects: meta.connects.clone(),
+                            stale: false,
                         },
                     );
                 }

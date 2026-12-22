@@ -53,6 +53,7 @@ jobs:
           node tests/js/first_run.test.js
           node tests/js/startup_grace.test.js
           node tests/js/external_links.test.js
+          node tests/js/gm_xhr.test.js
           node tests/js/api_gate.test.js
 
       - name: Validate module shell scripts
