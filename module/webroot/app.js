@@ -4508,12 +4508,16 @@
       $('nord-conn-sub').textContent = [host, ip ? `IP ${ip}` : ''].filter(Boolean).join(' · ');
     }
   }
-  async function refreshNordStatus() {
+  async function refreshNordStatus(tries = 0) {
     try {
       const st = await api('/api/proxy/nordvpn/status');
-      showNordState(!!(st && st.signed_in));
-      if (st && st.signed_in) loadNordCountries();
-    } catch (_) { /* keep current view */ }
+      if (!st || st.ok === false) throw new Error('status');
+      showNordState(!!st.signed_in);
+      if (st.signed_in) loadNordCountries();
+    } catch (_) {
+      // The API may still be waking up: try again shortly so the card is not missing.
+      if (tries < 5) setTimeout(() => refreshNordStatus(tries + 1), 2000);
+    }
     updateNordCard();
   }
   refreshNordStatus();
