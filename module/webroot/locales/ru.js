@@ -941,6 +941,16 @@
  "Only the site it runs on": "Только сайт, на котором работает",
  "Edit script": "Изменить скрипт",
  "Save": "Сохранить",
- "Enter a site like example.com": "Введите сайт, например example.com"
+ "Enter a site like example.com": "Введите сайт, например example.com",
+ "Sign in with a NordVPN access token. It is used once to get your key and is not saved.": "Войдите с токеном доступа NordVPN. Он используется один раз, чтобы получить ваш ключ, и не сохраняется.",
+ "Get access token ↗": "Получить токен доступа ↗",
+ "Access token": "Токен доступа",
+ "Country": "Страна",
+ "Fastest server": "Самый быстрый сервер",
+ "Get config": "Получить конфигурацию",
+ "Enter your access token": "Введите токен доступа",
+ "NordVPN did not accept this token": "NordVPN не принял этот токен",
+ "Could not get a NordVPN config": "Не удалось получить конфигурацию NordVPN",
+ "NordVPN config ready. Save the profile to use it.": "Конфигурация NordVPN готова. Сохраните профиль, чтобы использовать её."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

@@ -15,6 +15,7 @@ mod fuzz_smoke_tests;
 mod https;
 mod icon_helper;
 mod list_schedule;
+mod nordvpn;
 mod proc_run;
 mod proxy;
 mod requester;

@@ -871,6 +871,16 @@
  "Only the site it runs on": "僅限其執行的網站",
  "Edit script": "編輯腳本",
  "Save": "儲存",
- "Enter a site like example.com": "請輸入網站，例如 example.com"
+ "Enter a site like example.com": "請輸入網站，例如 example.com",
+ "Sign in with a NordVPN access token. It is used once to get your key and is not saved.": "使用 NordVPN 存取權杖登入。權杖只用來取得一次金鑰，不會被儲存。",
+ "Get access token ↗": "取得存取權杖 ↗",
+ "Access token": "存取權杖",
+ "Country": "國家",
+ "Fastest server": "最快的伺服器",
+ "Get config": "取得設定",
+ "Enter your access token": "請輸入存取權杖",
+ "NordVPN did not accept this token": "NordVPN 不接受此權杖",
+ "Could not get a NordVPN config": "無法取得 NordVPN 設定",
+ "NordVPN config ready. Save the profile to use it.": "NordVPN 設定已就緒。儲存設定檔即可使用。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

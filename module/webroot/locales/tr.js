@@ -871,6 +871,16 @@
  "Only the site it runs on": "Yalnızca çalıştığı site",
  "Edit script": "Betiği düzenle",
  "Save": "Kaydet",
- "Enter a site like example.com": "example.com gibi bir site girin"
+ "Enter a site like example.com": "example.com gibi bir site girin",
+ "Sign in with a NordVPN access token. It is used once to get your key and is not saved.": "NordVPN erişim belirteciyle giriş yapın. Anahtarınızı almak için bir kez kullanılır ve kaydedilmez.",
+ "Get access token ↗": "Erişim belirteci al ↗",
+ "Access token": "Erişim belirteci",
+ "Country": "Ülke",
+ "Fastest server": "En hızlı sunucu",
+ "Get config": "Yapılandırmayı al",
+ "Enter your access token": "Erişim belirtecinizi girin",
+ "NordVPN did not accept this token": "NordVPN bu belirteci kabul etmedi",
+ "Could not get a NordVPN config": "NordVPN yapılandırması alınamadı",
+ "NordVPN config ready. Save the profile to use it.": "NordVPN yapılandırması hazır. Kullanmak için profili kaydedin."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

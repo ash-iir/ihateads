@@ -871,6 +871,16 @@
  "Only the site it runs on": "実行中のサイトのみ",
  "Edit script": "スクリプトを編集",
  "Save": "保存",
- "Enter a site like example.com": "example.com のようなサイトを入力してください"
+ "Enter a site like example.com": "example.com のようなサイトを入力してください",
+ "Sign in with a NordVPN access token. It is used once to get your key and is not saved.": "NordVPN のアクセストークンでサインインします。キーの取得に一度だけ使われ、保存されません。",
+ "Get access token ↗": "アクセストークンを取得 ↗",
+ "Access token": "アクセストークン",
+ "Country": "国",
+ "Fastest server": "最速のサーバー",
+ "Get config": "設定を取得",
+ "Enter your access token": "アクセストークンを入力してください",
+ "NordVPN did not accept this token": "NordVPN はこのトークンを受け付けませんでした",
+ "Could not get a NordVPN config": "NordVPN の設定を取得できませんでした",
+ "NordVPN config ready. Save the profile to use it.": "NordVPN の設定ができました。使うにはプロファイルを保存してください。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

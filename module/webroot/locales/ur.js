@@ -907,6 +907,16 @@
  "Only the site it runs on": "صرف وہی سائٹ جس پر یہ چلتا ہے",
  "Edit script": "اسکرپٹ میں ترمیم کریں",
  "Save": "محفوظ کریں",
- "Enter a site like example.com": "example.com جیسی سائٹ لکھیں"
+ "Enter a site like example.com": "example.com جیسی سائٹ لکھیں",
+ "Sign in with a NordVPN access token. It is used once to get your key and is not saved.": "NordVPN ایکسیس ٹوکن سے سائن اِن کریں۔ یہ آپ کی key لینے کے لیے ایک بار استعمال ہوتا ہے اور محفوظ نہیں ہوتا۔",
+ "Get access token ↗": "ایکسیس ٹوکن حاصل کریں ↗",
+ "Access token": "ایکسیس ٹوکن",
+ "Country": "ملک",
+ "Fastest server": "تیز ترین سرور",
+ "Get config": "کنفیگ حاصل کریں",
+ "Enter your access token": "اپنا ایکسیس ٹوکن درج کریں",
+ "NordVPN did not accept this token": "NordVPN نے یہ ٹوکن قبول نہیں کیا",
+ "Could not get a NordVPN config": "NordVPN کنفیگ حاصل نہیں ہو سکی",
+ "NordVPN config ready. Save the profile to use it.": "NordVPN کنفیگ تیار ہے۔ استعمال کے لیے پروفائل محفوظ کریں۔"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

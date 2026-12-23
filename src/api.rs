@@ -1319,6 +1319,43 @@ async fn handle_connection(
             let res = crate::proxy::refresh_public_proxy(&config).await;
             write_json(&mut stream, 200, &res).await?;
         }
+        ("GET", "/api/proxy/nordvpn/countries") => {
+            let res = match crate::nordvpn::countries().await {
+                Ok(list) => json!({
+                    "ok": true,
+                    "token_page": crate::nordvpn::TOKEN_PAGE,
+                    "countries": list.iter().map(|c| json!({ "id": c.id, "code": c.code, "name": c.name })).collect::<Vec<_>>(),
+                }),
+                Err(e) => json!({ "ok": false, "error": e, "token_page": crate::nordvpn::TOKEN_PAGE }),
+            };
+            write_json(&mut stream, 200, &res).await?;
+        }
+        // NordVPN access token -> WireGuard config for the add-profile form. The token is
+        // used for this one request and never stored or logged.
+        ("POST", "/api/proxy/nordvpn") => {
+            let val: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+            let token = val.get("token").and_then(|t| t.as_str()).unwrap_or("").trim().to_string();
+            let country_id = val
+                .get("country_id")
+                .and_then(|c| c.as_u64())
+                .and_then(|c| u32::try_from(c).ok())
+                .filter(|c| *c > 0);
+            let res = match crate::nordvpn::private_key(&token).await {
+                Err(e) => json!({ "ok": false, "error": e }),
+                Ok(key) => match crate::nordvpn::best_server(country_id).await {
+                    Err(e) => json!({ "ok": false, "error": e }),
+                    Ok(srv) => json!({
+                        "ok": true,
+                        "wg_config": crate::nordvpn::wg_config(&key, &srv),
+                        "name": format!("NordVPN {}", srv.country).trim().to_string(),
+                        "country": srv.country,
+                        "country_code": srv.country_code,
+                        "server": srv.hostname,
+                    }),
+                },
+            };
+            write_json(&mut stream, 200, &res).await?;
+        }
         ("POST", "/api/proxy/test") => {
             let base_cfg = config.read().await.proxy.clone();
             let test_cfg = match serde_json::from_slice::<serde_json::Value>(body) {

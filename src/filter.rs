@@ -3903,6 +3903,25 @@ pub(crate) async fn fetch_url_limited(
     max_redirects: usize,
     max_bytes: usize,
 ) -> Result<String, String> {
+    fetch_url_with_headers(url, max_redirects, max_bytes, &[]).await
+}
+
+/// `fetch_url_limited` with extra request headers. The headers go only to the first host:
+/// a redirect to another host is refused while any are set (no credentials leak).
+pub(crate) async fn fetch_url_with_headers(
+    url: &str,
+    max_redirects: usize,
+    max_bytes: usize,
+    extra: &[(&str, &str)],
+) -> Result<String, String> {
+    let mut extra_hdrs = String::new();
+    for (k, v) in extra {
+        if k.contains(['\r', '\n', ':']) || v.contains(['\r', '\n']) {
+            return Err("invalid request header".to_string());
+        }
+        extra_hdrs.push_str(&format!("{}: {}\r\n", k, v));
+    }
+    let first_host = parse_http_url(url)?.1;
     // Headers + chunk framing on top of the body cap.
     let read_cap = (max_bytes as u64).saturating_add(256 * 1024);
     let mut current = url.to_string();
@@ -3914,9 +3933,12 @@ pub(crate) async fn fetch_url_limited(
             format!("{}:{}", host, port)
         };
         let req = format!(
-            "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: ihateadsd/0.1\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
-            path, host_hdr
+            "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: ihateadsd/0.1\r\nAccept-Encoding: gzip\r\n{}Connection: close\r\n\r\n",
+            path, host_hdr, extra_hdrs
         );
+        if !extra.is_empty() && !host.eq_ignore_ascii_case(&first_host) {
+            return Err(format!("refusing redirect to another host: {}", host));
+        }
 
         let raw = tokio::time::timeout(Duration::from_secs(25), async {
             let tcp = connect_prefer_ipv4(&host, port).await?;

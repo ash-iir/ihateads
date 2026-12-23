@@ -1,3 +1,7 @@
+## [1.0.138]
+
+- **NordVPN sign-in (`src/nordvpn.rs`, WebUI)**: in a new WireGuard profile, tap **NordVPN**, paste an access token (the link opens the token page) and pick a country or the fastest server. IHateAds fills in the WireGuard config. The token is used once and never saved.
+
 ## [1.0.137] - 2026-12-23 — Install page for script links
 - **Install page for script links (`src/https.rs`)**: opening a `.user.js` link from GreasyFork, SleazyFork, OpenUserJS or ScriptCat directly now shows an install page with **Install** and **View code**, instead of the script's raw code.
 - **Works when started from a terminal app (`src/main.rs`, `module/scripts/*.sh`)**: when IHateAds was installed or restarted from a terminal app, it could inherit that app's tool paths, so its network rules were not set and ads and scripts stopped working. It now always uses the system tools.

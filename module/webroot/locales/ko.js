@@ -871,6 +871,16 @@
  "Only the site it runs on": "실행 중인 사이트만",
  "Edit script": "스크립트 편집",
  "Save": "저장",
- "Enter a site like example.com": "example.com 같은 사이트를 입력하세요"
+ "Enter a site like example.com": "example.com 같은 사이트를 입력하세요",
+ "Sign in with a NordVPN access token. It is used once to get your key and is not saved.": "NordVPN 액세스 토큰으로 로그인합니다. 키를 가져오는 데 한 번만 쓰이며 저장되지 않습니다.",
+ "Get access token ↗": "액세스 토큰 받기 ↗",
+ "Access token": "액세스 토큰",
+ "Country": "국가",
+ "Fastest server": "가장 빠른 서버",
+ "Get config": "설정 가져오기",
+ "Enter your access token": "액세스 토큰을 입력하세요",
+ "NordVPN did not accept this token": "NordVPN이 이 토큰을 거부했습니다",
+ "Could not get a NordVPN config": "NordVPN 설정을 가져오지 못했습니다",
+ "NordVPN config ready. Save the profile to use it.": "NordVPN 설정이 준비되었습니다. 사용하려면 프로필을 저장하세요."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

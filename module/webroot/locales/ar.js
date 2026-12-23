@@ -934,6 +934,16 @@
  "Only the site it runs on": "الموقع الذي يعمل عليه فقط",
  "Edit script": "تعديل السكربت",
  "Save": "حفظ",
- "Enter a site like example.com": "أدخل موقعًا مثل example.com"
+ "Enter a site like example.com": "أدخل موقعًا مثل example.com",
+ "Sign in with a NordVPN access token. It is used once to get your key and is not saved.": "سجّل الدخول برمز وصول NordVPN. يُستخدم مرة واحدة للحصول على مفتاحك ولا يُحفظ.",
+ "Get access token ↗": "احصل على رمز الوصول ↗",
+ "Access token": "رمز الوصول",
+ "Country": "الدولة",
+ "Fastest server": "أسرع خادم",
+ "Get config": "احصل على الإعداد",
+ "Enter your access token": "أدخل رمز الوصول",
+ "NordVPN did not accept this token": "لم يقبل NordVPN هذا الرمز",
+ "Could not get a NordVPN config": "تعذّر الحصول على إعداد NordVPN",
+ "NordVPN config ready. Save the profile to use it.": "إعداد NordVPN جاهز. احفظ الملف الشخصي لاستخدامه."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

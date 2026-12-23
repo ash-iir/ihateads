@@ -4449,6 +4449,49 @@
     }
   });
   $('btn-import-wg').addEventListener('click', () => $('wg-file-input').click());
+  let nordCountriesLoaded = false;
+  $('btn-nord-open').addEventListener('click', async () => {
+    const box = $('nord-box');
+    box.classList.toggle('hidden');
+    if (box.classList.contains('hidden') || nordCountriesLoaded) return;
+    try {
+      const res = await api('/api/proxy/nordvpn/countries', { timeout: 30000 });
+      if (!res || !res.ok || !Array.isArray(res.countries)) return;
+      const sel = $('nord-country');
+      for (const c of res.countries) {
+        const o = document.createElement('option');
+        o.value = String(c.id);
+        o.textContent = c.name;
+        sel.appendChild(o);
+      }
+      nordCountriesLoaded = true;
+    } catch (_) { /* list stays at Fastest server */ }
+  });
+  $('btn-nord-get').addEventListener('click', async () => {
+    const token = $('nord-token').value.trim();
+    if (!token) { toast(t('Enter your access token')); return; }
+    const btn = $('btn-nord-get');
+    btn.disabled = true;
+    try {
+      const country = Number($('nord-country').value) || 0;
+      const res = await api('/api/proxy/nordvpn', { method: 'POST', body: { token, country_id: country }, timeout: 45000 });
+      if (!res || !res.ok) {
+        const err = res && res.error === 'token rejected' ? t('NordVPN did not accept this token') : t('Could not get a NordVPN config');
+        toast(err);
+        return;
+      }
+      $('nord-token').value = '';
+      $('wg-config').value = res.wg_config;
+      $('prof-name').value = res.name;
+      renderWgPreview();
+      $('nord-box').classList.add('hidden');
+      toast(t('NordVPN config ready. Save the profile to use it.'));
+    } catch (_) {
+      toast(t('Could not get a NordVPN config'));
+    } finally {
+      btn.disabled = false;
+    }
+  });
   $('wg-file-input').addEventListener('change', (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
