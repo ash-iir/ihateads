@@ -4450,10 +4450,13 @@
   });
   $('btn-import-wg').addEventListener('click', () => $('wg-file-input').click());
   let nordCountriesLoaded = false;
+  const ccFlag = (cc) => (/^[A-Z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc].map((ch) => 0x1f1a5 + ch.charCodeAt(0))) : '🌐');
   $('btn-nord-open').addEventListener('click', async () => {
     const box = $('nord-box');
-    box.classList.toggle('hidden');
-    if (box.classList.contains('hidden') || nordCountriesLoaded) return;
+    const willShow = box.classList.contains('hidden');
+    box.classList.toggle('hidden', !willShow);
+    if (willShow) $('vpn-add-form-wrap')?.classList.add('hidden');
+    if (!willShow || nordCountriesLoaded) return;
     try {
       const res = await api('/api/proxy/nordvpn/countries', { timeout: 30000 });
       if (!res || !res.ok || !Array.isArray(res.countries)) return;
@@ -4461,7 +4464,7 @@
       for (const c of res.countries) {
         const o = document.createElement('option');
         o.value = String(c.id);
-        o.textContent = c.name;
+        o.textContent = `${ccFlag(c.code)} ${c.name}`;
         sel.appendChild(o);
       }
       nordCountriesLoaded = true;
@@ -4469,25 +4472,37 @@
   });
   $('btn-nord-get').addEventListener('click', async () => {
     const token = $('nord-token').value.trim();
-    if (!token) { toast(t('Enter your access token')); return; }
+    if (!token) { toast(t('Enter your access token')); $('nord-token').focus(); return; }
     const btn = $('btn-nord-get');
     btn.disabled = true;
     try {
       const country = Number($('nord-country').value) || 0;
       const res = await api('/api/proxy/nordvpn', { method: 'POST', body: { token, country_id: country }, timeout: 45000 });
       if (!res || !res.ok) {
-        const err = res && res.error === 'token rejected' ? t('NordVPN did not accept this token') : t('Could not get a NordVPN config');
-        toast(err);
+        toast(res && res.error === 'token rejected' ? t('NordVPN did not accept this token') : t('Could not get a NordVPN config'), 3500);
         return;
       }
+      const prof = {
+        id: `prof-${Date.now().toString(36)}`,
+        name: res.name,
+        country: res.country_code || '',
+        flag: ccFlag(res.country_code),
+        provider: 'NordVPN',
+        protocol: 'wireguard',
+        host: '',
+        port: 1080,
+        username: '',
+        password: '',
+        wg_config: res.wg_config,
+      };
+      await savePartialConfig(
+        { proxy_profiles: [...state.proxyProfiles, prof], active_proxy_id: state.activeProxyId || prof.id },
+        t('Added {name}', { name: `${prof.flag} ${prof.name}` })
+      );
       $('nord-token').value = '';
-      $('wg-config').value = res.wg_config;
-      $('prof-name').value = res.name;
-      renderWgPreview();
       $('nord-box').classList.add('hidden');
-      toast(t('NordVPN config ready. Save the profile to use it.'));
     } catch (_) {
-      toast(t('Could not get a NordVPN config'));
+      toast(t('Could not get a NordVPN config'), 3500);
     } finally {
       btn.disabled = false;
     }
@@ -5284,6 +5299,7 @@
     if (!wrap) return;
     const willShow = wrap.classList.contains('hidden');
     wrap.classList.toggle('hidden', !willShow);
+    if (willShow) $('nord-box')?.classList.add('hidden');
     if (willShow) $('prof-name')?.focus();
   });
 

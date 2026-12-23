@@ -1262,7 +1262,32 @@
           <!-- VPN Tab 1: Profiles -->
           <div id="vpn-panel-profiles" class="sni-subpanel">
             <div id="proxy-profiles-list" class="profile-list"></div>
-            <button type="button" id="btn-toggle-add-profile" class="btn btn-subtle btn-block btn-sm" data-i18n>+ Add Profile</button>
+            <div class="vpn-add-actions">
+              <button type="button" id="btn-toggle-add-profile" class="btn btn-subtle btn-sm" data-i18n>+ Add Profile</button>
+              <button type="button" id="btn-nord-open" class="btn btn-subtle btn-sm">NordVPN</button>
+            </div>
+            <div id="nord-box" class="sheet-subcard hidden">
+              <div class="row-between">
+                <h3>NordVPN</h3>
+                <span class="badge">WireGuard</span>
+              </div>
+              <ol class="nord-steps">
+                <li>
+                  <span data-i18n>Create an access token in your Nord Account.</span>
+                  <a class="btn btn-xs btn-subtle" href="https://my.nordaccount.com/dashboard/nordvpn/access-tokens/" target="_blank" rel="noopener" data-i18n>Open token page ↗</a>
+                </li>
+                <li>
+                  <label for="nord-token" data-i18n>Access token</label>
+                  <input type="password" id="nord-token" autocomplete="off" spellcheck="false">
+                </li>
+                <li>
+                  <label for="nord-country" data-i18n>Country</label>
+                  <select id="nord-country" class="select-sm"><option value="" data-i18n>Fastest server</option></select>
+                </li>
+              </ol>
+              <button type="button" id="btn-nord-get" class="btn btn-primary btn-block" data-i18n>Add NordVPN profile</button>
+              <span class="field-hint" data-i18n>The token is used once to get your key and is not saved.</span>
+            </div>
             <div id="vpn-add-form-wrap" class="sheet-subcard proxy-panel hidden">
               <div class="row-between">
                 <h3 data-i18n>New VPN / Proxy Profile</h3>
@@ -1284,20 +1309,7 @@
                 <div class="row-between wg-bar">
                   <span class="muted" data-i18n>Paste or import a `.conf` file</span>
                   <button type="button" id="btn-import-wg" class="btn btn-xs btn-subtle" data-i18n>Import .conf</button>
-                  <button type="button" id="btn-nord-open" class="btn btn-xs btn-subtle">NordVPN</button>
                   <input type="file" id="wg-file-input" class="hidden">
-                </div>
-                <div id="nord-box" class="sheet-subcard hidden">
-                  <p class="muted"><span data-i18n>Sign in with a NordVPN access token. It is used once to get your key and is not saved.</span> <a href="https://my.nordaccount.com/dashboard/nordvpn/access-tokens/" target="_blank" rel="noopener" data-i18n>Get access token ↗</a></p>
-                  <div class="field">
-                    <label for="nord-token" data-i18n>Access token</label>
-                    <input type="password" id="nord-token" autocomplete="off" spellcheck="false">
-                  </div>
-                  <div class="field">
-                    <label for="nord-country" data-i18n>Country</label>
-                    <select id="nord-country"><option value="" data-i18n>Fastest server</option></select>
-                  </div>
-                  <button type="button" id="btn-nord-get" class="btn btn-sm btn-primary" data-i18n>Get config</button>
                 </div>
                 <textarea id="wg-config" rows="4" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.5.0.2/16&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = al.wg.example.com:51820&#10;AllowedIPs = 0.0.0.0/0"></textarea>
                 <div id="wg-preview" class="ip-chips hidden"></div>

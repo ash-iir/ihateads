@@ -914,15 +914,16 @@
  "Edit script": "Skript bearbeiten",
  "Save": "Speichern",
  "Enter a site like example.com": "Gib eine Seite wie example.com ein",
- "Sign in with a NordVPN access token. It is used once to get your key and is not saved.": "Mit einem NordVPN-Zugriffstoken anmelden. Es wird einmal genutzt, um deinen Schlüssel zu holen, und nicht gespeichert.",
- "Get access token ↗": "Zugriffstoken holen ↗",
  "Access token": "Zugriffstoken",
  "Country": "Land",
  "Fastest server": "Schnellster Server",
- "Get config": "Konfiguration holen",
  "Enter your access token": "Gib dein Zugriffstoken ein",
  "NordVPN did not accept this token": "NordVPN hat dieses Token nicht akzeptiert",
  "Could not get a NordVPN config": "NordVPN-Konfiguration konnte nicht geholt werden",
- "NordVPN config ready. Save the profile to use it.": "NordVPN-Konfiguration bereit. Speichere das Profil, um sie zu nutzen."
+ "Create an access token in your Nord Account.": "Erstelle ein Zugriffstoken in deinem Nord Account.",
+ "Open token page ↗": "Token-Seite öffnen ↗",
+ "Add NordVPN profile": "NordVPN-Profil hinzufügen",
+ "The token is used once to get your key and is not saved.": "Das Token wird einmal genutzt, um deinen Schlüssel zu holen, und nicht gespeichert.",
+ "Added {name}": "{name} hinzugefügt"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

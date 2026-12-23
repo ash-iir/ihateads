@@ -935,15 +935,16 @@
  "Edit script": "تعديل السكربت",
  "Save": "حفظ",
  "Enter a site like example.com": "أدخل موقعًا مثل example.com",
- "Sign in with a NordVPN access token. It is used once to get your key and is not saved.": "سجّل الدخول برمز وصول NordVPN. يُستخدم مرة واحدة للحصول على مفتاحك ولا يُحفظ.",
- "Get access token ↗": "احصل على رمز الوصول ↗",
  "Access token": "رمز الوصول",
  "Country": "الدولة",
  "Fastest server": "أسرع خادم",
- "Get config": "احصل على الإعداد",
  "Enter your access token": "أدخل رمز الوصول",
  "NordVPN did not accept this token": "لم يقبل NordVPN هذا الرمز",
  "Could not get a NordVPN config": "تعذّر الحصول على إعداد NordVPN",
- "NordVPN config ready. Save the profile to use it.": "إعداد NordVPN جاهز. احفظ الملف الشخصي لاستخدامه."
+ "Create an access token in your Nord Account.": "أنشئ رمز وصول في حساب Nord الخاص بك.",
+ "Open token page ↗": "افتح صفحة الرمز ↗",
+ "Add NordVPN profile": "إضافة ملف NordVPN",
+ "The token is used once to get your key and is not saved.": "يُستخدم الرمز مرة واحدة للحصول على مفتاحك ولا يُحفظ.",
+ "Added {name}": "تمت إضافة {name}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

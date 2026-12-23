@@ -872,15 +872,16 @@
  "Edit script": "Sửa script",
  "Save": "Lưu",
  "Enter a site like example.com": "Nhập trang như example.com",
- "Sign in with a NordVPN access token. It is used once to get your key and is not saved.": "Đăng nhập bằng mã truy cập NordVPN. Mã chỉ dùng một lần để lấy khóa của bạn và không được lưu.",
- "Get access token ↗": "Lấy mã truy cập ↗",
  "Access token": "Mã truy cập",
  "Country": "Quốc gia",
  "Fastest server": "Máy chủ nhanh nhất",
- "Get config": "Lấy cấu hình",
  "Enter your access token": "Nhập mã truy cập của bạn",
  "NordVPN did not accept this token": "NordVPN không chấp nhận mã này",
  "Could not get a NordVPN config": "Không lấy được cấu hình NordVPN",
- "NordVPN config ready. Save the profile to use it.": "Cấu hình NordVPN đã sẵn sàng. Lưu hồ sơ để dùng."
+ "Create an access token in your Nord Account.": "Tạo mã truy cập trong Nord Account của bạn.",
+ "Open token page ↗": "Mở trang mã truy cập ↗",
+ "Add NordVPN profile": "Thêm hồ sơ NordVPN",
+ "The token is used once to get your key and is not saved.": "Mã chỉ dùng một lần để lấy khóa của bạn và không được lưu.",
+ "Added {name}": "Đã thêm {name}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');
