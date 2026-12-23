@@ -914,16 +914,22 @@
  "Edit script": "Skript bearbeiten",
  "Save": "Speichern",
  "Enter a site like example.com": "Gib eine Seite wie example.com ein",
- "Access token": "Zugriffstoken",
  "Country": "Land",
  "Fastest server": "Schnellster Server",
  "Enter your access token": "Gib dein Zugriffstoken ein",
  "NordVPN did not accept this token": "NordVPN hat dieses Token nicht akzeptiert",
- "Could not get a NordVPN config": "NordVPN-Konfiguration konnte nicht geholt werden",
  "Create an access token in your Nord Account.": "Erstelle ein Zugriffstoken in deinem Nord Account.",
  "Open token page ↗": "Token-Seite öffnen ↗",
- "Add NordVPN profile": "NordVPN-Profil hinzufügen",
- "The token is used once to get your key and is not saved.": "Das Token wird einmal genutzt, um deinen Schlüssel zu holen, und nicht gespeichert.",
- "Added {name}": "{name} hinzugefügt"
+ "Could not connect to NordVPN": "Verbindung zu NordVPN fehlgeschlagen",
+ "Could not sign in to NordVPN": "Anmeldung bei NordVPN fehlgeschlagen",
+ "Could not sign out": "Abmelden fehlgeschlagen",
+ "Paste the token here": "Token hier einfügen",
+ "Picks the least busy server each time you connect.": "Wählt bei jedem Verbinden den am wenigsten ausgelasteten Server.",
+ "Sign in": "Anmelden",
+ "Sign out": "Abmelden",
+ "Signed in to NordVPN": "Bei NordVPN angemeldet",
+ "Signed in": "Angemeldet",
+ "Signed out of NordVPN": "Von NordVPN abgemeldet",
+ "You only do this once. The token is not saved.": "Das machst du nur einmal. Das Token wird nicht gespeichert."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

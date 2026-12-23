@@ -914,16 +914,22 @@
  "Edit script": "Modifier le script",
  "Save": "Enregistrer",
  "Enter a site like example.com": "Saisissez un site comme example.com",
- "Access token": "Jeton d'accès",
  "Country": "Pays",
  "Fastest server": "Serveur le plus rapide",
  "Enter your access token": "Saisissez votre jeton d'accès",
  "NordVPN did not accept this token": "NordVPN n'a pas accepté ce jeton",
- "Could not get a NordVPN config": "Impossible d'obtenir la configuration NordVPN",
  "Create an access token in your Nord Account.": "Créez un jeton d'accès dans votre Nord Account.",
  "Open token page ↗": "Ouvrir la page des jetons ↗",
- "Add NordVPN profile": "Ajouter le profil NordVPN",
- "The token is used once to get your key and is not saved.": "Le jeton sert une seule fois à obtenir votre clé et n'est pas enregistré.",
- "Added {name}": "{name} ajouté"
+ "Could not connect to NordVPN": "Impossible de se connecter à NordVPN",
+ "Could not sign in to NordVPN": "Impossible de se connecter au compte NordVPN",
+ "Could not sign out": "Impossible de se déconnecter",
+ "Paste the token here": "Collez le jeton ici",
+ "Picks the least busy server each time you connect.": "Choisit le serveur le moins chargé à chaque connexion.",
+ "Sign in": "Se connecter",
+ "Sign out": "Se déconnecter",
+ "Signed in to NordVPN": "Connecté à votre compte NordVPN",
+ "Signed in": "Connecté",
+ "Signed out of NordVPN": "Déconnecté de NordVPN",
+ "You only do this once. The token is not saved.": "À faire une seule fois. Le jeton n'est pas enregistré."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('fr');

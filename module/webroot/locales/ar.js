@@ -935,16 +935,22 @@
  "Edit script": "تعديل السكربت",
  "Save": "حفظ",
  "Enter a site like example.com": "أدخل موقعًا مثل example.com",
- "Access token": "رمز الوصول",
  "Country": "الدولة",
  "Fastest server": "أسرع خادم",
  "Enter your access token": "أدخل رمز الوصول",
  "NordVPN did not accept this token": "لم يقبل NordVPN هذا الرمز",
- "Could not get a NordVPN config": "تعذّر الحصول على إعداد NordVPN",
  "Create an access token in your Nord Account.": "أنشئ رمز وصول في حساب Nord الخاص بك.",
  "Open token page ↗": "افتح صفحة الرمز ↗",
- "Add NordVPN profile": "إضافة ملف NordVPN",
- "The token is used once to get your key and is not saved.": "يُستخدم الرمز مرة واحدة للحصول على مفتاحك ولا يُحفظ.",
- "Added {name}": "تمت إضافة {name}"
+ "Could not connect to NordVPN": "تعذّر الاتصال بـ NordVPN",
+ "Could not sign in to NordVPN": "تعذّر تسجيل الدخول إلى NordVPN",
+ "Could not sign out": "تعذّر تسجيل الخروج",
+ "Paste the token here": "الصق الرمز هنا",
+ "Picks the least busy server each time you connect.": "يختار الخادم الأقل ازدحامًا في كل اتصال.",
+ "Sign in": "تسجيل الدخول",
+ "Sign out": "تسجيل الخروج",
+ "Signed in to NordVPN": "تم تسجيل الدخول إلى NordVPN",
+ "Signed in": "تم تسجيل الدخول",
+ "Signed out of NordVPN": "تم تسجيل الخروج من NordVPN",
+ "You only do this once. The token is not saved.": "تفعل هذا مرة واحدة فقط. لا يُحفظ الرمز."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

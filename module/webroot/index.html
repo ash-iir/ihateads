@@ -1269,24 +1269,31 @@
             <div id="nord-box" class="sheet-subcard hidden">
               <div class="row-between">
                 <h3>NordVPN</h3>
-                <span class="badge">WireGuard</span>
+                <span id="nord-state-pill" class="badge">WireGuard</span>
               </div>
-              <ol class="nord-steps">
-                <li>
-                  <span data-i18n>Create an access token in your Nord Account.</span>
-                  <a class="btn btn-xs btn-subtle" href="https://my.nordaccount.com/dashboard/nordvpn/access-tokens/" target="_blank" rel="noopener" data-i18n>Open token page ↗</a>
-                </li>
-                <li>
-                  <label for="nord-token" data-i18n>Access token</label>
-                  <input type="password" id="nord-token" autocomplete="off" spellcheck="false">
-                </li>
-                <li>
+              <div id="nord-signin">
+                <ol class="nord-steps">
+                  <li>
+                    <span data-i18n>Create an access token in your Nord Account.</span>
+                    <a class="btn btn-xs btn-subtle" href="https://my.nordaccount.com/dashboard/nordvpn/access-tokens/" target="_blank" rel="noopener" data-i18n>Open token page ↗</a>
+                  </li>
+                  <li>
+                    <label for="nord-token" data-i18n>Paste the token here</label>
+                    <input type="password" id="nord-token" autocomplete="off" spellcheck="false">
+                  </li>
+                </ol>
+                <button type="button" id="btn-nord-login" class="btn btn-primary btn-block" data-i18n>Sign in</button>
+                <span class="field-hint" data-i18n>You only do this once. The token is not saved.</span>
+              </div>
+              <div id="nord-signed" class="hidden">
+                <div class="field">
                   <label for="nord-country" data-i18n>Country</label>
                   <select id="nord-country" class="select-sm"><option value="" data-i18n>Fastest server</option></select>
-                </li>
-              </ol>
-              <button type="button" id="btn-nord-get" class="btn btn-primary btn-block" data-i18n>Add NordVPN profile</button>
-              <span class="field-hint" data-i18n>The token is used once to get your key and is not saved.</span>
+                </div>
+                <button type="button" id="btn-nord-connect" class="btn btn-primary btn-block" data-i18n>Connect</button>
+                <span class="field-hint" data-i18n>Picks the least busy server each time you connect.</span>
+                <button type="button" id="btn-nord-logout" class="btn btn-xs btn-subtle nord-logout" data-i18n>Sign out</button>
+              </div>
             </div>
             <div id="vpn-add-form-wrap" class="sheet-subcard proxy-panel hidden">
               <div class="row-between">

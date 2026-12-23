@@ -908,16 +908,22 @@
  "Edit script": "स्क्रिप्ट संपादित करें",
  "Save": "सहेजें",
  "Enter a site like example.com": "example.com जैसी साइट लिखें",
- "Access token": "एक्सेस टोकन",
  "Country": "देश",
  "Fastest server": "सबसे तेज़ सर्वर",
  "Enter your access token": "अपना एक्सेस टोकन डालें",
  "NordVPN did not accept this token": "NordVPN ने यह टोकन स्वीकार नहीं किया",
- "Could not get a NordVPN config": "NordVPN कॉन्फ़िग नहीं मिल सका",
  "Create an access token in your Nord Account.": "अपने Nord Account में एक एक्सेस टोकन बनाएं।",
  "Open token page ↗": "टोकन पेज खोलें ↗",
- "Add NordVPN profile": "NordVPN प्रोफ़ाइल जोड़ें",
- "The token is used once to get your key and is not saved.": "टोकन आपकी key लेने के लिए एक बार इस्तेमाल होता है और सेव नहीं होता।",
- "Added {name}": "{name} जोड़ा गया"
+ "Could not connect to NordVPN": "NordVPN से कनेक्ट नहीं हो सका",
+ "Could not sign in to NordVPN": "NordVPN में साइन इन नहीं हो सका",
+ "Could not sign out": "साइन आउट नहीं हो सका",
+ "Paste the token here": "टोकन यहाँ पेस्ट करें",
+ "Picks the least busy server each time you connect.": "हर बार कनेक्ट करने पर सबसे कम भीड़ वाला सर्वर चुनता है।",
+ "Sign in": "साइन इन",
+ "Sign out": "साइन आउट",
+ "Signed in to NordVPN": "NordVPN में साइन इन हो गया",
+ "Signed in": "साइन इन है",
+ "Signed out of NordVPN": "NordVPN से साइन आउट हो गया",
+ "You only do this once. The token is not saved.": "यह सिर्फ़ एक बार करना है। टोकन सेव नहीं होता।"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

@@ -872,16 +872,22 @@
  "Edit script": "Edit skrip",
  "Save": "Simpan",
  "Enter a site like example.com": "Masukkan situs seperti example.com",
- "Access token": "Token akses",
  "Country": "Negara",
  "Fastest server": "Server tercepat",
  "Enter your access token": "Masukkan token akses Anda",
  "NordVPN did not accept this token": "NordVPN tidak menerima token ini",
- "Could not get a NordVPN config": "Tidak dapat mengambil konfigurasi NordVPN",
  "Create an access token in your Nord Account.": "Buat token akses di Nord Account Anda.",
  "Open token page ↗": "Buka halaman token ↗",
- "Add NordVPN profile": "Tambah profil NordVPN",
- "The token is used once to get your key and is not saved.": "Token dipakai sekali untuk mengambil kunci Anda dan tidak disimpan.",
- "Added {name}": "{name} ditambahkan"
+ "Could not connect to NordVPN": "Tidak dapat terhubung ke NordVPN",
+ "Could not sign in to NordVPN": "Tidak dapat masuk ke NordVPN",
+ "Could not sign out": "Tidak dapat keluar",
+ "Paste the token here": "Tempel token di sini",
+ "Picks the least busy server each time you connect.": "Memilih server paling sepi setiap kali Anda terhubung.",
+ "Sign in": "Masuk",
+ "Sign out": "Keluar",
+ "Signed in to NordVPN": "Berhasil masuk ke NordVPN",
+ "Signed in": "Sudah masuk",
+ "Signed out of NordVPN": "Keluar dari NordVPN",
+ "You only do this once. The token is not saved.": "Cukup sekali. Token tidak disimpan."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

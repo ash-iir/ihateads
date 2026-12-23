@@ -872,16 +872,22 @@
  "Edit script": "編輯腳本",
  "Save": "儲存",
  "Enter a site like example.com": "請輸入網站，例如 example.com",
- "Access token": "存取權杖",
  "Country": "國家",
  "Fastest server": "最快的伺服器",
  "Enter your access token": "請輸入存取權杖",
  "NordVPN did not accept this token": "NordVPN 不接受此權杖",
- "Could not get a NordVPN config": "無法取得 NordVPN 設定",
  "Create an access token in your Nord Account.": "在你的 Nord Account 中建立存取權杖。",
  "Open token page ↗": "開啟權杖頁面 ↗",
- "Add NordVPN profile": "新增 NordVPN 設定檔",
- "The token is used once to get your key and is not saved.": "權杖只用來取得一次金鑰，不會被儲存。",
- "Added {name}": "已新增 {name}"
+ "Could not connect to NordVPN": "無法連線到 NordVPN",
+ "Could not sign in to NordVPN": "無法登入 NordVPN",
+ "Could not sign out": "無法登出",
+ "Paste the token here": "在此貼上權杖",
+ "Picks the least busy server each time you connect.": "每次連線時選擇負載最低的伺服器。",
+ "Sign in": "登入",
+ "Sign out": "登出",
+ "Signed in to NordVPN": "已登入 NordVPN",
+ "Signed in": "已登入",
+ "Signed out of NordVPN": "已登出 NordVPN",
+ "You only do this once. The token is not saved.": "只需操作一次。權杖不會被儲存。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

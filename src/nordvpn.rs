@@ -66,6 +66,41 @@ fn parse_private_key(body: &str) -> Result<String, String> {
     }
 }
 
+fn key_path() -> std::path::PathBuf {
+    crate::config::data_dir().join("nordvpn.key")
+}
+
+/// The saved NordLynx key (root-only file next to config.json), if signed in.
+pub fn saved_key() -> Option<String> {
+    let k = std::fs::read_to_string(key_path()).ok()?;
+    let k = k.trim().to_string();
+    valid_key(&k).then_some(k)
+}
+
+pub fn save_key(key: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    if !valid_key(key) {
+        return Err("invalid key".to_string());
+    }
+    let path = key_path();
+    let tmp = path.with_extension("key.tmp");
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)
+        .map_err(|e| e.to_string())?;
+    f.write_all(key.as_bytes()).map_err(|e| e.to_string())?;
+    f.sync_all().map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+}
+
+pub fn forget_key() {
+    let _ = std::fs::remove_file(key_path());
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Country {
     pub id: u32,

@@ -872,16 +872,22 @@
  "Edit script": "Betiği düzenle",
  "Save": "Kaydet",
  "Enter a site like example.com": "example.com gibi bir site girin",
- "Access token": "Erişim belirteci",
  "Country": "Ülke",
  "Fastest server": "En hızlı sunucu",
  "Enter your access token": "Erişim belirtecinizi girin",
  "NordVPN did not accept this token": "NordVPN bu belirteci kabul etmedi",
- "Could not get a NordVPN config": "NordVPN yapılandırması alınamadı",
  "Create an access token in your Nord Account.": "Nord Account'unuzda bir erişim belirteci oluşturun.",
  "Open token page ↗": "Belirteç sayfasını aç ↗",
- "Add NordVPN profile": "NordVPN profili ekle",
- "The token is used once to get your key and is not saved.": "Belirteç, anahtarınızı almak için bir kez kullanılır ve kaydedilmez.",
- "Added {name}": "{name} eklendi"
+ "Could not connect to NordVPN": "NordVPN'e bağlanılamadı",
+ "Could not sign in to NordVPN": "NordVPN'e giriş yapılamadı",
+ "Could not sign out": "Çıkış yapılamadı",
+ "Paste the token here": "Belirteci buraya yapıştırın",
+ "Picks the least busy server each time you connect.": "Her bağlanışta en az yoğun sunucuyu seçer.",
+ "Sign in": "Giriş yap",
+ "Sign out": "Çıkış yap",
+ "Signed in to NordVPN": "NordVPN'e giriş yapıldı",
+ "Signed in": "Giriş yapıldı",
+ "Signed out of NordVPN": "NordVPN'den çıkış yapıldı",
+ "You only do this once. The token is not saved.": "Bunu yalnızca bir kez yaparsınız. Belirteç kaydedilmez."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

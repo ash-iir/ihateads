@@ -872,16 +872,22 @@
  "Edit script": "编辑脚本",
  "Save": "保存",
  "Enter a site like example.com": "请输入网站，例如 example.com",
- "Access token": "访问令牌",
  "Country": "国家",
  "Fastest server": "最快的服务器",
  "Enter your access token": "请输入访问令牌",
  "NordVPN did not accept this token": "NordVPN 未接受此令牌",
- "Could not get a NordVPN config": "无法获取 NordVPN 配置",
  "Create an access token in your Nord Account.": "在你的 Nord Account 中创建访问令牌。",
  "Open token page ↗": "打开令牌页面 ↗",
- "Add NordVPN profile": "添加 NordVPN 配置文件",
- "The token is used once to get your key and is not saved.": "令牌仅用于获取一次密钥，不会被保存。",
- "Added {name}": "已添加 {name}"
+ "Could not connect to NordVPN": "无法连接到 NordVPN",
+ "Could not sign in to NordVPN": "无法登录 NordVPN",
+ "Could not sign out": "无法退出登录",
+ "Paste the token here": "在此粘贴令牌",
+ "Picks the least busy server each time you connect.": "每次连接时选择负载最低的服务器。",
+ "Sign in": "登录",
+ "Sign out": "退出登录",
+ "Signed in to NordVPN": "已登录 NordVPN",
+ "Signed in": "已登录",
+ "Signed out of NordVPN": "已退出 NordVPN",
+ "You only do this once. The token is not saved.": "只需操作一次。令牌不会被保存。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

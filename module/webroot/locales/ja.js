@@ -872,16 +872,22 @@
  "Edit script": "スクリプトを編集",
  "Save": "保存",
  "Enter a site like example.com": "example.com のようなサイトを入力してください",
- "Access token": "アクセストークン",
  "Country": "国",
  "Fastest server": "最速のサーバー",
  "Enter your access token": "アクセストークンを入力してください",
  "NordVPN did not accept this token": "NordVPN はこのトークンを受け付けませんでした",
- "Could not get a NordVPN config": "NordVPN の設定を取得できませんでした",
  "Create an access token in your Nord Account.": "Nord Account でアクセストークンを作成します。",
  "Open token page ↗": "トークンのページを開く ↗",
- "Add NordVPN profile": "NordVPN プロファイルを追加",
- "The token is used once to get your key and is not saved.": "トークンはキーの取得に一度だけ使われ、保存されません。",
- "Added {name}": "{name} を追加しました"
+ "Could not connect to NordVPN": "NordVPN に接続できませんでした",
+ "Could not sign in to NordVPN": "NordVPN にサインインできませんでした",
+ "Could not sign out": "サインアウトできませんでした",
+ "Paste the token here": "ここにトークンを貼り付け",
+ "Picks the least busy server each time you connect.": "接続するたびに最も空いているサーバーを選びます。",
+ "Sign in": "サインイン",
+ "Sign out": "サインアウト",
+ "Signed in to NordVPN": "NordVPN にサインインしました",
+ "Signed in": "サインイン済み",
+ "Signed out of NordVPN": "NordVPN からサインアウトしました",
+ "You only do this once. The token is not saved.": "これは一度だけです。トークンは保存されません。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

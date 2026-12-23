@@ -942,16 +942,22 @@
  "Edit script": "Изменить скрипт",
  "Save": "Сохранить",
  "Enter a site like example.com": "Введите сайт, например example.com",
- "Access token": "Токен доступа",
  "Country": "Страна",
  "Fastest server": "Самый быстрый сервер",
  "Enter your access token": "Введите токен доступа",
  "NordVPN did not accept this token": "NordVPN не принял этот токен",
- "Could not get a NordVPN config": "Не удалось получить конфигурацию NordVPN",
  "Create an access token in your Nord Account.": "Создайте токен доступа в своём Nord Account.",
  "Open token page ↗": "Открыть страницу токенов ↗",
- "Add NordVPN profile": "Добавить профиль NordVPN",
- "The token is used once to get your key and is not saved.": "Токен используется один раз, чтобы получить ваш ключ, и не сохраняется.",
- "Added {name}": "{name} добавлен"
+ "Could not connect to NordVPN": "Не удалось подключиться к NordVPN",
+ "Could not sign in to NordVPN": "Не удалось войти в NordVPN",
+ "Could not sign out": "Не удалось выйти",
+ "Paste the token here": "Вставьте токен сюда",
+ "Picks the least busy server each time you connect.": "При каждом подключении выбирает наименее загруженный сервер.",
+ "Sign in": "Войти",
+ "Sign out": "Выйти",
+ "Signed in to NordVPN": "Вход в NordVPN выполнен",
+ "Signed in": "Вход выполнен",
+ "Signed out of NordVPN": "Выход из NordVPN выполнен",
+ "You only do this once. The token is not saved.": "Это нужно сделать один раз. Токен не сохраняется."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

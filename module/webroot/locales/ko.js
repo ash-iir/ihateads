@@ -872,16 +872,22 @@
  "Edit script": "스크립트 편집",
  "Save": "저장",
  "Enter a site like example.com": "example.com 같은 사이트를 입력하세요",
- "Access token": "액세스 토큰",
  "Country": "국가",
  "Fastest server": "가장 빠른 서버",
  "Enter your access token": "액세스 토큰을 입력하세요",
  "NordVPN did not accept this token": "NordVPN이 이 토큰을 거부했습니다",
- "Could not get a NordVPN config": "NordVPN 설정을 가져오지 못했습니다",
  "Create an access token in your Nord Account.": "Nord Account에서 액세스 토큰을 만드세요.",
  "Open token page ↗": "토큰 페이지 열기 ↗",
- "Add NordVPN profile": "NordVPN 프로필 추가",
- "The token is used once to get your key and is not saved.": "토큰은 키를 가져오는 데 한 번만 쓰이며 저장되지 않습니다.",
- "Added {name}": "{name} 추가됨"
+ "Could not connect to NordVPN": "NordVPN에 연결하지 못했습니다",
+ "Could not sign in to NordVPN": "NordVPN에 로그인하지 못했습니다",
+ "Could not sign out": "로그아웃하지 못했습니다",
+ "Paste the token here": "여기에 토큰을 붙여넣으세요",
+ "Picks the least busy server each time you connect.": "연결할 때마다 가장 한가한 서버를 고릅니다.",
+ "Sign in": "로그인",
+ "Sign out": "로그아웃",
+ "Signed in to NordVPN": "NordVPN에 로그인했습니다",
+ "Signed in": "로그인됨",
+ "Signed out of NordVPN": "NordVPN에서 로그아웃했습니다",
+ "You only do this once. The token is not saved.": "한 번만 하면 됩니다. 토큰은 저장되지 않습니다."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

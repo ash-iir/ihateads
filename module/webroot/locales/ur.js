@@ -908,16 +908,22 @@
  "Edit script": "اسکرپٹ میں ترمیم کریں",
  "Save": "محفوظ کریں",
  "Enter a site like example.com": "example.com جیسی سائٹ لکھیں",
- "Access token": "ایکسیس ٹوکن",
  "Country": "ملک",
  "Fastest server": "تیز ترین سرور",
  "Enter your access token": "اپنا ایکسیس ٹوکن درج کریں",
  "NordVPN did not accept this token": "NordVPN نے یہ ٹوکن قبول نہیں کیا",
- "Could not get a NordVPN config": "NordVPN کنفیگ حاصل نہیں ہو سکی",
  "Create an access token in your Nord Account.": "اپنے Nord Account میں ایکسیس ٹوکن بنائیں۔",
  "Open token page ↗": "ٹوکن والا صفحہ کھولیں ↗",
- "Add NordVPN profile": "NordVPN پروفائل شامل کریں",
- "The token is used once to get your key and is not saved.": "ٹوکن آپ کی key لینے کے لیے ایک بار استعمال ہوتا ہے اور محفوظ نہیں ہوتا۔",
- "Added {name}": "{name} شامل ہو گیا"
+ "Could not connect to NordVPN": "NordVPN سے کنیکٹ نہیں ہو سکا",
+ "Could not sign in to NordVPN": "NordVPN میں سائن اِن نہیں ہو سکا",
+ "Could not sign out": "سائن آؤٹ نہیں ہو سکا",
+ "Paste the token here": "ٹوکن یہاں پیسٹ کریں",
+ "Picks the least busy server each time you connect.": "ہر بار کنیکٹ کرنے پر سب سے کم مصروف سرور چنتا ہے۔",
+ "Sign in": "سائن اِن",
+ "Sign out": "سائن آؤٹ",
+ "Signed in to NordVPN": "NordVPN میں سائن اِن ہو گیا",
+ "Signed in": "سائن اِن ہے",
+ "Signed out of NordVPN": "NordVPN سے سائن آؤٹ ہو گیا",
+ "You only do this once. The token is not saved.": "یہ صرف ایک بار کرنا ہے۔ ٹوکن محفوظ نہیں ہوتا۔"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

@@ -1330,19 +1330,42 @@ async fn handle_connection(
             };
             write_json(&mut stream, 200, &res).await?;
         }
-        // NordVPN access token -> WireGuard config for the add-profile form. The token is
-        // used for this one request and never stored or logged.
-        ("POST", "/api/proxy/nordvpn") => {
+        // NordVPN: the access token is used once (login) to read the account's NordLynx key;
+        // only that key is kept (root-only file). Connect picks a fresh server each time.
+        ("GET", "/api/proxy/nordvpn/status") => {
+            write_json(
+                &mut stream,
+                200,
+                &json!({ "ok": true, "signed_in": crate::nordvpn::saved_key().is_some(), "token_page": crate::nordvpn::TOKEN_PAGE }),
+            )
+            .await?;
+        }
+        ("POST", "/api/proxy/nordvpn/login") => {
             let val: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
             let token = val.get("token").and_then(|t| t.as_str()).unwrap_or("").trim().to_string();
+            let res = match crate::nordvpn::private_key(&token).await {
+                Err(e) => json!({ "ok": false, "error": e }),
+                Ok(key) => match crate::nordvpn::save_key(&key) {
+                    Ok(()) => json!({ "ok": true, "signed_in": true }),
+                    Err(e) => json!({ "ok": false, "error": e }),
+                },
+            };
+            write_json(&mut stream, 200, &res).await?;
+        }
+        ("POST", "/api/proxy/nordvpn/logout") => {
+            crate::nordvpn::forget_key();
+            write_json(&mut stream, 200, &json!({ "ok": true, "signed_in": false })).await?;
+        }
+        ("POST", "/api/proxy/nordvpn/connect") => {
+            let val: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
             let country_id = val
                 .get("country_id")
                 .and_then(|c| c.as_u64())
                 .and_then(|c| u32::try_from(c).ok())
                 .filter(|c| *c > 0);
-            let res = match crate::nordvpn::private_key(&token).await {
-                Err(e) => json!({ "ok": false, "error": e }),
-                Ok(key) => match crate::nordvpn::best_server(country_id).await {
+            let res = match crate::nordvpn::saved_key() {
+                None => json!({ "ok": false, "error": "not signed in" }),
+                Some(key) => match crate::nordvpn::best_server(country_id).await {
                     Err(e) => json!({ "ok": false, "error": e }),
                     Ok(srv) => json!({
                         "ok": true,

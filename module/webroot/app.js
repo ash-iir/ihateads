@@ -4450,40 +4450,82 @@
   });
   $('btn-import-wg').addEventListener('click', () => $('wg-file-input').click());
   let nordCountriesLoaded = false;
+  const NORD_ID = 'nordvpn';
   const ccFlag = (cc) => (/^[A-Z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc].map((ch) => 0x1f1a5 + ch.charCodeAt(0))) : '🌐');
-  $('btn-nord-open').addEventListener('click', async () => {
-    const box = $('nord-box');
-    const willShow = box.classList.contains('hidden');
-    box.classList.toggle('hidden', !willShow);
-    if (willShow) $('vpn-add-form-wrap')?.classList.add('hidden');
-    if (!willShow || nordCountriesLoaded) return;
+  function showNordState(signedIn) {
+    $('nord-signin').classList.toggle('hidden', signedIn);
+    $('nord-signed').classList.toggle('hidden', !signedIn);
+    const pill = $('nord-state-pill');
+    pill.textContent = signedIn ? t('Signed in') : 'WireGuard';
+    pill.classList.toggle('on', signedIn);
+  }
+  async function loadNordCountries() {
+    if (nordCountriesLoaded) return;
     try {
       const res = await api('/api/proxy/nordvpn/countries', { timeout: 30000 });
       if (!res || !res.ok || !Array.isArray(res.countries)) return;
       const sel = $('nord-country');
+      const nord = state.proxyProfiles.find((p) => p.id === NORD_ID);
       for (const c of res.countries) {
         const o = document.createElement('option');
         o.value = String(c.id);
         o.textContent = `${ccFlag(c.code)} ${c.name}`;
+        o.dataset.cc = c.code;
         sel.appendChild(o);
+      }
+      if (nord && nord.country) {
+        const o = [...sel.options].find((x) => x.dataset.cc === nord.country);
+        if (o) sel.value = o.value;
       }
       nordCountriesLoaded = true;
     } catch (_) { /* list stays at Fastest server */ }
+  }
+  $('btn-nord-open').addEventListener('click', async () => {
+    const box = $('nord-box');
+    const willShow = box.classList.contains('hidden');
+    box.classList.toggle('hidden', !willShow);
+    if (!willShow) return;
+    $('vpn-add-form-wrap')?.classList.add('hidden');
+    try {
+      const st = await api('/api/proxy/nordvpn/status');
+      showNordState(!!(st && st.signed_in));
+      if (st && st.signed_in) loadNordCountries();
+    } catch (_) { showNordState(false); }
   });
-  $('btn-nord-get').addEventListener('click', async () => {
+  $('btn-nord-login').addEventListener('click', async () => {
     const token = $('nord-token').value.trim();
     if (!token) { toast(t('Enter your access token')); $('nord-token').focus(); return; }
-    const btn = $('btn-nord-get');
+    const btn = $('btn-nord-login');
+    btn.disabled = true;
+    try {
+      const res = await api('/api/proxy/nordvpn/login', { method: 'POST', body: { token }, timeout: 45000 });
+      $('nord-token').value = '';
+      if (!res || !res.ok) {
+        toast(res && res.error === 'token rejected' ? t('NordVPN did not accept this token') : t('Could not sign in to NordVPN'), 3500);
+        return;
+      }
+      showNordState(true);
+      loadNordCountries();
+      toast(t('Signed in to NordVPN'));
+    } catch (_) {
+      toast(t('Could not sign in to NordVPN'), 3500);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('btn-nord-connect').addEventListener('click', async () => {
+    const btn = $('btn-nord-connect');
     btn.disabled = true;
     try {
       const country = Number($('nord-country').value) || 0;
-      const res = await api('/api/proxy/nordvpn', { method: 'POST', body: { token, country_id: country }, timeout: 45000 });
+      const res = await api('/api/proxy/nordvpn/connect', { method: 'POST', body: { country_id: country }, timeout: 45000 });
       if (!res || !res.ok) {
-        toast(res && res.error === 'token rejected' ? t('NordVPN did not accept this token') : t('Could not get a NordVPN config'), 3500);
+        if (res && res.error === 'not signed in') showNordState(false);
+        toast(t('Could not connect to NordVPN'), 3500);
         return;
       }
       const prof = {
-        id: `prof-${Date.now().toString(36)}`,
+        id: NORD_ID,
         name: res.name,
         country: res.country_code || '',
         flag: ccFlag(res.country_code),
@@ -4495,16 +4537,45 @@
         password: '',
         wg_config: res.wg_config,
       };
+      const others = state.proxyProfiles.filter((p) => p.id !== NORD_ID);
       await savePartialConfig(
-        { proxy_profiles: [...state.proxyProfiles, prof], active_proxy_id: state.activeProxyId || prof.id },
-        t('Added {name}', { name: `${prof.flag} ${prof.name}` })
+        {
+          proxy_profiles: [prof, ...others],
+          active_proxy_id: NORD_ID,
+          proxy: {
+            enabled: true,
+            protocol: 'wireguard',
+            host: '',
+            port: 1080,
+            username: '',
+            password: '',
+            wg_config: res.wg_config,
+            route_dns: true,
+            route_https: $('proxy-route-https').checked,
+          },
+        },
+        t('Connected to {name}', { name: `${prof.flag} ${prof.name}` })
       );
-      $('nord-token').value = '';
-      $('nord-box').classList.add('hidden');
-    } catch (_) {
-      toast(t('Could not get a NordVPN config'), 3500);
+    } catch (err) {
+      toast(t('Connect failed: {msg}', { msg: err.message }), 3500);
     } finally {
       btn.disabled = false;
+    }
+  });
+  $('btn-nord-logout').addEventListener('click', async () => {
+    try {
+      await api('/api/proxy/nordvpn/logout', { method: 'POST', body: {} });
+      const wasActive = state.activeProxyId === NORD_ID;
+      const next = state.proxyProfiles.filter((p) => p.id !== NORD_ID);
+      if (next.length !== state.proxyProfiles.length) {
+        const patch = { proxy_profiles: next, active_proxy_id: wasActive ? (next[0]?.id || '') : state.activeProxyId };
+        if (wasActive && $('proxy-toggle').checked) patch.proxy = { enabled: false };
+        await savePartialConfig(patch);
+      }
+      showNordState(false);
+      toast(t('Signed out of NordVPN'));
+    } catch (_) {
+      toast(t('Could not sign out'), 3500);
     }
   });
   $('wg-file-input').addEventListener('change', (e) => {
