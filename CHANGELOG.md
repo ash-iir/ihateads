@@ -1,5 +1,6 @@
 ## [1.0.137] - 2026-12-23 — Install page for script links
 - **Install page for script links (`src/https.rs`)**: opening a `.user.js` link from GreasyFork, SleazyFork, OpenUserJS or ScriptCat directly now shows an install page with **Install** and **View code**, instead of the script's raw code.
+- **Works when started from a terminal app (`src/main.rs`, `module/scripts/*.sh`)**: when IHateAds was installed or restarted from a terminal app, it could inherit that app's tool paths, so its network rules were not set and ads and scripts stopped working. It now always uses the system tools.
 
 ## [1.0.136] - 2026-12-22 — Much more capable site scripts: store installs, cross-site requests, menus, downloads, per-script options
 - **Script stores and other outside links open in the default browser (`module/webroot/app.js`)**: inside the root manager, GreasyFork, OpenUserJS, ScriptCat, release notes and the download link opened in the manager's own view, where the in-page installer cannot run, so tapping a script's install button only showed its source. These links now open in the phone's default browser, where the 5 s installer adds the script to IHateAds. Only plain `https://` links are passed on; outside a root manager links open as before.

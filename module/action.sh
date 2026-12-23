@@ -1,4 +1,5 @@
 #!/system/bin/sh
+export PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH"; unset LD_PRELOAD LD_LIBRARY_PATH
 # IHateAds Action button: refresh all enabled filter lists now.
 # KernelSU / APatch: open the WebUI from the manager's WebUI button.
 # Magisk has no WebUI host, so on Magisk this button also opens the WebUI in the

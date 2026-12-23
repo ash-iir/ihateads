@@ -1,4 +1,5 @@
 #!/system/bin/sh
+export PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH"; unset LD_PRELOAD LD_LIBRARY_PATH
 # IHateAds service script (Magisk / KernelSU / APatch)
 # Runs on late_start boot AND can be invoked immediately (IHATEADS_IMMEDIATE=1)
 # from customize.sh for zero-reboot activation.

@@ -36,7 +36,32 @@ use tokio::sync::RwLock;
 
 const BYPASS_GID: libc::gid_t = 19999;
 
+/// Android system tool directories, searched before anything inherited.
+const SYSTEM_PATH: &str = "/system/bin:/system/xbin:/vendor/bin:/product/bin:/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk";
+
+/// PATH with the system directories first, keeping inherited entries after them.
+fn system_first_path(inherited: Option<&str>) -> String {
+    let mut out: Vec<&str> = SYSTEM_PATH.split(':').collect();
+    for p in inherited.unwrap_or("").split(':') {
+        if !p.is_empty() && !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out.join(":")
+}
+
+/// A daemon started from a terminal app (Termux and similar) inherits that app's PATH and
+/// `LD_PRELOAD`; the helper scripts then do not find `iptables` and rules cannot be set or
+/// removed. Runs first thing in `main`, before any thread exists.
+fn sanitize_child_env() {
+    let path = system_first_path(std::env::var("PATH").ok().as_deref());
+    std::env::set_var("PATH", path);
+    std::env::remove_var("LD_PRELOAD");
+    std::env::remove_var("LD_LIBRARY_PATH");
+}
+
 fn main() {
+    sanitize_child_env();
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
             "-h" | "--help" => {
@@ -1048,4 +1073,13 @@ mod module_fix_tests {
         drop(dead);
         assert!(!probe_dns_answers(dead_port, std::time::Duration::from_millis(300)));
     }
+    #[test]
+    fn system_path_comes_first() {
+        let p = super::system_first_path(Some("/data/user/0/com.x/files/usr/bin:/system/bin"));
+        assert!(p.starts_with("/system/bin:/system/xbin:"));
+        assert!(p.ends_with(":/data/user/0/com.x/files/usr/bin"));
+        assert_eq!(p.matches("/system/bin").count(), 1);
+        assert!(super::system_first_path(None).starts_with("/system/bin"));
+    }
+
 }

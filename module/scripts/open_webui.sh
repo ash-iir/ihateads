@@ -1,4 +1,5 @@
 #!/system/bin/sh
+export PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH"; unset LD_PRELOAD LD_LIBRARY_PATH
 # Opens the IHateAds WebUI in the root manager it was just installed from (KernelSU and its
 # forks, APatch), so the user lands on the live setup progress instead of the manager's
 # "Reboot" screen (no reboot is needed). Only when that manager app is on screen, i.e. the

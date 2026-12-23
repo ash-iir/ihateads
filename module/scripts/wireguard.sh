@@ -1,4 +1,5 @@
 #!/system/bin/sh
+export PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH"; unset LD_PRELOAD LD_LIBRARY_PATH
 # IHateAds Zero-VPN-Slot Root WireGuard routing manager
 # Expects ihateadsd to create & configure wg_ihateads via Linux Generic Netlink (fwmark $WG_SELF_MARK)
 # BEFORE calling `wireguard.sh up <endpoint_ip>`.

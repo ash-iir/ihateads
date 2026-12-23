@@ -1,4 +1,5 @@
 #!/system/bin/sh
+export PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH"; unset LD_PRELOAD LD_LIBRARY_PATH
 # IHateAds supervisor (started by service.sh, one instance).
 #
 # The daemon's own watchdog cannot run when the daemon is dead (abort, OEM task killer,

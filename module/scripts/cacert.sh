@@ -1,4 +1,5 @@
 #!/system/bin/sh
+export PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH"; unset LD_PRELOAD LD_LIBRARY_PATH
 # IHateAds Root CA system trust installer (post-fs-data + live zero-reboot propagation)
 # Supports Android 10-13 (/system/etc/security/cacerts) and Android 14-17+ Conscrypt APEX
 # (/apex/com.android.conscrypt/cacerts) via clean per-namespace tmpfs injection + SELinux context,

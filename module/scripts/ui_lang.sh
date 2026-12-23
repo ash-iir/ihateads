@@ -1,4 +1,5 @@
 #!/system/bin/sh
+export PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH"; unset LD_PRELOAD LD_LIBRARY_PATH
 # IHateAds: remember the device language for the WebUI (i18n).
 # Called by customize.sh at install/update time:  sh ui_lang.sh /data/adb/ihateads
 #

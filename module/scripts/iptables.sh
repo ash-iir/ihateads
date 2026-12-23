@@ -1,4 +1,5 @@
 #!/system/bin/sh
+export PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH"; unset LD_PRELOAD LD_LIBRARY_PATH
 # IHateAds iptables / ip6tables traffic redirection manager
 # Usage: iptables.sh {start|stop|reload|sync|status|grant|grant-package|grant-foreground}
 #
