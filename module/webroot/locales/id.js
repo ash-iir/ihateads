@@ -888,6 +888,9 @@
  "Signed in to NordVPN": "Berhasil masuk ke NordVPN",
  "Signed in": "Sudah masuk",
  "Signed out of NordVPN": "Keluar dari NordVPN",
- "You only do this once. The token is not saved.": "Cukup sekali. Token tidak disimpan."
+ "You only do this once. The token is not saved.": "Cukup sekali. Token tidak disimpan.",
+ "Disconnect": "Putuskan",
+ "Disconnected": "Terputus",
+ "Switch server": "Ganti server"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

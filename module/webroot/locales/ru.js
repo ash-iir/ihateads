@@ -958,6 +958,9 @@
  "Signed in to NordVPN": "Вход в NordVPN выполнен",
  "Signed in": "Вход выполнен",
  "Signed out of NordVPN": "Выход из NordVPN выполнен",
- "You only do this once. The token is not saved.": "Это нужно сделать один раз. Токен не сохраняется."
+ "You only do this once. The token is not saved.": "Это нужно сделать один раз. Токен не сохраняется.",
+ "Disconnect": "Отключить",
+ "Disconnected": "Отключено",
+ "Switch server": "Сменить сервер"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

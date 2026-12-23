@@ -924,6 +924,9 @@
  "Signed in to NordVPN": "NordVPN میں سائن اِن ہو گیا",
  "Signed in": "سائن اِن ہے",
  "Signed out of NordVPN": "NordVPN سے سائن آؤٹ ہو گیا",
- "You only do this once. The token is not saved.": "یہ صرف ایک بار کرنا ہے۔ ٹوکن محفوظ نہیں ہوتا۔"
+ "You only do this once. The token is not saved.": "یہ صرف ایک بار کرنا ہے۔ ٹوکن محفوظ نہیں ہوتا۔",
+ "Disconnect": "ڈس کنیکٹ کریں",
+ "Disconnected": "ڈس کنیکٹ ہو گیا",
+ "Switch server": "سرور بدلیں"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

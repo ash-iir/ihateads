@@ -951,6 +951,9 @@
  "Signed in to NordVPN": "تم تسجيل الدخول إلى NordVPN",
  "Signed in": "تم تسجيل الدخول",
  "Signed out of NordVPN": "تم تسجيل الخروج من NordVPN",
- "You only do this once. The token is not saved.": "تفعل هذا مرة واحدة فقط. لا يُحفظ الرمز."
+ "You only do this once. The token is not saved.": "تفعل هذا مرة واحدة فقط. لا يُحفظ الرمز.",
+ "Disconnect": "قطع الاتصال",
+ "Disconnected": "تم قطع الاتصال",
+ "Switch server": "تغيير الخادم"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

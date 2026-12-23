@@ -888,6 +888,9 @@
  "Signed in to NordVPN": "NordVPN にサインインしました",
  "Signed in": "サインイン済み",
  "Signed out of NordVPN": "NordVPN からサインアウトしました",
- "You only do this once. The token is not saved.": "これは一度だけです。トークンは保存されません。"
+ "You only do this once. The token is not saved.": "これは一度だけです。トークンは保存されません。",
+ "Disconnect": "切断",
+ "Disconnected": "切断しました",
+ "Switch server": "サーバーを切り替え"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

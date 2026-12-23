@@ -656,8 +656,10 @@
   function renderProxyProfiles() {
     const el = $('proxy-profiles-list');
     if (!el) return;
-    const profiles = state.proxyProfiles || [];
+    // The NordVPN connection lives in its own card, not in the profile list.
+    const profiles = (state.proxyProfiles || []).filter((p) => p.id !== 'nordvpn');
     const vpnOn = $('proxy-toggle').checked;
+    if (typeof updateNordCard === 'function') updateNordCard();
     if (!profiles.length) {
       el.innerHTML = '';
       return;
@@ -701,6 +703,8 @@
     const pill = $('proxy-status-pill');
     const accVpn = $('acc-vpn-pill');
     const protoLabel = (p.protocol || 'wireguard').toUpperCase();
+    state.proxyEgressIp = enabled && active ? (p.egress_ip || '') : '';
+    if (typeof updateNordCard === 'function') updateNordCard();
     if (enabled && active) {
       pill.textContent = p.egress_ip ? `${t('Connected')} · ${p.egress_ip}` : t('Connected');
       pill.className = 'pill pill-on';
@@ -4453,6 +4457,7 @@
   const NORD_ID = 'nordvpn';
   const ccFlag = (cc) => (/^[A-Z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc].map((ch) => 0x1f1a5 + ch.charCodeAt(0))) : '🌐');
   function showNordState(signedIn) {
+    state.nordSignedIn = signedIn;
     $('nord-signin').classList.toggle('hidden', signedIn);
     $('nord-signed').classList.toggle('hidden', !signedIn);
     const pill = $('nord-state-pill');
@@ -4480,6 +4485,45 @@
       nordCountriesLoaded = true;
     } catch (_) { /* list stays at Fastest server */ }
   }
+  // Signed in: the NordVPN card stays open in Profiles and shows the live connection.
+  function updateNordCard() {
+    const box = $('nord-box');
+    if (!box || state.nordSignedIn === undefined) return;
+    const signed = !!state.nordSignedIn;
+    $('btn-nord-open').classList.toggle('hidden', signed);
+    document.querySelector('.vpn-add-actions')?.classList.toggle('single', signed);
+    if (signed) box.classList.remove('hidden');
+    const nord = (state.proxyProfiles || []).find((p) => p.id === NORD_ID);
+    const on = signed && !!nord && state.activeProxyId === NORD_ID && $('proxy-toggle').checked;
+    $('nord-conn').classList.toggle('hidden', !on);
+    $('btn-nord-disconnect').classList.toggle('hidden', !on);
+    $('btn-nord-connect').textContent = on ? t('Switch server') : t('Connect');
+    if (on) {
+      const cfg = nord.wg_config || '';
+      const host = (cfg.match(/^#\s*(\S+\.nordvpn\.com)\s*$/im) || [])[1] || '';
+      const station = ((cfg.match(/^\s*Endpoint\s*=\s*([^:\s]+)/im) || [])[1]) || '';
+      const ip = state.proxyEgressIp || station;
+      $('nord-conn-flag').textContent = nord.flag || '🌐';
+      $('nord-conn-title').textContent = t('Connected to {name}', { name: (nord.name || '').replace(/^NordVPN\s*/, '') || 'NordVPN' });
+      $('nord-conn-sub').textContent = [host, ip ? `IP ${ip}` : ''].filter(Boolean).join(' · ');
+    }
+  }
+  async function refreshNordStatus() {
+    try {
+      const st = await api('/api/proxy/nordvpn/status');
+      showNordState(!!(st && st.signed_in));
+      if (st && st.signed_in) loadNordCountries();
+    } catch (_) { /* keep current view */ }
+    updateNordCard();
+  }
+  refreshNordStatus();
+  $('btn-nord-disconnect').addEventListener('click', async () => {
+    try {
+      await savePartialConfig({ proxy: { enabled: false } }, t('Disconnected'));
+    } catch (err) {
+      toast(err.message, 3500);
+    }
+  });
   $('btn-nord-open').addEventListener('click', async () => {
     const box = $('nord-box');
     const willShow = box.classList.contains('hidden');
@@ -4506,6 +4550,7 @@
       }
       showNordState(true);
       loadNordCountries();
+      updateNordCard();
       toast(t('Signed in to NordVPN'));
     } catch (_) {
       toast(t('Could not sign in to NordVPN'), 3500);
@@ -4573,6 +4618,7 @@
         await savePartialConfig(patch);
       }
       showNordState(false);
+      updateNordCard();
       toast(t('Signed out of NordVPN'));
     } catch (_) {
       toast(t('Could not sign out'), 3500);

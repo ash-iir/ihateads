@@ -2939,3 +2939,7 @@ html[data-ui-theme="material"] .us-subtab.active { box-shadow: none; }
 #nord-box .field-hint { margin-top: 8px; }
 #nord-box .nord-logout { display: block; margin: 12px auto 0; }
 #nord-state-pill.on { color: var(--accent); border-color: var(--accent); }
+.vpn-add-actions.single { grid-template-columns: 1fr; }
+.nord-conn { display: flex; align-items: center; gap: 12px; padding: 12px; margin-bottom: 12px; border-radius: 14px; border: 1px solid var(--accent); background: var(--accent-soft); }
+.nord-conn .prof-name { color: var(--accent); }
+#btn-nord-disconnect { margin-top: 8px; }

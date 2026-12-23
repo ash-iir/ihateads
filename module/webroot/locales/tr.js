@@ -888,6 +888,9 @@
  "Signed in to NordVPN": "NordVPN'e giriş yapıldı",
  "Signed in": "Giriş yapıldı",
  "Signed out of NordVPN": "NordVPN'den çıkış yapıldı",
- "You only do this once. The token is not saved.": "Bunu yalnızca bir kez yaparsınız. Belirteç kaydedilmez."
+ "You only do this once. The token is not saved.": "Bunu yalnızca bir kez yaparsınız. Belirteç kaydedilmez.",
+ "Disconnect": "Bağlantıyı kes",
+ "Disconnected": "Bağlantı kesildi",
+ "Switch server": "Sunucuyu değiştir"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

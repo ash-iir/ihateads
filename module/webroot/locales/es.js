@@ -930,6 +930,9 @@
  "Signed in to NordVPN": "Sesión iniciada en NordVPN",
  "Signed in": "Sesión iniciada",
  "Signed out of NordVPN": "Sesión de NordVPN cerrada",
- "You only do this once. The token is not saved.": "Solo lo haces una vez. El token no se guarda."
+ "You only do this once. The token is not saved.": "Solo lo haces una vez. El token no se guarda.",
+ "Disconnect": "Desconectar",
+ "Disconnected": "Desconectado",
+ "Switch server": "Cambiar de servidor"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('es');

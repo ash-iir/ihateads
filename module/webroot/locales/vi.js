@@ -888,6 +888,9 @@
  "Signed in to NordVPN": "Đã đăng nhập NordVPN",
  "Signed in": "Đã đăng nhập",
  "Signed out of NordVPN": "Đã đăng xuất NordVPN",
- "You only do this once. The token is not saved.": "Chỉ cần làm một lần. Mã không được lưu."
+ "You only do this once. The token is not saved.": "Chỉ cần làm một lần. Mã không được lưu.",
+ "Disconnect": "Ngắt kết nối",
+ "Disconnected": "Đã ngắt kết nối",
+ "Switch server": "Đổi máy chủ"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

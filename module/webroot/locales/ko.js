@@ -888,6 +888,9 @@
  "Signed in to NordVPN": "NordVPN에 로그인했습니다",
  "Signed in": "로그인됨",
  "Signed out of NordVPN": "NordVPN에서 로그아웃했습니다",
- "You only do this once. The token is not saved.": "한 번만 하면 됩니다. 토큰은 저장되지 않습니다."
+ "You only do this once. The token is not saved.": "한 번만 하면 됩니다. 토큰은 저장되지 않습니다.",
+ "Disconnect": "연결 해제",
+ "Disconnected": "연결 해제됨",
+ "Switch server": "서버 변경"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

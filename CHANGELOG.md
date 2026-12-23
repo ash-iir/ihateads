@@ -1,6 +1,6 @@
 ## [1.0.138]
 
-- **NordVPN sign-in (`src/nordvpn.rs`, WebUI)**: VPN → Profiles has a **NordVPN** button next to **+ Add Profile**. Sign in once with an access token (the button opens the token page). After that, pick a country or the fastest server and tap **Connect**; each connect picks the least busy server. The token is never saved, only the WireGuard key, and **Sign out** removes it.
+- **NordVPN sign-in (`src/nordvpn.rs`, WebUI)**: VPN → Profiles has a **NordVPN** card. Sign in once with an access token (the card opens the token page). After that, pick a country or the fastest server and tap **Connect**; each connect picks the least busy server. While connected, the card shows the country, server and IP, with **Switch server** and **Disconnect**. The token is never saved, only the WireGuard key, and **Sign out** removes it.
 
 ## [1.0.137] - 2026-12-23 — Install page for script links
 - **Install page for script links (`src/https.rs`)**: opening a `.user.js` link from GreasyFork, SleazyFork, OpenUserJS or ScriptCat directly now shows an install page with **Install** and **View code**, instead of the script's raw code.

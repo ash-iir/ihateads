@@ -1286,12 +1286,20 @@
                 <span class="field-hint" data-i18n>You only do this once. The token is not saved.</span>
               </div>
               <div id="nord-signed" class="hidden">
+                <div id="nord-conn" class="nord-conn hidden">
+                  <span id="nord-conn-flag" class="prof-flag" aria-hidden="true"></span>
+                  <div class="prof-meta">
+                    <div id="nord-conn-title" class="prof-name"></div>
+                    <div id="nord-conn-sub" class="prof-sub"></div>
+                  </div>
+                </div>
                 <div class="field">
                   <label for="nord-country" data-i18n>Country</label>
                   <select id="nord-country" class="select-sm"><option value="" data-i18n>Fastest server</option></select>
                 </div>
-                <button type="button" id="btn-nord-connect" class="btn btn-primary btn-block" data-i18n>Connect</button>
+                <button type="button" id="btn-nord-connect" class="btn btn-primary btn-block">Connect</button>
                 <span class="field-hint" data-i18n>Picks the least busy server each time you connect.</span>
+                <button type="button" id="btn-nord-disconnect" class="btn btn-subtle btn-block hidden" data-i18n>Disconnect</button>
                 <button type="button" id="btn-nord-logout" class="btn btn-xs btn-subtle nord-logout" data-i18n>Sign out</button>
               </div>
             </div>

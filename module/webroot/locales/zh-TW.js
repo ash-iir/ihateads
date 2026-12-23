@@ -888,6 +888,9 @@
  "Signed in to NordVPN": "已登入 NordVPN",
  "Signed in": "已登入",
  "Signed out of NordVPN": "已登出 NordVPN",
- "You only do this once. The token is not saved.": "只需操作一次。權杖不會被儲存。"
+ "You only do this once. The token is not saved.": "只需操作一次。權杖不會被儲存。",
+ "Disconnect": "中斷連線",
+ "Disconnected": "已中斷連線",
+ "Switch server": "切換伺服器"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');
