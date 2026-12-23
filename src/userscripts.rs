@@ -306,6 +306,40 @@ meta: Arc::new(meta.clone()),
     }
 }
 
+/// Ids of files in `dir` (`<id>.js`, `<id>.values.json`) whose script is no longer in `keep`;
+/// those files are deleted.
+fn prune_dir(dir: &std::path::Path, keep: &std::collections::HashSet<String>) -> Vec<String> {
+    let mut gone = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else { return gone };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let id = name
+            .strip_suffix(".values.json")
+            .or_else(|| name.strip_suffix(".js"));
+        let Some(id) = id else { continue };
+        if safe_id(id).as_deref() != Some(id) || keep.contains(id) {
+            continue;
+        }
+        if std::fs::remove_file(e.path()).is_ok() && !gone.iter().any(|g| g == id) {
+            gone.push(id.to_string());
+        }
+    }
+    gone
+}
+
+/// Deletes the cached copy, saved values and error log of scripts that were removed.
+pub fn prune_removed(scripts: &[UserScript]) {
+    let keep: std::collections::HashSet<String> =
+        scripts.iter().filter_map(|u| safe_id(&u.id)).collect();
+    for id in prune_dir(&cache_dir(), &keep) {
+        crate::gm_values::remove(&id);
+        crate::us_errors::clear(Some(&id));
+        if let Ok(mut c) = cache().write() {
+            c.remove(&id);
+        }
+    }
+}
+
 /// True when an enabled remote script has no cached copy yet.
 pub fn any_missing(scripts: &[UserScript]) -> bool {
     scripts
@@ -1045,4 +1079,24 @@ mod tests {
         assert!(default_w.contains("DOMContentLoaded"));
         assert!(default_w.contains("function GM_download("));
     }
+    #[test]
+    fn prune_dir_removes_only_removed_scripts() {
+        let dir = std::env::temp_dir().join(format!("iha-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["keep.js", "keep.values.json", "gone.js", "gone.values.json", "notes.txt", "a.values.js"] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        let keep: std::collections::HashSet<String> =
+            ["keep".to_string(), "a.values".to_string()].into_iter().collect();
+        let mut gone = prune_dir(&dir, &keep);
+        gone.sort();
+        assert_eq!(gone, vec!["gone".to_string()]);
+        for f in ["keep.js", "keep.values.json", "notes.txt", "a.values.js"] {
+            assert!(dir.join(f).exists(), "{f}");
+        }
+        assert!(!dir.join("gone.js").exists() && !dir.join("gone.values.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }

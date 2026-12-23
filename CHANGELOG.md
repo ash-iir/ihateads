@@ -16,6 +16,7 @@
 - **`GM_download` saves to the Download folder (`src/us_download.rs`)**: a script with `@grant GM_download` saves files straight to the phone's Download folder, without the browser's "multiple downloads" prompt. Same rules as cross-site requests (https, `@connect` hosts or the page's own host, no cookies, 64 MB), only common media, document, archive and subtitle types, clean names, and an existing file is never replaced. Anything else falls back to the browser's own download.
 - **Scripts on strict sites (`src/https.rs`)**: on pages that get a script, the page's security policy now also allows the script's own requests to the page's host, and a dedicated Trusted Types policy used by `GM_addElement`. Nothing else in the policy changes.
 - **Script values in backups (Settings → Backup)**: exported backups now include the values scripts saved (`GM_setValue`), and importing restores them.
+- **Removing a script removes its data (`src/userscripts.rs`)**: the cached copy, saved values and error list of a deleted script are now deleted too.
 - **README**: Russian, Urdu and Indonesian translations.
 - **Tests**: `tests/js/us_errors.test.js`, `tests/js/us_menu.test.js`, `tests/js/us_options.test.js`, Rust `us_match`, `us_errors`, `us_download`, `v137_*` and userscript CSP / per-site tests.
 

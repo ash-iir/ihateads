@@ -740,6 +740,9 @@ async fn handle_connection(
                         }
                     };
                     stats.set_logging_enabled(updated.query_logging_enabled);
+                    if val.get("userscripts").is_some() {
+                        crate::userscripts::prune_removed(&updated.userscripts);
+                    }
                     if val.get("userscripts").is_some()
                         && crate::userscripts::any_missing(&updated.userscripts)
                     {

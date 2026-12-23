@@ -98,7 +98,6 @@ pub fn get_map(id: &str) -> Map<String, Value> {
 }
 
 /// Forget a removed script's values.
-#[allow(dead_code)]
 pub fn remove(id: &str) {
     store().lock().unwrap_or_else(|e| e.into_inner()).remove(id);
     let _ = std::fs::remove_file(path_for(id));
