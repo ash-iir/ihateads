@@ -2314,6 +2314,34 @@ where
             continue;
         }
 
+        // Opening a `.user.js` link on a script store shows an install page instead of raw code.
+        if enabled
+            && !domain.is_empty()
+            && is_get
+            && req
+                .get("sec-fetch-dest")
+                .map(|d| d.trim().eq_ignore_ascii_case("document"))
+                .unwrap_or(false)
+        {
+            if let Some(page) = build_userscript_install_page(&domain, &target) {
+                let req_close = req.wants_close();
+                let conn_hdr = if req_close { "close" } else { "keep-alive" };
+                let mut resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'\r\nX-Content-Type-Options: nosniff\r\nConnection: {}\r\n\r\n",
+                    page.len(),
+                    conn_hdr
+                )
+                .into_bytes();
+                resp.extend_from_slice(page.as_bytes());
+                client.inner.write_all(&resp).await?;
+                client.inner.flush().await?;
+                if req_close {
+                    return Ok(());
+                }
+                continue;
+            }
+        }
+
         // Same-origin virtual endpoint for GM_xmlhttpRequest of remote UserScripts: the daemon
         // makes the script's cross-origin request, only to its `@connect` hosts, without cookies.
         if enabled
@@ -5166,6 +5194,51 @@ const SCROLL_UNLOCK_SCRIPTLET: &str = concat!(
     "</script>"
 );
 
+fn html_esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+/// Install page for a top-level visit to a `.user.js` file on a script store. `None` when the
+/// page is not one (other hosts, other files, or `ihateads=raw` to see the code).
+pub fn build_userscript_install_page(domain: &str, target: &str) -> Option<String> {
+    let host = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    let store = ["greasyfork.org", "sleazyfork.org", "openuserjs.org", "scriptcat.org"]
+        .iter()
+        .any(|d| host_matches_domain(&host, d));
+    if !store || !target.starts_with('/') {
+        return None;
+    }
+    let (path, query) = match target.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (target, None),
+    };
+    if !path.to_ascii_lowercase().ends_with(".user.js") {
+        return None;
+    }
+    if query.map(|q| q.split('&').any(|kv| kv == "ihateads=raw")).unwrap_or(false) {
+        return None;
+    }
+    let url = format!("https://{}{}", host, target);
+    let raw = match query {
+        Some(_) => format!("{}&ihateads=raw", url),
+        None => format!("{}?ihateads=raw", url),
+    };
+    let seg = path.rsplit('/').next().unwrap_or("UserScript");
+    let name = crate::api::url_decode(seg);
+    let name = name.trim_end_matches(".user.js").trim_end_matches(".User.js");
+    let name = if name.trim().is_empty() { "UserScript" } else { name.trim() };
+    let name: String = name.chars().take(120).collect();
+    let (n, u, r) = (html_esc(&name), html_esc(&url), html_esc(&raw));
+    Some(format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{n}</title><style>body{{font:16px system-ui,sans-serif;margin:0;padding:24px;background:#111;color:#eee}}h2{{font-size:20px;word-break:break-word}}a{{display:inline-block;margin:8px 8px 0 0;padding:10px 16px;border-radius:8px;text-decoration:none}}.install-link{{background:#2e7d32;color:#fff}}.raw{{color:#9cf;padding-left:0}}p{{color:#aaa;word-break:break-all;font-size:13px}}</style></head><body><header><h2>{n}</h2></header><p>{u}</p><a class=\"install-link\" href=\"{u}\">Install</a><a class=\"raw\" href=\"{r}\">View code</a>{}</body></html>",
+        USERSCRIPT_INSTALLER_SCRIPTLET
+    ))
+}
+
 /// In-Browser 1-Click UserScript Installer (source: `src/us_installer.js`).
 const USERSCRIPT_INSTALLER_SCRIPTLET: &str = concat!(
     "<script data-ihateads=\"us-installer\">",
@@ -7266,6 +7339,25 @@ mod tests {
         assert!(!reddit_out.contains("data-ihateads=\"collapse-ads\""));
         assert!(!reddit_out.contains("data-ihateads=\"scroll-unlock\""));
     }
+    #[test]
+    fn userscript_install_page_only_for_store_user_js() {
+        let p = build_userscript_install_page(
+            "update.greasyfork.org",
+            "/scripts/1/Free%20All%20%3Cx%3E.user.js",
+        )
+        .unwrap();
+        assert!(p.contains("Free All &lt;x&gt;"));
+        assert!(p.contains("class=\"install-link\" href=\"https://update.greasyfork.org/scripts/1/Free%20All%20%3Cx%3E.user.js\""));
+        assert!(p.contains("?ihateads=raw"));
+        assert!(p.contains("data-ihateads=\"us-installer\""));
+        assert!(build_userscript_install_page("update.greasyfork.org", "/scripts/1/a.user.js?ihateads=raw").is_none());
+        assert!(build_userscript_install_page("update.greasyfork.org", "/scripts/1/a.js").is_none());
+        assert!(build_userscript_install_page("example.com", "/a.user.js").is_none());
+        assert!(build_userscript_install_page("raw.githubusercontent.com", "/a/b/a.user.js").is_none());
+        let q = build_userscript_install_page("openuserjs.org", "/install/u/a.user.js?x=1").unwrap();
+        assert!(q.contains("?x=1&amp;ihateads=raw"));
+    }
+
 }
 
 #[cfg(test)]
