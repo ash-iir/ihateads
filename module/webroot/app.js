@@ -3228,7 +3228,7 @@
   function moveNavIndicator() {
     const nav = document.querySelector('.bottom-nav');
     const ind = nav && nav.querySelector('.nav-indicator');
-    const btn = nav && nav.querySelector('.nav-btn.active');
+    const btn = nav && (nav.querySelector('.nav-preview') || nav.querySelector('.nav-btn.active'));
     if (!ind || !btn || !btn.offsetWidth) return;
     const inset = 4;
     ind.style.width = `${btn.offsetWidth - inset * 2}px`;
@@ -3236,6 +3236,64 @@
     nav.classList.add('has-indicator');
   }
   window.addEventListener('resize', debounce(moveNavIndicator, 100));
+
+  // Preview the nearest tab while scrubbing. Only load a page on release.
+  const bottomNav = document.querySelector('.bottom-nav');
+  const navButtons = [...bottomNav.querySelectorAll('.nav-btn[data-tab]')];
+  let navDrag = null;
+  function previewNav(x) {
+    const next = navDrag.targets.reduce((best, item) =>
+      Math.abs(item.x - x) < Math.abs(best.x - x) ? item : best).button;
+    if (navDrag.preview === next) return;
+    navDrag.preview?.classList.remove('nav-preview');
+    navDrag.preview = next;
+    next.classList.add('nav-preview');
+    bottomNav.classList.add('scrubbing');
+    moveNavIndicator();
+  }
+  function finishNavDrag() {
+    if (!navDrag) return;
+    clearTimeout(navDrag.timer);
+    navDrag.preview?.classList.remove('nav-preview');
+    bottomNav.classList.remove('scrubbing');
+    navDrag = null;
+    moveNavIndicator();
+  }
+  bottomNav.addEventListener('touchstart', event => {
+    finishNavDrag();
+    if (event.touches.length !== 1) return;
+    const x = event.touches[0].clientX;
+    const targets = navButtons.map(button => {
+      const rect = button.getBoundingClientRect();
+      return { button, x: rect.left + rect.width / 2 };
+    });
+    navDrag = { x, targets, timer: setTimeout(() => previewNav(x), 220) };
+  }, { passive: true });
+  bottomNav.addEventListener('touchmove', event => {
+    if (!navDrag) return;
+    if (event.touches.length !== 1) return finishNavDrag();
+    const x = event.touches[0].clientX;
+    if (!navDrag.preview && Math.abs(x - navDrag.x) < 7) return;
+    clearTimeout(navDrag.timer);
+    previewNav(x);
+  }, { passive: true });
+  bottomNav.addEventListener('touchend', event => {
+    if (!navDrag) return;
+    const x = event.changedTouches[0].clientX;
+    if (event.touches.length || (!navDrag.preview && Math.abs(x - navDrag.x) < 7)) {
+      finishNavDrag();
+      return;
+    }
+    event.preventDefault();
+    previewNav(x);
+    const tab = navDrag.preview.dataset.tab;
+    finishNavDrag();
+    if (tab !== state.tab) switchTab(tab);
+  }, { passive: false });
+  bottomNav.addEventListener('touchcancel', finishNavDrag);
+  bottomNav.addEventListener('contextmenu', event => event.preventDefault());
+  window.addEventListener('blur', finishNavDrag);
+  window.addEventListener('resize', finishNavDrag);
 
   // Tap ripple on buttons and rows (one element, removed when its animation ends).
   const RIPPLE_SEL = '.btn, .cat-row, .seg-btn, .chip, .qa-btn, .lf-btn, .theme-card, .settings-hit';
@@ -5984,7 +6042,7 @@
   document.addEventListener('touchstart', event => {
     swipeStart = null;
     if (event.touches.length !== 1 || swipeBlocked() ||
-        event.target.closest('input, textarea, select, [contenteditable], [role="slider"], .switch, #home-pins, .list-preview-sample')) return;
+        event.target.closest('.bottom-nav, input, textarea, select, [contenteditable], [role="slider"], .switch, #home-pins, .list-preview-sample')) return;
     const touch = event.touches[0];
     swipeStart = { x: touch.clientX, y: touch.clientY, tab: state.tab, panel: swipePanel(), time: event.timeStamp };
   }, { passive: true });

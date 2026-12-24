@@ -50,6 +50,41 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     };
     w.eval(read('app.js'));
     await wait(180);
+    const nav = one('.bottom-nav');
+    const buttons = [...nav.querySelectorAll('.nav-btn')];
+    buttons.forEach((btn, i) => {
+      btn.getBoundingClientRect = () => ({ left: i * 70, width: 70 });
+    });
+    function drag(type, clientX) {
+      const event = new w.Event('touch' + type, { bubbles: true, cancelable: true });
+      const point = { clientX, clientY: 680 };
+      event.touches = ['end', 'cancel'].includes(type) ? [] : [point];
+      event.changedTouches = [point];
+      buttons[0].dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    drag('start', 35);
+    await wait(260);
+    check('hold previews Home', buttons[0].classList.contains('nav-preview'));
+    drag('move', 315);
+    check('drag previews Settings without leaving Home', buttons[4].classList.contains('nav-preview') &&
+      one('#tab-dashboard.active'));
+    drag('move', 245);
+    check('drag reverses to Logs', buttons[3].classList.contains('nav-preview'));
+    check('release suppresses original tap', drag('end', 245));
+    check('release selects Logs directly', one('#tab-logs.active') && !nav.querySelector('.nav-preview'));
+    drag('start', 245);
+    drag('move', 35);
+    drag('cancel', 35);
+    check('cancel keeps Logs', one('#tab-logs.active') && !nav.classList.contains('scrubbing'));
+    drag('start', 245);
+    drag('move', 35);
+    drag('end', 35);
+    await wait(80);
+    check('drag left returns Home', one('#tab-dashboard.active'));
+    drag('start', 35);
+    check('tap still uses native click', !drag('end', 35));
+    buttons.forEach(btn => { delete btn.getBoundingClientRect; });
     function swipe(selector, dx, dy = 0) {
       const target = one(selector);
       for (const type of ['touchstart', 'touchmove', 'touchend']) {

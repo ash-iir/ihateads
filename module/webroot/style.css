@@ -3070,6 +3070,15 @@ html[data-ui-theme="material"] .us-subtab.active { box-shadow: none; }
 .qa-btn:active, .theme-card:active, .accent-swatch:active, .lg-act:active { transform: scale(0.93); transition-duration: 0.08s; }
 .cat-row:active, .app-row:active, .lg-row:active, .settings-hit:active { transform: scale(0.98); transition-duration: 0.08s; }
 .nav-btn:active svg { transform: scale(0.86); transition-duration: 0.08s; }
+.bottom-nav {
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.bottom-nav.scrubbing .nav-indicator { transition: transform 95ms ease-out, width 95ms ease-out; }
+.bottom-nav.scrubbing .nav-btn:not(.nav-preview) { color: var(--muted-2); font-weight: 500; }
+.bottom-nav.scrubbing .nav-btn:not(.nav-preview) svg { color: inherit; transform: none; filter: none; }
+.bottom-nav.scrubbing .nav-preview { color: var(--text); font-weight: 650; }
+.bottom-nav.scrubbing .nav-preview svg { color: var(--accent); transform: translateY(-2px) scale(1.16); }
+
 
 /* Tap ripple */
 .rpl-host { overflow: hidden; }
