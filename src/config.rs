@@ -441,6 +441,42 @@ pub struct Config {
     pub fw_new_apps_wifi: bool,
     #[serde(default)]
     pub fw_new_apps_mobile: bool,
+    // ---- Advanced settings (v1.0.142) ----
+    /// How long apps keep a blocked answer, in seconds (0..=86400).
+    #[serde(default = "default_blocked_ttl")]
+    pub blocked_ttl: u32,
+    /// Address returned for blocked A / AAAA lookups in "null IP" mode; empty = 0.0.0.0 / ::.
+    #[serde(default)]
+    pub block_ip4: String,
+    #[serde(default)]
+    pub block_ip6: String,
+    /// Plain DNS servers (IP or IP:port, comma separated) that look up the encrypted DNS
+    /// server's own name; empty = automatic.
+    #[serde(default)]
+    pub bootstrap_dns: String,
+    /// Names (and their subdomains) answered by the DNS server of the network in use, not
+    /// the chosen upstream: intranet, router, captive portals.
+    #[serde(default)]
+    pub fallback_domains: Vec<String>,
+    /// Local names (.lan, .home, .internal, .home.arpa, single-label) go to the network's DNS.
+    #[serde(default = "default_true")]
+    pub local_names_to_network: bool,
+    /// Remove the Encrypted Client Hello key from HTTPS DNS records, so browsers send the
+    /// site name in the clear where the HTTPS filter and the SNI check can see it.
+    #[serde(default)]
+    pub block_ech: bool,
+    /// Test a new upstream DNS server in the WebUI before it is saved.
+    #[serde(default = "default_true")]
+    pub validate_upstream: bool,
+    /// Extra TCP ports filtered like 443 / 80 for HTTPS-filtered apps (e.g. 8080, 8443).
+    #[serde(default)]
+    pub https_extra_ports: Vec<u16>,
+    /// IPv4 / IPv6 ranges (CIDR) the HTTPS filter, SNI check and QUIC block never touch.
+    #[serde(default)]
+    pub never_filter_ranges: Vec<String>,
+    /// Apps whose QUIC (UDP 443) is never blocked.
+    #[serde(default)]
+    pub quic_allowed_uids: Vec<u32>,
     /// Per-app DNS allow/block rules (issue #15).
     #[serde(default)]
     pub app_rules: Vec<AppRule>,
@@ -588,6 +624,51 @@ pub fn normalize_update_channel(v: &str) -> String {
         "canary" | "dev" | "developer" | "beta" => "canary".to_string(),
         _ => "stable".to_string(),
     }
+}
+
+fn default_blocked_ttl() -> u32 {
+    60
+}
+
+/// Ports the HTTPS filter already covers or that must never be redirected.
+const RESERVED_EXTRA_PORTS: &[u16] = &[53, 80, 443, 853];
+
+/// `a.b.c.d/n` or `x::y/n` (prefix optional). Returns the normalized text.
+pub fn normalize_cidr(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    let (ip, pfx) = match t.split_once('/') {
+        Some((a, b)) => (a.trim(), Some(b.trim())),
+        None => (t, None),
+    };
+    let addr: std::net::IpAddr = ip.parse().ok()?;
+    let max = if addr.is_ipv4() { 32 } else { 128 };
+    let n: u32 = match pfx {
+        Some(p) => p.parse().ok().filter(|n| *n <= max)?,
+        None => max,
+    };
+    Some(format!("{}/{}", addr, n))
+}
+
+/// Comma / space separated plain DNS servers: each an IP or IP:port ([v6]:port).
+pub fn parse_dns_server_list(raw: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    for part in raw.split(|c: char| c == ',' || c.is_whitespace()).filter(|p| !p.is_empty()) {
+        if part.parse::<std::net::IpAddr>().is_ok() || part.parse::<std::net::SocketAddr>().is_ok() {
+            out.push(part.to_string());
+        } else {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+/// Lowercase domain without leading "*." / "." / trailing dot; None when it is not a name.
+pub fn normalize_domain_entry(raw: &str) -> Option<String> {
+    let d = raw.trim().trim_start_matches("*.").trim_start_matches('.').trim_end_matches('.').to_ascii_lowercase();
+    if d.is_empty() || d.len() > 253 || !d.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_') {
+        return None;
+    }
+    Some(d)
 }
 
 fn default_true() -> bool {
@@ -1069,6 +1150,17 @@ impl Default for Config {
             firewall_rules: Vec::new(),
             fw_new_apps_wifi: false,
             fw_new_apps_mobile: false,
+            blocked_ttl: default_blocked_ttl(),
+            block_ip4: String::new(),
+            block_ip6: String::new(),
+            bootstrap_dns: String::new(),
+            fallback_domains: Vec::new(),
+            local_names_to_network: true,
+            block_ech: false,
+            validate_upstream: true,
+            https_extra_ports: Vec::new(),
+            never_filter_ranges: Vec::new(),
+            quic_allowed_uids: Vec::new(),
             app_rules: Vec::new(),
             stats_retention_days: 0,
             webui_idle_minutes: default_webui_idle_minutes(),
@@ -1603,6 +1695,61 @@ impl Config {
                 _ => return Err("list_download_concurrency must be a whole number from 1 to 10".to_string()),
             };
             current["list_download_concurrency"] = serde_json::json!(clamp_list_download_concurrency(n));
+        }
+        if let Some(v) = patch.get("block_ip4") {
+            let t = v.as_str().ok_or("block_ip4 must be text")?.trim();
+            if !t.is_empty() && t.parse::<std::net::Ipv4Addr>().is_err() {
+                return Err("Block IPv4 address is not a valid IPv4 address".to_string());
+            }
+            current["block_ip4"] = serde_json::json!(t);
+        }
+        if let Some(v) = patch.get("block_ip6") {
+            let t = v.as_str().ok_or("block_ip6 must be text")?.trim();
+            if !t.is_empty() && t.parse::<std::net::Ipv6Addr>().is_err() {
+                return Err("Block IPv6 address is not a valid IPv6 address".to_string());
+            }
+            current["block_ip6"] = serde_json::json!(t);
+        }
+        if let Some(v) = patch.get("bootstrap_dns") {
+            let list = v.as_str().and_then(parse_dns_server_list)
+                .ok_or("Bootstrap DNS must be IP addresses (optionally with :port), separated by commas")?;
+            current["bootstrap_dns"] = serde_json::json!(list.join(", "));
+        }
+        if let Some(v) = patch.get("blocked_ttl") {
+            let n = v.as_u64().ok_or("blocked_ttl must be a whole number of seconds")?;
+            current["blocked_ttl"] = serde_json::json!(n.min(86_400));
+        }
+        if let Some(v) = patch.get("fallback_domains") {
+            let arr = v.as_array().ok_or("fallback_domains must be a list")?;
+            let mut out: Vec<String> = Vec::new();
+            for d in arr {
+                let s = d.as_str().unwrap_or("");
+                let n = normalize_domain_entry(s).ok_or_else(|| format!("Not a domain: {}", s))?;
+                if !out.contains(&n) { out.push(n); }
+            }
+            current["fallback_domains"] = serde_json::json!(out);
+        }
+        if let Some(v) = patch.get("never_filter_ranges") {
+            let arr = v.as_array().ok_or("never_filter_ranges must be a list")?;
+            let mut out: Vec<String> = Vec::new();
+            for r in arr {
+                let s = r.as_str().unwrap_or("");
+                let n = normalize_cidr(s).ok_or_else(|| format!("Not an IP range: {}", s))?;
+                if !out.contains(&n) { out.push(n); }
+            }
+            current["never_filter_ranges"] = serde_json::json!(out);
+        }
+        if let Some(v) = patch.get("https_extra_ports") {
+            let arr = v.as_array().ok_or("https_extra_ports must be a list")?;
+            let mut out: Vec<u16> = Vec::new();
+            for p in arr {
+                let n = p.as_u64().filter(|n| (1..=65_535).contains(n)).ok_or("Ports are whole numbers from 1 to 65535")? as u16;
+                if RESERVED_EXTRA_PORTS.contains(&n) { return Err(format!("Port {} is already handled", n)); }
+                if !out.contains(&n) { out.push(n); }
+            }
+            if out.len() > 16 { return Err("At most 16 extra ports".to_string()); }
+            out.sort_unstable();
+            current["https_extra_ports"] = serde_json::json!(out);
         }
         let mut updated: Config = serde_json::from_value(current).map_err(|e| e.to_string())?;
         updated.tuning.clamp_bounds();
@@ -2244,6 +2391,39 @@ pub fn fsync_parent_dir(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn advanced_settings_are_checked_and_normalized() {
+        let mut c = Config::default();
+        assert_eq!((c.blocked_ttl, c.local_names_to_network, c.validate_upstream), (60, true, true));
+        c.merge_json(&serde_json::json!({
+            "blocked_ttl": 999999, "block_ip4": " 10.0.0.9 ", "block_ip6": "",
+            "bootstrap_dns": "9.9.9.9 , [2620:fe::fe]:53", "fallback_domains": ["*.Corp.Example.", "corp.example"],
+            "never_filter_ranges": ["10.8.0.0/16", "fd00::/8", "1.2.3.4"], "https_extra_ports": [8443, 8080, 8080]
+        })).unwrap();
+        assert_eq!(c.blocked_ttl, 86_400);
+        assert_eq!(c.block_ip4, "10.0.0.9");
+        assert_eq!(c.bootstrap_dns, "9.9.9.9, [2620:fe::fe]:53");
+        assert_eq!(c.fallback_domains, vec!["corp.example"]);
+        assert_eq!(c.never_filter_ranges, vec!["10.8.0.0/16", "fd00::/8", "1.2.3.4/32"]);
+        assert_eq!(c.https_extra_ports, vec![8080, 8443]);
+        for bad in [
+            serde_json::json!({"block_ip4": "::1"}),
+            serde_json::json!({"block_ip6": "1.2.3.4"}),
+            serde_json::json!({"bootstrap_dns": "dns.google"}),
+            serde_json::json!({"fallback_domains": ["bad name"]}),
+            serde_json::json!({"never_filter_ranges": ["10.0.0.0/33"]}),
+            serde_json::json!({"https_extra_ports": [443]}),
+            serde_json::json!({"https_extra_ports": [0]}),
+        ] {
+            let before = serde_json::to_string(&c).unwrap();
+            assert!(c.merge_json(&bad).is_err(), "{bad}");
+            assert_eq!(serde_json::to_string(&c).unwrap(), before);
+        }
+        // Old configs without the keys load with the defaults.
+        let old: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!((old.blocked_ttl, old.local_names_to_network, old.block_ech), (60, true, false));
+    }
 
     fn tmp_cfg_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!(

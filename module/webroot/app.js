@@ -2199,6 +2199,7 @@
     updateShieldsPill();
     renderUserScripts();
     renderFilterLists();
+    renderAdvanced();
     if (state.apps) {
       renderFirewallApps();
       renderExcludedApps();
@@ -4536,6 +4537,25 @@
     const upstream_dns = $('upstream-dns').value.trim();
     const fallback_dns = $('fallback-dns').value.trim();
     const cache_size = Math.max(0, parseInt($('cache-size').value, 10) || 4096);
+    const cfgNow = state.config || {};
+    const changed = upstream_dns !== (cfgNow.upstream_dns || '') || mode !== (cfgNow.upstream_mode || 'doh');
+    if (changed && upstream_dns && cfgNow.validate_upstream !== false) {
+      const btn = $('btn-save-settings');
+      btn.disabled = true;
+      const old = btn.textContent;
+      btn.textContent = t('Testing…');
+      let res;
+      try {
+        res = await api('/api/dns/test', { method: 'POST', body: { mode, upstream: upstream_dns }, timeout: 12000 });
+      } catch (err) {
+        res = { ok: false, error: err.message };
+      } finally {
+        btn.disabled = false;
+        btn.textContent = old;
+      }
+      if (!res.ok && !confirm(t('{server} did not answer ({msg}). Save it anyway?', { server: upstream_dns, msg: res.error || '' }))) return;
+      if (res.ok) toast(t('{server} answered in {ms} ms', { server: upstream_dns, ms: res.ms }));
+    }
     try {
       await savePartialConfig({ upstream_mode: mode, upstream_dns, fallback_dns, cache_size }, t('Settings saved & applied'));
     } catch (err) {
@@ -5394,16 +5414,146 @@
     });
   })();
 
+  // ---------------------------------------------------------------- Advanced settings (v1.0.142)
+  var ADV_DEFAULTS = {
+    blocked_ttl: 60, block_ip4: '', block_ip6: '', bootstrap_dns: '', fallback_domains: [], local_names_to_network: true,
+    block_ech: false, validate_upstream: true, https_extra_ports: [], never_filter_ranges: [], quic_allowed_uids: [],
+  };
+  function setAdvTab(tab) {
+    const next = tab === 'filter' ? 'filter' : 'dns';
+    document.querySelectorAll('#sheet-advanced [data-adv-tab]').forEach((b) => {
+      const on = b.dataset.advTab === next;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+    document.querySelectorAll('#sheet-advanced [data-adv-panel]').forEach((p) => p.classList.toggle('active', p.dataset.advPanel === next));
+  }
+  document.querySelectorAll('#sheet-advanced [data-adv-tab]').forEach((b) => b.addEventListener('click', () => setAdvTab(b.dataset.advTab)));
+
+  function advChangedCount(cfg) {
+    let n = 0;
+    for (const [k, d] of Object.entries(ADV_DEFAULTS)) {
+      const v = cfg[k] === undefined ? d : cfg[k];
+      if (JSON.stringify(v) !== JSON.stringify(d)) n++;
+    }
+    return n;
+  }
+  function advAppName(uid) {
+    const a = (state.apps || []).find((x) => Number(x.uid) === Number(uid));
+    return a ? (a.label || a.package) : `UID ${uid}`;
+  }
+  function advTags(id, items, labelOf) {
+    const box = $(id);
+    if (!box) return;
+    if (!items.length) { box.innerHTML = `<span class="muted small adv-empty">${esc(t('Nothing added'))}</span>`; return; }
+    box.innerHTML = items.map((v) => `<span class="adv-tag"><span>${esc(labelOf ? labelOf(v) : String(v))}</span>`
+      + `<button type="button" class="adv-tag-x" data-adv-remove="${esc(id)}" data-v="${esc(String(v))}" aria-label="${esc(t('Remove'))}">✕</button></span>`).join('');
+  }
+  function renderAdvanced() {
+    const cfg = state.config;
+    if (!cfg || !$('sheet-advanced')) return;
+    const g = (k) => (cfg[k] === undefined ? ADV_DEFAULTS[k] : cfg[k]);
+    const set = (id, v) => { const el = $(id); if (el && document.activeElement !== el) el.value = v; };
+    set('adv-blocked-ttl', g('blocked_ttl'));
+    set('adv-block-ip4', g('block_ip4'));
+    set('adv-block-ip6', g('block_ip6'));
+    set('adv-bootstrap', g('bootstrap_dns'));
+    $('adv-local-names').checked = !!g('local_names_to_network');
+    $('adv-validate').checked = !!g('validate_upstream');
+    $('adv-block-ech').checked = !!g('block_ech');
+    document.querySelectorAll('#sheet-advanced [data-adv-ttl]').forEach((b) => b.classList.toggle('active', Number(b.dataset.advTtl) === Number(g('blocked_ttl'))));
+    advTags('adv-fb-list', g('fallback_domains'));
+    advTags('adv-port-list', g('https_extra_ports'));
+    advTags('adv-range-list', g('never_filter_ranges'));
+    advTags('adv-quic-list', g('quic_allowed_uids'), advAppName);
+    const dl = $('adv-quic-apps');
+    if (dl && state.apps && dl.childElementCount !== state.apps.length) {
+      dl.innerHTML = state.apps.filter((a) => !a.system).concat(state.apps.filter((a) => a.system))
+        .map((a) => `<option value="${esc(a.label || a.package)}">${esc(a.package)}</option>`).join('');
+    }
+    const pill = $('adv-pill');
+    if (pill) {
+      const n = advChangedCount(cfg);
+      pill.textContent = t('{n} changed', { n });
+      pill.classList.toggle('hidden', !n);
+    }
+  }
+  async function advSave(patch, okMsg) {
+    try {
+      await savePartialConfig(patch, okMsg || t('Saved'));
+      return true;
+    } catch (err) {
+      toast(t('Save failed: {msg}', { msg: err.message }));
+      renderAdvanced();
+      return false;
+    }
+  }
+  function advList(k) { return [...((state.config && state.config[k]) || [])]; }
+
+  $('adv-save-blocked') && $('adv-save-blocked').addEventListener('click', () => {
+    const ttl = Math.max(0, Math.min(86400, parseInt($('adv-blocked-ttl').value, 10) || 0));
+    advSave({ blocked_ttl: ttl, block_ip4: $('adv-block-ip4').value.trim(), block_ip6: $('adv-block-ip6').value.trim() });
+  });
+  document.querySelectorAll('#sheet-advanced [data-adv-ttl]').forEach((b) => b.addEventListener('click', () => {
+    $('adv-blocked-ttl').value = b.dataset.advTtl;
+    advSave({ blocked_ttl: Number(b.dataset.advTtl) });
+  }));
+  for (const [id, key] of [['adv-local-names', 'local_names_to_network'], ['adv-validate', 'validate_upstream'], ['adv-block-ech', 'block_ech']]) {
+    const el = $(id);
+    if (el) el.addEventListener('change', () => advSave({ [key]: el.checked }));
+  }
+  $('adv-bootstrap-save') && $('adv-bootstrap-save').addEventListener('click', () => advSave({ bootstrap_dns: $('adv-bootstrap').value.trim() }));
+
+  async function advAdd(inputId, key, parse) {
+    const input = $(inputId);
+    const raw = input.value.trim();
+    if (!raw) return;
+    const v = parse(raw);
+    if (v === null || v === undefined) { toast(t('“{v}” is not valid here', { v: raw })); return; }
+    const list = advList(key);
+    if (list.map(String).includes(String(v))) { input.value = ''; return; }
+    list.push(v);
+    if (await advSave({ [key]: list }, t('Added'))) input.value = '';
+  }
+  const advAddMap = {
+    'adv-fb-add': ['adv-fb-input', 'fallback_domains', (r) => (/^[*.]*[a-z0-9_-]+(\.[a-z0-9_-]+)*\.?$/i.test(r) ? r.replace(/^[*.]+/, '').replace(/\.$/, '').toLowerCase() : null)],
+    'adv-port-add': ['adv-port-input', 'https_extra_ports', (r) => { const n = Number(r); return Number.isInteger(n) && n > 0 && n < 65536 && ![53, 80, 443, 853].includes(n) ? n : null; }],
+    'adv-range-add': ['adv-range-input', 'never_filter_ranges', (r) => (/^[0-9a-f:.]+(\/\d{1,3})?$/i.test(r) && /[.:]/.test(r) ? r : null)],
+    'adv-quic-add': ['adv-quic-input', 'quic_allowed_uids', (r) => {
+      const a = (state.apps || []).find((x) => (x.label || x.package) === r || x.package === r);
+      return a ? Number(a.uid) : (/^\d{4,}$/.test(r) ? Number(r) : null);
+    }],
+  };
+  for (const [btnId, [inputId, key, parse]] of Object.entries(advAddMap)) {
+    const b = $(btnId);
+    if (!b) continue;
+    b.addEventListener('click', () => advAdd(inputId, key, parse));
+    $(inputId).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); advAdd(inputId, key, parse); } });
+  }
+  var ADV_LIST_KEY = { 'adv-fb-list': 'fallback_domains', 'adv-port-list': 'https_extra_ports', 'adv-range-list': 'never_filter_ranges', 'adv-quic-list': 'quic_allowed_uids' };
+  $('sheet-advanced') && $('sheet-advanced').addEventListener('click', (e) => {
+    const x = e.target.closest('[data-adv-remove]');
+    if (!x) return;
+    const key = ADV_LIST_KEY[x.dataset.advRemove];
+    const list = advList(key).filter((v) => String(v) !== x.dataset.v);
+    advSave({ [key]: list }, t('Removed'));
+  });
+  $('adv-reset') && $('adv-reset').addEventListener('click', () => {
+    if (!confirm(t('Put all advanced settings back to their defaults?'))) return;
+    advSave({ ...ADV_DEFAULTS }, t('Advanced settings reset'));
+  });
+
   // Backup parts: every config key belongs to one part; keys not listed are "general".
   const BACKUP_PARTS = {
     rules: ['custom_block', 'custom_allow', 'filter_lists', 'known_preset_lists', 'list_update_interval_hours', 'list_update_time',
       'list_update_wifi_only', 'list_download_concurrency', 'app_rules', 'web_filters_migrated', 'dns_block_mode',
       'collapse_empty_ads', 'anti_adblock_enabled', 'element_picker_enabled', 'strip_tracking_params'],
     apps: ['firewall_rules', 'fw_new_apps_wifi', 'fw_new_apps_mobile', 'excluded_uids', 'gaming_uids', 'dns_direct_uids',
-      'https_uids', 'https_uids_customized', 'https_skip_domains'],
+      'https_uids', 'https_uids_customized', 'https_skip_domains', 'quic_allowed_uids'],
     dns: ['upstream_dns', 'upstream_mode', 'fallback_dns', 'cache_size', 'dns_rebinding_protection', 'strict_encrypted_dns',
       'block_doh_bypass', 'safe_search_enabled', 'privacy_shield_enabled', 'tuning', 'sni_block', 'sni_block_port',
-      'sni_proxy_rules', 'sni_spoof_rules'],
+      'sni_proxy_rules', 'sni_spoof_rules', 'blocked_ttl', 'block_ip4', 'block_ip6', 'bootstrap_dns', 'fallback_domains',
+      'local_names_to_network', 'block_ech', 'validate_upstream', 'https_extra_ports', 'never_filter_ranges'],
     vpn: ['proxy', 'proxy_profiles', 'active_proxy_id'],
     userscripts: ['userscripts', 'userscript_values'],
   };
@@ -5515,6 +5665,11 @@
     if (panelId === 'userscripts') setUsSubTab('installed');
     if (panelId === 'filter-lists' || panelId === 'list-updates') loadListSchedule();
     if (panelId === 'certs') { resetCertAdd(); loadCerts(); }
+    if (panelId === 'advanced') {
+      setAdvTab('dns');
+      renderAdvanced();
+      if (!state.apps) loadApps().then(renderAdvanced).catch(() => {});
+    }
     sheet.classList.remove('hidden');
     if (panelId === 'vpn' && !state.apps) {
       loadApps().catch(() => {});
@@ -5606,6 +5761,7 @@
       if (m && n.classList.contains('hidden')) document.querySelector(`[data-${m[1]}-tab="${m[2]}"]`)?.click();
       if (n.dataset.dnsPanel && !n.classList.contains('active')) setDnsSubTab(n.dataset.dnsPanel);
       if (n.dataset.usPanel && !n.classList.contains('active')) setUsSubTab(n.dataset.usPanel);
+      if (n.dataset.advPanel && !n.classList.contains('active')) setAdvTab(n.dataset.advPanel);
     }
     setTimeout(() => {
       if (!h.el.offsetParent) return;

@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
   <script>(function(){try{var t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';document.documentElement.setAttribute('data-ui-theme',t);}catch(e){document.documentElement.setAttribute('data-ui-theme','spatial');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1142">
+  <link rel="stylesheet" href="style.css?v=1143">
   <link rel="stylesheet" href="i18n.css?v=5">
 </head>
 <body class="state-on on-dashboard">
@@ -642,6 +642,24 @@
           </span>
           <span class="cat-row-right">
             <span id="acc-adv-pill" class="badge">MTU 1420</span>
+            <svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+          </span>
+        </button>
+      </div>
+
+      <!-- v1.0.142: expert options in their own sheet -->
+      <div class="cat-section-label" data-i18n>Advanced</div>
+      <div class="card cat-group-card">
+        <button type="button" id="row-advanced" class="cat-row" data-open-sheet="advanced" data-sheet-title="Advanced settings" data-i18n-sheet-title>
+          <span class="cat-row-left">
+            <span class="cat-ico ico-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></span>
+            <span class="cat-row-text">
+              <strong data-i18n>Advanced settings</strong>
+              <span class="muted" data-i18n>Expert options for DNS answers, local names and filtering</span>
+            </span>
+          </span>
+          <span class="cat-row-right">
+            <span id="adv-pill" class="badge hidden"></span>
             <svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
           </span>
         </button>
@@ -1577,6 +1595,137 @@
           </div>
         </div>
 
+        <!-- Sheet: Advanced settings (v1.0.142) -->
+        <div id="sheet-advanced" class="sheet-panel" data-sheet-panel="advanced">
+          <p class="adv-warn muted small" data-i18n>Defaults suit almost everyone. Change these only when you know what they do.</p>
+          <div class="dns-subtabs adv-subtabs" role="tablist" aria-label="Advanced sections" data-i18n-aria>
+            <button type="button" class="dns-subtab active" role="tab" aria-selected="true" data-adv-tab="dns" data-i18n>DNS</button>
+            <button type="button" class="dns-subtab" role="tab" aria-selected="false" data-adv-tab="filter" data-i18n>Filtering</button>
+          </div>
+
+          <div class="dns-subpanel active" data-adv-panel="dns">
+            <section class="sheet-subcard adv-card">
+              <h3 data-i18n>Blocked answers</h3>
+              <div class="adv-field">
+                <div class="adv-label">
+                  <span class="subrow-title" data-i18n>Remember blocks for</span>
+                  <p class="muted small" data-i18n>How long apps keep a blocked answer before they ask again.</p>
+                </div>
+                <div class="adv-num">
+                  <input type="number" id="adv-blocked-ttl" min="0" max="86400" step="1" inputmode="numeric">
+                  <span class="muted small" data-i18n>seconds</span>
+                </div>
+              </div>
+              <div class="presets compact-presets adv-presets">
+                <button type="button" class="preset" data-adv-ttl="10" data-i18n>10 s</button>
+                <button type="button" class="preset" data-adv-ttl="60" data-i18n>1 min</button>
+                <button type="button" class="preset" data-adv-ttl="300" data-i18n>5 min</button>
+                <button type="button" class="preset" data-adv-ttl="3600" data-i18n>1 hour</button>
+              </div>
+              <div class="adv-field adv-field-stack">
+                <div class="adv-label">
+                  <span class="subrow-title" data-i18n>Address for blocked names</span>
+                  <p class="muted small" data-i18n>Used by the "Null IP" response mode. Empty = 0.0.0.0 and ::.</p>
+                </div>
+                <div class="adv-pair">
+                  <input type="text" id="adv-block-ip4" dir="ltr" placeholder="0.0.0.0" inputmode="decimal" autocomplete="off" aria-label="IPv4" data-i18n-aria>
+                  <input type="text" id="adv-block-ip6" dir="ltr" placeholder="::" autocomplete="off" aria-label="IPv6" data-i18n-aria>
+                </div>
+              </div>
+              <button type="button" id="adv-save-blocked" class="btn btn-primary btn-block btn-sm" data-i18n>Save</button>
+            </section>
+
+            <section class="sheet-subcard adv-card">
+              <h3 data-i18n>Local network names</h3>
+              <div class="setting-subrow">
+                <div class="card-title-block">
+                  <span class="subrow-title" data-i18n>Ask the network for local names</span>
+                  <p class="muted small" data-i18n>Router, printer and NAS names (.lan, .home, single words) go to the DNS server of your Wi-Fi.</p>
+                </div>
+                <label class="switch switch-sm" aria-label="Ask the network for local names" data-i18n-aria>
+                  <input type="checkbox" id="adv-local-names"><span class="slider"></span>
+                </label>
+              </div>
+              <div class="adv-label">
+                <span class="subrow-title" data-i18n>Always ask the network for</span>
+                <p class="muted small" data-i18n>Company or school names that only work on their network. Subdomains are included.</p>
+              </div>
+              <div class="adv-add">
+                <input type="text" id="adv-fb-input" dir="ltr" placeholder="intranet.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Domain" data-i18n-aria>
+                <button type="button" id="adv-fb-add" class="btn btn-subtle btn-sm" data-i18n>Add</button>
+              </div>
+              <div id="adv-fb-list" class="adv-tags"></div>
+            </section>
+
+            <section class="sheet-subcard adv-card">
+              <h3 data-i18n>Encrypted DNS</h3>
+              <div class="adv-field adv-field-stack">
+                <div class="adv-label">
+                  <span class="subrow-title" data-i18n>Bootstrap DNS</span>
+                  <p class="muted small" data-i18n>Plain DNS servers that look up your DoH/DoT server's own name. Empty = automatic.</p>
+                </div>
+                <div class="adv-add">
+                  <input type="text" id="adv-bootstrap" dir="ltr" placeholder="Automatic" autocomplete="off" spellcheck="false" aria-label="Bootstrap DNS" data-i18n-placeholder data-i18n-aria>
+                  <button type="button" id="adv-bootstrap-save" class="btn btn-subtle btn-sm" data-i18n>Save</button>
+                </div>
+              </div>
+              <div class="setting-subrow">
+                <div class="card-title-block">
+                  <span class="subrow-title" data-i18n>Test new DNS servers first</span>
+                  <p class="muted small" data-i18n>A custom server is only saved after it answers a test lookup.</p>
+                </div>
+                <label class="switch switch-sm" aria-label="Test new DNS servers first" data-i18n-aria>
+                  <input type="checkbox" id="adv-validate"><span class="slider"></span>
+                </label>
+              </div>
+              <div class="setting-subrow">
+                <div class="card-title-block">
+                  <span class="subrow-title" data-i18n>Hide Encrypted Client Hello</span>
+                  <p class="muted small" data-i18n>Browsers then show the site name, so HTTPS filtering and Block ads in apps that skip DNS work on every site.</p>
+                </div>
+                <label class="switch switch-sm" aria-label="Hide Encrypted Client Hello" data-i18n-aria>
+                  <input type="checkbox" id="adv-block-ech"><span class="slider"></span>
+                </label>
+              </div>
+            </section>
+          </div>
+
+          <div class="dns-subpanel" data-adv-panel="filter">
+            <section class="sheet-subcard adv-card">
+              <h3 data-i18n>Extra HTTPS ports</h3>
+              <p class="muted small" data-i18n>Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.</p>
+              <div class="adv-add">
+                <input type="number" id="adv-port-input" dir="ltr" min="1" max="65535" placeholder="8443" inputmode="numeric" aria-label="Port" data-i18n-aria>
+                <button type="button" id="adv-port-add" class="btn btn-subtle btn-sm" data-i18n>Add</button>
+              </div>
+              <div id="adv-port-list" class="adv-tags"></div>
+            </section>
+
+            <section class="sheet-subcard adv-card">
+              <h3 data-i18n>Never filter these addresses</h3>
+              <p class="muted small" data-i18n>IP ranges that HTTPS filtering, the SNI check and the QUIC block leave alone, like an office VPN or your home server.</p>
+              <div class="adv-add">
+                <input type="text" id="adv-range-input" dir="ltr" placeholder="10.8.0.0/16" autocomplete="off" spellcheck="false" aria-label="IP range" data-i18n-aria>
+                <button type="button" id="adv-range-add" class="btn btn-subtle btn-sm" data-i18n>Add</button>
+              </div>
+              <div id="adv-range-list" class="adv-tags"></div>
+            </section>
+
+            <section class="sheet-subcard adv-card">
+              <h3 data-i18n>Apps that may use QUIC</h3>
+              <p class="muted small" data-i18n>QUIC is blocked so apps fall back to filtered connections. Apps here keep QUIC: faster, but their HTTPS traffic is not filtered.</p>
+              <div class="adv-add">
+                <input type="text" id="adv-quic-input" list="adv-quic-apps" placeholder="Search apps…" autocomplete="off" aria-label="App" data-i18n-placeholder data-i18n-aria>
+                <datalist id="adv-quic-apps"></datalist>
+                <button type="button" id="adv-quic-add" class="btn btn-subtle btn-sm" data-i18n>Add</button>
+              </div>
+              <div id="adv-quic-list" class="adv-tags"></div>
+            </section>
+          </div>
+
+          <button type="button" id="adv-reset" class="btn btn-subtle btn-block btn-sm adv-reset" data-i18n>Reset advanced settings</button>
+        </div>
+
         <!-- Sheet: Filter updates (issue #26; v1.0.126 moved here from Filters -> Filter Lists) -->
         <div id="sheet-list-updates" class="sheet-panel" data-sheet-panel="list-updates">
           <div id="list-schedule-card" class="sheet-subcard list-sched-card">
@@ -1859,6 +2008,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="i18n.js?v=10"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1149"></script>
+  <script src="app.js?v=1150"></script>
 </body>
 </html>

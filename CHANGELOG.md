@@ -1,3 +1,11 @@
+## [1.0.142]
+
+- **Advanced settings** (Settings → Advanced): one sheet with a DNS and a Filtering part.
+  - DNS: how long apps remember a block (blocked TTL), your own IPv4/IPv6 address for blocked names, bootstrap DNS servers for DoH/DoT, local names (.lan, .home, single words, private reverse lookups) and your own list of names sent to the DNS server of the network in use, hide Encrypted Client Hello, and a test lookup before a new DNS server is saved (`/api/dns/test`).
+  - Filtering: extra HTTPS ports, IP ranges that HTTPS filtering, the SNI check and the QUIC block never touch, and apps allowed to keep QUIC.
+  - A badge shows how many settings differ from the defaults; one button puts them all back. Backups put them in "DNS & network" and "Apps & firewall".
+- Settings search finds every advanced setting.
+
 ## [1.0.141]
 
 - **Firewall (Apps → Firewall)**: tap ▾ on an app for more: block mobile data only while roaming, block the local network (router, printers, other devices; DNS keeps working) and a schedule (days + from/to time, also past midnight). New **Block new apps** option: apps you install from now on start blocked over Wi-Fi and/or 5G (`src/fw_newapps.rs`, `scripts/iptables.sh`).

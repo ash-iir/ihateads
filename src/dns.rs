@@ -363,7 +363,7 @@ fn build_blocked_response_with_ttl(
                 out.extend_from_slice(&QCLASS_IN.to_be_bytes());
                 out.extend_from_slice(&ttl.to_be_bytes());
                 out.extend_from_slice(&4u16.to_be_bytes());
-                out.extend_from_slice(&[0, 0, 0, 0]); // 0.0.0.0
+                out.extend_from_slice(&crate::dnsadv::block_ip4()); // 0.0.0.0 unless set
             }
             QTYPE_AAAA => {
                 out.extend_from_slice(&[0xC0, 0x0C]);
@@ -371,7 +371,7 @@ fn build_blocked_response_with_ttl(
                 out.extend_from_slice(&QCLASS_IN.to_be_bytes());
                 out.extend_from_slice(&ttl.to_be_bytes());
                 out.extend_from_slice(&16u16.to_be_bytes());
-                out.extend_from_slice(&[0u8; 16]); // ::
+                out.extend_from_slice(&crate::dnsadv::block_ip6()); // :: unless set
             }
             _ => {}
         }
@@ -1999,8 +1999,9 @@ impl DnsContext {
         is_tcp: bool,
         client_uid: Option<u32>,
     ) -> Option<Vec<u8>> {
-        let (enabled, excluded_apps, app_rules, block_mode) = {
+        let (enabled, excluded_apps, app_rules, block_mode, cfg_ttl) = {
             let cfg = self.config.read().await;
+            crate::dnsadv::sync_block_ips(&cfg.block_ip4, &cfg.block_ip6);
             if cfg.enabled {
                 (
                     true,
@@ -2011,13 +2012,14 @@ impl DnsContext {
                         .collect::<Vec<u32>>(),
                     cfg.app_rules.clone(),
                     block_mode_static(&cfg.dns_block_mode),
+                    cfg.blocked_ttl,
                 )
             } else {
-                (false, Vec::new(), Vec::new(), "null_ip")
+                (false, Vec::new(), Vec::new(), "null_ip", BLOCKED_TTL)
             }
         };
         let blocked_ttl_val = if excluded_apps.is_empty() && app_rules.is_empty() {
-            BLOCKED_TTL
+            cfg_ttl
         } else {
             0
         };
@@ -2107,6 +2109,8 @@ impl DnsContext {
             https_mitm_enabled,
             dns_block_mode,
             block_doh_bypass,
+            to_network,
+            block_ech,
         ) = {
             let cfg = self.config.read().await;
             (
@@ -2117,6 +2121,12 @@ impl DnsContext {
                 cfg.https_mitm_effective(),
                 block_mode_static(&cfg.dns_block_mode),
                 cfg.block_doh_bypass,
+                crate::dnsadv::wants_network_dns(
+                    &parsed.qname,
+                    cfg.local_names_to_network,
+                    &cfg.fallback_domains,
+                ),
+                cfg.block_ech,
             )
         };
         let enabled = enabled && !bypass;
@@ -2195,6 +2205,7 @@ impl DnsContext {
         let check_rebind = enabled
             && dns_rebinding_protection
             && decision_reason != Some("custom_allow")
+            && !to_network
             && !is_local_or_private_domain(&parsed.qname);
 
         // 2. Check in-memory LRU cache (lock released immediately, never held across .await).
@@ -2336,10 +2347,27 @@ impl DnsContext {
         .await
         {
             Ok(Ok(_permit)) => {
-                self.forward_upstream_tagged(query, &upstream_mode, &upstream_dns, &fallback_dns, &proxy)
-                    .await
+                // Names only the local network knows go to its own DNS server first.
+                let local = if to_network && active_tcp_proxy(&proxy).is_none() {
+                    self.forward_network_dns(query).await
+                } else {
+                    None
+                };
+                match local {
+                    Some(r) => Ok((r, false)),
+                    None => {
+                        self.forward_upstream_tagged(query, &upstream_mode, &upstream_dns, &fallback_dns, &proxy)
+                            .await
+                    }
+                }
             }
             _ => Err("too many concurrent upstream lookups".to_string()),
+        };
+        let upstream_res = match upstream_res {
+            Ok((r, fb)) if block_ech && parsed.qtype == QTYPE_HTTPS => {
+                Ok((crate::dnsadv::strip_ech(&r).unwrap_or(r), fb))
+            }
+            other => other,
         };
 
         if let Some(tx) = inflight_tx {
@@ -2682,6 +2710,37 @@ impl DnsContext {
     /// Plain DNS over UDP with retransmits on the same socket (after 400 ms, 800 ms, then every
     /// 1200 ms, all within `timeout`), reply-ID verification, 1 retry on transient network-change
     /// errors (ENETUNREACH/ECONNABORTED) and automatic TCP fallback on TC (truncated) bit.
+    /// Look up a test name through `upstream` only (no plain-DNS fallback). Returns the time
+    /// it took in milliseconds. Used before the WebUI saves a new DNS server.
+    pub async fn test_upstream(self: &Arc<Self>, mode: &str, upstream: &str) -> Result<u64, String> {
+        let mode_lower = mode.to_ascii_lowercase();
+        let fallback = self.config.read().await.fallback_dns.clone();
+        let query = build_simple_a_query("example.com");
+        let started = Instant::now();
+        let (resp, _) = self
+            .forward_upstream_inner(&query, &mode_lower, upstream.trim(), &fallback, None, Duration::from_secs(5), true)
+            .await?;
+        if resp.len() < DNS_HEADER_LEN || is_soft_fail(&resp) {
+            return Err("the server gave no usable answer".to_string());
+        }
+        Ok(started.elapsed().as_millis() as u64)
+    }
+
+    /// Ask the DNS servers of the network in use (Wi-Fi first). None when there is none or
+    /// none answered usefully, so the normal upstream answers instead.
+    async fn forward_network_dns(&self, query: &[u8]) -> Option<Vec<u8>> {
+        let servers = crate::dnsadv::network_dns_servers(network_generation()).await;
+        let budget = FALLBACK_TIMEOUT.min(Duration::from_millis(1500));
+        for s in servers.iter().take(2) {
+            if let Ok(r) = self.forward_plain(query, s, budget).await {
+                if !is_soft_fail(&r) {
+                    return Some(r);
+                }
+            }
+        }
+        None
+    }
+
     async fn forward_plain(
         &self,
         query: &[u8],
@@ -2945,13 +3004,25 @@ impl DnsContext {
             }
         }
 
+        let query = build_simple_a_query(&key);
+        let budget = FALLBACK_TIMEOUT.min(Duration::from_millis(1200));
+        // User-chosen bootstrap servers first, in order.
+        let custom = self.config.read().await.bootstrap_dns.clone();
+        for r in crate::config::parse_dns_server_list(&custom).unwrap_or_default() {
+            if let Ok(resp) = self.forward_plain(&query, &r, budget).await {
+                if let Some(ip) = extract_first_a_record(&resp) {
+                    if let Ok(mut guard) = self.bootstrap_cache.lock() {
+                        guard.insert(key, BootstrapEntry { ip, expires_at: Instant::now() + BOOTSTRAP_TTL });
+                    }
+                    return Ok(ip);
+                }
+            }
+        }
         let resolver = if fallback.trim().is_empty() {
             "8.8.8.8:53"
         } else {
             fallback.trim()
         };
-        let query = build_simple_a_query(&key);
-        let budget = FALLBACK_TIMEOUT.min(Duration::from_millis(1200));
         if let Ok(resp) = self.forward_plain(&query, resolver, budget).await {
             if let Some(ip) = extract_first_a_record(&resp) {
                 if let Ok(mut guard) = self.bootstrap_cache.lock() {

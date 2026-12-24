@@ -62,6 +62,7 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 - LRU cache with DoH and DoT connection pooling, flushed automatically on Wi-Fi / Mobile / Dual-SIM switches.
 - 4 block modes: `Null IP (0.0.0.0)`, `NXDOMAIN`, `NODATA`, `REFUSED`.
 - Built-in DNS Speed Test, DNS Leak Test, DNS Rebinding Protection and optional SafeSearch (Google, YouTube, Bing, DuckDuckGo).
+- **Settings → Advanced settings**: how long blocks are remembered, your own block address, bootstrap DNS, names that go to your Wi-Fi's own DNS (router, intranet), hiding Encrypted Client Hello, a test before a new DNS server is saved, extra HTTPS ports, IP ranges that are never filtered and apps allowed to keep QUIC.
 - Curated DNS lists from HaGeZi, OISD, AdGuard, StevenBlack and Peter Lowe, refreshed automatically on your schedule (every 6 h to 7 days, default 24 h, optional time of day and Wi-Fi only) or by hand.
 
 **Selective HTTPS filtering**
@@ -81,7 +82,7 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 - Kernel WireGuard (`wg0.conf`), SOCKS5 and HTTP proxy profiles with a strict IPv4 + IPv6 Kill Switch, without Android's VPN slot.
 - Scan Live finds working public proxies and swaps out one that goes offline.
 - Include/exclude split tunneling with Work Profile and Clone App support.
-- Per-app firewall (Wi-Fi / Mobile / Both), Gaming Bypass and a full App Bypass list. SNI/DPI bypass rules per domain or app.
+- Per-app firewall (Wi-Fi / Mobile / Both, roaming only, local network, on a schedule, and new apps blocked from the start), Gaming Bypass and a full App Bypass list. SNI/DPI bypass rules per domain or app.
 
 **5G and Dual-SIM hotspot**
 - Hotspot devices get ads, trackers, pop-up ads and most cookie banners blocked at the network level, with nothing to install on them.

@@ -1108,6 +1108,21 @@ async fn handle_connection(
             )
             .await?;
         }
+        ("POST", "/api/dns/test") => {
+            let v = serde_json::from_slice::<serde_json::Value>(body).unwrap_or_default();
+            let mode = v.get("mode").and_then(|m| m.as_str()).unwrap_or("doh").to_ascii_lowercase();
+            let upstream = v.get("upstream").and_then(|m| m.as_str()).unwrap_or("").trim().to_string();
+            let res = if upstream.is_empty() || !matches!(mode.as_str(), "doh" | "dot" | "plain") {
+                Err("choose a DNS server first".to_string())
+            } else {
+                let ctx = crate::dns::DnsContext::new(config.clone(), filter.clone(), stats.clone(), 16);
+                ctx.test_upstream(&mode, &upstream).await
+            };
+            match res {
+                Ok(ms) => write_json(&mut stream, 200, &json!({ "ok": true, "ms": ms })).await?,
+                Err(e) => write_json(&mut stream, 200, &json!({ "ok": false, "error": e })).await?,
+            }
+        }
         ("POST", "/api/dns/leak-test") => {
             let cfg = config.read().await.clone();
             let report = run_dns_leak_test(&cfg).await;

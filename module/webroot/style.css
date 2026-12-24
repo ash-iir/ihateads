@@ -3064,3 +3064,44 @@ html[data-ui-theme="material"] .us-subtab.active { box-shadow: none; }
   .tab.active.from-right, .tab.active.from-left, .rpl, .tab.active .cat-group-card > .cat-row { animation: none !important; }
   .btn:active, .chip:active, .cat-row:active, .app-row:active, .lg-row:active { transform: none !important; }
 }
+
+/* ---------------------------------------------------------------- Advanced settings (v1.0.142) */
+.adv-warn { margin: 2px 4px 10px; display: flex; gap: 6px; align-items: flex-start; }
+.adv-warn::before { content: "⚠"; color: #fbbf24; }
+.adv-subtabs { margin-bottom: 12px; }
+.adv-card h3 { margin: 0 0 10px; }
+.adv-card + .adv-card { margin-top: 12px; }
+.adv-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.adv-field-stack { flex-direction: column; align-items: stretch; gap: 8px; }
+.adv-label { min-width: 0; margin-bottom: 8px; }
+.adv-field .adv-label { margin-bottom: 0; }
+.adv-label p { margin: 2px 0 0; }
+.adv-num { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.adv-num input { width: 92px; text-align: end; }
+.adv-pair { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
+.adv-pair input, .adv-add input { min-width: 0; }
+.adv-presets { margin: 0 0 12px; }
+.adv-presets .preset.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-glow); }
+.adv-add { display: flex; gap: 8px; margin: 6px 0 10px; }
+.adv-add input { flex: 1; }
+.adv-add .btn { flex-shrink: 0; }
+.adv-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.adv-tag {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+  padding: 4px 4px 4px 11px; border-radius: 9999px; font-size: 12.5px;
+  background: var(--accent-soft); color: var(--text); border: 1px solid var(--accent-glow);
+  animation: advTagIn 0.28s var(--ease-spring, ease-out);
+}
+.adv-tag > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }
+.adv-tag-x {
+  width: 22px; height: 22px; border-radius: 9999px; border: 0; background: transparent; color: var(--muted);
+  cursor: pointer; font-size: 11px; line-height: 1; transition: background 0.15s, transform 0.15s;
+}
+.adv-tag-x:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+.adv-tag-x:active { transform: scale(0.85); }
+.adv-empty { padding: 2px 2px 4px; }
+.adv-reset { margin-top: 14px; }
+@keyframes advTagIn { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .adv-tag { animation: none; } }
+.adv-subtabs { grid-template-columns: 1fr 1fr; }
+.adv-card .setting-subrow + .adv-label { margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--border); }

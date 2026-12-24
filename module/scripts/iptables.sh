@@ -79,6 +79,11 @@ HTTPS_UIDS=""
 EXCLUDED_UIDS=""
 DNS_DIRECT_UIDS=""
 GAMING_UIDS=""
+QUIC_OK_UIDS=""
+EXTRA_PORTS=""
+NEVER_RANGES=""
+NEVER_V4=""
+NEVER_V6=""
 FIREWALL_RULES=""
 # Root-manager / WebUI host apps whose WebUI talks to the API (keep in sync with
 # TOKEN_TRUSTED_PACKAGES in src/api.rs and the managers in scripts/open_webui.sh).
@@ -277,6 +282,31 @@ json_get_uint_array() {
         | tr -cd '0-9 '
 }
 
+# Like json_get_uint_array, for a list of IP ranges ("10.8.0.0/16", "fd00::/8").
+json_get_cidr_array() {
+    json_get_uint_array_raw "$1" | tr ',' ' ' | tr -d '"' | tr -cd '0-9a-fA-F:./ '
+}
+
+json_get_uint_array_raw() {
+    key="$1"
+    [ -f "$CONFIG_FILE" ] || return 0
+    json_strip_userscripts | awk -v k="\"$key\"" '
+    {
+        s = $0; pos = 1; out = ""; found = 0
+        while ((j = index(substr(s, pos), k)) > 0) {
+            at = pos + j - 1 + length(k)
+            r = substr(s, at)
+            if (match(r, /^[[:space:]]*:[[:space:]]*\[/)) {
+                r = substr(r, RLENGTH + 1)
+                e = index(r, "]")
+                if (e > 0) { out = substr(r, 1, e - 1); found = 1 }
+            }
+            pos = at
+        }
+        if (found) print out
+    }'
+}
+
 # Roaming on any SIM (gsm.operator.isroaming is "false,true" on dual-SIM phones).
 fw_roaming() {
     case "$(getprop gsm.operator.isroaming 2>/dev/null)" in
@@ -436,6 +466,11 @@ load_config() {
         EXCLUDED_UIDS="$(expand_uids_all_users "$(json_get_uint_array excluded_uids)")"
         DNS_DIRECT_UIDS="$(expand_uids_all_users "$(json_get_uint_array dns_direct_uids)")"
         GAMING_UIDS="$(expand_uids_all_users "$(json_get_uint_array gaming_uids)")"
+        QUIC_OK_UIDS="$(expand_uids_all_users "$(json_get_uint_array quic_allowed_uids)")"
+        EXTRA_PORTS="$(json_get_uint_array https_extra_ports)"
+        NEVER_RANGES="$(json_get_cidr_array never_filter_ranges)"
+        NEVER_V4="$(for r in $NEVER_RANGES; do case "$r" in *:*) ;; *) printf '%s ' "$r" ;; esac; done)"
+        NEVER_V6="$(for r in $NEVER_RANGES; do case "$r" in *:*) printf '%s ' "$r" ;; esac; done)"
         FIREWALL_RULES="$(json_get_firewall_rules)"
         if [ "$SNI_BLOCK" = "true" ]; then
             val="$(json_get_proxy_token route_https | tr -cd 'a-z')"
@@ -562,6 +597,26 @@ add_dns_direct_returns() {
 }
 
 # Helper to add RETURN rules for all gaming_uids (skip HTTPS MITM / QUIC reject)
+# RETURN rules for the user's "never filter" IP ranges (v4 or v6, by the command).
+add_never_returns() {
+    cmd="$1"
+    table="$2"
+    chain="$3"
+    case "$cmd" in *6*) _nr="$NEVER_V6" ;; *) _nr="$NEVER_V4" ;; esac
+    for net in $_nr; do $cmd -t "$table" -A "$chain" -d "$net" -j RETURN; done
+}
+
+# RETURN rules for apps whose QUIC (UDP 443) is never blocked.
+add_quic_ok_returns() {
+    cmd="$1"
+    table="$2"
+    chain="$3"
+    for uid in $QUIC_OK_UIDS; do
+        case "$uid" in ''|*[!0-9]*) continue ;; esac
+        $cmd -t "$table" -A "$chain" -p udp --dport 443 -m owner --uid-owner "$uid" -j RETURN
+    done
+}
+
 add_gaming_returns() {
     cmd="$1"
     table="$2"
@@ -966,7 +1021,7 @@ compute_desired() {
         API_ALLOW_UIDS="$(printf '%s\n' $(api_trusted_uids) $(api_grant_uids) | grep -E '^[0-9]+$' | sort -un | tr '\n' ' ')"
     fi
 
-    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} fwr=$(printf '%s' "$FIREWALL_RULES" | cksum | cut -d' ' -f1) ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
+    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} adv=$(printf "%s|%s|%s" "$QUIC_OK_UIDS" "$EXTRA_PORTS" "$NEVER_RANGES" | cksum | cut -d" " -f1) fwr=$(printf '%s' "$FIREWALL_RULES" | cksum | cut -d' ' -f1) ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
 }
 
 start_input_guard_v6() {
@@ -1125,6 +1180,8 @@ start_quic_block() {
         $_q -t filter -A "$QUIC_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns "$_q" filter "$QUIC_CHAIN"
         add_gaming_returns "$_q" filter "$QUIC_CHAIN"
+        add_never_returns "$_q" filter "$QUIC_CHAIN"
+        add_quic_ok_returns "$_q" filter "$QUIC_CHAIN"
         if [ "$BLOCK_DOH_BYPASS" != "true" ]; then
             # Here only for the SNI check: skip exactly what it skips (LAN, DNS-direct,
             # firewalled apps, other users' system UIDs).
@@ -1205,6 +1262,7 @@ start_http_mitm() {
     ipt4 -t nat -A "$HTTP_CHAIN" -o lo -j RETURN
     ipt4 -t nat -A "$HTTP_CHAIN" -d 127.0.0.0/8 -j RETURN
     for net in $LAN_V4; do ipt4 -t nat -A "$HTTP_CHAIN" -d "$net" -j RETURN; done
+    add_never_returns ipt4 nat "$HTTP_CHAIN"
     ipt4 -t nat -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_excluded_returns ipt4 nat "$HTTP_CHAIN"
     add_gaming_returns ipt4 nat "$HTTP_CHAIN"
@@ -1214,9 +1272,11 @@ start_http_mitm() {
     ipt4 -t filter -A "$HTTP_CHAIN" -o lo -j RETURN
     ipt4 -t filter -A "$HTTP_CHAIN" -d 127.0.0.0/8 -j RETURN
     for net in $LAN_V4; do ipt4 -t filter -A "$HTTP_CHAIN" -d "$net" -j RETURN; done
+    add_never_returns ipt4 filter "$HTTP_CHAIN"
     ipt4 -t filter -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_excluded_returns ipt4 filter "$HTTP_CHAIN"
     add_gaming_returns ipt4 filter "$HTTP_CHAIN"
+    add_quic_ok_returns ipt4 filter "$HTTP_CHAIN"
 
     for uid in $TARGET_UIDS; do
         case "$uid" in
@@ -1225,6 +1285,9 @@ start_http_mitm() {
         [ "$uid" = "0" ] && continue
         ipt4 -t nat -A "$HTTP_CHAIN" -p tcp --dport 80 -m owner --uid-owner "$uid" -j REDIRECT --to-ports "$HTTP_PORT"
         ipt4 -t nat -A "$HTTP_CHAIN" -p tcp --dport 443 -m owner --uid-owner "$uid" -j REDIRECT --to-ports "$HTTP_PORT"
+        for _p in $EXTRA_PORTS; do
+            ipt4 -t nat -A "$HTTP_CHAIN" -p tcp --dport "$_p" -m owner --uid-owner "$uid" -j REDIRECT --to-ports "$HTTP_PORT"
+        done
         ipt4 -t filter -A "$HTTP_CHAIN" -p udp --dport 443 -m owner --uid-owner "$uid" -j REJECT
     done
 
@@ -1239,6 +1302,7 @@ start_http_mitm() {
         ipt6 -t nat -A "$HTTP_CHAIN" -o lo -j RETURN
         ipt6 -t nat -A "$HTTP_CHAIN" -d ::1/128 -j RETURN
         for net in $LAN_V6; do ipt6 -t nat -A "$HTTP_CHAIN" -d "$net" -j RETURN; done
+        add_never_returns ipt6 nat "$HTTP_CHAIN"
         ipt6 -t nat -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 nat "$HTTP_CHAIN"
         add_gaming_returns ipt6 nat "$HTTP_CHAIN"
@@ -1249,6 +1313,9 @@ start_http_mitm() {
             [ "$uid" = "0" ] && continue
             ipt6 -t nat -A "$HTTP_CHAIN" -p tcp --dport 80 -m owner --uid-owner "$uid" -j REDIRECT --to-ports "$HTTP_PORT"
             ipt6 -t nat -A "$HTTP_CHAIN" -p tcp --dport 443 -m owner --uid-owner "$uid" -j REDIRECT --to-ports "$HTTP_PORT"
+            for _p in $EXTRA_PORTS; do
+                ipt6 -t nat -A "$HTTP_CHAIN" -p tcp --dport "$_p" -m owner --uid-owner "$uid" -j REDIRECT --to-ports "$HTTP_PORT"
+            done
         done
         ensure_jump ipt6 nat OUTPUT "$HTTP_CHAIN" 2
     elif command -v ip6tables >/dev/null 2>&1; then
@@ -1262,9 +1329,11 @@ start_http_mitm() {
         ipt6 -t filter -A "$HTTP_CHAIN" -o lo -j RETURN
         ipt6 -t filter -A "$HTTP_CHAIN" -d ::1/128 -j RETURN
         for net in $LAN_V6; do ipt6 -t filter -A "$HTTP_CHAIN" -d "$net" -j RETURN; done
+        add_never_returns ipt6 filter "$HTTP_CHAIN"
         ipt6 -t filter -A "$HTTP_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 filter "$HTTP_CHAIN"
         add_gaming_returns ipt6 filter "$HTTP_CHAIN"
+        add_quic_ok_returns ipt6 filter "$HTTP_CHAIN"
         for uid in $TARGET_UIDS; do
             case "$uid" in
                 ''|*[!0-9]*) continue ;;
@@ -1287,6 +1356,7 @@ sni_chain() {
     $_sc -t nat -A "$SNI_CHAIN" -o lo -j RETURN
     $_sc -t nat -A "$SNI_CHAIN" -d "$2" -j RETURN
     for net in $3; do $_sc -t nat -A "$SNI_CHAIN" -d "$net" -j RETURN; done
+    add_never_returns $_sc nat "$SNI_CHAIN"
     add_vpn_returns "$_sc" nat "$SNI_CHAIN"
     $_sc -t nat -A "$SNI_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_excluded_returns "$_sc" nat "$SNI_CHAIN"
