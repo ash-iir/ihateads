@@ -61,29 +61,35 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 **Encrypted DNS engine (DoH / DoT / IPv6)**
 - LRU cache with DoH and DoT connection pooling, flushed automatically on Wi-Fi / Mobile / Dual-SIM switches.
 - 4 block modes: `Null IP (0.0.0.0)`, `NXDOMAIN`, `NODATA`, `REFUSED`.
-- Built-in DNS Speed Test, DNS Leak Test, DNS Rebinding Protection and optional SafeSearch (Google, YouTube, Bing, DuckDuckGo).
+- Built-in DNS Speed Test, DNS Leak Test (with WireGuard on, it also warns when IPv6 traffic goes around the tunnel), DNS Rebinding Protection and optional SafeSearch (Google, YouTube, Bing, DuckDuckGo).
 - **Trusted Wi-Fi**: on your own Wi-Fi networks, pause the protections you choose (DNS blocking, HTTPS filtering, firewall, VPN); they come back on their own when you leave.
 - **Settings → Advanced settings**: how long blocks are remembered, your own block address, bootstrap DNS, names that go to your Wi-Fi's own DNS (router, intranet), hiding Encrypted Client Hello, a test before a new DNS server is saved, extra HTTPS ports, IP ranges that are never filtered and apps allowed to keep QUIC. Its Debug tab records a HAR file of filtered traffic and a per-page log of scriptlets, errors and hidden elements.
+- **Phone maker trackers**: on Xiaomi, Samsung, OPPO, Realme, OnePlus, Huawei, Honor, vivo and iQOO phones, Filters shows a one-tap card that blocks the trackers built into that phone.
 - Curated DNS lists from HaGeZi, OISD, AdGuard, StevenBlack and Peter Lowe, refreshed automatically on your schedule (every 6 h to 7 days, default 24 h, optional time of day and Wi-Fi only) or by hand.
 
 **Selective HTTPS filtering**
 - Runs only on the browsers and apps you choose (Chrome, DuckDuckGo and Brave set up automatically; Firefox/Gecko excluded by default). Banking, payments, video streams and downloads always pass straight through.
 - Filter engine (adblock-rust) for the filtered browsers: network rules, cosmetic filters and scriptlets from the web filter lists (uBlock filters with quick fixes, unbreak, privacy and badware, EasyList, EasyPrivacy, Fanboy, URLhaus, the Brave lists and a regional list). Removes YouTube ads, cookie consent banners and tracker requests; the scriptlet library is downloaded at run time like a filter list.
 - Also hides anti-adblock walls and collapses empty ad containers.
-- In-page element picker: tap a banner to hide it for good.
+- **Auto-reject cookie banners** (Filters → Shields, on by default): cookie popups are answered with **Reject all** or **Only necessary**, so sites remember your no. It never taps an Accept button and never opens another page.
+- In-page element picker: tap a banner to hide it for good; **Parent** and **Child** fine-tune what gets picked.
 - Runs your own UserScripts with the standard `GM_*` script API: one-tap install from script stores (shows what a script asks for first), cross-site requests limited to the script's `@connect` hosts, menu commands, downloads to the Download folder, update checks, recent errors, and per-script options to switch a script off on chosen sites, run it on mobile (`m.`) sites or load its sites as the desktop site.
 - Leaves CAPTCHAs (Cloudflare Turnstile, hCaptcha, reCAPTCHA), login/OAuth dialogs and search bars alone.
 
 **Privacy Shield**
-- Strips tracking parameters (`utm_*`, `fbclid`, `gclid`, `si` and more) before requests leave your phone.
+- Strips tracking parameters (`utm_*`, `fbclid`, `gclid`, `si`, `igsh` and more) before requests leave your phone.
+- **Clean links**: the address bar, links you long-press and copy, and the sites' own **Copy link** and **Share** buttons give clean links too.
+- **Privacy report** (Home → Statistics): a ready-to-share picture of how many ads and trackers were blocked and where the blocked servers are. Made on the phone, numbers only; app names appear only if you switch them on.
 - Blocks WebRTC local IP leaks while Google Meet, Discord and WhatsApp Web calls keep working.
 - Sends Global Privacy Control (GPC) headers and masks battery fingerprinting.
 
 **WireGuard, proxy and firewall**
 - Kernel WireGuard (`wg0.conf`), SOCKS5 and HTTP proxy profiles with a strict IPv4 + IPv6 Kill Switch, without Android's VPN slot.
-- Scan Live finds working public proxies and swaps out one that goes offline.
+- Scan Live finds working public proxies and swaps out one that goes offline; the proxy card shows whether it answers, its speed and a **Check now** button.
+- If your own WireGuard server stops answering, IHateAds reconnects once and then turns the VPN off so the internet keeps working (with the Kill Switch on, traffic stays blocked).
 - Include/exclude split tunneling with Work Profile and Clone App support.
 - Per-app firewall (Wi-Fi / Mobile / Both, roaming only, local network, on a schedule, and new apps blocked from the start), Gaming Bypass and a full App Bypass list. SNI/DPI bypass rules per domain or app.
+- **Focus mode** (Apps → Firewall): cut the apps you mark off the internet for 30 minutes, 1 hour or 2 hours, or at set times. It ends by itself; **Stop** ends it early.
 
 **5G and Dual-SIM hotspot**
 - Hotspot devices get ads, trackers, pop-up ads and most cookie banners blocked at the network level, with nothing to install on them.
