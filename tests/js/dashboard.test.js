@@ -65,5 +65,17 @@ const read = file => fs.readFileSync(path.join(__dirname, '../../module/webroot'
     assert.equal(d.querySelectorAll('#tab-settings .outside-section').length, 0);
     assert.ok(!d.getElementById('settings-filters').classList.contains('hidden'));
     console.log('Settings filters and cross-category search passed');
+    d.querySelector('#tab-settings [data-open-sheet="dns"]').click();
+    const sheetBody = d.getElementById('category-sheet-body');
+    for (const section of ['tuning', 'test', 'server']) {
+      sheetBody.scrollTop = 320;
+      d.querySelector('[data-dns-tab="' + section + '"]').click();
+      assert.equal(sheetBody.scrollTop, 0);
+      assert.equal(d.querySelector('#sheet-dns .dns-subpanel.active').dataset.dnsPanel, section);
+    }
+    assert.equal(d.querySelectorAll('#dns-provider-grid [role="radio"]').length, 6);
+    d.getElementById('btn-sheet-back').click();
+    assert.ok(d.getElementById('category-sheet').classList.contains('hidden'));
+    console.log('Swiss OLED detail navigation passed');
   } finally { w.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

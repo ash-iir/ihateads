@@ -5891,6 +5891,13 @@
       target.classList.add('search-flash');
     }, 220);
   });
+  // A sticky section switch should always reveal the start of the new panel.
+  $('category-sheet-body').addEventListener('click', (event) => {
+    if (document.documentElement.dataset.uiTheme !== 'editorial') return;
+    if (event.target.closest('.sheet-panel > [role="tablist"] > button')) {
+      event.currentTarget.scrollTop = 0;
+    }
+  });
   $('btn-sheet-back')?.addEventListener('click', () => closeSheet());
   $('btn-sheet-close')?.addEventListener('click', () => closeSheet());
   $('category-sheet')?.addEventListener('click', (e) => {
