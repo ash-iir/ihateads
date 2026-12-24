@@ -933,6 +933,12 @@
  "You only do this once. The token is not saved.": "Solo lo haces una vez. El token no se guarda.",
  "Disconnect": "Desconectar",
  "Disconnected": "Desconectado",
- "Switch server": "Cambiar de servidor"
+ "Switch server": "Cambiar de servidor",
+ "Server not responding": "El servidor no responde",
+ "Not responding": "No responde",
+ "NordVPN stopped answering, so the VPN was turned off. Check that your subscription is active, then connect again.": "NordVPN dejó de responder, así que la VPN se desactivó. Comprueba que tu suscripción esté activa y vuelve a conectar.",
+ "NordVPN is not answering. Check that your subscription is active, or sign out and sign in again.": "NordVPN no responde. Comprueba que tu suscripción esté activa o cierra sesión y vuelve a iniciarla.",
+ "This server is not answering. Switching to another one…": "Este servidor no responde. Cambiando a otro…",
+ "This backup contains your VPN private keys. Anyone with the file can use your VPN. Keep it private. Continue?": "Esta copia contiene las claves privadas de tu VPN. Cualquiera con el archivo puede usar tu VPN. Guárdala en privado. ¿Continuar?"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('es');

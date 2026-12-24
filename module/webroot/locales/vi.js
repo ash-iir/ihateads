@@ -891,6 +891,12 @@
  "You only do this once. The token is not saved.": "Chỉ cần làm một lần. Mã không được lưu.",
  "Disconnect": "Ngắt kết nối",
  "Disconnected": "Đã ngắt kết nối",
- "Switch server": "Đổi máy chủ"
+ "Switch server": "Đổi máy chủ",
+ "Server not responding": "Máy chủ không phản hồi",
+ "Not responding": "Không phản hồi",
+ "NordVPN stopped answering, so the VPN was turned off. Check that your subscription is active, then connect again.": "NordVPN đã ngừng phản hồi nên VPN đã được tắt. Hãy kiểm tra gói đăng ký còn hiệu lực rồi kết nối lại.",
+ "NordVPN is not answering. Check that your subscription is active, or sign out and sign in again.": "NordVPN không phản hồi. Hãy kiểm tra gói đăng ký còn hiệu lực, hoặc đăng xuất rồi đăng nhập lại.",
+ "This server is not answering. Switching to another one…": "Máy chủ này không phản hồi. Đang chuyển sang máy chủ khác…",
+ "This backup contains your VPN private keys. Anyone with the file can use your VPN. Keep it private. Continue?": "Bản sao lưu này chứa khóa riêng VPN của bạn. Ai có tệp này đều có thể dùng VPN của bạn. Hãy giữ kín. Tiếp tục?"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

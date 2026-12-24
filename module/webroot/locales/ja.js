@@ -891,6 +891,12 @@
  "You only do this once. The token is not saved.": "これは一度だけです。トークンは保存されません。",
  "Disconnect": "切断",
  "Disconnected": "切断しました",
- "Switch server": "サーバーを切り替え"
+ "Switch server": "サーバーを切り替え",
+ "Server not responding": "サーバーが応答しません",
+ "Not responding": "応答なし",
+ "NordVPN stopped answering, so the VPN was turned off. Check that your subscription is active, then connect again.": "NordVPN が応答しなくなったため、VPN をオフにしました。サブスクリプションが有効か確認してから、もう一度接続してください。",
+ "NordVPN is not answering. Check that your subscription is active, or sign out and sign in again.": "NordVPN が応答しません。サブスクリプションが有効か確認するか、サインアウトしてもう一度サインインしてください。",
+ "This server is not answering. Switching to another one…": "このサーバーが応答しません。別のサーバーに切り替えています…",
+ "This backup contains your VPN private keys. Anyone with the file can use your VPN. Keep it private. Continue?": "このバックアップには VPN の秘密鍵が含まれています。ファイルを持つ人は誰でもあなたの VPN を使えます。他人に渡さないでください。続行しますか？"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

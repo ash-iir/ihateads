@@ -891,6 +891,12 @@
  "You only do this once. The token is not saved.": "한 번만 하면 됩니다. 토큰은 저장되지 않습니다.",
  "Disconnect": "연결 해제",
  "Disconnected": "연결 해제됨",
- "Switch server": "서버 변경"
+ "Switch server": "서버 변경",
+ "Server not responding": "서버가 응답하지 않음",
+ "Not responding": "응답 없음",
+ "NordVPN stopped answering, so the VPN was turned off. Check that your subscription is active, then connect again.": "NordVPN이 응답하지 않아 VPN을 껐습니다. 구독이 활성 상태인지 확인한 후 다시 연결하세요.",
+ "NordVPN is not answering. Check that your subscription is active, or sign out and sign in again.": "NordVPN이 응답하지 않습니다. 구독이 활성 상태인지 확인하거나 로그아웃 후 다시 로그인하세요.",
+ "This server is not answering. Switching to another one…": "이 서버가 응답하지 않습니다. 다른 서버로 전환하는 중…",
+ "This backup contains your VPN private keys. Anyone with the file can use your VPN. Keep it private. Continue?": "이 백업에는 VPN 개인 키가 들어 있습니다. 파일을 가진 사람은 누구나 VPN을 사용할 수 있습니다. 안전하게 보관하세요. 계속할까요?"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

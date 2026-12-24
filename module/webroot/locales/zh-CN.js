@@ -891,6 +891,12 @@
  "You only do this once. The token is not saved.": "只需操作一次。令牌不会被保存。",
  "Disconnect": "断开连接",
  "Disconnected": "已断开连接",
- "Switch server": "切换服务器"
+ "Switch server": "切换服务器",
+ "Server not responding": "服务器无响应",
+ "Not responding": "无响应",
+ "NordVPN stopped answering, so the VPN was turned off. Check that your subscription is active, then connect again.": "NordVPN 已停止响应，因此 VPN 已关闭。请确认订阅仍有效，然后重新连接。",
+ "NordVPN is not answering. Check that your subscription is active, or sign out and sign in again.": "NordVPN 无响应。请确认订阅仍有效，或退出后重新登录。",
+ "This server is not answering. Switching to another one…": "此服务器无响应，正在切换到其他服务器…",
+ "This backup contains your VPN private keys. Anyone with the file can use your VPN. Keep it private. Continue?": "此备份包含你的 VPN 私钥。任何拿到该文件的人都能使用你的 VPN。请妥善保管。继续吗？"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

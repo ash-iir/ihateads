@@ -927,6 +927,12 @@
  "You only do this once. The token is not saved.": "یہ صرف ایک بار کرنا ہے۔ ٹوکن محفوظ نہیں ہوتا۔",
  "Disconnect": "ڈس کنیکٹ کریں",
  "Disconnected": "ڈس کنیکٹ ہو گیا",
- "Switch server": "سرور بدلیں"
+ "Switch server": "سرور بدلیں",
+ "Server not responding": "سرور جواب نہیں دے رہا",
+ "Not responding": "جواب نہیں",
+ "NordVPN stopped answering, so the VPN was turned off. Check that your subscription is active, then connect again.": "NordVPN نے جواب دینا بند کر دیا، اس لیے VPN بند کر دیا گیا۔ دیکھیں کہ آپ کی سبسکرپشن فعال ہے، پھر دوبارہ کنیکٹ کریں۔",
+ "NordVPN is not answering. Check that your subscription is active, or sign out and sign in again.": "NordVPN جواب نہیں دے رہا۔ دیکھیں کہ آپ کی سبسکرپشن فعال ہے، یا سائن آؤٹ کر کے دوبارہ سائن ان کریں۔",
+ "This server is not answering. Switching to another one…": "یہ سرور جواب نہیں دے رہا۔ دوسرے سرور پر جا رہے ہیں…",
+ "This backup contains your VPN private keys. Anyone with the file can use your VPN. Keep it private. Continue?": "اس بیک اپ میں آپ کی VPN پرائیویٹ کیز ہیں۔ فائل رکھنے والا کوئی بھی آپ کا VPN استعمال کر سکتا ہے۔ اسے نجی رکھیں۔ جاری رکھیں؟"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

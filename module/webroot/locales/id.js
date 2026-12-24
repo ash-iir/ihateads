@@ -891,6 +891,12 @@
  "You only do this once. The token is not saved.": "Cukup sekali. Token tidak disimpan.",
  "Disconnect": "Putuskan",
  "Disconnected": "Terputus",
- "Switch server": "Ganti server"
+ "Switch server": "Ganti server",
+ "Server not responding": "Server tidak merespons",
+ "Not responding": "Tidak merespons",
+ "NordVPN stopped answering, so the VPN was turned off. Check that your subscription is active, then connect again.": "NordVPN berhenti merespons, jadi VPN dimatikan. Pastikan langganan Anda aktif, lalu sambungkan lagi.",
+ "NordVPN is not answering. Check that your subscription is active, or sign out and sign in again.": "NordVPN tidak merespons. Pastikan langganan Anda aktif, atau keluar lalu masuk lagi.",
+ "This server is not answering. Switching to another one…": "Server ini tidak merespons. Beralih ke server lain…",
+ "This backup contains your VPN private keys. Anyone with the file can use your VPN. Keep it private. Continue?": "Cadangan ini berisi kunci privat VPN Anda. Siapa pun yang memiliki file ini dapat memakai VPN Anda. Simpan secara pribadi. Lanjutkan?"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

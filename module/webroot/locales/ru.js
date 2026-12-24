@@ -961,6 +961,12 @@
  "You only do this once. The token is not saved.": "Это нужно сделать один раз. Токен не сохраняется.",
  "Disconnect": "Отключить",
  "Disconnected": "Отключено",
- "Switch server": "Сменить сервер"
+ "Switch server": "Сменить сервер",
+ "Server not responding": "Сервер не отвечает",
+ "Not responding": "Не отвечает",
+ "NordVPN stopped answering, so the VPN was turned off. Check that your subscription is active, then connect again.": "NordVPN перестал отвечать, поэтому VPN выключен. Проверьте, что подписка активна, и подключитесь снова.",
+ "NordVPN is not answering. Check that your subscription is active, or sign out and sign in again.": "NordVPN не отвечает. Проверьте, что подписка активна, или выйдите и войдите снова.",
+ "This server is not answering. Switching to another one…": "Этот сервер не отвечает. Переключаемся на другой…",
+ "This backup contains your VPN private keys. Anyone with the file can use your VPN. Keep it private. Continue?": "Эта копия содержит закрытые ключи VPN. Любой, у кого есть файл, может пользоваться вашим VPN. Храните её в тайне. Продолжить?"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

@@ -622,8 +622,188 @@ static WG_SYNC_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64:
 ///   backoff until the tunnel and its kill switch are back.
 pub async fn sync_wireguard(cfg: &ProxyConfig) -> Result<(), String> {
     WG_SYNC_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    NORD_REPICKS.store(0, std::sync::atomic::Ordering::SeqCst);
+    NORD_GAVE_UP.store(false, std::sync::atomic::Ordering::SeqCst);
     let _guard = wg_sync_lock().lock().await;
     sync_wireguard_locked(cfg).await
+}
+
+/// A tunnel that has sent for this long without receiving anything is treated as not answering
+/// (WireGuard re-handshakes at least every ~2.5 min while keepalives are sent).
+pub const WG_STALL_SECS: u64 = 200;
+
+struct WgHealth {
+    rx: u64,
+    tx: u64,
+    since: Instant,
+}
+
+static WG_HEALTH: std::sync::Mutex<Option<WgHealth>> = std::sync::Mutex::new(None);
+/// Automatic NordVPN server changes since the tunnel last answered (or the user last changed it).
+static NORD_REPICKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const NORD_MAX_REPICKS: u32 = 3;
+/// Set when NordVPN was turned off because no server answered; cleared by the next user change.
+static NORD_GAVE_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// True when the VPN was turned off because NordVPN stopped answering.
+pub fn nord_gave_up() -> bool {
+    NORD_GAVE_UP.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+fn wg_iface_stat(name: &str) -> Option<u64> {
+    std::fs::read_to_string(Path::new("/sys/class/net").join(WIREGUARD_IFACE).join("statistics").join(name))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+fn reset_wg_health() {
+    if let Ok(mut g) = WG_HEALTH.lock() {
+        *g = None;
+    }
+}
+
+/// Pure stall bookkeeping: seconds the tunnel kept sending without receiving anything.
+fn wg_stall_step(h: &mut Option<WgHealth>, rx: u64, tx: u64, now: Instant) -> (u64, bool) {
+    match h {
+        None => {
+            *h = Some(WgHealth { rx, tx, since: now });
+            (0, false)
+        }
+        Some(cur) if cur.rx != rx => {
+            *cur = WgHealth { rx, tx, since: now };
+            (0, true)
+        }
+        Some(cur) if tx == cur.tx => {
+            // Nothing sent since the last look: nothing to wait an answer for.
+            cur.since = now;
+            (0, false)
+        }
+        Some(cur) => {
+            cur.tx = tx;
+            (now.saturating_duration_since(cur.since).as_secs(), false)
+        }
+    }
+}
+
+/// Seconds the WireGuard tunnel has been sending without any answer (0 when healthy or down).
+pub fn wg_stalled_secs() -> u64 {
+    if !is_wg_active() {
+        reset_wg_health();
+        return 0;
+    }
+    let (Some(rx), Some(tx)) = (wg_iface_stat("rx_bytes"), wg_iface_stat("tx_bytes")) else {
+        return 0;
+    };
+    let Ok(mut g) = WG_HEALTH.lock() else { return 0 };
+    let (stalled, answered) = wg_stall_step(&mut g, rx, tx, Instant::now());
+    if answered {
+        NORD_REPICKS.store(0, std::sync::atomic::Ordering::SeqCst);
+    }
+    stalled
+}
+
+/// Automatic NordVPN server changes made since the tunnel last answered.
+pub fn nord_repicks() -> u32 {
+    NORD_REPICKS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// True once the automatic server changes are used up (the account, not the server, is the
+/// likely cause: an ended subscription or a key that was reset).
+pub fn nord_repicks_exhausted() -> bool {
+    nord_repicks() >= NORD_MAX_REPICKS
+}
+
+/// The NordVPN tunnel stopped answering: take it down (so the phone and the lookup have
+/// internet), pick another server in the same country and connect to it.
+async fn nord_repick(config: &crate::config::SharedConfig, gen_before: u64) {
+    use std::sync::atomic::Ordering;
+    let Some(key) = crate::nordvpn::saved_key() else { return };
+    let (proxy, country) = {
+        let c = config.read().await;
+        if c.active_proxy_id != crate::nordvpn::PROFILE_ID
+            || !c.proxy.enabled
+            || !c.proxy.wg_config.contains(&key)
+        {
+            return;
+        }
+        if nord_repicks_exhausted() {
+            if c.proxy.kill_switch {
+                // The user asked for no traffic outside the VPN: leave it as it is.
+                return;
+            }
+            drop(c);
+            // No server answers: the account is the likely cause. Turn the VPN off rather
+            // than leave the phone without internet.
+            let _guard = wg_sync_lock().lock().await;
+            if WG_SYNC_GEN.load(Ordering::SeqCst) != gen_before {
+                return;
+            }
+            let off = {
+                let mut c = config.write().await;
+                if c.active_proxy_id != crate::nordvpn::PROFILE_ID || !c.proxy.enabled {
+                    return;
+                }
+                c.proxy.enabled = false;
+                let _ = c.save();
+                c.proxy.clone()
+            };
+            NORD_GAVE_UP.store(true, Ordering::SeqCst);
+            eprintln!("[proxy] NordVPN: no server answers; VPN turned off so the internet keeps working");
+            let _ = sync_wireguard_locked(&off).await;
+            return;
+        }
+        let country = c
+            .proxy_profiles
+            .iter()
+            .find(|p| p.id == crate::nordvpn::PROFILE_ID)
+            .map(|p| p.country.clone())
+            .unwrap_or_default();
+        (c.proxy.clone(), country)
+    };
+    let current_station = parse_wg_config(&proxy.wg_config).ok().map(|p| p.endpoint_host.clone());
+    let _guard = wg_sync_lock().lock().await;
+    if WG_SYNC_GEN.load(Ordering::SeqCst) != gen_before {
+        return;
+    }
+    let n = NORD_REPICKS.fetch_add(1, Ordering::SeqCst) + 1;
+    eprintln!("[proxy] NordVPN server is not answering; picking another one ({}/{})", n, NORD_MAX_REPICKS);
+    let mut down = proxy.clone();
+    down.enabled = false;
+    let _ = sync_wireguard_locked(&down).await;
+    let picked = async {
+        let id = if country.is_empty() { None } else { crate::nordvpn::country_id(&country).await };
+        crate::nordvpn::best_server_excluding(id, current_station.as_deref()).await
+    };
+    let next = match tokio::time::timeout(Duration::from_secs(30), picked).await {
+        Ok(Ok(srv)) => {
+            let text = crate::nordvpn::wg_config(&key, &srv);
+            let mut c = config.write().await;
+            if c.active_proxy_id != crate::nordvpn::PROFILE_ID || c.proxy.wg_config != proxy.wg_config {
+                // Changed meanwhile: the watchdog brings up whatever is configured now.
+                return;
+            }
+            c.proxy.wg_config = text.clone();
+            if let Some(p) = c.proxy_profiles.iter_mut().find(|p| p.id == crate::nordvpn::PROFILE_ID) {
+                p.wg_config = text;
+            }
+            let _ = c.save();
+            eprintln!("[proxy] NordVPN: switched to {}", srv.hostname);
+            c.proxy.clone()
+        }
+        Ok(Err(e)) => {
+            eprintln!("[proxy] NordVPN: no other server ({}); keeping the current one", e);
+            proxy
+        }
+        Err(_) => {
+            eprintln!("[proxy] NordVPN: server lookup timed out; keeping the current one");
+            proxy
+        }
+    };
+    if let Err(e) = sync_wireguard_locked(&next).await {
+        eprintln!("[proxy] NordVPN reconnect failed ({}); the watchdog retries", e);
+    }
 }
 
 /// Resolves the WireGuard endpoint: NordVPN round-robin hostnames are matched to the exact
@@ -671,6 +851,9 @@ pub fn spawn_wireguard_watchdog(config: crate::config::SharedConfig) {
             let boot_round = delay.is_zero();
             if !want || (!boot_round && is_wg_active()) {
                 backoff = MIN_BACKOFF;
+                if want && wg_stalled_secs() >= WG_STALL_SECS {
+                    nord_repick(&config, gen_before).await;
+                }
                 tokio::time::sleep(HEALTHY_POLL.saturating_sub(MIN_BACKOFF)).await;
                 continue;
             }
@@ -707,6 +890,7 @@ pub fn spawn_wireguard_watchdog(config: crate::config::SharedConfig) {
 }
 
 async fn sync_wireguard_locked(cfg: &ProxyConfig) -> Result<(), String> {
+    reset_wg_health();
     if unsafe { libc::geteuid() } != 0 {
         return Err("WireGuard requires root (uid 0)".to_string());
     }
@@ -1880,6 +2064,19 @@ mod tests {
         assert_eq!(nord.endpoint_host, "stockholm.se.wg.nordhold.net");
         assert_eq!(nord.endpoint_port, 51820);
         assert_eq!(nord.addresses, vec!["10.5.0.2/16".to_string()]);
+    }
+
+    #[test]
+    fn wg_stall_needs_sending_without_answers() {
+        let t0 = Instant::now();
+        let mut h = None;
+        assert_eq!(wg_stall_step(&mut h, 100, 100, t0), (0, false));
+        // Idle (nothing sent): never a stall.
+        assert_eq!(wg_stall_step(&mut h, 100, 100, t0 + Duration::from_secs(400)).0, 0);
+        // Sending, no answer.
+        assert_eq!(wg_stall_step(&mut h, 100, 200, t0 + Duration::from_secs(600)).0, 200);
+        // An answer clears it.
+        assert_eq!(wg_stall_step(&mut h, 150, 300, t0 + Duration::from_secs(610)), (0, true));
     }
 
     #[test]

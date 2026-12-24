@@ -2942,4 +2942,5 @@ html[data-ui-theme="material"] .us-subtab.active { box-shadow: none; }
 .vpn-add-actions.single { grid-template-columns: 1fr; }
 .nord-conn { display: flex; align-items: center; gap: 12px; padding: 12px; margin-bottom: 12px; border-radius: 14px; border: 1px solid var(--accent); background: var(--accent-soft); }
 .nord-conn .prof-name { color: var(--accent); }
+.nord-warn { display: block; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; color: #fbbf24; background: var(--amber-bg); }
 #btn-nord-disconnect { margin-top: 8px; }

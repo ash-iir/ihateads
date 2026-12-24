@@ -656,8 +656,9 @@
   function renderProxyProfiles() {
     const el = $('proxy-profiles-list');
     if (!el) return;
-    // The NordVPN connection lives in its own card, not in the profile list.
-    const profiles = (state.proxyProfiles || []).filter((p) => p.id !== 'nordvpn');
+    // The NordVPN connection lives in its own card, not in the profile list. Without a
+    // NordVPN sign-in (e.g. after restoring a backup) it is listed, so it can be seen and removed.
+    const profiles = (state.proxyProfiles || []).filter((p) => p.id !== 'nordvpn' || state.nordSignedIn === false);
     const vpnOn = $('proxy-toggle').checked;
     if (typeof updateNordCard === 'function') updateNordCard();
     if (!profiles.length) {
@@ -704,8 +705,15 @@
     const accVpn = $('acc-vpn-pill');
     const protoLabel = (p.protocol || 'wireguard').toUpperCase();
     state.proxyEgressIp = enabled && active ? (p.egress_ip || '') : '';
+    state.proxyNoResponse = enabled && active && !!p.no_response;
+    state.nordRepicks = p.nord_repicks || 0;
+    state.nordGaveUp = !!p.nord_gave_up;
     if (typeof updateNordCard === 'function') updateNordCard();
-    if (enabled && active) {
+    if (state.proxyNoResponse) {
+      pill.textContent = t('Server not responding');
+      pill.className = 'pill pill-warn';
+      if (accVpn) { accVpn.textContent = `${protoLabel} · ${t('Not responding')}`; accVpn.className = 'badge badge-glow'; }
+    } else if (enabled && active) {
       pill.textContent = p.egress_ip ? `${t('Connected')} · ${p.egress_ip}` : t('Connected');
       pill.className = 'pill pill-on';
       if (accVpn) { accVpn.textContent = `${protoLabel} · ${t('Connected')}`; accVpn.className = 'badge badge-allowed'; }
@@ -4457,7 +4465,9 @@
   const NORD_ID = 'nordvpn';
   const ccFlag = (cc) => (/^[A-Z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc].map((ch) => 0x1f1a5 + ch.charCodeAt(0))) : '🌐');
   function showNordState(signedIn) {
+    const changed = state.nordSignedIn !== signedIn;
     state.nordSignedIn = signedIn;
+    if (changed && typeof renderProxyProfiles === 'function') renderProxyProfiles();
     $('nord-signin').classList.toggle('hidden', signedIn);
     $('nord-signed').classList.toggle('hidden', !signedIn);
     const pill = $('nord-state-pill');
@@ -4495,6 +4505,19 @@
     if (signed) box.classList.remove('hidden');
     const nord = (state.proxyProfiles || []).find((p) => p.id === NORD_ID);
     const on = signed && !!nord && state.activeProxyId === NORD_ID && $('proxy-toggle').checked;
+    const gaveUp = signed && !on && state.nordGaveUp && state.activeProxyId === NORD_ID;
+    const warn = $('nord-warn');
+    if (warn) {
+      let msg = '';
+      if (gaveUp) msg = t('NordVPN stopped answering, so the VPN was turned off. Check that your subscription is active, then connect again.');
+      else if (on && state.proxyNoResponse) {
+        msg = state.nordRepicks >= 3
+          ? t('NordVPN is not answering. Check that your subscription is active, or sign out and sign in again.')
+          : t('This server is not answering. Switching to another one…');
+      }
+      warn.textContent = msg;
+      warn.classList.toggle('hidden', !msg);
+    }
     $('nord-conn').classList.toggle('hidden', !on);
     $('btn-nord-disconnect').classList.toggle('hidden', !on);
     $('btn-nord-connect').textContent = on ? t('Switch server') : t('Connect');
@@ -4613,15 +4636,13 @@
   });
   $('btn-nord-logout').addEventListener('click', async () => {
     try {
-      await api('/api/proxy/nordvpn/logout', { method: 'POST', body: {} });
-      const wasActive = state.activeProxyId === NORD_ID;
-      const next = state.proxyProfiles.filter((p) => p.id !== NORD_ID);
-      if (next.length !== state.proxyProfiles.length) {
-        const patch = { proxy_profiles: next, active_proxy_id: wasActive ? (next[0]?.id || '') : state.activeProxyId };
-        if (wasActive && $('proxy-toggle').checked) patch.proxy = { enabled: false };
-        await savePartialConfig(patch);
-      }
+      // The daemon removes the key everywhere (profile, live tunnel, backup) and turns the
+      // tunnel off when it was the NordVPN one.
+      const res = await api('/api/proxy/nordvpn/logout', { method: 'POST', body: {} });
+      if (!res || !res.ok) throw new Error('logout');
       showNordState(false);
+      if (res.config) applyConfigUI(res.config);
+      refreshDashboard().catch(() => {});
       updateNordCard();
       toast(t('Signed out of NordVPN'));
     } catch (_) {
@@ -5202,6 +5223,8 @@
         if (v && v.values && Object.keys(v.values).length) cfg.userscript_values = v.values;
       } catch {}
       const jsonStr = JSON.stringify(cfg, null, 2);
+      if (/PrivateKey\s*=/i.test(jsonStr)
+        && !window.confirm(t('This backup contains your VPN private keys. Anyone with the file can use your VPN. Keep it private. Continue?'))) return;
       const copied = await copyText(jsonStr);
       try {
         const blob = new Blob([jsonStr], { type: 'application/json' });

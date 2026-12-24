@@ -1,3 +1,11 @@
+## [1.0.139]
+
+- **NordVPN sign out removes the key everywhere (`src/nordvpn.rs`, `src/api.rs`)**: **Sign out** now also removes the key from the saved VPN settings, their backup copy and the tunnel file, and turns the VPN off if NordVPN was connected.
+- **Backup warning (WebUI)**: exporting a backup that contains VPN private keys first asks you to confirm and keep the file private.
+- **NordVPN after a restore (WebUI)**: when the NordVPN connection is present but you are not signed in (for example after restoring a backup), it is listed under Profiles, so it can be seen, used or removed.
+- **NordVPN switches away from a dead server (`src/proxy.rs`)**: if the server stops answering for about 3 minutes, IHateAds picks another server in the same country and connects to it. If three servers in a row do not answer, the VPN is turned off so the internet keeps working (unless the kill switch is on), and the card says to check the subscription.
+- **"Server not responding" (WebUI)**: when a WireGuard tunnel sends but gets no answer, the VPN status shows **Server not responding** instead of **Connected**.
+
 ## [1.0.138]
 
 - **NordVPN sign-in (`src/nordvpn.rs`, WebUI)**: VPN → Profiles has a **NordVPN** card. Sign in once with an access token (the card opens the token page). After that, pick a country or the fastest server and tap **Connect**; each connect picks the least busy server. While connected, the card shows the country, server and IP, with **Switch server** and **Disconnect**. The token is never saved, only the WireGuard key, and **Sign out** removes it.

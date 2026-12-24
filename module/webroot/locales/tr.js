@@ -891,6 +891,12 @@
  "You only do this once. The token is not saved.": "Bunu yalnızca bir kez yaparsınız. Belirteç kaydedilmez.",
  "Disconnect": "Bağlantıyı kes",
  "Disconnected": "Bağlantı kesildi",
- "Switch server": "Sunucuyu değiştir"
+ "Switch server": "Sunucuyu değiştir",
+ "Server not responding": "Sunucu yanıt vermiyor",
+ "Not responding": "Yanıt yok",
+ "NordVPN stopped answering, so the VPN was turned off. Check that your subscription is active, then connect again.": "NordVPN yanıt vermeyi bıraktı, bu yüzden VPN kapatıldı. Aboneliğinizin etkin olduğunu kontrol edip yeniden bağlanın.",
+ "NordVPN is not answering. Check that your subscription is active, or sign out and sign in again.": "NordVPN yanıt vermiyor. Aboneliğinizin etkin olduğunu kontrol edin ya da çıkış yapıp yeniden giriş yapın.",
+ "This server is not answering. Switching to another one…": "Bu sunucu yanıt vermiyor. Başka birine geçiliyor…",
+ "This backup contains your VPN private keys. Anyone with the file can use your VPN. Keep it private. Continue?": "Bu yedek VPN özel anahtarlarınızı içeriyor. Dosyaya sahip olan herkes VPN'inizi kullanabilir. Gizli tutun. Devam edilsin mi?"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

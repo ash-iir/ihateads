@@ -954,6 +954,12 @@
  "You only do this once. The token is not saved.": "تفعل هذا مرة واحدة فقط. لا يُحفظ الرمز.",
  "Disconnect": "قطع الاتصال",
  "Disconnected": "تم قطع الاتصال",
- "Switch server": "تغيير الخادم"
+ "Switch server": "تغيير الخادم",
+ "Server not responding": "الخادم لا يستجيب",
+ "Not responding": "لا يستجيب",
+ "NordVPN stopped answering, so the VPN was turned off. Check that your subscription is active, then connect again.": "توقف NordVPN عن الاستجابة، لذلك أُوقف الـ VPN. تأكد من أن اشتراكك فعّال، ثم اتصل مرة أخرى.",
+ "NordVPN is not answering. Check that your subscription is active, or sign out and sign in again.": "NordVPN لا يستجيب. تأكد من أن اشتراكك فعّال، أو سجّل الخروج ثم الدخول مرة أخرى.",
+ "This server is not answering. Switching to another one…": "هذا الخادم لا يستجيب. جارٍ التبديل إلى خادم آخر…",
+ "This backup contains your VPN private keys. Anyone with the file can use your VPN. Keep it private. Continue?": "تحتوي هذه النسخة الاحتياطية على المفاتيح الخاصة لـ VPN. يمكن لأي شخص لديه الملف استخدام الـ VPN الخاص بك. احتفظ بها بشكل خاص. هل تريد المتابعة؟"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

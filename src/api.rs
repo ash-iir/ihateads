@@ -506,6 +506,7 @@ async fn handle_connection(
             let cfg = config.read().await.clone();
             let ca_installed = crate::config::data_dir().join("ca.pem").exists();
             let wg_supported = crate::proxy::is_wg_supported().await;
+            let wg_on = cfg.proxy.enabled && cfg.proxy.protocol.eq_ignore_ascii_case("wireguard");
             let proxy_active = if !cfg.proxy.enabled {
                 false
             } else if cfg.proxy.protocol.eq_ignore_ascii_case("wireguard") {
@@ -555,6 +556,9 @@ async fn handle_connection(
                     "enabled": cfg.proxy.enabled,
                     "protocol": cfg.proxy.protocol,
                     "active": proxy_active,
+                    "no_response": wg_on && crate::proxy::wg_stalled_secs() >= crate::proxy::WG_STALL_SECS,
+                    "nord_repicks": crate::proxy::nord_repicks(),
+                    "nord_gave_up": crate::proxy::nord_gave_up(),
                     "wg_supported": wg_supported,
                     "active_proxy_id": cfg.active_proxy_id,
                     "kill_switch": cfg.proxy.kill_switch,
@@ -1353,8 +1357,29 @@ async fn handle_connection(
             write_json(&mut stream, 200, &res).await?;
         }
         ("POST", "/api/proxy/nordvpn/logout") => {
+            // Sign out removes every copy of the key: the key file, the NordVPN profile, the
+            // live tunnel config, the config backup and the tunnel file.
+            let key = crate::nordvpn::saved_key().unwrap_or_default();
             crate::nordvpn::forget_key();
-            write_json(&mut stream, 200, &json!({ "ok": true, "signed_in": false })).await?;
+            let (was_live, proxy_now, cfg_now) = {
+                let mut cfg = config.write().await;
+                let live = crate::nordvpn::scrub_config(&mut cfg, &key);
+                // Twice: the first save moves the old config (with the key) to the backup,
+                // the second replaces that backup with the clean one.
+                let _ = cfg.save();
+                let _ = cfg.save();
+                (live, cfg.proxy.clone(), cfg.clone())
+            };
+            if was_live {
+                let _ = crate::proxy::sync_wireguard(&proxy_now).await;
+            }
+            let wg_file = crate::proxy::wg_config_path();
+            let stale = key.is_empty()
+                || std::fs::read_to_string(&wg_file).map(|t| t.contains(&key)).unwrap_or(false);
+            if stale && !crate::proxy::is_wg_active() {
+                let _ = std::fs::remove_file(&wg_file);
+            }
+            write_json(&mut stream, 200, &json!({ "ok": true, "signed_in": false, "config": cfg_now })).await?;
         }
         ("POST", "/api/proxy/nordvpn/connect") => {
             let val: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
