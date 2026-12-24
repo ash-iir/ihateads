@@ -40,6 +40,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     ], apps: {} };
     else if (u.pathname === '/api/stats') data = { hourly: [] };
     else if (u.pathname === '/api/dns/test') data = testAnswer;
+    else if (u.pathname === '/api/debug') data = { har: true, har_left_secs: 1700, requests: 5, pages_on: false, pages: 1 };
+    else if (u.pathname === '/api/debug/pages') data = { pages: [{ at_ms: 1, url: 'https://news.example/a', scriptlets: ['setConstant(x)'], hide_rules: 9, hidden: 4, top_selectors: [['.ad', 4]], errors: ['setConstant: boom'] }] };
+    else if (u.pathname === '/api/debug/har/save') data = { ok: true, path: '/storage/emulated/0/Download/x.har', entries: 5 };
     return { ok: true, status: 200, json: async () => data, text: async () => JSON.stringify(data) };
   };
   for (const f of ['locales/en.js', 'i18n.js']) w.eval(fs.readFileSync(P + f, 'utf8'));
@@ -106,6 +109,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(50);
   const r = lastConfigPost().body;
   check('reset sends all defaults', r.blocked_ttl === 60 && r.local_names_to_network === true && r.block_ech === false && Array.isArray(r.quic_allowed_uids) && r.quic_allowed_uids.length === 0);
+
+  // Debug tab: switches post to /api/debug, page log shows counts and errors.
+  $('row-advanced').click();
+  await sleep(100);
+  d.querySelector('[data-adv-tab="debug"]').click();
+  await sleep(150);
+  check('Debug tab opens, reset hidden', d.querySelector('[data-adv-panel="debug"]').classList.contains('active') && $('adv-reset').classList.contains('hidden'));
+  check('status shows recording', $('dbg-har').checked && /5/.test($('dbg-har-status').textContent));
+  check('page log lists the page', /news\.example/.test($('dbg-page-list').textContent) && /4 hidden/.test($('dbg-page-list').textContent) && /boom/.test($('dbg-page-list').innerHTML));
+  const pg = $('dbg-pages');
+  pg.checked = true; pg.dispatchEvent(new w.Event('change'));
+  await sleep(80);
+  check('page log switch posts', posts.some((p) => p.path === '/api/debug' && p.body.pages === true));
+  click($('dbg-har-save'));
+  await sleep(80);
+  check('HAR save called', posts.some((p) => p.path === '/api/debug/har/save'));
+  d.querySelector('[data-adv-tab="dns"]').click();
 
   // Search finds the new sheet.
   $('category-sheet') && $('category-sheet').classList.add('hidden');

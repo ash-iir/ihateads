@@ -154,6 +154,17 @@ pub async fn save(
     Ok((saved, r.body.len()))
 }
 
+/// Save `bytes` as `name` in the Download folder (a new name when one exists). Returns the
+/// path as the Files app shows it.
+pub async fn save_bytes(name: &str, bytes: &[u8]) -> Result<String, String> {
+    let dir = downloads_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = unique_path(&dir, name);
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    finish_file(&path).await;
+    Ok(path.to_string_lossy().replace("/data/media/0/", "/storage/emulated/0/"))
+}
+
 /// Give the file to the media storage owner and let the gallery / Files app see it.
 #[cfg(not(test))]
 async fn finish_file(path: &Path) {

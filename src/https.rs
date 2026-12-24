@@ -2210,6 +2210,38 @@ where
             return Ok(());
         }
 
+        // Debug page log: the in-page reporter's counts (only while the page log is on).
+        if enabled
+            && method.eq_ignore_ascii_case("POST")
+            && target == "/__ihateads_dbg__/report"
+            && crate::debuglog::pages_on()
+        {
+            let len = req.content_length().unwrap_or(0);
+            if req.is_chunked() || len > 16 * 1024 {
+                let resp = "HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                client.inner.write_all(resp.as_bytes()).await?;
+                client.inner.flush().await?;
+                return Ok(());
+            }
+            let body_bytes = if len > 0 { client.read_exact_vec(len).await? } else { Vec::new() };
+            let get_hdr = |name: &str| req.get(name).map(|v| v.to_string());
+            let ok = validate_picker_request(&get_hdr, &domain).is_ok();
+            if ok {
+                if let Some((url, hidden, top, errors)) = crate::debuglog::parse_report(&body_bytes) {
+                    crate::debuglog::page_report(&url, hidden, top, errors);
+                }
+            }
+            let status = if ok { "204 No Content" } else { "403 Forbidden" };
+            let conn = if req.wants_close() { "close" } else { "keep-alive" };
+            let resp = format!("HTTP/1.1 {}\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: {}\r\n\r\n", status, conn);
+            client.inner.write_all(resp.as_bytes()).await?;
+            client.inner.flush().await?;
+            if req.wants_close() {
+                return Ok(());
+            }
+            continue;
+        }
+
         // Same-origin virtual endpoint for In-Page Element Picker (zero CORS/CSP issues).
         if enabled
             && element_picker_enabled
@@ -2575,6 +2607,20 @@ where
             if decision.blocked {
                 let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
                 stats.record_https_for(&domain, Some(&redact_url_for_log(&full_url)), true, decision.reason, latency_ms, client_uid);
+                if crate::debuglog::har_on() {
+                    crate::debuglog::record_request(crate::debuglog::HarEntry {
+                        started_ms: 0,
+                        method: method.clone(),
+                        url: full_url.clone(),
+                        status: 0,
+                        status_text: "Blocked".to_string(),
+                        req_headers: crate::debuglog::clean_headers(&req.headers),
+                        resp_headers: Vec::new(),
+                        wait_ms: latency_ms,
+                        blocked: Some(decision.reason.unwrap_or("filter").to_string()),
+                        uid: client_uid,
+                    });
+                }
                 if let Some(uid) = client_uid {
                     if uid > 0 {
                         stats.record_app_hit(uid, true);
@@ -2777,6 +2823,20 @@ where
         let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
         if !domain.is_empty() {
             stats.record_https_for(&domain, Some(&redact_url_for_log(&full_url)), false, None, latency_ms, client_uid);
+        }
+        if crate::debuglog::har_on() {
+            crate::debuglog::record_request(crate::debuglog::HarEntry {
+                started_ms: 0,
+                method: method.clone(),
+                url: full_url.clone(),
+                status,
+                status_text: resp_hdrs.first_line.splitn(3, ' ').nth(2).unwrap_or("").to_string(),
+                req_headers: crate::debuglog::clean_headers(&req.headers),
+                resp_headers: crate::debuglog::clean_headers(&resp_hdrs.headers),
+                wait_ms: latency_ms,
+                blocked: None,
+                uid: client_uid,
+            });
         }
         if let Some(uid) = client_uid {
             if uid > 0 {
@@ -5107,10 +5167,19 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
     // Generic cosmetic selectors whose class/id occurs in this page (filter review #2).
     let css = css.and_then(|c| filter.page_cosmetic_css(&domain, Some(&*c), &body));
     // Web filters: their stylesheet joins the page's `<style>`; their scriptlets go first.
-    let web_payload = web
+    let mut web_payload = web
         .as_ref()
         .map(|w| filter.web().page_payload(&w.url, &body, w.scripts, web_styles))
         .unwrap_or_default();
+    let debug_pages = crate::debuglog::pages_on() && web.is_some();
+    if debug_pages {
+        let calls = web_payload.script.as_deref().map(crate::debuglog::scriptlet_calls).unwrap_or_default();
+        let url = web.as_ref().map(|w| w.url.as_str()).unwrap_or("");
+        let hide = css.as_deref().map(crate::debuglog::count_hide_rules).unwrap_or(0)
+            + web_payload.css.as_deref().map(crate::debuglog::count_hide_rules).unwrap_or(0);
+        crate::debuglog::record_page(url, calls, hide);
+        web_payload.script = web_payload.script.map(|s| crate::debuglog::debug_scriptlets(&s));
+    }
     let css = match (css, web_payload.css) {
         (Some(a), Some(b)) => Some(format!("{}\n{}", a, b)),
         (a, b) => a.or(b),
@@ -5133,6 +5202,12 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
             csp_nonce.as_deref(),
         ),
         None => out,
+    };
+    // Debug page log: the reporter counts what the stylesheet hid once the page settles.
+    let out = if debug_pages && web.as_ref().map(|w| w.scripts).unwrap_or(false) {
+        inject_head_scriptlet_checked(&out, &crate::debuglog::reporter_script(picker_token()), csp_nonce.as_deref())
+    } else {
+        out
     };
     // YouTube fast start goes in first of all (it must wrap `fetch` before the player loads).
     let out = if web.as_ref().map(|w| w.scripts).unwrap_or(false) && yt_fast_start_applies(&domain) {

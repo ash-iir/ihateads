@@ -5420,7 +5420,9 @@
     block_ech: false, validate_upstream: true, https_extra_ports: [], never_filter_ranges: [], quic_allowed_uids: [],
   };
   function setAdvTab(tab) {
-    const next = tab === 'filter' ? 'filter' : 'dns';
+    const next = tab === 'filter' || tab === 'debug' ? tab : 'dns';
+    $('adv-reset') && $('adv-reset').classList.toggle('hidden', next === 'debug');
+    if (next === 'debug') dbgStart(); else dbgStop();
     document.querySelectorAll('#sheet-advanced [data-adv-tab]').forEach((b) => {
       const on = b.dataset.advTab === next;
       b.classList.toggle('active', on);
@@ -5541,6 +5543,76 @@
   $('adv-reset') && $('adv-reset').addEventListener('click', () => {
     if (!confirm(t('Put all advanced settings back to their defaults?'))) return;
     advSave({ ...ADV_DEFAULTS }, t('Advanced settings reset'));
+  });
+
+  // ---- Debug tools (v1.0.143): runtime only, never saved in the config.
+  var dbgTimer = null;
+  function dbgLeft(secs) {
+    const m = Math.max(1, Math.round(secs / 60));
+    return t('turns off in {n} min', { n: m });
+  }
+  function dbgRenderStatus(st) {
+    $('dbg-har').checked = !!st.har;
+    $('dbg-pages').checked = !!st.pages_on;
+    $('dbg-har-status').textContent = (st.har ? `${t('Recording')} · ${dbgLeft(st.har_left_secs)} · ` : '') + t('{n} requests recorded', { n: st.requests || 0 });
+    $('dbg-pages-status').textContent = (st.pages_on ? `${t('Logging')} · ${dbgLeft(st.pages_left_secs)} · ` : '') + t('{n} pages logged', { n: st.pages || 0 });
+    $('dbg-har-save').disabled = !st.requests;
+  }
+  function dbgShortUrl(u) {
+    try { const x = new URL(u); return x.hostname + (x.pathname.length > 1 ? x.pathname.slice(0, 40) : ''); } catch { return u.slice(0, 60); }
+  }
+  function dbgRenderPages(list) {
+    const box = $('dbg-page-list');
+    if (!list.length) { box.innerHTML = `<span class="muted small adv-empty">${esc(t('Open a page in an HTTPS-filtered browser, then come back here.'))}</span>`; return; }
+    const open = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.k));
+    box.innerHTML = list.slice(0, 50).map((p) => {
+      const k = `${p.at_ms}|${p.url}`;
+      const errs = (p.errors || []).length;
+      const chips = [
+        `<span class="dbg-chip">${esc(t('{n} scriptlets', { n: (p.scriptlets || []).length }))}</span>`,
+        `<span class="dbg-chip">${esc(t('{n} rules', { n: p.hide_rules || 0 }))}</span>`,
+        p.hidden == null ? '' : `<span class="dbg-chip dbg-chip-ok">${esc(t('{n} hidden', { n: p.hidden }))}</span>`,
+        errs ? `<span class="dbg-chip dbg-chip-err">${esc(t('{n} failed', { n: errs }))}</span>` : '',
+      ].join('');
+      const sl = (p.scriptlets || []).map((x) => `<li><code>${esc(x)}</code></li>`).join('');
+      const top = (p.top_selectors || []).map(([sel, n]) => `<li><code>${esc(sel)}</code> <span class="muted">×${n}</span></li>`).join('');
+      const er = (p.errors || []).map((x) => `<li class="dbg-err"><code>${esc(x)}</code></li>`).join('');
+      return `<details class="dbg-page" data-k="${esc(k)}"${open.has(k) ? ' open' : ''}><summary><span class="dbg-url" dir="ltr">${esc(dbgShortUrl(p.url))}</span><span class="dbg-chips">${chips}</span></summary>`
+        + (sl ? `<h4>${esc(t('Scriptlets'))}</h4><ul>${sl}</ul>` : '')
+        + (top ? `<h4>${esc(t('Most hidden'))}</h4><ul>${top}</ul>` : '')
+        + (er ? `<h4>${esc(t('Errors'))}</h4><ul>${er}</ul>` : '')
+        + (!sl && !top && !er ? `<p class="muted small">${esc(t('Nothing ran on this page.'))}</p>` : '')
+        + '</details>';
+    }).join('');
+  }
+  async function dbgRefresh() {
+    try {
+      const st = await api('/api/debug', { timeout: 6000 });
+      dbgRenderStatus(st);
+      if (st.pages || st.pages_on) dbgRenderPages((await api('/api/debug/pages', { timeout: 6000 })).pages || []);
+      else dbgRenderPages([]);
+    } catch {}
+  }
+  function dbgStart() { dbgRefresh(); clearInterval(dbgTimer); dbgTimer = setInterval(() => { if (document.hidden || $('category-sheet').classList.contains('hidden')) return dbgStop(); dbgRefresh(); }, 3000); }
+  function dbgStop() { clearInterval(dbgTimer); dbgTimer = null; }
+  async function dbgSet(body, msg) {
+    try { dbgRenderStatus(await api('/api/debug', { method: 'POST', body })); if (msg) toast(msg); } catch (err) { toast(t('Save failed: {msg}', { msg: err.message })); }
+    dbgRefresh();
+  }
+  $('dbg-har') && $('dbg-har').addEventListener('change', (e) => dbgSet({ har: e.target.checked }, e.target.checked ? t('Recording started') : t('Recording stopped')));
+  $('dbg-pages') && $('dbg-pages').addEventListener('change', (e) => dbgSet({ pages: e.target.checked }, e.target.checked ? t('Page log started') : t('Page log stopped')));
+  $('dbg-clear') && $('dbg-clear').addEventListener('click', () => dbgSet({ clear: true }, t('Cleared')));
+  $('dbg-har-save') && $('dbg-har-save').addEventListener('click', async () => {
+    const b = $('dbg-har-save');
+    b.disabled = true;
+    try {
+      const r = await api('/api/debug/har/save', { method: 'POST', timeout: 20000 });
+      toast(r.ok ? t('Saved {n} requests to {path}', { n: r.entries, path: r.path }) : t('Save failed: {msg}', { msg: r.error }));
+    } catch (err) {
+      toast(t('Save failed: {msg}', { msg: err.message }));
+    } finally {
+      b.disabled = false;
+    }
   });
 
   // Backup parts: every config key belongs to one part; keys not listed are "general".

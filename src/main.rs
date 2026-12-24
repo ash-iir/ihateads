@@ -8,6 +8,7 @@ mod certs_api;
 mod config;
 mod dns;
 mod dnsadv;
+mod debuglog;
 mod filter;
 mod fw_newapps;
 mod gm_values;

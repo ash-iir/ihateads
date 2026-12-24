@@ -1,3 +1,9 @@
+## [1.0.143]
+
+- **Debug tools** (Settings → Advanced settings → Debug), off by default, never saved, and they switch themselves off after 30 minutes, so normal browsing pays nothing for them:
+  - Network recording: every request of the HTTPS-filtered apps (blocked ones marked with the reason), saved as a HAR file in the Download folder. Cookies, authorization headers and page contents are left out.
+  - Page log: per page, the scriptlets that ran, the ones that threw an error (with the message), the number of hiding rules, and how many elements they hid, with the selectors that hid the most.
+
 ## [1.0.142]
 
 - **Advanced settings** (Settings → Advanced): one sheet with a DNS and a Filtering part.

@@ -111,6 +111,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---- backup parts ----
   let exported = null;
+  // jsdom's Blob has no text() in some versions: read the parts directly.
+  w.Blob = class { constructor(parts) { this._t = parts.join(''); } text() { return Promise.resolve(this._t); } };
   w.URL.createObjectURL = (blob) => { blob.text().then((t) => { exported = JSON.parse(t); }); return 'blob:x'; };
   w.URL.revokeObjectURL = () => {};
   w.navigator.clipboard = { writeText: async () => {} };

@@ -1108,6 +1108,39 @@ async fn handle_connection(
             )
             .await?;
         }
+        ("GET", "/api/debug") => {
+            write_json(&mut stream, 200, &crate::debuglog::status_json()).await?;
+        }
+        ("POST", "/api/debug") => {
+            let v = serde_json::from_slice::<serde_json::Value>(body).unwrap_or_default();
+            if let Some(on) = v.get("har").and_then(|x| x.as_bool()) {
+                crate::debuglog::set_har(on);
+            }
+            if let Some(on) = v.get("pages").and_then(|x| x.as_bool()) {
+                crate::debuglog::set_pages(on);
+            }
+            if v.get("clear").and_then(|x| x.as_bool()).unwrap_or(false) {
+                crate::debuglog::clear();
+            }
+            write_json(&mut stream, 200, &crate::debuglog::status_json()).await?;
+        }
+        ("GET", "/api/debug/pages") => {
+            write_json(&mut stream, 200, &crate::debuglog::pages_json()).await?;
+        }
+        ("POST", "/api/debug/har/save") => {
+            // Written to the Download folder, where any file manager or share sheet finds it.
+            let har = crate::debuglog::export_har(env!("CARGO_PKG_VERSION"));
+            let n = har["log"]["entries"].as_array().map(|a| a.len()).unwrap_or(0);
+            let name = format!("ihateads-{}.har", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+            let res = match serde_json::to_vec_pretty(&har) {
+                Ok(b) => crate::us_download::save_bytes(&name, &b).await,
+                Err(e) => Err(e.to_string()),
+            };
+            match res {
+                Ok(path) => write_json(&mut stream, 200, &json!({ "ok": true, "path": path, "entries": n })).await?,
+                Err(e) => write_json(&mut stream, 200, &json!({ "ok": false, "error": e })).await?,
+            }
+        }
         ("POST", "/api/dns/test") => {
             let v = serde_json::from_slice::<serde_json::Value>(body).unwrap_or_default();
             let mode = v.get("mode").and_then(|m| m.as_str()).unwrap_or("doh").to_ascii_lowercase();
