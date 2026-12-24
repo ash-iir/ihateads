@@ -1,5 +1,11 @@
 ## [1.0.143]
 
+- **Swiss OLED** gets an animated protection dial, interactive hourly charts and Home shortcuts. Pin a frequently used setting with the star in its popup.
+- **Settings** open in floating dialogs over the current screen in Swiss OLED. Jump straight to DNS Test, VPN, SNI or Advanced tabs. Clearer dividers and a slim scroll indicator make long lists easier to read.
+- **Navigation** supports horizontal swipes. Hold the bottom bar, slide to a tab and release to open it. Swipe a popup title to move between categories.
+- **Apps and Logs** have more compact controls and a collapsible list of top blocked domains. Fixed stale log entries after clearing, DNS selection after a failed save and certificate progress feedback.
+- **Spatial Glass** gets updated layouts and interactive activity charts.
+
 - **Debug tools** (Settings → Advanced settings → Debug), off by default, never saved, and they switch themselves off after 30 minutes, so normal browsing pays nothing for them:
   - Network recording: every request of the HTTPS-filtered apps (blocked ones marked with the reason), saved as a HAR file in the Download folder. Cookies, authorization headers and page contents are left out.
   - Page log: per page, the scriptlets that ran, the ones that threw an error (with the message), the number of hiding rules, and how many elements they hid, with the selectors that hid the most.
