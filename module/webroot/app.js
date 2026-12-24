@@ -3354,6 +3354,9 @@
       s.classList.toggle('active', on);
       s.classList.remove('from-right', 'from-left');
       if (on && dir) s.classList.add(dir);
+      // Card stagger plays only at app start. Replaying it on every nav switch
+      // faded the whole page through black (looked like a blink).
+      if (on && prevTab && tab !== prevTab) s.classList.add('seen');
     });
     const navTab = tab === 'applog' ? state.appReturnTab || 'dashboard' : tab;
     document.querySelectorAll('.nav-btn').forEach((b) => {

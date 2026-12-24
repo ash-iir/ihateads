@@ -1,3 +1,7 @@
+## [1.0.144]
+
+- **Smoother tab changes**: switching tabs from the bottom bar no longer makes the screen flash or blink. Each page now slides in once, quickly, instead of fading every card in again.
+
 ## [1.0.143]
 
 - **Swiss OLED** gets an animated protection dial, interactive hourly charts and Home shortcuts. Pin a frequently used setting with the star in its popup.

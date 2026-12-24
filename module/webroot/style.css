@@ -3069,8 +3069,16 @@ html[data-ui-theme="material"] .us-subtab.active { box-shadow: none; }
 /* Tabs slide in from the side of the tab you came from */
 .tab.active.from-right { animation: tabFromRight 0.42s var(--spring-soft) both; }
 .tab.active.from-left { animation: tabFromLeft 0.42s var(--spring-soft) both; }
-@keyframes tabFromRight { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
-@keyframes tabFromLeft { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+@keyframes tabFromRight { from { opacity: 0.6; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+@keyframes tabFromLeft { from { opacity: 0.6; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+/* Tab switches: one short slide of the page only. The per-card fade-ins stay for
+   the first open; replaying them on top of the slide stacked opacity 0 layers and
+   the page flashed black on every nav tap. */
+.tab.active.from-right, .tab.active.from-left { animation-duration: 0.24s; animation-timing-function: var(--ease); }
+.tab.seen.active > *, .tab.seen.active .cat-group-card > .cat-row,
+html[data-ui-theme] .tab.seen.active > .card, html[data-ui-theme] .tab.seen.active .quick-actions,
+html[data-ui-theme] .tab.seen.active .stat-grid, html[data-ui-theme] .tab.seen.active .activity-card,
+html[data-ui-theme] .tab.seen.active .act-trends { animation: none !important; }
 
 /* Springy press feedback */
 .btn, .chip, .seg-btn, .cat-row, .fw-chip, .fw-more, .lf-btn, .orbit-chip, .nav-btn, .qa-btn, .theme-card,
