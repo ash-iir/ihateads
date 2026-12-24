@@ -244,7 +244,7 @@ pub fn cached_run_at_start(id: &str) -> bool {
 
 /// Load every cached remote script from disk (called once at startup).
 /// Bumped whenever `wrap_script` output changes, so browsers fetch the new copy.
-pub const WRAP_REV: &str = "w10";
+pub const WRAP_REV: &str = "w11";
 
 fn wrap_marker() -> String {
     format!("({})", WRAP_REV)
@@ -606,7 +606,11 @@ pub fn wrap_script_with(id: &str, src: &str, meta: &Meta, extras: &Extras) -> St
         out.push_str(&safe);
         out.push_str(" failed',e)}catch(_){}__ihaReport(e)}\ntry{__ihaMain()}catch(e){if(!document.body&&document.readyState==='loading'&&e instanceof TypeError){document.addEventListener('DOMContentLoaded',function(){try{__ihaMain()}catch(e2){__ihaWarn(e2)}},{once:true})}else{__ihaWarn(e)}}\n})();\n");
     } else {
-        out.push_str("function __ihaRun(){try{\n");
+        // "Allow HTML on strict sites" (tag carries `h=1`): a pass-through default Trusted Types
+        // policy, created right before the script runs and only when the site has none. Never for
+        // document-start scripts, which would run before the site creates its own.
+        out.push_str("function __ihaTT(){try{if(__cs&&/[?&]h=1(?:&|$)/.test(__cs.src||'')&&window.trustedTypes&&trustedTypes.createPolicy&&!trustedTypes.defaultPolicy){var f=function(x){return x};trustedTypes.createPolicy('default',{createHTML:f,createScript:f,createScriptURL:f})}}catch(e){}}\n");
+        out.push_str("function __ihaRun(){__ihaTT();try{\n");
         push_requires(&mut out, extras);
         out.push_str(src);
         out.push_str("\n}catch(e){try{console.warn('[IHateAds] userscript ");
@@ -1021,7 +1025,7 @@ mod tests {
         let body = w.find("window.__r=LIB;").unwrap();
         assert!(lib < body);
         assert!(w.contains("__RES={\"css\":\"a{}\"}"));
-        assert!(w.lines().next().unwrap().contains("(w10)"));
+        assert!(w.lines().next().unwrap().contains("(w11)"));
         // The header stays near the top, so the cached copy still parses.
         assert_eq!(parse_meta(&w).connects, vec!["api.example.com"]);
     }

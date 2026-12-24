@@ -1117,6 +1117,9 @@
  "No working proxy found: {msg}": "لم يُعثر على وكيل يعمل: {msg}",
  "Switched to a working proxy": "تم التبديل إلى وكيل يعمل",
  "The proxy works ({ms} ms)": "الوكيل يعمل ({ms} مللي ثانية)",
- "Check failed: {msg}": "فشل الفحص: {msg}"
+ "Check failed: {msg}": "فشل الفحص: {msg}",
+ "Turned off: server not answering": "متوقف: الخادم لا يستجيب",
+ "Allow HTML on strict sites": "السماح بـ HTML في المواقع الصارمة",
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "للنصوص البرمجية التي تتوقف على YouTube أو Google. يخفف حماية Trusted Types للصفحة أثناء تشغيل النص."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

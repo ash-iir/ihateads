@@ -1086,6 +1086,9 @@
  "No working proxy found: {msg}": "कोई चालू प्रॉक्सी नहीं मिली: {msg}",
  "Switched to a working proxy": "चालू प्रॉक्सी पर बदल दिया",
  "The proxy works ({ms} ms)": "प्रॉक्सी काम कर रही है ({ms} ms)",
- "Check failed: {msg}": "जाँच विफल: {msg}"
+ "Check failed: {msg}": "जाँच विफल: {msg}",
+ "Turned off: server not answering": "बंद: सर्वर जवाब नहीं दे रहा",
+ "Allow HTML on strict sites": "सख़्त साइटों पर HTML की अनुमति",
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "उन स्क्रिप्ट्स के लिए जो YouTube या Google पर रुक जाती हैं। स्क्रिप्ट चलने तक उस पेज की Trusted Types सुरक्षा ढीली होती है।"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

@@ -1047,6 +1047,9 @@
  "No working proxy found: {msg}": "Tidak ada proxy yang berfungsi: {msg}",
  "Switched to a working proxy": "Beralih ke proxy yang berfungsi",
  "The proxy works ({ms} ms)": "Proxy berfungsi ({ms} md)",
- "Check failed: {msg}": "Pemeriksaan gagal: {msg}"
+ "Check failed: {msg}": "Pemeriksaan gagal: {msg}",
+ "Turned off: server not answering": "Dimatikan: server tidak menjawab",
+ "Allow HTML on strict sites": "Izinkan HTML di situs ketat",
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "Untuk skrip yang berhenti di YouTube atau Google. Melonggarkan perlindungan Trusted Types halaman itu selama skrip berjalan."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

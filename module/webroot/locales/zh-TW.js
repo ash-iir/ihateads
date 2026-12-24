@@ -1047,6 +1047,9 @@
  "No working proxy found: {msg}": "找不到可用的代理：{msg}",
  "Switched to a working proxy": "已切換到可用的代理",
  "The proxy works ({ms} ms)": "代理正常（{ms} 毫秒）",
- "Check failed: {msg}": "檢查失敗：{msg}"
+ "Check failed: {msg}": "檢查失敗：{msg}",
+ "Turned off: server not answering": "已關閉：伺服器無回應",
+ "Allow HTML on strict sites": "在嚴格網站上允許 HTML",
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "用於在 YouTube 或 Google 上停止執行的腳本。腳本執行時會放寬該頁面的 Trusted Types 保護。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

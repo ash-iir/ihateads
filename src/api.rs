@@ -559,6 +559,7 @@ async fn handle_connection(
                     "no_response": wg_on && crate::proxy::wg_stalled_secs() >= crate::proxy::WG_STALL_SECS,
                     "nord_repicks": crate::proxy::nord_repicks(),
                     "nord_gave_up": crate::proxy::nord_gave_up(),
+                    "gave_up": crate::proxy::vpn_gave_up(),
                     "wg_supported": wg_supported,
                     "active_proxy_id": cfg.active_proxy_id,
                     "kill_switch": cfg.proxy.kill_switch,

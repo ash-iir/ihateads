@@ -1092,6 +1092,9 @@
  "No working proxy found: {msg}": "Kein funktionierender Proxy gefunden: {msg}",
  "Switched to a working proxy": "Zu einem funktionierenden Proxy gewechselt",
  "The proxy works ({ms} ms)": "Der Proxy funktioniert ({ms} ms)",
- "Check failed: {msg}": "Prüfung fehlgeschlagen: {msg}"
+ "Check failed: {msg}": "Prüfung fehlgeschlagen: {msg}",
+ "Turned off: server not answering": "Ausgeschaltet: Server antwortet nicht",
+ "Allow HTML on strict sites": "HTML auf strengen Seiten erlauben",
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "Für Skripte, die auf YouTube oder Google stoppen. Lockert den Trusted-Types-Schutz der Seite, solange das Skript läuft."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

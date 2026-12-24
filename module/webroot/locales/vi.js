@@ -1047,6 +1047,9 @@
  "No working proxy found: {msg}": "Không tìm thấy proxy hoạt động: {msg}",
  "Switched to a working proxy": "Đã chuyển sang proxy hoạt động",
  "The proxy works ({ms} ms)": "Proxy hoạt động ({ms} ms)",
- "Check failed: {msg}": "Kiểm tra thất bại: {msg}"
+ "Check failed: {msg}": "Kiểm tra thất bại: {msg}",
+ "Turned off: server not answering": "Đã tắt: máy chủ không phản hồi",
+ "Allow HTML on strict sites": "Cho phép HTML trên trang nghiêm ngặt",
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "Dành cho script bị dừng trên YouTube hoặc Google. Nới lỏng bảo vệ Trusted Types của trang khi script chạy."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

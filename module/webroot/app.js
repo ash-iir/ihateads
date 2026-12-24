@@ -710,7 +710,11 @@
     state.nordRepicks = p.nord_repicks || 0;
     state.nordGaveUp = !!p.nord_gave_up;
     if (typeof updateNordCard === 'function') updateNordCard();
-    if (enabled && p.trusted_paused) {
+    if (!enabled && p.gave_up) {
+      pill.textContent = t('Turned off: server not answering');
+      pill.className = 'pill pill-warn';
+      if (accVpn) { accVpn.textContent = t('VPN Off'); accVpn.className = 'badge badge-glow'; }
+    } else if (enabled && p.trusted_paused) {
       pill.textContent = t('Paused on trusted Wi-Fi');
       pill.className = 'pill pill-warn';
       if (accVpn) { accVpn.textContent = `${protoLabel} · ${t('Paused')}`; accVpn.className = 'badge'; }
@@ -2774,6 +2778,7 @@
       ${metaBlock}
       ${opt('mobile_hosts', t('Mobile sites'), t('Also run on the m. and mobile. versions of the sites this script names.'))}
       ${opt('desktop_mode', t('Desktop mode'), t('Load the sites this script names as the desktop site.'))}
+      ${u.source_url ? opt('allow_html', t('Allow HTML on strict sites'), t('For scripts that stop on YouTube or Google. Relaxes that page\'s Trusted Types protection while the script runs.')) : ''}
       ${offBlock}
       ${editBlock}
       ${u.source_url ? errBlock : ''}
@@ -4189,7 +4194,7 @@
   // UserScripts events
   $('userscripts-list').addEventListener('change', async (e) => {
     const optKey = e.target.dataset.usOpt;
-    if (optKey === 'mobile_hosts' || optKey === 'desktop_mode') {
+    if (optKey === 'mobile_hosts' || optKey === 'desktop_mode' || optKey === 'allow_html') {
       const i = Number(e.target.dataset.usIdx);
       const next = state.userscripts.map((u, j) => (j === i ? { ...u, [optKey]: e.target.checked } : u));
       try {

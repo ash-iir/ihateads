@@ -1050,6 +1050,9 @@
  "No working proxy found: {msg}": "Çalışan proxy bulunamadı: {msg}",
  "Switched to a working proxy": "Çalışan bir proxy'ye geçildi",
  "The proxy works ({ms} ms)": "Proxy çalışıyor ({ms} ms)",
- "Check failed: {msg}": "Kontrol başarısız: {msg}"
+ "Check failed: {msg}": "Kontrol başarısız: {msg}",
+ "Turned off: server not answering": "Kapatıldı: sunucu yanıt vermiyor",
+ "Allow HTML on strict sites": "Katı sitelerde HTML'e izin ver",
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "YouTube veya Google'da duran betikler için. Betik çalışırken o sayfanın Trusted Types korumasını gevşetir."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

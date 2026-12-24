@@ -322,6 +322,11 @@ pub struct UserScript {
     /// Sites (host and its subdomains) where the user switched this script off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disabled_sites: Vec<String>,
+    /// "Allow HTML on strict sites": on Trusted Types pages, a pass-through `default` policy is
+    /// created right before this script runs (only when the site has none), so scripts that set
+    /// `innerHTML` work. Off by default: it relaxes that page's own Trusted Types protection.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub allow_html: bool,
 }
 
 fn is_false(v: &bool) -> bool {

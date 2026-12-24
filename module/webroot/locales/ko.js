@@ -1047,6 +1047,9 @@
  "No working proxy found: {msg}": "작동하는 프록시를 찾지 못함: {msg}",
  "Switched to a working proxy": "작동하는 프록시로 전환됨",
  "The proxy works ({ms} ms)": "프록시 작동 중 ({ms}ms)",
- "Check failed: {msg}": "확인 실패: {msg}"
+ "Check failed: {msg}": "확인 실패: {msg}",
+ "Turned off: server not answering": "꺼짐: 서버 응답 없음",
+ "Allow HTML on strict sites": "엄격한 사이트에서 HTML 허용",
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "YouTube나 Google에서 멈추는 스크립트용. 스크립트가 실행되는 동안 해당 페이지의 Trusted Types 보호가 완화됩니다."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

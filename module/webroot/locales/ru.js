@@ -1122,6 +1122,9 @@
  "No working proxy found: {msg}": "Рабочий прокси не найден: {msg}",
  "Switched to a working proxy": "Переключено на рабочий прокси",
  "The proxy works ({ms} ms)": "Прокси работает ({ms} мс)",
- "Check failed: {msg}": "Проверка не удалась: {msg}"
+ "Check failed: {msg}": "Проверка не удалась: {msg}",
+ "Turned off: server not answering": "Отключено: сервер не отвечает",
+ "Allow HTML on strict sites": "Разрешить HTML на строгих сайтах",
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "Для скриптов, которые останавливаются на YouTube или Google. Ослабляет защиту Trusted Types страницы, пока работает скрипт."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

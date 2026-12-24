@@ -1047,6 +1047,9 @@
  "No working proxy found: {msg}": "動作するプロキシが見つかりません：{msg}",
  "Switched to a working proxy": "動作するプロキシに切り替えました",
  "The proxy works ({ms} ms)": "プロキシは動作しています（{ms} ms）",
- "Check failed: {msg}": "確認に失敗しました：{msg}"
+ "Check failed: {msg}": "確認に失敗しました：{msg}",
+ "Turned off: server not answering": "オフ：サーバーが応答しません",
+ "Allow HTML on strict sites": "厳格なサイトで HTML を許可",
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "YouTube や Google で止まるスクリプト用。スクリプト実行中はそのページの Trusted Types 保護が緩みます。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

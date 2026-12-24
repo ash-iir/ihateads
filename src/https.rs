@@ -2690,6 +2690,7 @@ where
         }
 
         let has_userscripts = !matched_scripts.is_empty();
+        let us_allow_html = matched_scripts.iter().any(|s| s.allow_html);
         let is_cf_target = is_cloudflare_challenge_target(&target);
         let inject_candidate = enabled
             && is_get
@@ -3003,7 +3004,7 @@ where
                                 has_styles,
                             );
                             if has_userscripts && scripts_ok {
-                                apply_userscript_csp(&mut resp_hdrs.headers);
+                                apply_userscript_csp_with(&mut resp_hdrs.headers, us_allow_html);
                             }
                             resp_hdrs.headers.retain(|(k, _)| {
                                 !k.eq_ignore_ascii_case("content-length")
@@ -4400,7 +4401,15 @@ fn csp_add_nonce_to_policy(policy: &str, nonce: &str, scripts: bool, styles: boo
 /// get a userscript: `'self'` for `connect-src` (their same-origin `/__ihateads_us__/` value,
 /// cross-site request and error endpoints), and the `ihateads-us` Trusted Types policy name
 /// (used by `GM_addElement`). `'none'` directives are left alone.
+#[cfg(test)]
 fn csp_add_userscript_needs(policy: &str) -> Option<String> {
+    csp_add_userscript_needs_with(policy, false)
+}
+
+/// `allow_default`: a script on this page has "Allow HTML on strict sites" on, so the page may
+/// also create a `default` Trusted Types policy (the script's own wrapper creates a pass-through
+/// one when the site has none).
+fn csp_add_userscript_needs_with(policy: &str, allow_default: bool) -> Option<String> {
     let mut directives: Vec<String> = policy
         .split(';')
         .map(|d| d.trim().to_string())
@@ -4426,21 +4435,35 @@ fn csp_add_userscript_needs(policy: &str) -> Option<String> {
         let d = directives[i].clone();
         let toks: Vec<&str> = d.split_whitespace().skip(1).collect();
         let none = toks.iter().any(|t| t.eq_ignore_ascii_case("'none'"));
-        if !none && !toks.contains(&"*") && !toks.contains(&"ihateads-us") {
-            directives[i] = format!("{} ihateads-us", d);
-            changed = true;
+        if !none && !toks.contains(&"*") {
+            let mut nd = d.clone();
+            if !toks.contains(&"ihateads-us") {
+                nd.push_str(" ihateads-us");
+            }
+            if allow_default && !toks.contains(&"default") {
+                nd.push_str(" default");
+            }
+            if nd != d {
+                directives[i] = nd;
+                changed = true;
+            }
         }
     }
     changed.then(|| directives.join("; "))
 }
 
 /// Adds `csp_add_userscript_needs` to every CSP header of a page that gets a userscript.
+#[cfg(test)]
 pub fn apply_userscript_csp(headers: &mut [(String, String)]) {
+    apply_userscript_csp_with(headers, false)
+}
+
+pub fn apply_userscript_csp_with(headers: &mut [(String, String)], allow_default: bool) {
     for (k, v) in headers.iter_mut() {
         if csp_header_kind(k).is_none() {
             continue;
         }
-        if let Some(nv) = csp_add_userscript_needs(v) {
+        if let Some(nv) = csp_add_userscript_needs_with(v, allow_default) {
             *v = nv;
         }
     }
@@ -5554,6 +5577,9 @@ fn inject_html_payload_checked(
                     if us.mobile_hosts {
                         bundle.push_str("&amp;m=1");
                     }
+                    if us.allow_html {
+                        bundle.push_str("&amp;h=1");
+                    }
                     bundle.push_str("\"></script>");
                     continue;
                 }
@@ -6111,6 +6137,11 @@ mod tests {
         assert!(csp_add_userscript_needs("connect-src 'self' https:; trusted-types *").is_none());
         assert!(csp_add_userscript_needs("connect-src 'none'; trusted-types 'none'").is_none());
         assert!(csp_add_userscript_needs("default-src 'none'").is_none());
+        // "Allow HTML on strict sites": the default policy name is allowed too, never on 'none'.
+        let tt = csp_add_userscript_needs_with("require-trusted-types-for 'script'; trusted-types site", true).unwrap();
+        assert!(tt.contains("trusted-types site ihateads-us default"), "{}", tt);
+        assert!(csp_add_userscript_needs_with("trusted-types 'none'", true).is_none());
+        assert!(!csp_add_userscript_needs("trusted-types site").unwrap().contains("default"));
         let mut h = vec![("Content-Security-Policy".to_string(), "connect-src https://a.com".to_string()), ("X".to_string(), "connect-src https://a.com".to_string())];
         apply_userscript_csp(&mut h);
         assert_eq!(h[0].1, "connect-src https://a.com 'self'");
@@ -6145,7 +6176,7 @@ mod tests {
         let html = b"<html><head></head><body></body></html>";
         let refs = vec![&us];
         let out = String::from_utf8(inject_html_payload(html, None, false, false, &refs, None, false)).unwrap();
-        assert!(out.contains("v137-spot.js?v=2.w10&amp;m=1\""), "{}", out);
+        assert!(out.contains("v137-spot.js?v=2.w11&amp;m=1\""), "{}", out);
         // desktop mode: off by default, then only for hosts the script names
         let mut list = vec![us.clone()];
         assert!(!userscript_desktop_site(&list, "open.spotify.com"));

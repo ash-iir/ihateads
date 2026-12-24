@@ -624,6 +624,8 @@ pub async fn sync_wireguard(cfg: &ProxyConfig) -> Result<(), String> {
     WG_SYNC_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     NORD_REPICKS.store(0, std::sync::atomic::Ordering::SeqCst);
     NORD_GAVE_UP.store(false, std::sync::atomic::Ordering::SeqCst);
+    MANUAL_RECONNECTED.store(false, std::sync::atomic::Ordering::SeqCst);
+    VPN_GAVE_UP.store(false, std::sync::atomic::Ordering::SeqCst);
     let _guard = wg_sync_lock().lock().await;
     sync_wireguard_locked(cfg).await
 }
@@ -644,6 +646,16 @@ static NORD_REPICKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32
 const NORD_MAX_REPICKS: u32 = 3;
 /// Set when NordVPN was turned off because no server answered; cleared by the next user change.
 static NORD_GAVE_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Own (non-NordVPN) WireGuard server: one reconnect was tried since it last answered.
+static MANUAL_RECONNECTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Set when an own WireGuard server stopped answering and the VPN was turned off (no kill switch).
+static VPN_GAVE_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// True when the VPN was turned off because its own server stopped answering.
+pub fn vpn_gave_up() -> bool {
+    VPN_GAVE_UP.load(std::sync::atomic::Ordering::SeqCst)
+}
 
 /// True when the VPN was turned off because NordVPN stopped answering.
 pub fn nord_gave_up() -> bool {
@@ -700,6 +712,7 @@ pub fn wg_stalled_secs() -> u64 {
     let (stalled, answered) = wg_stall_step(&mut g, rx, tx, Instant::now());
     if answered {
         NORD_REPICKS.store(0, std::sync::atomic::Ordering::SeqCst);
+        MANUAL_RECONNECTED.store(false, std::sync::atomic::Ordering::SeqCst);
     }
     stalled
 }
@@ -717,6 +730,46 @@ pub fn nord_repicks_exhausted() -> bool {
 
 /// The NordVPN tunnel stopped answering: take it down (so the phone and the lookup have
 /// internet), pick another server in the same country and connect to it.
+/// An own WireGuard server stopped answering: reconnect once (new handshake, endpoint looked up
+/// again). If it still does not answer, turn the VPN off so the internet keeps working, unless
+/// the kill switch is on (then the user asked for no traffic outside the VPN).
+async fn manual_stall(config: &crate::config::SharedConfig, gen_before: u64) {
+    use std::sync::atomic::Ordering;
+    let proxy = {
+        let c = config.read().await;
+        if !c.proxy.enabled || c.active_proxy_id == crate::nordvpn::PROFILE_ID {
+            return;
+        }
+        c.proxy.clone()
+    };
+    let _guard = wg_sync_lock().lock().await;
+    if WG_SYNC_GEN.load(Ordering::SeqCst) != gen_before {
+        return;
+    }
+    if !MANUAL_RECONNECTED.swap(true, Ordering::SeqCst) {
+        eprintln!("[proxy] WireGuard server is not answering; reconnecting once");
+        if let Err(e) = sync_wireguard_locked(&proxy).await {
+            eprintln!("[proxy] WireGuard reconnect failed ({}); the watchdog retries", e);
+        }
+        return;
+    }
+    if proxy.kill_switch {
+        return;
+    }
+    let off = {
+        let mut c = config.write().await;
+        if !c.proxy.enabled || c.active_proxy_id == crate::nordvpn::PROFILE_ID || c.proxy.wg_config != proxy.wg_config {
+            return;
+        }
+        c.proxy.enabled = false;
+        let _ = c.save();
+        c.proxy.clone()
+    };
+    VPN_GAVE_UP.store(true, Ordering::SeqCst);
+    eprintln!("[proxy] WireGuard server still not answering; VPN turned off so the internet keeps working");
+    let _ = sync_wireguard_locked(&off).await;
+}
+
 async fn nord_repick(config: &crate::config::SharedConfig, gen_before: u64) {
     use std::sync::atomic::Ordering;
     let Some(key) = crate::nordvpn::saved_key() else { return };
@@ -854,7 +907,12 @@ pub fn spawn_wireguard_watchdog(config: crate::config::SharedConfig) {
             if !want || (!boot_round && is_wg_active()) {
                 backoff = MIN_BACKOFF;
                 if want && wg_stalled_secs() >= WG_STALL_SECS {
-                    nord_repick(&config, gen_before).await;
+                    let nord = config.read().await.active_proxy_id == crate::nordvpn::PROFILE_ID;
+                    if nord {
+                        nord_repick(&config, gen_before).await;
+                    } else {
+                        manual_stall(&config, gen_before).await;
+                    }
                 }
                 tokio::time::sleep(HEALTHY_POLL.saturating_sub(MIN_BACKOFF)).await;
                 continue;
