@@ -129,6 +129,7 @@ fi
 
 # Tell a running daemon / the supervisor that this is a restart.
 touch "$RESTART_MARKER" 2>/dev/null || true
+set_prop_desc "[🔄 Starting] Starting protection… | Ultra-lightweight Rust AdBlocker with WebUI"
 trap 'rm -f "$RESTART_MARKER" 2>/dev/null; rm -rf "$SVC_LOCK_DIR" 2>/dev/null' EXIT
 trap 'exit 1' INT TERM HUP
 

@@ -53,6 +53,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(300);
   check('daemon lost after it was up: real offline banner', !d.getElementById('offline-banner').classList.contains('hidden'));
 
+  // In-app update: the daemon restarts after it was up; that is "Starting…", not Offline.
+  up = true;
+  d.getElementById('btn-topbar-refresh').click();
+  await sleep(300);
+  w.localStorage.setItem('iha_update_at', String(Date.now()));
+  up = false;
+  d.getElementById('btn-topbar-refresh').click();
+  await sleep(300);
+  check('restart after update: no offline banner', d.getElementById('offline-banner').classList.contains('hidden'));
+  check('restart after update: Starting…', txt('status-title') === 'Starting…', txt('status-title'));
+  w.localStorage.setItem('iha_update_at', String(Date.now() - 200000));
+  d.getElementById('btn-topbar-refresh').click();
+  await sleep(300);
+  check('long after the update: real offline banner', !d.getElementById('offline-banner').classList.contains('hidden'));
+
   console.log(failed ? `\n${failed} failed` : '\nall ok');
   w.close();
   process.exit(failed ? 1 : 0);

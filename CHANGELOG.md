@@ -1,3 +1,7 @@
+## [1.0.140]
+
+- **Smoother in-app updates (`src/main.rs`, `module/service.sh`, WebUI)**: while the module restarts after an update, its card in the root manager says **Starting** instead of **Stopped**, and the WebUI shows **Starting…** instead of **Offline** until protection is back.
+
 ## [1.0.139]
 
 - **NordVPN sign out removes the key everywhere (`src/nordvpn.rs`, `src/api.rs`)**: **Sign out** now also removes the key from the saved VPN settings, their backup copy and the tunnel file, and turns the VPN off if NordVPN was connected.

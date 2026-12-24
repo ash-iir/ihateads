@@ -948,10 +948,21 @@
   var STARTUP_GRACE_MS = 30000;
   var everOnline = false;
 
+  // After an in-app update the daemon restarts (and the manager may reopen the WebUI): for
+  // 2 minutes after the install an unreachable daemon is "Starting…", never "Offline".
+  var UPDATE_KEY = 'iha_update_at';
+  function updateRestartWindow() {
+    try { return Date.now() - Number(localStorage.getItem(UPDATE_KEY) || 0) < 120000; } catch (_) { return false; }
+  }
+  function markUpdateRestart() {
+    try { localStorage.setItem(UPDATE_KEY, String(Date.now())); } catch (_) { /* private mode */ }
+  }
+
   function setOnline(ok, msg) {
     if (ok) everOnline = true;
     const unreachable = !msg || msg === t('Cannot reach ihateadsd API.') || msg === t('Request timed out.');
-    state.starting = !ok && unreachable && !everOnline && Date.now() - PAGE_T0 < STARTUP_GRACE_MS;
+    state.starting = !ok && unreachable
+      && ((!everOnline && Date.now() - PAGE_T0 < STARTUP_GRACE_MS) || updateRestartWindow());
     state.online = ok;
     $('offline-banner').classList.toggle('hidden', ok || state.starting);
     if (state.starting) {
@@ -4989,6 +5000,7 @@
     try {
       const res = await api('/api/update/apply', { method: 'POST', timeout: 10000 });
       if (!res.ok) throw new Error(res.error || t('failed to start update'));
+      markUpdateRestart();
     } catch (err) {
       toast(t('Update failed: {msg}', { msg: err.message }), 3500);
       setBusy(false);
@@ -5020,6 +5032,7 @@
       } catch {
         if (!restartSeen) {
           restartSeen = true;
+          markUpdateRestart();
           setProgress(100, t('Installed. Module restarting, waiting for it to come back...'));
         }
         continue;
@@ -5034,6 +5047,7 @@
       if (job.state === 'done') {
         if (!restartSeen) {
           restartSeen = true;
+          markUpdateRestart();
           setProgress(100, t('Installed. Restarting module...'));
         }
         continue;

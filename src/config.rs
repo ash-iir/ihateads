@@ -1827,14 +1827,38 @@ pub fn update_module_prop_status_at(
     if !path.is_file() {
         return Ok(());
     }
-    let raw = std::fs::read_to_string(path)?;
     let desc_line = format_module_description(running, enabled, https_mitm, total_rules, rss_kb);
+    write_module_description_at(path, &desc_line)
+}
 
+/// Shown while the daemon restarts (update or service restart), instead of "Stopped".
+pub const STARTING_DESCRIPTION: &str =
+    "description=[🔄 Starting] Starting protection… | Ultra-lightweight Rust AdBlocker with WebUI";
+
+/// Marks the module card as starting (the old daemon exits during a restart or update).
+pub fn update_module_prop_starting() {
+    let _ = write_module_description_at(&module_prop_path(), STARTING_DESCRIPTION);
+    if std::env::var("IHATEADS_MODULE_PROP")
+        .map(|v| v.trim().is_empty())
+        .unwrap_or(true)
+    {
+        let upd_path = Path::new(DEFAULT_MODULES_UPDATE_PROP_PATH);
+        if upd_path.is_file() {
+            let _ = write_module_description_at(upd_path, STARTING_DESCRIPTION);
+        }
+    }
+}
+
+fn write_module_description_at(path: &Path, desc_line: &str) -> io::Result<()> {
+    if !path.is_file() {
+        return Ok(());
+    }
+    let raw = std::fs::read_to_string(path)?;
     let mut out = String::with_capacity(raw.len() + 64);
     let mut replaced = false;
     for line in raw.lines() {
         if line.starts_with("description=") {
-            out.push_str(&desc_line);
+            out.push_str(desc_line);
             out.push('\n');
             replaced = true;
         } else {
@@ -1843,7 +1867,7 @@ pub fn update_module_prop_status_at(
         }
     }
     if !replaced {
-        out.push_str(&desc_line);
+        out.push_str(desc_line);
         out.push('\n');
     }
 
@@ -2570,6 +2594,12 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(running.contains(
             "description=[🟢 Running] DNS+HTTPS • 442k rules • 37MB RAM | Ultra-lightweight Rust AdBlocker with WebUI\n"
         ));
+
+        write_module_description_at(&tmp, STARTING_DESCRIPTION).unwrap();
+        let starting = std::fs::read_to_string(&tmp).unwrap();
+        assert!(starting.contains("versionCode=110\n"));
+        assert!(starting.contains("description=[🔄 Starting]"));
+        assert!(!starting.contains("Stopped"));
 
         update_module_prop_status_at(&tmp, true, false, true, 442_220, 36_864).unwrap();
         let paused = std::fs::read_to_string(&tmp).unwrap();

@@ -624,7 +624,24 @@ async fn async_main() {
     eprintln!("[ihateadsd] shutting down cleanly");
     stats.save_if_dirty(&crate::stats::stats_file());
     remove_redirect_rules_on_shutdown();
-    crate::config::update_module_prop_status(false, false, false, 0, 0);
+    if restart_in_progress() {
+        // An update or service restart: the new daemon is coming, so the module card says
+        // "Starting" instead of a scary "Stopped" for those few seconds.
+        crate::config::update_module_prop_starting();
+    } else {
+        crate::config::update_module_prop_status(false, false, false, 0, 0);
+    }
+}
+
+/// True while service.sh restarts the daemon (fresh RESTART_MARKER). A marker older than
+/// 2 minutes is stale (service.sh was killed) and ignored.
+fn restart_in_progress() -> bool {
+    std::fs::metadata(RESTART_MARKER)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .map(|age| age.as_secs() < 120)
+        .unwrap_or(false)
 }
 
 /// Marker written by service.sh while it restarts the daemon. While it exists the
@@ -638,14 +655,7 @@ fn remove_redirect_rules_on_shutdown() {
     if unsafe { libc::geteuid() } != 0 {
         return;
     }
-    // A marker older than 2 minutes is stale (service.sh was killed); ignore it.
-    let restarting = std::fs::metadata(RESTART_MARKER)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.elapsed().ok())
-        .map(|age| age.as_secs() < 120)
-        .unwrap_or(false);
-    if restarting {
+    if restart_in_progress() {
         eprintln!("[ihateadsd] restart in progress; leaving redirect rules for the new instance");
         return;
     }
