@@ -1,3 +1,7 @@
+## [1.0.146]
+
+- **Element picker**: new **⬇️ Child** button next to **⬆️ Parent**. It goes back down the way Parent went up, so a tap too many on Parent is no longer a dead end.
+
 ## [1.0.145]
 
 - **Trusted Wi-Fi** (Settings → Network → Trusted Wi-Fi): save your own Wi-Fi networks and choose what pauses while the phone is on one of them: DNS blocking, HTTPS filtering, the firewall and the VPN. By default only DNS blocking and HTTPS filtering pause. Tap **Trust this network** to add the one you are on, or type a name. Everything comes back on its own as soon as the phone leaves that network. The network name is only read while at least one network is saved.
