@@ -968,7 +968,6 @@
  "Test new DNS servers first": "新しいDNSサーバーを先にテスト",
  "A custom server is only saved after it answers a test lookup.": "カスタムサーバーはテスト問い合わせに応答した後にのみ保存されます。",
  "Hide Encrypted Client Hello": "Encrypted Client Helloを隠す",
- "Browsers then show the site name, so HTTPS filtering and Block ads in apps that skip DNS work on every site.": "ブラウザがサイト名を示すため、HTTPSフィルタリングとDNSを使わないアプリの広告ブロックが全サイトで効きます。",
  "Extra HTTPS ports": "追加のHTTPSポート",
  "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.": "HTTPSフィルタ対象アプリで、これらのポートも443と同様にフィルタ（例: 8443、8080）。",
  "Never filter these addresses": "これらのアドレスはフィルタしない",
@@ -989,6 +988,7 @@
  "{n} changed": "{n} 件変更",
  "“{v}” is not valid here": "「{v}」はここでは無効です",
  "Put all advanced settings back to their defaults?": "すべての詳細設定を初期値に戻しますか？",
- "Advanced settings reset": "詳細設定をリセットしました"
+ "Advanced settings reset": "詳細設定をリセットしました",
+ "Browsers then send the site name openly, so Block ads in apps that skip DNS sees it on every site. Apps with HTTPS filtering already get this.": "ブラウザがサイト名を平文で送るため、DNSを使わないアプリの広告ブロックが全サイトで名前を確認できます。HTTPSフィルタ対象のアプリは既に対応済み。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

@@ -968,7 +968,6 @@
  "Test new DNS servers first": "先测试新的 DNS 服务器",
  "A custom server is only saved after it answers a test lookup.": "自定义服务器只有在响应测试查询后才会保存。",
  "Hide Encrypted Client Hello": "隐藏 Encrypted Client Hello",
- "Browsers then show the site name, so HTTPS filtering and Block ads in apps that skip DNS work on every site.": "浏览器会显示站点名称，HTTPS 过滤和绕过 DNS 的应用广告拦截即可在所有网站生效。",
  "Extra HTTPS ports": "额外 HTTPS 端口",
  "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.": "对启用 HTTPS 过滤的应用，像 443 一样过滤这些端口，例如 8443 或 8080。",
  "Never filter these addresses": "永不过滤这些地址",
@@ -989,6 +988,7 @@
  "{n} changed": "已更改 {n} 项",
  "“{v}” is not valid here": "“{v}”在此无效",
  "Put all advanced settings back to their defaults?": "将所有高级设置恢复为默认值？",
- "Advanced settings reset": "已重置高级设置"
+ "Advanced settings reset": "已重置高级设置",
+ "Browsers then send the site name openly, so Block ads in apps that skip DNS sees it on every site. Apps with HTTPS filtering already get this.": "浏览器会明文发送站点名称，绕过 DNS 的应用广告拦截即可在所有网站识别。启用 HTTPS 过滤的应用已自带此效果。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

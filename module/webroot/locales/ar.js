@@ -1031,7 +1031,6 @@
  "Test new DNS servers first": "اختبر خوادم DNS الجديدة أولًا",
  "A custom server is only saved after it answers a test lookup.": "لا يُحفظ الخادم المخصص إلا بعد أن يجيب على استعلام اختباري.",
  "Hide Encrypted Client Hello": "إخفاء Encrypted Client Hello",
- "Browsers then show the site name, so HTTPS filtering and Block ads in apps that skip DNS work on every site.": "عندها تُظهر المتصفحات اسم الموقع، فتعمل تصفية HTTPS وحظر الإعلانات في التطبيقات التي تتخطى DNS على كل موقع.",
  "Extra HTTPS ports": "منافذ HTTPS إضافية",
  "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.": "صفِّ هذه المنافذ مثل 443 للتطبيقات المصفاة عبر HTTPS، مثل 8443 أو 8080.",
  "Never filter these addresses": "لا تصفِّ هذه العناوين أبدًا",
@@ -1052,6 +1051,7 @@
  "{n} changed": "{n} مُغيَّر",
  "“{v}” is not valid here": "«{v}» غير صالح هنا",
  "Put all advanced settings back to their defaults?": "هل تعيد كل الإعدادات المتقدمة إلى قيمها الافتراضية؟",
- "Advanced settings reset": "تمت إعادة ضبط الإعدادات المتقدمة"
+ "Advanced settings reset": "تمت إعادة ضبط الإعدادات المتقدمة",
+ "Browsers then send the site name openly, so Block ads in apps that skip DNS sees it on every site. Apps with HTTPS filtering already get this.": "عندها ترسل المتصفحات اسم الموقع بشكل مكشوف، فيراه حظر الإعلانات في التطبيقات التي تتخطى DNS على كل موقع. التطبيقات المصفاة عبر HTTPS تحصل على ذلك أصلًا."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

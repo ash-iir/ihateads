@@ -968,7 +968,6 @@
  "Test new DNS servers first": "Kiểm tra máy chủ DNS mới trước",
  "A custom server is only saved after it answers a test lookup.": "Máy chủ tùy chỉnh chỉ được lưu sau khi trả lời truy vấn thử.",
  "Hide Encrypted Client Hello": "Ẩn Encrypted Client Hello",
- "Browsers then show the site name, so HTTPS filtering and Block ads in apps that skip DNS work on every site.": "Trình duyệt sẽ để lộ tên trang, nên lọc HTTPS và chặn quảng cáo trong ứng dụng bỏ qua DNS hoạt động trên mọi trang.",
  "Extra HTTPS ports": "Cổng HTTPS bổ sung",
  "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.": "Lọc các cổng này như 443 cho ứng dụng lọc HTTPS, ví dụ 8443 hoặc 8080.",
  "Never filter these addresses": "Không bao giờ lọc các địa chỉ này",
@@ -989,6 +988,7 @@
  "{n} changed": "{n} đã đổi",
  "“{v}” is not valid here": "“{v}” không hợp lệ ở đây",
  "Put all advanced settings back to their defaults?": "Đưa mọi cài đặt nâng cao về mặc định?",
- "Advanced settings reset": "Đã đặt lại cài đặt nâng cao"
+ "Advanced settings reset": "Đã đặt lại cài đặt nâng cao",
+ "Browsers then send the site name openly, so Block ads in apps that skip DNS sees it on every site. Apps with HTTPS filtering already get this.": "Trình duyệt sẽ gửi tên trang công khai, nên chặn quảng cáo trong ứng dụng bỏ qua DNS thấy được trên mọi trang. Ứng dụng lọc HTTPS đã có sẵn điều này."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

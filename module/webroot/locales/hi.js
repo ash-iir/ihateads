@@ -1004,7 +1004,6 @@
  "Test new DNS servers first": "नए DNS सर्वर पहले टेस्ट करें",
  "A custom server is only saved after it answers a test lookup.": "कस्टम सर्वर तभी सेव होगा जब वह टेस्ट लुकअप का जवाब दे।",
  "Hide Encrypted Client Hello": "Encrypted Client Hello छिपाएं",
- "Browsers then show the site name, so HTTPS filtering and Block ads in apps that skip DNS work on every site.": "तब ब्राउज़र साइट का नाम दिखाते हैं, इसलिए HTTPS फ़िल्टरिंग और DNS छोड़ने वाले ऐप में ऐड ब्लॉक हर साइट पर चलते हैं।",
  "Extra HTTPS ports": "अतिरिक्त HTTPS पोर्ट",
  "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.": "HTTPS फ़िल्टर वाले ऐप के लिए इन पोर्ट को 443 की तरह फ़िल्टर करें, जैसे 8443 या 8080।",
  "Never filter these addresses": "इन पतों को कभी फ़िल्टर न करें",
@@ -1025,6 +1024,7 @@
  "{n} changed": "{n} बदले",
  "“{v}” is not valid here": "“{v}” यहां मान्य नहीं है",
  "Put all advanced settings back to their defaults?": "सभी एडवांस्ड सेटिंग डिफ़ॉल्ट पर लौटाएं?",
- "Advanced settings reset": "एडवांस्ड सेटिंग रीसेट हुईं"
+ "Advanced settings reset": "एडवांस्ड सेटिंग रीसेट हुईं",
+ "Browsers then send the site name openly, so Block ads in apps that skip DNS sees it on every site. Apps with HTTPS filtering already get this.": "तब ब्राउज़र साइट का नाम खुला भेजते हैं, इसलिए DNS छोड़ने वाले ऐप में ऐड ब्लॉक उसे हर साइट पर देखता है। HTTPS फ़िल्टर वाले ऐप में यह पहले से है।"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

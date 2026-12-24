@@ -968,7 +968,6 @@
  "Test new DNS servers first": "Uji server DNS baru dulu",
  "A custom server is only saved after it answers a test lookup.": "Server khusus hanya disimpan setelah menjawab pencarian uji.",
  "Hide Encrypted Client Hello": "Sembunyikan Encrypted Client Hello",
- "Browsers then show the site name, so HTTPS filtering and Block ads in apps that skip DNS work on every site.": "Browser lalu menampilkan nama situs, jadi pemfilteran HTTPS dan blokir iklan di aplikasi yang melewati DNS bekerja di semua situs.",
  "Extra HTTPS ports": "Port HTTPS tambahan",
  "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.": "Filter port ini seperti 443 untuk aplikasi yang difilter HTTPS, misalnya 8443 atau 8080.",
  "Never filter these addresses": "Jangan pernah filter alamat ini",
@@ -989,6 +988,7 @@
  "{n} changed": "{n} diubah",
  "“{v}” is not valid here": "“{v}” tidak valid di sini",
  "Put all advanced settings back to their defaults?": "Kembalikan semua pengaturan lanjutan ke bawaan?",
- "Advanced settings reset": "Pengaturan lanjutan diatur ulang"
+ "Advanced settings reset": "Pengaturan lanjutan diatur ulang",
+ "Browsers then send the site name openly, so Block ads in apps that skip DNS sees it on every site. Apps with HTTPS filtering already get this.": "Browser lalu mengirim nama situs secara terbuka, jadi blokir iklan di aplikasi yang melewati DNS melihatnya di semua situs. Aplikasi dengan pemfilteran HTTPS sudah mendapatkannya."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

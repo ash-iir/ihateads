@@ -316,7 +316,7 @@
  "Test new DNS servers first": "Test new DNS servers first",
  "A custom server is only saved after it answers a test lookup.": "A custom server is only saved after it answers a test lookup.",
  "Hide Encrypted Client Hello": "Hide Encrypted Client Hello",
- "Browsers then show the site name, so HTTPS filtering and Block ads in apps that skip DNS work on every site.": "Browsers then show the site name, so HTTPS filtering and Block ads in apps that skip DNS work on every site.",
+ "Browsers then send the site name openly, so Block ads in apps that skip DNS sees it on every site. Apps with HTTPS filtering already get this.": "Browsers then send the site name openly, so Block ads in apps that skip DNS sees it on every site. Apps with HTTPS filtering already get this.",
  "Extra HTTPS ports": "Extra HTTPS ports",
  "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.": "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.",
  "Never filter these addresses": "Never filter these addresses",

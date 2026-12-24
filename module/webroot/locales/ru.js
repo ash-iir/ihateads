@@ -1038,7 +1038,6 @@
  "Test new DNS servers first": "Сначала проверять новые DNS-серверы",
  "A custom server is only saved after it answers a test lookup.": "Свой сервер сохраняется только после ответа на тестовый запрос.",
  "Hide Encrypted Client Hello": "Скрывать Encrypted Client Hello",
- "Browsers then show the site name, so HTTPS filtering and Block ads in apps that skip DNS work on every site.": "Браузеры тогда показывают имя сайта, и HTTPS-фильтр и блокировка в приложениях в обход DNS работают на любом сайте.",
  "Extra HTTPS ports": "Дополнительные HTTPS-порты",
  "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.": "Фильтровать эти порты как 443 для приложений с HTTPS-фильтром, например 8443 или 8080.",
  "Never filter these addresses": "Никогда не фильтровать эти адреса",
@@ -1059,6 +1058,7 @@
  "{n} changed": "Изменено: {n}",
  "“{v}” is not valid here": "«{v}» здесь не подходит",
  "Put all advanced settings back to their defaults?": "Вернуть все расширенные настройки по умолчанию?",
- "Advanced settings reset": "Расширенные настройки сброшены"
+ "Advanced settings reset": "Расширенные настройки сброшены",
+ "Browsers then send the site name openly, so Block ads in apps that skip DNS sees it on every site. Apps with HTTPS filtering already get this.": "Браузеры тогда передают имя сайта открыто, и блокировка в приложениях в обход DNS видит его на любом сайте. Для приложений с HTTPS-фильтром это уже так."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

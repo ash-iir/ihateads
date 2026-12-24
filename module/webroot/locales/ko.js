@@ -968,7 +968,6 @@
  "Test new DNS servers first": "새 DNS 서버 먼저 테스트",
  "A custom server is only saved after it answers a test lookup.": "사용자 서버는 테스트 조회에 응답한 뒤에만 저장됩니다.",
  "Hide Encrypted Client Hello": "Encrypted Client Hello 숨기기",
- "Browsers then show the site name, so HTTPS filtering and Block ads in apps that skip DNS work on every site.": "브라우저가 사이트 이름을 드러내므로 HTTPS 필터링과 DNS를 건너뛰는 앱의 광고 차단이 모든 사이트에서 작동합니다.",
  "Extra HTTPS ports": "추가 HTTPS 포트",
  "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.": "HTTPS 필터 앱에서 이 포트를 443처럼 필터링 (예: 8443, 8080).",
  "Never filter these addresses": "이 주소는 필터링 안 함",
@@ -989,6 +988,7 @@
  "{n} changed": "{n}개 변경",
  "“{v}” is not valid here": "“{v}”은(는) 여기서 유효하지 않습니다",
  "Put all advanced settings back to their defaults?": "모든 고급 설정을 기본값으로 되돌릴까요?",
- "Advanced settings reset": "고급 설정이 초기화됨"
+ "Advanced settings reset": "고급 설정이 초기화됨",
+ "Browsers then send the site name openly, so Block ads in apps that skip DNS sees it on every site. Apps with HTTPS filtering already get this.": "브라우저가 사이트 이름을 그대로 보내므로 DNS를 건너뛰는 앱의 광고 차단이 모든 사이트에서 이름을 볼 수 있습니다. HTTPS 필터 앱은 이미 적용됩니다."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

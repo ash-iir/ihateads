@@ -1004,7 +1004,6 @@
  "Test new DNS servers first": "نئے DNS سرور پہلے ٹیسٹ کریں",
  "A custom server is only saved after it answers a test lookup.": "کسٹم سرور تب ہی محفوظ ہوگا جب وہ ٹیسٹ لک اپ کا جواب دے۔",
  "Hide Encrypted Client Hello": "Encrypted Client Hello چھپائیں",
- "Browsers then show the site name, so HTTPS filtering and Block ads in apps that skip DNS work on every site.": "پھر براؤزر سائٹ کا نام دکھاتے ہیں، اس لیے HTTPS فلٹرنگ اور DNS چھوڑنے والی ایپس میں ایڈ بلاک ہر سائٹ پر چلتے ہیں۔",
  "Extra HTTPS ports": "اضافی HTTPS پورٹس",
  "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.": "HTTPS فلٹر والی ایپس کے لیے ان پورٹس کو 443 کی طرح فلٹر کریں، جیسے 8443 یا 8080۔",
  "Never filter these addresses": "ان ایڈریسز کو کبھی فلٹر نہ کریں",
@@ -1025,6 +1024,7 @@
  "{n} changed": "{n} تبدیل",
  "“{v}” is not valid here": "“{v}” یہاں درست نہیں",
  "Put all advanced settings back to their defaults?": "تمام ایڈوانسڈ سیٹنگز ڈیفالٹ پر واپس کریں؟",
- "Advanced settings reset": "ایڈوانسڈ سیٹنگز ری سیٹ ہو گئیں"
+ "Advanced settings reset": "ایڈوانسڈ سیٹنگز ری سیٹ ہو گئیں",
+ "Browsers then send the site name openly, so Block ads in apps that skip DNS sees it on every site. Apps with HTTPS filtering already get this.": "پھر براؤزر سائٹ کا نام کھلا بھیجتے ہیں، اس لیے DNS چھوڑنے والی ایپس میں ایڈ بلاک اسے ہر سائٹ پر دیکھتا ہے۔ HTTPS فلٹر والی ایپس میں یہ پہلے سے ہے۔"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

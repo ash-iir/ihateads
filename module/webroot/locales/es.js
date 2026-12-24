@@ -1010,7 +1010,6 @@
  "Test new DNS servers first": "Probar primero los servidores DNS nuevos",
  "A custom server is only saved after it answers a test lookup.": "Un servidor propio solo se guarda tras responder a una consulta de prueba.",
  "Hide Encrypted Client Hello": "Ocultar Encrypted Client Hello",
- "Browsers then show the site name, so HTTPS filtering and Block ads in apps that skip DNS work on every site.": "Los navegadores muestran entonces el nombre del sitio, así el filtrado HTTPS y el bloqueo en apps que evitan el DNS funcionan en todos los sitios.",
  "Extra HTTPS ports": "Puertos HTTPS extra",
  "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.": "Filtra estos puertos como el 443 en las apps con filtrado HTTPS, por ejemplo 8443 u 8080.",
  "Never filter these addresses": "No filtrar nunca estas direcciones",
@@ -1031,6 +1030,7 @@
  "{n} changed": "{n} cambiados",
  "“{v}” is not valid here": "«{v}» no es válido aquí",
  "Put all advanced settings back to their defaults?": "¿Restablecer todos los ajustes avanzados a sus valores predeterminados?",
- "Advanced settings reset": "Ajustes avanzados restablecidos"
+ "Advanced settings reset": "Ajustes avanzados restablecidos",
+ "Browsers then send the site name openly, so Block ads in apps that skip DNS sees it on every site. Apps with HTTPS filtering already get this.": "Los navegadores envían entonces el nombre del sitio sin cifrar, así el bloqueo en apps que evitan el DNS lo ve en todos los sitios. Las apps con filtrado HTTPS ya lo tienen."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('es');

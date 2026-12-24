@@ -968,7 +968,6 @@
  "Test new DNS servers first": "Yeni DNS sunucularını önce test et",
  "A custom server is only saved after it answers a test lookup.": "Özel sunucu yalnızca test sorgusunu yanıtladıktan sonra kaydedilir.",
  "Hide Encrypted Client Hello": "Encrypted Client Hello'yu gizle",
- "Browsers then show the site name, so HTTPS filtering and Block ads in apps that skip DNS work on every site.": "Tarayıcılar site adını gösterir; böylece HTTPS filtreleme ve DNS'i atlayan uygulamalarda reklam engelleme her sitede çalışır.",
  "Extra HTTPS ports": "Ek HTTPS portları",
  "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.": "HTTPS filtrelenen uygulamalar için bu portları 443 gibi filtrele, örneğin 8443 veya 8080.",
  "Never filter these addresses": "Bu adresleri asla filtreleme",
@@ -989,6 +988,7 @@
  "{n} changed": "{n} değişti",
  "“{v}” is not valid here": "“{v}” burada geçerli değil",
  "Put all advanced settings back to their defaults?": "Tüm gelişmiş ayarlar varsayılana döndürülsün mü?",
- "Advanced settings reset": "Gelişmiş ayarlar sıfırlandı"
+ "Advanced settings reset": "Gelişmiş ayarlar sıfırlandı",
+ "Browsers then send the site name openly, so Block ads in apps that skip DNS sees it on every site. Apps with HTTPS filtering already get this.": "Tarayıcılar site adını açıkça gönderir; böylece DNS'i atlayan uygulamalarda reklam engelleme her sitede adı görür. HTTPS filtreli uygulamalarda bu zaten var."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');
