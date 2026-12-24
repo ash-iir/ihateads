@@ -3279,6 +3279,34 @@ html[data-ui-theme="editorial"] .sheet-panel .sub-acc-body { padding-top: 6px; }
   html[data-ui-theme="editorial"] #category-sheet-card { animation: none; }
 }
 
+/* Separate settings within a group as well as neighboring groups. */
+html[data-ui-theme="editorial"] #category-sheet-card {
+  position: relative;
+  --divider: #ffffff30;
+}
+html[data-ui-theme="editorial"] .sheet-panel > .field:not(:last-child) {
+  padding-bottom: 16px; margin-bottom: 2px; border-bottom: 1px solid var(--divider);
+}
+html[data-ui-theme="editorial"] .sheet-panel :is(.sheet-subcard,.dns-card,.sub-acc-body,.proxy-panel)
+  > :is(.field,.field-grid-2,.adv-field,.adv-presets,.setting-subrow,.row-between,.list-sched-row,.sni-app-picker)
+  + :is(.field,.adv-field,.adv-label,.setting-subrow,.row-between,.list-sched-row,.sni-app-picker),
+html[data-ui-theme="editorial"] #sheet-dns .bmode-row + .bmode-row {
+  border-top: 1px solid var(--divider);
+  padding-top: 14px;
+}
+html[data-ui-theme="editorial"] .sheet-subcard > .setting-subrow + .setting-subrow { margin-top: 14px; }
+html[data-ui-theme="editorial"] .sheet-panel .adv-card h3 + .setting-subrow { border-top: 0; padding-top: 4px; }
+html[data-ui-theme="editorial"] .sheet-body.has-rail { scrollbar-width: none; }
+html[data-ui-theme="editorial"] .sheet-body.has-rail::-webkit-scrollbar { display: none; }
+.sheet-rail { display: none; }
+html[data-ui-theme="editorial"] .sheet-rail:not([hidden]) {
+  display: block; position: absolute; inset-inline-end: 5px; bottom: 20px;
+  pointer-events: none; width: 3px; border-radius: 3px; background: #ffffff20;
+}
+.sheet-rail span {
+  display: block; background: var(--accent); border-radius: inherit;
+}
+
 /* Inputs and actions */
 html[data-ui-theme="editorial"] .sheet-panel :is(input[type="text"],input[type="number"],input[type="password"],input[type="url"],input[type="search"],textarea,select) {
   min-width: 0; max-width: 100%; min-height: 46px; border: 1px solid var(--border-hi);

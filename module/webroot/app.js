@@ -5914,6 +5914,36 @@
     row.after(strip);
   }
 
+  // Android hides native scrollbars at rest. Keep a slim position indicator
+  // outside the scrolling content so it stays visible as panels change size.
+  const sheetBody = $('category-sheet-body');
+  if (sheetBody && window.ResizeObserver) {
+    const rail = document.createElement('div');
+    rail.className = 'sheet-rail';
+    rail.setAttribute('aria-hidden', 'true');
+    const thumb = document.createElement('span');
+    rail.append(thumb);
+    sheetBody.after(rail);
+    function updateRail() {
+      const height = sheetBody.clientHeight;
+      const range = sheetBody.scrollHeight - height;
+      rail.hidden = range <= 1 || height < 48;
+      if (rail.hidden) return;
+      const track = height - 28;
+      const size = Math.min(track, Math.max(20, track * height / sheetBody.scrollHeight));
+      const progress = Math.max(0, Math.min(1, sheetBody.scrollTop / range));
+      rail.style.height = track + 'px';
+      thumb.style.height = size + 'px';
+      thumb.style.transform = 'translateY(' + (track - size) * progress + 'px)';
+    }
+    const observer = new ResizeObserver(updateRail);
+    observer.observe(sheetBody);
+    for (const panel of sheetBody.children) observer.observe(panel);
+    sheetBody.addEventListener('scroll', updateRail, { passive: true });
+    sheetBody.classList.add('has-rail');
+    updateRail();
+  }
+
   function openSheet(panelId, title) {
     const sheet = $('category-sheet');
     if (!sheet) return;

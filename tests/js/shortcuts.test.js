@@ -43,6 +43,11 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       }
       return { ok: true, status: 200, json: async () => data };
     };
+    let resizeSheet;
+    w.ResizeObserver = class {
+      constructor(callback) { this.callback = callback; }
+      observe(el) { if (el.id === 'category-sheet-body') resizeSheet = this.callback; }
+    };
     w.eval(read('app.js'));
     await wait(180);
     click('.qa-btn[data-jump-sheet="dns"]');
@@ -50,6 +55,22 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     check('DNS test opens Test', one('[data-dns-panel="test"]').classList.contains('active'));
     check('DNS popup keeps Home underneath', one('#tab-dashboard.active') &&
       !one('#category-sheet').classList.contains('hidden'));
+    const body = one('#category-sheet-body');
+    const rail = one('.sheet-rail');
+    Object.defineProperty(body, 'clientHeight', { configurable: true, value: 400 });
+    Object.defineProperty(body, 'scrollHeight', { configurable: true, value: 800 });
+    resizeSheet();
+    check('long popup shows proportional indicator', !rail.hidden &&
+      parseFloat(rail.firstChild.style.height) === parseFloat(rail.style.height) / 2);
+    body.scrollTop = 400;
+    body.dispatchEvent(new w.Event('scroll'));
+    check('indicator reaches bottom', rail.firstChild.style.transform ===
+      'translateY(' + rail.firstChild.style.height + ')');
+    body.scrollTop = 0;
+    delete body.clientHeight;
+    delete body.scrollHeight;
+    resizeSheet();
+    check('indicator hides without overflow', rail.hidden);
     click('[data-dns-tab="server"]');
     const before = one('#upstream-dns').value;
     click('[data-provider="cloudflare"]');
