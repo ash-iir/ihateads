@@ -74,6 +74,25 @@ const read = file => fs.readFileSync(path.join(__dirname, '../../module/webroot'
       assert.equal(d.querySelector('#sheet-dns .dns-subpanel.active').dataset.dnsPanel, section);
     }
     assert.equal(d.querySelectorAll('#dns-provider-grid [role="radio"]').length, 6);
+    const finder = d.getElementById('sheet-finder');
+    // jsdom has dialog elements but no native dialog methods.
+    finder.showModal = () => { finder.open = true; };
+    finder.close = () => { finder.open = false; finder.dispatchEvent(new w.Event('close')); };
+    const openFinder = () => d.getElementById('btn-sheet-find').click();
+    openFinder();
+    assert.equal(d.querySelectorAll('#sheet-results button').length, 16);
+    d.getElementById('btn-finder-close').click();
+    assert.ok(d.getElementById('sheet-dns').classList.contains('active'));
+    for (const [term, panel] of [['Bootstrap DNS', 'advanced'], ['DNS Cache Size', 'dns']]) {
+      openFinder();
+      const query = d.getElementById('sheet-query');
+      query.value = term;
+      query.dispatchEvent(new w.Event('input'));
+      d.querySelector('#sheet-results button').click();
+      assert.equal(finder.open, false);
+      assert.equal(d.querySelector('.sheet-panel.active').dataset.sheetPanel, panel);
+    }
+    assert.equal(d.querySelector('#sheet-dns .dns-subpanel.active').dataset.dnsPanel, 'tuning');
     d.getElementById('btn-sheet-back').click();
     assert.ok(d.getElementById('category-sheet').classList.contains('hidden'));
     console.log('Swiss OLED detail navigation passed');

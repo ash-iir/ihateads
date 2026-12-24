@@ -5797,9 +5797,10 @@
   // ---- Settings search: every category and the settings inside its sheet ---------------
   let settingsIndex = null;
   const normText = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
-  function buildSettingsIndex() {
+  function buildSettingsIndex(includeFilters = false) {
     const out = [];
-    document.querySelectorAll('#tab-settings .cat-row[data-open-sheet]').forEach((row) => {
+    const rows = '#tab-settings .cat-row[data-open-sheet]';
+    document.querySelectorAll(includeFilters ? rows + ', #tab-filters .cat-row[data-open-sheet]' : rows).forEach((row) => {
       const sheet = row.dataset.openSheet;
       const sheetTitle = row.dataset.sheetTitle || row.querySelector('strong')?.textContent.trim() || '';
       const desc = row.querySelector('.cat-row-text .muted')?.textContent.trim() || '';
@@ -5871,8 +5872,16 @@
     const b = e.target.closest('[data-settings-hit]');
     if (!b) return;
     const h = (state.settingsHits || [])[Number(b.dataset.settingsHit)];
+    goToSetting(h);
+  });
+
+  function goToSetting(h) {
     if (!h) return;
-    openSheet(h.sheet, h.sheetTitle);
+    const current = document.querySelector('#category-sheet:not(.hidden) .sheet-panel.active');
+    if (current?.dataset.sheetPanel !== h.sheet) {
+      if (current?.dataset.sheetPanel === 'advanced') dbgStop();
+      openSheet(h.sheet, h.sheetTitle);
+    }
     if (!h.el) return;
     // A setting on another sub-tab of the sheet: switch to that sub-tab first.
     for (let n = h.el.parentElement; n && !n.classList.contains('sheet-panel'); n = n.parentElement) {
@@ -5884,13 +5893,76 @@
     }
     setTimeout(() => {
       if (!h.el.offsetParent) return;
-      const target = h.el.closest('.sheet-subcard, .setting-row, .row-between, .field') || h.el;
-      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const target = h.el.closest('.adv-field, .adv-label, .setting-subrow, .setting-row, .row-between, .field') || h.el;
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      target.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
       target.classList.remove('search-flash');
       void target.offsetWidth;
       target.classList.add('search-flash');
+      setTimeout(() => target.classList.remove('search-flash'), 2800);
     }, 220);
+  }
+
+  // Search from any Swiss OLED detail page without replacing it until a result is chosen.
+  const finder = $('sheet-finder');
+  const query = $('sheet-query');
+  const results = $('sheet-results');
+  let directory = [];
+  let matches = [];
+
+  function renderFinder() {
+    const words = normText(query.value).split(/\s+/).filter(Boolean);
+    matches = directory.filter((item) => words.length
+      ? words.every(word => item.key.includes(word))
+      : !item.el).slice(0, 40);
+    results.replaceChildren();
+    for (const [index, item] of matches.entries()) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.dataset.result = String(index);
+      const icon = document.querySelector('.cat-row[data-open-sheet="' + item.sheet + '"] .cat-ico');
+      if (icon) row.append(icon.cloneNode(true));
+      const text = document.createElement('span');
+      text.textContent = item.label;
+      if (item.el) {
+        const parent = document.createElement('small');
+        parent.textContent = item.sheetTitle;
+        text.append(parent);
+      }
+      row.append(text);
+      results.append(row);
+    }
+    if (!matches.length) {
+      const empty = document.createElement('p');
+      empty.className = 'empty';
+      empty.textContent = t('No setting matches “{q}”', { q: query.value.trim() });
+      results.append(empty);
+    }
+    results.scrollTop = 0;
+  }
+  $('btn-sheet-find').addEventListener('click', () => {
+    directory = buildSettingsIndex(true);
+    query.value = '';
+    renderFinder();
+    finder.showModal();
+    query.focus();
   });
+  query.addEventListener('input', renderFinder);
+  $('btn-finder-close').addEventListener('click', () => finder.close());
+  finder.addEventListener('close', () => {
+    query.value = '';
+    directory = [];
+    matches = [];
+    results.replaceChildren();
+  });
+  results.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-result]');
+    if (!btn) return;
+    const hit = matches[Number(btn.dataset.result)];
+    finder.close();
+    goToSetting(hit);
+  });
+
   // A sticky section switch should always reveal the start of the new panel.
   $('category-sheet-body').addEventListener('click', (event) => {
     if (document.documentElement.dataset.uiTheme !== 'editorial') return;
@@ -5904,6 +5976,7 @@
     if (e.target === $('category-sheet')) closeSheet();
   });
   document.addEventListener('keydown', (e) => {
+    if (finder.open) return;
     if (e.key === 'Escape' && $('category-sheet') && !$('category-sheet').classList.contains('hidden')) {
       closeSheet();
     }
@@ -5915,6 +5988,7 @@
     }
     const sheet = $('category-sheet');
     if (sheet && !sheet.classList.contains('hidden')) {
+      if (finder.open) finder.close();
       closeSheet(true);
       return;
     }
@@ -6860,6 +6934,7 @@
     $('applog-title').textContent = app.label;
     const sheet = $('category-sheet');
     if (sheet && !sheet.classList.contains('hidden')) {
+      if (finder.open) finder.close();
       closeSheet(true);
       state.appReplaceHistory = true;
     }
