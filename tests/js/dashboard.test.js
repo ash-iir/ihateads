@@ -13,7 +13,7 @@ const read = file => fs.readFileSync(path.join(__dirname, '../../module/webroot'
   try {
     const d = w.document;
     const pick = d.getElementById('act-hour');
-    const hourly = Array.from({ length: 24 }, (_, i) => ({ total: i + 10, blocked: i }));
+    const hourly = Array.from({ length: 24 }, (_, i) => ({ hour: 480000 + i, total: i + 10, blocked: i }));
     w.scrollTo = () => {};
     w.__WEBUI_TOKEN = 'fixture';
     w.fetch = async url => {
@@ -41,6 +41,16 @@ const read = file => fs.readFileSync(path.join(__dirname, '../../module/webroot'
     pick.dispatchEvent(new w.Event('input'));
     assert.match(d.getElementById('act-detail').textContent, /20h ago.*13 queries.*3 blocked/);
     assert.equal(d.querySelectorAll('.act-col.selected').length, 1);
+    assert.equal(d.getElementById('hour-allowed').textContent, '10');
+    assert.equal(d.getElementById('hour-blocked').textContent, '3');
+    assert.equal(d.getElementById('line-blocked').getAttribute('d').split('C').length, 24);
+    assert.ok(Math.abs(parseFloat(d.getElementById('act-cursor').style.left) - 14.5833) < 0.001);
+    hourly.shift();
+    hourly.push({ hour: 480024, total: 34, blocked: 24 });
+    d.getElementById('btn-topbar-refresh').click();
+    await new Promise(r => setTimeout(r, 160));
+    assert.equal(pick.value, '2');
+    assert.equal(d.getElementById('hour-blocked').textContent, '3');
     assert.equal(d.querySelector('.nav-btn[aria-current]').dataset.tab, 'dashboard');
     d.querySelector('.activity-link').click();
     assert.equal(d.querySelector('.nav-btn[aria-current]').dataset.tab, 'logs');

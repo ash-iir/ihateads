@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
   <script>(function(){try{var t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';document.documentElement.setAttribute('data-ui-theme',t);}catch(e){document.documentElement.setAttribute('data-ui-theme','spatial');}})();</script>
-  <link rel="stylesheet" href="style.css?v=swiss142f">
+  <link rel="stylesheet" href="style.css?v=swiss142g">
   <link rel="stylesheet" href="i18n.css?v=6">
 </head>
 <body class="state-on on-dashboard">
@@ -77,6 +77,7 @@
 
         <div class="swiss-rate">
           <span data-i18n>Blocked</span>
+          <span class="rate-track" aria-hidden="true"><i id="rate-fill"></i></span>
           <strong id="hero-rate">—</strong>
         </div>
         <div class="orbit-stage">
@@ -141,11 +142,30 @@
           <button type="button" class="activity-link" data-jump-tab="logs"><span data-i18n>Live logs</span><span aria-hidden="true">↗</span></button>
         </div>
         <div class="act-legend">
-            <span><i class="lg lg-allowed"></i><span data-i18n>Allowed</span></span>
-            <span><i class="lg lg-blocked"></i><span data-i18n>Blocked</span></span>
+          <span><i class="lg lg-allowed"></i><span data-i18n>Allowed</span><b id="hour-allowed"></b></span>
+          <span><i class="lg lg-blocked"></i><span data-i18n>Blocked</span><b id="hour-blocked"></b></span>
         </div>
         <div class="act-plot" dir="ltr">
           <div id="act-chart" class="act-chart" aria-hidden="true"></div>
+          <div class="act-trends" aria-hidden="true">
+            <svg id="act-curves" preserveAspectRatio="none" viewBox="0 0 288 100">
+              <defs>
+                <linearGradient id="allowed-wash" x1="0" x2="0" y1="0" y2="1">
+                  <stop stop-color="#55dfbf" stop-opacity=".35"/><stop offset="1" stop-color="#55dfbf" stop-opacity=".02"/>
+                </linearGradient>
+                <linearGradient id="blocked-wash" x1="0" x2="0" y1="0" y2="1">
+                  <stop stop-color="#ff8598" stop-opacity=".3"/><stop offset="1" stop-color="#ff8598" stop-opacity=".02"/>
+                </linearGradient>
+              </defs>
+              <path id="area-allowed" fill="url(#allowed-wash)"/>
+              <path id="area-blocked" fill="url(#blocked-wash)"/>
+              <g fill="none" stroke-width="2.2" stroke-linecap="round">
+                <path id="line-allowed" stroke="#55dfbf" vector-effect="non-scaling-stroke"/>
+                <path id="line-blocked" stroke="#ff8598" vector-effect="non-scaling-stroke"/>
+              </g>
+            </svg>
+            <span id="act-cursor"><i></i><i></i></span>
+          </div>
           <input id="act-hour" type="range" min="0" max="23" value="23" disabled aria-label="Queries per hour over the last 24 hours" data-i18n-aria>
         </div>
         <div class="act-axis"><span data-i18n>24h ago</span><span>12h</span><span data-i18n>Now</span></div>
@@ -321,16 +341,16 @@
     <!-- HTTPS MITM, FIREWALL & BYPASS/VPN APPS -->
     <section id="tab-https" class="tab">
       <h2 class="page-heading" data-i18n>Apps</h2>
-      <div id="apps-mode-bar" class="segmented apps-mode-bar-3" role="tablist" aria-label="App Management Mode" data-i18n-aria>
-        <button type="button" class="seg-btn active" data-apps-mode="mitm">HTTPS</button>
-        <button type="button" class="seg-btn" data-apps-mode="firewall"><span data-i18n>Firewall</span> (<span id="fw-tab-count">0</span>)</button>
-        <button type="button" class="seg-btn" data-apps-mode="exclude"><span data-i18n>Bypass / VPN</span> (<span id="excluded-tab-count">0</span>)</button>
+      <div id="apps-mode-bar" class="segmented apps-mode-bar-3" role="group" aria-label="App Management Mode" data-i18n-aria>
+        <button type="button" class="seg-btn active" data-apps-mode="mitm" aria-pressed="true">HTTPS</button>
+        <button type="button" class="seg-btn" data-apps-mode="firewall" aria-pressed="false"><span data-i18n>Firewall</span> (<span id="fw-tab-count">0</span>)</button>
+        <button type="button" class="seg-btn" data-apps-mode="exclude" aria-pressed="false"><span data-i18n>Bypass / VPN</span> (<span id="excluded-tab-count">0</span>)</button>
       </div>
 
-      <div id="app-scope-bar" class="chips app-scope-bar" role="tablist" aria-label="App Scope" data-i18n-aria>
-        <button type="button" class="chip active" data-app-scope="user" data-i18n>User</button>
-        <button type="button" class="chip" data-app-scope="system" data-i18n>System</button>
-        <button type="button" class="chip" data-app-scope="all" data-i18n>All</button>
+      <div id="app-scope-bar" class="chips app-scope-bar" role="group" aria-label="App Scope" data-i18n-aria>
+        <button type="button" class="chip active" data-app-scope="user" aria-pressed="true" data-i18n>User</button>
+        <button type="button" class="chip" data-app-scope="system" aria-pressed="false" data-i18n>System</button>
+        <button type="button" class="chip" data-app-scope="all" aria-pressed="false" data-i18n>All</button>
       </div>
 
       <div id="apps-pane-mitm">
@@ -477,11 +497,11 @@
             <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
             <input type="search" id="log-search" placeholder="Search domain, URL, or protocol…" data-i18n-placeholder>
           </div>
-          <div class="log-filters" role="tablist" aria-label="Log filter" data-i18n-aria>
-            <button type="button" class="lf-btn active" data-log-filter="all"><span class="lf-n" id="lc-all">0</span><span class="lf-l" data-i18n>All</span></button>
-            <button type="button" class="lf-btn lf-blocked" data-log-filter="blocked"><span class="lf-n" id="lc-blocked">0</span><span class="lf-l" data-i18n>Blocked</span></button>
-            <button type="button" class="lf-btn lf-allowed" data-log-filter="allowed"><span class="lf-n" id="lc-allowed">0</span><span class="lf-l" data-i18n>Allowed</span></button>
-            <button type="button" class="lf-btn lf-cached" data-log-filter="cached"><span class="lf-n" id="lc-cached">0</span><span class="lf-l" data-i18n>Cached</span></button>
+          <div class="log-filters" role="group" aria-label="Log filter" data-i18n-aria>
+            <button type="button" class="lf-btn active" data-log-filter="all" aria-pressed="true"><span class="lf-n" id="lc-all">0</span><span class="lf-l" data-i18n>All</span></button>
+            <button type="button" class="lf-btn lf-blocked" data-log-filter="blocked" aria-pressed="false"><span class="lf-n" id="lc-blocked">0</span><span class="lf-l" data-i18n>Blocked</span></button>
+            <button type="button" class="lf-btn lf-allowed" data-log-filter="allowed" aria-pressed="false"><span class="lf-n" id="lc-allowed">0</span><span class="lf-l" data-i18n>Allowed</span></button>
+            <button type="button" class="lf-btn lf-cached" data-log-filter="cached" aria-pressed="false"><span class="lf-n" id="lc-cached">0</span><span class="lf-l" data-i18n>Cached</span></button>
           </div>
         </div>
         <div class="log-tools">
@@ -498,6 +518,10 @@
           <button type="button" id="log-bulk-allow" class="btn btn-xs btn-primary" disabled data-i18n>Allow</button>
           <button type="button" id="log-bulk-cancel" class="btn btn-xs" aria-label="Cancel" data-i18n-aria>✕</button>
         </div>
+        <button id="log-top-toggle" type="button" class="hidden" aria-expanded="false" aria-controls="log-top">
+          <span data-i18n>Top blocked</span>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
         <div id="log-top" class="log-top hidden"></div>
         <div id="log-list" class="log-list">
           <p class="empty" data-i18n>Waiting for queries…</p>
@@ -2078,6 +2102,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="i18n.js?v=10"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=swiss142f"></script>
+  <script src="app.js?v=swiss142g"></script>
 </body>
 </html>

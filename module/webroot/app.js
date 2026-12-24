@@ -228,6 +228,7 @@
   function applyUiTheme(key) {
     const k = UI_THEMES[key] ? key : 'spatial';
     document.documentElement.setAttribute('data-ui-theme', k);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', k === 'editorial' ? '#000000' : '#090f17');
     try { localStorage.setItem('ihateads_ui_theme', k); } catch {}
     document.querySelectorAll('#ui-theme-grid [data-ui-theme-pick]').forEach((btn) =>
       btn.classList.toggle('active', btn.dataset.uiThemePick === k)
@@ -1145,18 +1146,59 @@
   let lastTopSig = null;
   let lastActSig = null;
   const hourPicker = $('act-hour');
+  // Each pair of points shares a horizontal tangent. The curves stay between
+  // the measured counts, including at the edges of an empty hour.
+  function activityPath(points) {
+    return points.map((y, i) => {
+      const x = i * 12 + 6;
+      return i ? `C${x - 6} ${points[i - 1]} ${x - 6} ${y} ${x} ${y}` : `M${x} ${y}`;
+    }).join(' ');
+  }
+
+  let activityPoints = [];
+  let activityBuckets = [];
+  function updateCurves(buckets) {
+    const values = buckets.map(b => {
+      const total = Math.max(0, b.total || 0);
+      const blocked = Math.max(0, Math.min(total, b.blocked || 0));
+      return [total - blocked, blocked];
+    });
+    const peak = Math.max(1, ...values.flat());
+    const width = values.length * 12;
+    activityPoints = values.map(pair => pair.map(value => +(94 - 86 * value / peak).toFixed(2)));
+    $('act-curves').setAttribute('viewBox', '0 0 ' + width + ' 100');
+    ['allowed', 'blocked'].forEach((key, i) => {
+      const line = activityPath(activityPoints.map(point => point[i]));
+      $('line-' + key).setAttribute('d', line);
+      $('area-' + key).setAttribute('d', line + ' L' + (width - 6) + ' 94 L6 94 Z');
+    });
+  }
+
   function showHour() {
     const chart = $('act-chart');
     const col = chart.children[hourPicker.valueAsNumber];
     if (!col) return;
     chart.querySelector('.selected')?.classList.remove('selected');
     col.classList.add('selected');
-    $('act-detail').textContent = col.title;
-    hourPicker.setAttribute('aria-valuetext', col.title);
+    const index = hourPicker.valueAsNumber;
+    const cursor = $('act-cursor');
+    cursor.style.left = ((index + 0.5) / activityPoints.length * 100) + '%';
+    activityPoints[index].forEach((y, i) => { cursor.children[i].style.top = y + '%'; });
+    const bucket = activityBuckets[index];
+    const total = bucket.total || 0;
+    const blocked = Math.min(total, bucket.blocked || 0);
+    $('hour-allowed').textContent = hourPicker.disabled ? '' : fmt(total - blocked);
+    $('hour-blocked').textContent = hourPicker.disabled ? '' : fmt(blocked);
+    const time = Number.isFinite(bucket.hour)
+      ? new Date(bucket.hour * 3600000).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })
+      : '';
+    const detail = time ? time + ' · ' + col.title : col.title;
+    $('act-detail').textContent = detail;
+    hourPicker.setAttribute('aria-valuetext', detail);
   }
   hourPicker.addEventListener('input', showHour);
 
-  // 24h stacked bar chart: allowed (accent) + blocked (red) per hour.
+  // Both chart styles share the same 24 hourly buckets and accessible slider.
   function renderActivity(hourly) {
     const chart = $('act-chart');
     if (!chart) return;
@@ -1168,12 +1210,18 @@
     $('act-sub').textContent = sumT
       ? `${t('{n} blocked', { n: Math.round(sumB) })} · ${fmtPct((sumB / sumT) * 100)}`
       : t('No activity yet');
-    const sig = t('this hour') + buckets.map((b) => `${b.total}:${b.blocked}`).join('|');
+    const sig = t('this hour') + buckets.map((b) => `${b.hour}:${b.total}:${b.blocked}`).join('|');
     if (sig === lastActSig) return;
     lastActSig = sig;
+    const selectedHour = activityBuckets[hourPicker.valueAsNumber]?.hour;
+    activityBuckets = buckets.slice();
+    updateCurves(buckets);
     const followLatest = hourPicker.disabled || hourPicker.value === hourPicker.max;
     hourPicker.max = String(buckets.length - 1);
     if (followLatest) hourPicker.value = hourPicker.max;
+    else if (Number.isFinite(selectedHour)) {
+      hourPicker.value = String(Math.max(0, buckets.findIndex(b => b.hour === selectedHour)));
+    }
     hourPicker.disabled = !sumT;
     chart.parentElement.classList.toggle('empty-plot', !sumT);
     $('act-detail').classList.toggle('hidden', !sumT);
@@ -1203,6 +1251,7 @@
     const cachePctNum = st.dns_total > 0 ? Math.max(0, Math.min(100, (st.dns_cached / st.dns_total) * 100)) : 0;
 
     // Hero circular ring & Block Rate card
+    $('rate-fill').style.transform = 'scaleX(' + rate / 100 + ')';
     $('ring-progress').style.strokeDashoffset = (RING_CIRC * (1 - rate / 100)).toFixed(2);
     if ($('hero-rate')) animateNum($('hero-rate'), rate, fmtPct);
     if ($('stat-rate')) animateNum($('stat-rate'), rate, fmtPct);
@@ -2591,6 +2640,11 @@
     }
   }
 
+  function setPressedOption(button, active) {
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+
   function switchAppsMode(mode) {
     state.appsMode = mode;
     $('apps-pane-mitm').classList.toggle('hidden', mode !== 'mitm');
@@ -2598,7 +2652,7 @@
     $('apps-pane-exclude').classList.toggle('hidden', mode !== 'exclude');
     $('apps-mode-bar')
       .querySelectorAll('[data-apps-mode]')
-      .forEach((b) => b.classList.toggle('active', b.dataset.appsMode === mode));
+      .forEach((b) => setPressedOption(b, b.dataset.appsMode === mode));
     if (state.apps) {
       if (mode === 'exclude') renderExcludedApps();
       else if (mode === 'firewall') renderFirewallApps();
@@ -2913,6 +2967,10 @@
       .join('');
   }
 
+  $('log-top-toggle').addEventListener('click', (event) => {
+    const button = event.currentTarget;
+    button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
+  });
   function renderLogSummary() {
     const logs = state.logs || [];
     let blocked = 0;
@@ -2933,6 +2991,7 @@
     const box = $('log-top');
     if (!box) return;
     const items = [...top.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+    $('log-top-toggle').classList.toggle('hidden', !items.length);
     if (!items.length) {
       box.classList.add('hidden');
       return;
@@ -3572,7 +3631,7 @@
     btn.addEventListener('click', () => {
       if (state.logSelect && state.logFilter !== btn.dataset.logFilter) setLogSelect(false);
       state.logFilter = btn.dataset.logFilter;
-      document.querySelectorAll('[data-log-filter]').forEach((c) => c.classList.toggle('active', c === btn));
+      document.querySelectorAll('[data-log-filter]').forEach((c) => setPressedOption(c, c === btn));
       renderLogs();
     })
   );
@@ -4228,7 +4287,7 @@
     if (!btn) return;
     state.appScope = btn.dataset.appScope;
     document.querySelectorAll('#app-scope-bar [data-app-scope]').forEach((c) =>
-      c.classList.toggle('active', c === btn)
+      setPressedOption(c, c === btn)
     );
     renderApps();
     renderFirewallApps();
