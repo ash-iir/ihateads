@@ -1144,6 +1144,17 @@
 
   let lastTopSig = null;
   let lastActSig = null;
+  const hourPicker = $('act-hour');
+  function showHour() {
+    const chart = $('act-chart');
+    const col = chart.children[hourPicker.valueAsNumber];
+    if (!col) return;
+    chart.querySelector('.selected')?.classList.remove('selected');
+    col.classList.add('selected');
+    $('act-detail').textContent = col.title;
+    hourPicker.setAttribute('aria-valuetext', col.title);
+  }
+  hourPicker.addEventListener('input', showHour);
 
   // 24h stacked bar chart: allowed (accent) + blocked (red) per hour.
   function renderActivity(hourly) {
@@ -1157,9 +1168,15 @@
     $('act-sub').textContent = sumT
       ? `${t('{n} blocked', { n: Math.round(sumB) })} · ${fmtPct((sumB / sumT) * 100)}`
       : t('No activity yet');
-    const sig = buckets.map((b) => `${b.total}:${b.blocked}`).join('|');
+    const sig = t('this hour') + buckets.map((b) => `${b.total}:${b.blocked}`).join('|');
     if (sig === lastActSig) return;
     lastActSig = sig;
+    const followLatest = hourPicker.disabled || hourPicker.value === hourPicker.max;
+    hourPicker.max = String(buckets.length - 1);
+    if (followLatest) hourPicker.value = hourPicker.max;
+    hourPicker.disabled = !sumT;
+    chart.parentElement.classList.toggle('empty-plot', !sumT);
+    $('act-detail').classList.toggle('hidden', !sumT);
     const max = Math.max(1, ...buckets.map((b) => b.total || 0));
     chart.innerHTML = buckets
       .map((b, i) => {
@@ -1171,6 +1188,7 @@
         return `<div class="act-col${i === buckets.length - 1 ? ' now' : ''}" title="${esc(`${when}: ${t('{n} queries', { n: Math.round(tot) })}, ${t('{n} blocked', { n: Math.round(bl) })}`)}"><i class="seg-a" style="height:${hA.toFixed(1)}%"></i><i class="seg-b" style="height:${hB.toFixed(1)}%"></i></div>`;
       })
       .join('');
+    showHour();
   }
 
   function updateStatsUI(st) {
@@ -3205,7 +3223,12 @@
       if (on && dir) s.classList.add(dir);
     });
     const navTab = tab === 'applog' ? state.appReturnTab || 'dashboard' : tab;
-    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === navTab));
+    document.querySelectorAll('.nav-btn').forEach((b) => {
+      const current = b.dataset.tab === navTab;
+      b.classList.toggle('active', current);
+      if (current) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
     moveNavIndicator();
     document.body.classList.toggle('on-dashboard', tab === 'dashboard');
     if (tab === 'applog') window.scrollTo(0, 0);

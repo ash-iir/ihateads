@@ -1,0 +1,42 @@
+// Run with jsdom@24. Exercise the real dashboard without a daemon.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { JSDOM } = require('jsdom');
+const read = file => fs.readFileSync(path.join(__dirname, '../../module/webroot', file), 'utf8');
+
+(async () => {
+  const { window: w } = new JSDOM(read('index.html'), {
+    url: 'https://mui.kernelsu.org/', runScripts: 'outside-only', pretendToBeVisual: true
+  });
+  try {
+    const d = w.document;
+    const pick = d.getElementById('act-hour');
+    const hourly = Array.from({ length: 24 }, (_, i) => ({ total: i + 10, blocked: i }));
+    w.scrollTo = () => {};
+    w.__WEBUI_TOKEN = 'fixture';
+    w.fetch = async url => {
+      const data = {
+        '/api/status': { enabled: true, rules: {}, web_filter: {}, proxy: {}, lists_update: {} },
+        '/api/config': { filter_lists: [], proxy: {}, userscripts: [], firewall_rules: [] },
+        '/api/stats': { hourly },
+        '/api/logs': { logs: [], apps: {} }
+      }[new URL(url).pathname] || {};
+      return { ok: true, status: 200, json: async () => data };
+    };
+    w.eval(read('app.js'));
+    for (let i = 0; i < 50 && pick.disabled; i++) await new Promise(r => setTimeout(r, 40));
+    assert.equal(pick.disabled, false);
+    assert.match(pick.getAttribute('aria-valuetext'), /this hour.*33 queries.*23 blocked/);
+    pick.value = '3';
+    pick.dispatchEvent(new w.Event('input'));
+    assert.match(d.getElementById('act-detail').textContent, /20h ago.*13 queries.*3 blocked/);
+    assert.equal(d.querySelectorAll('.act-col.selected').length, 1);
+    assert.equal(d.querySelector('.nav-btn[aria-current]').dataset.tab, 'dashboard');
+    d.querySelector('.activity-link').click();
+    assert.equal(d.querySelector('.nav-btn[aria-current]').dataset.tab, 'logs');
+    assert.equal(d.querySelectorAll('.nav-btn[aria-current]').length, 1);
+    console.log('Dashboard hour selection and log navigation passed');
+  } finally { w.close(); }
+})().catch(err => { console.error(err); process.exitCode = 1; });
