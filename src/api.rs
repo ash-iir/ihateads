@@ -516,7 +516,11 @@ async fn handle_connection(
             };
             let installed_ver = read_installed_module_version();
             let version_clean = installed_ver.trim_start_matches(['v', 'V']).to_string();
+            let oem = crate::oem::detect()
+                .await
+                .map(|o| json!({ "name": o.name, "list_url": o.list_url }));
             let payload = json!({
+                "oem": oem,
                 "enabled": cfg.enabled,
                 "https_mitm_enabled": cfg.https_mitm_enabled,
                 "system_ca_trust": cfg.system_ca_trust,
@@ -528,6 +532,7 @@ async fn handle_connection(
                 "strip_tracking_params": cfg.strip_tracking_params,
                 "element_picker_enabled": cfg.element_picker_enabled,
                 "collapse_empty_ads": cfg.collapse_empty_ads,
+                "cookie_auto_reject": cfg.cookie_auto_reject,
                 "query_logging_enabled": cfg.query_logging_enabled,
                 "dns_rebinding_protection": cfg.dns_rebinding_protection,
                 "safe_search_enabled": cfg.safe_search_enabled,

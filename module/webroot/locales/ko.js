@@ -1050,6 +1050,13 @@
  "Check failed: {msg}": "확인 실패: {msg}",
  "Turned off: server not answering": "꺼짐: 서버 응답 없음",
  "Allow HTML on strict sites": "엄격한 사이트에서 HTML 허용",
- "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "YouTube나 Google에서 멈추는 스크립트용. 스크립트가 실행되는 동안 해당 페이지의 Trusted Types 보호가 완화됩니다."
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "YouTube나 Google에서 멈추는 스크립트용. 스크립트가 실행되는 동안 해당 페이지의 Trusted Types 보호가 완화됩니다.",
+ "Auto-reject cookie banners": "쿠키 배너 자동 거부",
+ "Taps \"Reject all\" on cookie popups, so sites remember your no.": "쿠키 팝업에서 '모두 거부'를 눌러 사이트가 거부를 기억하게 합니다.",
+ "Toggle Auto-reject cookie banners": "쿠키 자동 거부 전환",
+ "Cookie auto-reject enabled": "쿠키 자동 거부 켜짐",
+ "Cookie auto-reject disabled": "쿠키 자동 거부 꺼짐",
+ "Block {brand} built-in trackers": "{brand} 내장 추적기 차단",
+ "Your phone sends usage data to {brand}. One tap blocks it with a list made for {brand} phones.": "휴대폰이 사용 데이터를 {brand}에 보냅니다. {brand} 휴대폰용 목록으로 한 번에 차단합니다."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

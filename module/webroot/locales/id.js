@@ -1050,6 +1050,13 @@
  "Check failed: {msg}": "Pemeriksaan gagal: {msg}",
  "Turned off: server not answering": "Dimatikan: server tidak menjawab",
  "Allow HTML on strict sites": "Izinkan HTML di situs ketat",
- "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "Untuk skrip yang berhenti di YouTube atau Google. Melonggarkan perlindungan Trusted Types halaman itu selama skrip berjalan."
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "Untuk skrip yang berhenti di YouTube atau Google. Melonggarkan perlindungan Trusted Types halaman itu selama skrip berjalan.",
+ "Auto-reject cookie banners": "Tolak banner cookie otomatis",
+ "Taps \"Reject all\" on cookie popups, so sites remember your no.": "Mengetuk “Tolak semua” di popup cookie, agar situs mengingat penolakanmu.",
+ "Toggle Auto-reject cookie banners": "Aktifkan atau nonaktifkan tolak cookie otomatis",
+ "Cookie auto-reject enabled": "Tolak cookie otomatis aktif",
+ "Cookie auto-reject disabled": "Tolak cookie otomatis nonaktif",
+ "Block {brand} built-in trackers": "Blokir pelacak bawaan {brand}",
+ "Your phone sends usage data to {brand}. One tap blocks it with a list made for {brand} phones.": "Ponselmu mengirim data penggunaan ke {brand}. Satu ketukan memblokirnya dengan daftar khusus ponsel {brand}."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

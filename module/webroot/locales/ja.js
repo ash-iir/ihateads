@@ -1050,6 +1050,13 @@
  "Check failed: {msg}": "確認に失敗しました：{msg}",
  "Turned off: server not answering": "オフ：サーバーが応答しません",
  "Allow HTML on strict sites": "厳格なサイトで HTML を許可",
- "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "YouTube や Google で止まるスクリプト用。スクリプト実行中はそのページの Trusted Types 保護が緩みます。"
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "YouTube や Google で止まるスクリプト用。スクリプト実行中はそのページの Trusted Types 保護が緩みます。",
+ "Auto-reject cookie banners": "Cookie バナーを自動で拒否",
+ "Taps \"Reject all\" on cookie popups, so sites remember your no.": "Cookie のポップアップで「すべて拒否」を押し、サイトに拒否を記憶させます。",
+ "Toggle Auto-reject cookie banners": "Cookie 自動拒否の切り替え",
+ "Cookie auto-reject enabled": "Cookie 自動拒否をオンにしました",
+ "Cookie auto-reject disabled": "Cookie 自動拒否をオフにしました",
+ "Block {brand} built-in trackers": "{brand} の内蔵トラッカーをブロック",
+ "Your phone sends usage data to {brand}. One tap blocks it with a list made for {brand} phones.": "この端末は使用データを {brand} に送っています。{brand} 端末用のリストでワンタップでブロックします。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

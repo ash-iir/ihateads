@@ -390,6 +390,9 @@ pub struct Config {
     /// Collapse the empty boxes/space blocked ads leave behind (injected `collapse-ads` scriptlet).
     #[serde(default = "default_true")]
     pub collapse_empty_ads: bool,
+    /// Answer cookie / consent banners with "Reject all" (injected `cookie-reject` scriptlet).
+    #[serde(default = "default_true")]
+    pub cookie_auto_reject: bool,
     #[serde(default = "default_true")]
     pub query_logging_enabled: bool,
     /// In-app update channel: "stable" (GitHub latest release) or "canary"
@@ -839,6 +842,18 @@ pub fn default_filter_lists() -> Vec<FilterList> {
             true,
             "privacy",
         ),
+        mk(
+            "HaGeZi Native Tracker: Huawei / Honor",
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.huawei.txt",
+            false,
+            "privacy",
+        ),
+        mk(
+            "HaGeZi Native Tracker: vivo / iQOO",
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.vivo.txt",
+            false,
+            "privacy",
+        ),
         // Web filters (HTTPS filtering engine, `src/webfilter.rs`): network rules, cosmetic
         // filters and scriptlets for the pages HTTPS filtering rewrites. Never used for DNS.
         mk(
@@ -1165,6 +1180,7 @@ impl Default for Config {
             strip_tracking_params: default_true(),
             element_picker_enabled: false,
             collapse_empty_ads: default_true(),
+            cookie_auto_reject: default_true(),
             query_logging_enabled: default_true(),
             update_channel: default_update_channel(),
             dns_rebinding_protection: default_true(),
@@ -3086,6 +3102,9 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(!cfg.userscripts.iter().any(|u| u.id == "reddit-web-clean"));
         assert!(Config::default().anti_adblock_enabled);
         assert!(Config::default().collapse_empty_ads);
+        assert!(Config::default().cookie_auto_reject);
+        let old: Config = serde_json::from_str("{}").unwrap();
+        assert!(old.cookie_auto_reject, "configs from before 1.0.147 get the default");
 
         let patch = serde_json::json!({
             "firewall_rules": [{ "uid": 10189, "block_wifi": true, "block_mobile": false }],

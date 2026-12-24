@@ -1053,6 +1053,13 @@
  "Check failed: {msg}": "Kontrol başarısız: {msg}",
  "Turned off: server not answering": "Kapatıldı: sunucu yanıt vermiyor",
  "Allow HTML on strict sites": "Katı sitelerde HTML'e izin ver",
- "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "YouTube veya Google'da duran betikler için. Betik çalışırken o sayfanın Trusted Types korumasını gevşetir."
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "YouTube veya Google'da duran betikler için. Betik çalışırken o sayfanın Trusted Types korumasını gevşetir.",
+ "Auto-reject cookie banners": "Çerez bannerlarını otomatik reddet",
+ "Taps \"Reject all\" on cookie popups, so sites remember your no.": "Çerez pencerelerinde “Tümünü reddet”e basar, böylece siteler hayırını hatırlar.",
+ "Toggle Auto-reject cookie banners": "Otomatik çerez reddini aç/kapat",
+ "Cookie auto-reject enabled": "Otomatik çerez reddi açıldı",
+ "Cookie auto-reject disabled": "Otomatik çerez reddi kapatıldı",
+ "Block {brand} built-in trackers": "{brand} yerleşik izleyicilerini engelle",
+ "Your phone sends usage data to {brand}. One tap blocks it with a list made for {brand} phones.": "Telefonun kullanım verilerini {brand}'e gönderiyor. Tek dokunuş, {brand} telefonları için hazırlanmış bir listeyle bunu engeller."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

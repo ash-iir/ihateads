@@ -3738,3 +3738,9 @@ html[data-ui-theme="editorial"] #log-list .lg-picked { background: var(--accent-
   html[data-ui-theme="editorial"] #log-top-toggle[aria-expanded="true"] + #log-top { animation: swissEnter .25s var(--ease); }
   html[data-ui-theme="editorial"] #tab-dashboard.active .act-trends { animation: swissEnter .46s var(--ease); }
 }
+
+/* v1.0.147: phone maker trackers suggestion (Filters). Wraps on narrow screens and in RTL. */
+.oem-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.oem-card .card-title-block { flex: 1 1 200px; }
+.oem-card h2 { font-size: 1rem; margin: 0 0 4px; }
+.oem-card .btn { flex: 0 0 auto; }

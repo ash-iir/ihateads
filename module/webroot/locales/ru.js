@@ -1125,6 +1125,13 @@
  "Check failed: {msg}": "Проверка не удалась: {msg}",
  "Turned off: server not answering": "Отключено: сервер не отвечает",
  "Allow HTML on strict sites": "Разрешить HTML на строгих сайтах",
- "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "Для скриптов, которые останавливаются на YouTube или Google. Ослабляет защиту Trusted Types страницы, пока работает скрипт."
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "Для скриптов, которые останавливаются на YouTube или Google. Ослабляет защиту Trusted Types страницы, пока работает скрипт.",
+ "Auto-reject cookie banners": "Автоматически отклонять cookie-баннеры",
+ "Taps \"Reject all\" on cookie popups, so sites remember your no.": "Нажимает «Отклонить все» в окнах cookie, чтобы сайты запомнили ваш отказ.",
+ "Toggle Auto-reject cookie banners": "Включить или выключить автоотказ от cookie",
+ "Cookie auto-reject enabled": "Автоотказ от cookie включён",
+ "Cookie auto-reject disabled": "Автоотказ от cookie выключен",
+ "Block {brand} built-in trackers": "Блокировать встроенные трекеры {brand}",
+ "Your phone sends usage data to {brand}. One tap blocks it with a list made for {brand} phones.": "Ваш телефон отправляет данные об использовании в {brand}. Одно нажатие блокирует это списком для телефонов {brand}."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

@@ -1,5 +1,5 @@
 // The status payload in api.rs is one large json! literal.
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 mod api;
 mod ca;
@@ -19,6 +19,7 @@ mod https;
 mod icon_helper;
 mod list_schedule;
 mod nordvpn;
+mod oem;
 mod proc_run;
 mod proxy;
 mod requester;
@@ -365,6 +366,11 @@ async fn async_main() {
             }
         });
     }
+
+    // Phone maker (for the "built-in trackers" suggestion): read once, off the start path.
+    tokio::spawn(async {
+        let _ = crate::oem::detect().await;
+    });
 
     // Start DNS adblocking proxy (IPv4 + IPv6 UDP/TCP), supervised so a panic can
     // never silently kill filtering until the next reboot.

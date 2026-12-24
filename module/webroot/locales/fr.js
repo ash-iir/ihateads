@@ -1095,6 +1095,13 @@
  "Check failed: {msg}": "Échec de la vérification : {msg}",
  "Turned off: server not answering": "Désactivé : le serveur ne répond pas",
  "Allow HTML on strict sites": "Autoriser le HTML sur les sites stricts",
- "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "Pour les scripts qui s'arrêtent sur YouTube ou Google. Assouplit la protection Trusted Types de la page pendant l'exécution du script."
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "Pour les scripts qui s'arrêtent sur YouTube ou Google. Assouplit la protection Trusted Types de la page pendant l'exécution du script.",
+ "Auto-reject cookie banners": "Refuser automatiquement les bannières cookies",
+ "Taps \"Reject all\" on cookie popups, so sites remember your no.": "Appuie sur « Tout refuser » dans les fenêtres cookies, pour que les sites retiennent ton refus.",
+ "Toggle Auto-reject cookie banners": "Activer ou désactiver le refus automatique des cookies",
+ "Cookie auto-reject enabled": "Refus automatique des cookies activé",
+ "Cookie auto-reject disabled": "Refus automatique des cookies désactivé",
+ "Block {brand} built-in trackers": "Bloquer les traceurs intégrés de {brand}",
+ "Your phone sends usage data to {brand}. One tap blocks it with a list made for {brand} phones.": "Ton téléphone envoie des données d'utilisation à {brand}. Un appui les bloque avec une liste faite pour les téléphones {brand}."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('fr');

@@ -1,3 +1,8 @@
+## [1.0.147]
+
+- **Auto-reject cookie banners** (Filters → Shields, on by default): cookie popups are answered with **Reject all** (or **Only necessary**), so sites remember your no instead of asking again. Works with OneTrust, Cookiebot, Didomi, Usercentrics, Google consent and more, in many languages. It never taps an Accept button and never opens another page.
+- **Phone maker trackers**: on Xiaomi, Samsung, OPPO, Realme, OnePlus, Huawei, Honor, vivo and iQOO phones, Filters shows a one-tap card that blocks the trackers built into that phone. New lists for Huawei / Honor and vivo / iQOO.
+
 ## [1.0.146]
 
 - **Element picker**: new **⬇️ Child** button next to **⬆️ Parent**. It goes back down the way Parent went up, so a tap too many on Parent is no longer a dead end.

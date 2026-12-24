@@ -1089,6 +1089,13 @@
  "Check failed: {msg}": "जाँच विफल: {msg}",
  "Turned off: server not answering": "बंद: सर्वर जवाब नहीं दे रहा",
  "Allow HTML on strict sites": "सख़्त साइटों पर HTML की अनुमति",
- "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "उन स्क्रिप्ट्स के लिए जो YouTube या Google पर रुक जाती हैं। स्क्रिप्ट चलने तक उस पेज की Trusted Types सुरक्षा ढीली होती है।"
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "उन स्क्रिप्ट्स के लिए जो YouTube या Google पर रुक जाती हैं। स्क्रिप्ट चलने तक उस पेज की Trusted Types सुरक्षा ढीली होती है।",
+ "Auto-reject cookie banners": "कुकी बैनर अपने-आप अस्वीकार करें",
+ "Taps \"Reject all\" on cookie popups, so sites remember your no.": "कुकी पॉपअप पर “सभी अस्वीकार करें” दबाता है, ताकि साइटें आपका इनकार याद रखें।",
+ "Toggle Auto-reject cookie banners": "कुकी अपने-आप अस्वीकार चालू/बंद करें",
+ "Cookie auto-reject enabled": "कुकी अपने-आप अस्वीकार चालू",
+ "Cookie auto-reject disabled": "कुकी अपने-आप अस्वीकार बंद",
+ "Block {brand} built-in trackers": "{brand} के बिल्ट-इन ट्रैकर ब्लॉक करें",
+ "Your phone sends usage data to {brand}. One tap blocks it with a list made for {brand} phones.": "आपका फ़ोन उपयोग डेटा {brand} को भेजता है। एक टैप इसे {brand} फ़ोन के लिए बनी सूची से ब्लॉक करता है।"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

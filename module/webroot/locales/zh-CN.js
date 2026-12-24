@@ -1050,6 +1050,13 @@
  "Check failed: {msg}": "检查失败：{msg}",
  "Turned off: server not answering": "已关闭：服务器无响应",
  "Allow HTML on strict sites": "在严格网站上允许 HTML",
- "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "用于在 YouTube 或 Google 上停止运行的脚本。脚本运行时会放宽该页面的 Trusted Types 保护。"
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "用于在 YouTube 或 Google 上停止运行的脚本。脚本运行时会放宽该页面的 Trusted Types 保护。",
+ "Auto-reject cookie banners": "自动拒绝 Cookie 横幅",
+ "Taps \"Reject all\" on cookie popups, so sites remember your no.": "在 Cookie 弹窗中点击“全部拒绝”，让网站记住你的拒绝。",
+ "Toggle Auto-reject cookie banners": "切换自动拒绝 Cookie",
+ "Cookie auto-reject enabled": "已开启自动拒绝 Cookie",
+ "Cookie auto-reject disabled": "已关闭自动拒绝 Cookie",
+ "Block {brand} built-in trackers": "拦截 {brand} 内置跟踪器",
+ "Your phone sends usage data to {brand}. One tap blocks it with a list made for {brand} phones.": "你的手机会向 {brand} 发送使用数据。一键用专为 {brand} 手机制作的列表拦截。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

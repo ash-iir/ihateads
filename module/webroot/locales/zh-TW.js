@@ -1050,6 +1050,13 @@
  "Check failed: {msg}": "檢查失敗：{msg}",
  "Turned off: server not answering": "已關閉：伺服器無回應",
  "Allow HTML on strict sites": "在嚴格網站上允許 HTML",
- "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "用於在 YouTube 或 Google 上停止執行的腳本。腳本執行時會放寬該頁面的 Trusted Types 保護。"
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "用於在 YouTube 或 Google 上停止執行的腳本。腳本執行時會放寬該頁面的 Trusted Types 保護。",
+ "Auto-reject cookie banners": "自動拒絕 Cookie 橫幅",
+ "Taps \"Reject all\" on cookie popups, so sites remember your no.": "在 Cookie 彈出視窗點選「全部拒絕」，讓網站記住你的拒絕。",
+ "Toggle Auto-reject cookie banners": "切換自動拒絕 Cookie",
+ "Cookie auto-reject enabled": "已開啟自動拒絕 Cookie",
+ "Cookie auto-reject disabled": "已關閉自動拒絕 Cookie",
+ "Block {brand} built-in trackers": "封鎖 {brand} 內建追蹤器",
+ "Your phone sends usage data to {brand}. One tap blocks it with a list made for {brand} phones.": "你的手機會向 {brand} 傳送使用資料。一鍵用專為 {brand} 手機製作的清單封鎖。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

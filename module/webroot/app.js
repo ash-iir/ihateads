@@ -1087,7 +1087,9 @@
   }
 
   function updateStatusUI(s) {
+    const oemBefore = state.status && state.status.oem ? state.status.oem.list_url : '';
     state.status = s;
+    if ((s.oem ? s.oem.list_url : '') !== oemBefore && state.config) renderFilterLists();
     if (typeof renderTrustedWifi === 'function') renderTrustedWifi();
     const webNote = $('web-engine-note');
     if (webNote) webNote.textContent = webEngineText();
@@ -1132,6 +1134,9 @@
     }
     if (s.collapse_empty_ads !== undefined) {
       $('settings-collapse-ads-toggle').checked = !!s.collapse_empty_ads;
+    }
+    if (s.cookie_auto_reject !== undefined && $('settings-cookie-reject-toggle')) {
+      $('settings-cookie-reject-toggle').checked = !!s.cookie_auto_reject;
     }
     if (s.tuning_status) {
       const cc = String(s.tuning_status.congestion_control || '').toLowerCase();
@@ -1423,9 +1428,10 @@
     const on =
       ($('settings-anti-adblock-toggle')?.checked ? 1 : 0) +
       ($('settings-collapse-ads-toggle')?.checked ? 1 : 0) +
+      ($('settings-cookie-reject-toggle')?.checked ? 1 : 0) +
       ($('settings-tracking-toggle')?.checked ? 1 : 0) +
       (pickerOn ? 1 : 0);
-    pill.textContent = t('{on}/{total} active', { on, total: 4 });
+    pill.textContent = t('{on}/{total} active', { on, total: 5 });
     pill.className = on ? 'badge badge-glow' : 'badge';
   }
 
@@ -1485,6 +1491,22 @@
     return `<p class="list-sub web-engine-note" id="web-engine-note">${esc(webEngineText())}</p>`;
   }
 
+  // "Block {brand}'s built-in trackers": shown while the phone maker's tracker list is off.
+  function oemCard(lists) {
+    const oem = state.status && state.status.oem;
+    if (!oem || !oem.list_url) return '';
+    if (state.filterCat !== 'all' && state.filterCat !== 'privacy') return '';
+    const list = lists.find((l) => l.url === oem.list_url);
+    if (!list || list.enabled) return '';
+    return `<div class="card oem-card" id="oem-card">
+      <div class="card-title-block">
+        <h2>${esc(t('Block {brand} built-in trackers', { brand: oem.name }))}</h2>
+        <p class="muted">${esc(t('Your phone sends usage data to {brand}. One tap blocks it with a list made for {brand} phones.', { brand: oem.name }))}</p>
+      </div>
+      <button type="button" class="btn btn-primary" data-oem-enable="${esc(oem.list_url)}">${esc(t('Block'))}</button>
+    </div>`;
+  }
+
   function renderFilterLists() {
     const el = $('filter-lists');
     const bar = $('filter-cat-bar');
@@ -1514,10 +1536,11 @@
       const shieldsOn =
         ($('settings-anti-adblock-toggle')?.checked ? 1 : 0) +
         ($('settings-collapse-ads-toggle')?.checked ? 1 : 0) +
+        ($('settings-cookie-reject-toggle')?.checked ? 1 : 0) +
         ($('settings-tracking-toggle')?.checked ? 1 : 0) +
         ($('settings-element-picker-toggle')?.checked ? 1 : 0);
       pills.push(
-        `<button type="button" class="chip${state.filterCat === 'shields' ? ' active' : ''}" data-fcat="shields">${esc(t('Shields'))} (${shieldsOn}/4)</button>`
+        `<button type="button" class="chip${state.filterCat === 'shields' ? ' active' : ''}" data-fcat="shields">${esc(t('Shields'))} (${shieldsOn}/5)</button>`
       );
       const usList = state.userscripts || [];
       const usOn = usList.filter((u) => u.enabled).length;
@@ -1592,7 +1615,7 @@
       </details>`);
     });
 
-    el.innerHTML = sections.join('');
+    el.innerHTML = oemCard(lists) + sections.join('');
     syncFilterSectionVisibility();
   }
 
@@ -2232,6 +2255,7 @@
     renderCaTrust(cfg.system_ca_trust !== false, !!(state.status && state.status.ca_disable_flag), !!cfg.https_mitm_enabled);
     $('settings-anti-adblock-toggle').checked = cfg.anti_adblock_enabled !== false;
     $('settings-collapse-ads-toggle').checked = cfg.collapse_empty_ads !== false;
+    if ($('settings-cookie-reject-toggle')) $('settings-cookie-reject-toggle').checked = cfg.cookie_auto_reject !== false;
     $('settings-privacy-shield-toggle').checked = cfg.privacy_shield_enabled !== false;
     state.selectedUids = new Set((cfg.https_uids || []).map(Number));
     state.excludedUids = new Set((cfg.excluded_uids || []).map(Number));
@@ -3471,6 +3495,20 @@
   });
 
   $('filter-lists').addEventListener('click', async (e) => {
+    const ob = e.target.closest('[data-oem-enable]');
+    if (!ob) return;
+    const url = ob.dataset.oemEnable;
+    ob.disabled = true;
+    try {
+      await savePartialConfig({ filter_list_set: { url, enabled: true } }, t('Filter list enabled — downloading…'));
+      pollFilterListDownload(url);
+    } catch (err) {
+      ob.disabled = false;
+      toast(t('Save failed: {msg}', { msg: err.message }));
+    }
+  });
+
+  $('filter-lists').addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-list-del]');
     if (!btn || !state.config) return;
     const idx = Number(btn.dataset.listDel);
@@ -3939,6 +3977,21 @@
       await savePartialConfig(
         { collapse_empty_ads: want },
         want ? t('Collapse Empty Ad Space enabled') : t('Collapse Empty Ad Space disabled')
+      );
+    } catch (err) {
+      e.target.checked = !want;
+      updateShieldsPill();
+      toast(t('Save failed: {msg}', { msg: err.message }));
+    }
+  });
+
+  $('settings-cookie-reject-toggle')?.addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    updateShieldsPill();
+    try {
+      await savePartialConfig(
+        { cookie_auto_reject: want },
+        want ? t('Cookie auto-reject enabled') : t('Cookie auto-reject disabled')
       );
     } catch (err) {
       e.target.checked = !want;
@@ -5900,7 +5953,7 @@
   const BACKUP_PARTS = {
     rules: ['custom_block', 'custom_allow', 'filter_lists', 'known_preset_lists', 'list_update_interval_hours', 'list_update_time',
       'list_update_wifi_only', 'list_download_concurrency', 'app_rules', 'web_filters_migrated', 'dns_block_mode',
-      'collapse_empty_ads', 'anti_adblock_enabled', 'element_picker_enabled', 'strip_tracking_params'],
+      'collapse_empty_ads', 'cookie_auto_reject', 'anti_adblock_enabled', 'element_picker_enabled', 'strip_tracking_params'],
     apps: ['firewall_rules', 'fw_new_apps_wifi', 'fw_new_apps_mobile', 'excluded_uids', 'gaming_uids', 'dns_direct_uids',
       'https_uids', 'https_uids_customized', 'https_skip_domains', 'quic_allowed_uids'],
     dns: ['upstream_dns', 'upstream_mode', 'fallback_dns', 'cache_size', 'dns_rebinding_protection', 'strict_encrypted_dns',

@@ -1120,6 +1120,13 @@
  "Check failed: {msg}": "فشل الفحص: {msg}",
  "Turned off: server not answering": "متوقف: الخادم لا يستجيب",
  "Allow HTML on strict sites": "السماح بـ HTML في المواقع الصارمة",
- "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "للنصوص البرمجية التي تتوقف على YouTube أو Google. يخفف حماية Trusted Types للصفحة أثناء تشغيل النص."
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "للنصوص البرمجية التي تتوقف على YouTube أو Google. يخفف حماية Trusted Types للصفحة أثناء تشغيل النص.",
+ "Auto-reject cookie banners": "رفض لافتات ملفات تعريف الارتباط تلقائيًا",
+ "Taps \"Reject all\" on cookie popups, so sites remember your no.": "يضغط «رفض الكل» في نوافذ ملفات تعريف الارتباط، لتتذكر المواقع رفضك.",
+ "Toggle Auto-reject cookie banners": "تبديل الرفض التلقائي لملفات تعريف الارتباط",
+ "Cookie auto-reject enabled": "تم تفعيل الرفض التلقائي لملفات تعريف الارتباط",
+ "Cookie auto-reject disabled": "تم إيقاف الرفض التلقائي لملفات تعريف الارتباط",
+ "Block {brand} built-in trackers": "حظر أدوات التتبع المدمجة من {brand}",
+ "Your phone sends usage data to {brand}. One tap blocks it with a list made for {brand} phones.": "يرسل هاتفك بيانات الاستخدام إلى {brand}. نقرة واحدة تحظر ذلك بقائمة مخصصة لهواتف {brand}."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

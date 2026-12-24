@@ -1050,6 +1050,13 @@
  "Check failed: {msg}": "Kiểm tra thất bại: {msg}",
  "Turned off: server not answering": "Đã tắt: máy chủ không phản hồi",
  "Allow HTML on strict sites": "Cho phép HTML trên trang nghiêm ngặt",
- "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "Dành cho script bị dừng trên YouTube hoặc Google. Nới lỏng bảo vệ Trusted Types của trang khi script chạy."
+ "For scripts that stop on YouTube or Google. Relaxes that page's Trusted Types protection while the script runs.": "Dành cho script bị dừng trên YouTube hoặc Google. Nới lỏng bảo vệ Trusted Types của trang khi script chạy.",
+ "Auto-reject cookie banners": "Tự động từ chối banner cookie",
+ "Taps \"Reject all\" on cookie popups, so sites remember your no.": "Nhấn “Từ chối tất cả” trên cửa sổ cookie để trang web nhớ lựa chọn của bạn.",
+ "Toggle Auto-reject cookie banners": "Bật/tắt tự động từ chối cookie",
+ "Cookie auto-reject enabled": "Đã bật tự động từ chối cookie",
+ "Cookie auto-reject disabled": "Đã tắt tự động từ chối cookie",
+ "Block {brand} built-in trackers": "Chặn trình theo dõi tích hợp của {brand}",
+ "Your phone sends usage data to {brand}. One tap blocks it with a list made for {brand} phones.": "Điện thoại của bạn gửi dữ liệu sử dụng cho {brand}. Một chạm sẽ chặn bằng danh sách dành cho điện thoại {brand}."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

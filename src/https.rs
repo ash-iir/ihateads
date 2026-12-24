@@ -2099,6 +2099,7 @@ where
             strip_tracking_params,
             element_picker_enabled,
             collapse_empty_ads,
+            cookie_auto_reject,
             fb_desktop_ua,
             us_desktop,
             mut matched_scripts,
@@ -2134,6 +2135,7 @@ where
                 cfg.strip_tracking_params,
                 cfg.element_picker_enabled,
                 cfg.collapse_empty_ads,
+                cfg.cookie_auto_reject,
                 fb_ua,
                 us_desktop,
                 matched,
@@ -2706,6 +2708,12 @@ where
             && !is_reddit
             && !domain.is_empty()
             && !filter.is_collapse_exempt_site(&domain);
+        // Cookie banner auto-reject: same exemptions as the collapse scriptlet (user allowlist,
+        // essential sites); YouTube/Google consent pages are included on purpose.
+        let eff_cookie = inject_candidate
+            && cookie_auto_reject
+            && !domain.is_empty()
+            && !filter.is_collapse_exempt_site(&domain);
         let is_us_store = enabled && !domain.is_empty() && is_userscript_store_domain(&domain);
         // Web filters (cosmetic filters + scriptlets of the HTTPS filter engine) for this page.
         let mut web_page = if inject_candidate && web_filters_allowed(&domain, filter) {
@@ -2724,6 +2732,7 @@ where
             || privacy_shield_enabled
             || element_picker_enabled
             || eff_collapse
+            || eff_cookie
             || is_us_store;
         // Cosmetic CSS is built only for responses that may get injected, and only once the
         // response is known to be injectable, unless it alone decides whether to inject
@@ -2960,6 +2969,7 @@ where
                         && ((enabled
                             && (eff_anti_adblock || privacy_shield_enabled || element_picker_enabled))
                             || eff_collapse
+                            || eff_cookie
                             || is_us_store
                             || has_userscripts
                             || us_desktop_page
@@ -2975,6 +2985,7 @@ where
                         filter: filter.clone(),
                         strip_scripts: enabled,
                         collapse: eff_collapse && scripts_ok,
+                        cookie_reject: eff_cookie && scripts_ok,
                         desktop: us_desktop_page && scripts_ok,
                         css: pipe_css,
                         anti_adblock: enabled && eff_anti_adblock && scripts_ok,
@@ -5095,6 +5106,8 @@ struct HtmlPipelineInput {
     filter: Arc<FilterEngine>,
     strip_scripts: bool,
     collapse: bool,
+    /// Inject the cookie-banner auto-reject scriptlet.
+    cookie_reject: bool,
     /// Site is in desktop mode for a userscript: report a desktop browser to page scripts.
     desktop: bool,
     css: Option<Arc<str>>,
@@ -5134,6 +5147,7 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         filter,
         strip_scripts,
         collapse,
+        cookie_reject,
         desktop,
         css,
         anti_adblock,
@@ -5173,6 +5187,11 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
     // the original page, so the anti-adblock scriptlet's `cf-turnstile` text is irrelevant.
     let body = if collapse {
         inject_head_scriptlet_checked(&body, COLLAPSE_ADS_SCRIPTLET, csp_nonce.as_deref())
+    } else {
+        body
+    };
+    let body = if cookie_reject {
+        inject_head_scriptlet_checked(&body, COOKIE_REJECT_SCRIPTLET, csp_nonce.as_deref())
     } else {
         body
     };
@@ -5281,6 +5300,14 @@ pub fn yt_fast_start_applies(domain: &str) -> bool {
 const COLLAPSE_ADS_SCRIPTLET: &str = concat!(
     "<script data-ihateads=\"collapse-ads\">",
     include_str!("collapse_ads.js"),
+    "</script>"
+);
+
+/// "Auto-reject cookie banners" scriptlet (source: `src/cookie_reject.js`, tests:
+/// `tests/js/cookie_reject.test.js`). Clicks "Reject all" on consent popups.
+const COOKIE_REJECT_SCRIPTLET: &str = concat!(
+    "<script data-ihateads=\"cookie-reject\">",
+    include_str!("cookie_reject.js"),
     "</script>"
 );
 
@@ -7169,6 +7196,49 @@ mod tests {
         assert!(stripped.contains("data-ihateads=\"privacy-shield\""));
     }
     #[test]
+    fn v147_cookie_reject_scriptlet_injected_with_nonce() {
+        let js = include_str!("cookie_reject.js");
+        assert!(js.contains("__ihaCookie"));
+        assert!(!js.contains("</script"), "scriptlet must not close its own tag");
+        let filter = FilterEngine::new();
+        let html = b"<html><head><title>x</title></head><body>ok</body></html>";
+        let mk = |on: bool| HtmlPipelineInput {
+            raw_body: html.to_vec(),
+            is_br: false,
+            is_gzip: false,
+            is_uncompressed: true,
+            domain: "news.example.com".to_string(),
+            filter: filter.clone(),
+            strip_scripts: true,
+            collapse: false,
+            cookie_reject: on,
+            desktop: false,
+            css: None,
+            anti_adblock: false,
+            privacy_shield: false,
+            element_picker: false,
+            userscripts: Vec::new(),
+            csp_nonce: Some("ck1".to_string()),
+            meta_csp_scripts: true,
+            meta_csp_styles: false,
+            web: None,
+            web_styles: false,
+        };
+        let on = match run_html_pipeline(mk(true)) {
+            HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
+            _ => panic!("expected Injected"),
+        };
+        assert!(on.contains("<script nonce=\"ck1\" data-ihateads=\"cookie-reject\">"));
+        assert_eq!(on.matches("data-ihateads=\"cookie-reject\"").count(), 1);
+        assert!(on.find("cookie-reject").unwrap() < on.find("<title>").unwrap());
+        let off = match run_html_pipeline(mk(false)) {
+            HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
+            _ => panic!("expected Injected"),
+        };
+        assert!(!off.contains("cookie-reject"));
+    }
+
+    #[test]
     fn test_scroll_unlock_injected_with_css_and_nonce() {
         let html = b"<html><head><title>x</title></head><body><p>hi</p></body></html>";
         let out = inject_html_payload(html, Some(".promo{display:none!important}"), false, false, &[], Some("abc123"), false);
@@ -7238,6 +7308,7 @@ mod tests {
             filter: filter.clone(),
             strip_scripts: true,
             collapse: false,
+            cookie_reject: false,
             desktop: false,
             css: Some(".ad-banner { display: none; }".into()),
             anti_adblock: false,
@@ -7269,6 +7340,7 @@ mod tests {
             filter,
             strip_scripts: true,
             collapse: false,
+            cookie_reject: false,
             desktop: false,
             css: None,
             anti_adblock: true,
@@ -7339,6 +7411,7 @@ mod tests {
             filter: filter.clone(),
             strip_scripts: true,
             collapse: false,
+            cookie_reject: false,
             desktop: false,
             css: None,
             anti_adblock: false,
@@ -7365,6 +7438,7 @@ mod tests {
             filter,
             strip_scripts: true,
             collapse: false,
+            cookie_reject: false,
             desktop: false,
             css: None,
             anti_adblock: true,
@@ -7424,6 +7498,7 @@ mod tests {
             filter,
             strip_scripts: true,
             collapse: false,
+            cookie_reject: false,
             desktop: false,
             css: Some(".promotedlink { display: none; }".into()),
             anti_adblock: false,
