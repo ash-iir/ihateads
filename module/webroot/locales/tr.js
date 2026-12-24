@@ -1039,6 +1039,17 @@
  "{n} networks": {
   "one": "{n} ağ",
   "other": "{n} ağ"
- }
+ },
+ "Public proxy in use": "Kullanılan açık proxy",
+ "Check now and switch if needed": "Şimdi kontrol et, gerekirse değiştir",
+ "Working": "Çalışıyor",
+ "Last check {when}: answered in {ms} ms": "Son kontrol {when}: {ms} ms içinde yanıt",
+ "Last check {when}: no answer ({n} in a row)": "Son kontrol {when}: yanıt yok (art arda {n})",
+ "Not checked yet": "Henüz kontrol edilmedi",
+ "Switched to a faster proxy {when}": "Daha hızlı bir proxy'ye geçildi {when}",
+ "No working proxy found: {msg}": "Çalışan proxy bulunamadı: {msg}",
+ "Switched to a working proxy": "Çalışan bir proxy'ye geçildi",
+ "The proxy works ({ms} ms)": "Proxy çalışıyor ({ms} ms)",
+ "Check failed: {msg}": "Kontrol başarısız: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

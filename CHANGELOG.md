@@ -2,6 +2,7 @@
 
 - **Trusted Wi-Fi** (Settings → Network → Trusted Wi-Fi): save your own Wi-Fi networks and choose what pauses while the phone is on one of them: DNS blocking, HTTPS filtering, the firewall and the VPN. By default only DNS blocking and HTTPS filtering pause. Tap **Trust this network** to add the one you are on, or type a name. Everything comes back on its own as soon as the phone leaves that network. The network name is only read while at least one network is saved.
 - The VPN card shows **Paused on trusted Wi-Fi** while the tunnel is paused there.
+- **Public proxy status** (VPN → Free proxies): when a public proxy is in use, see whether it answers, how fast it was at the last check and when IHateAds last switched to a faster one. **Check now and switch if needed** runs that check on demand.
 
 ## [1.0.144]
 

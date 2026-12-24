@@ -1036,6 +1036,17 @@
  "Stop trusting this network": "Berhenti memercayai jaringan ini",
  "Paused: {list}": "Dijeda: {list}",
  "Paused here": "Dijeda di sini",
- "{n} networks": "{n} jaringan"
+ "{n} networks": "{n} jaringan",
+ "Public proxy in use": "Proxy publik yang dipakai",
+ "Check now and switch if needed": "Periksa sekarang dan ganti bila perlu",
+ "Working": "Berfungsi",
+ "Last check {when}: answered in {ms} ms": "Pemeriksaan terakhir {when}: menjawab dalam {ms} md",
+ "Last check {when}: no answer ({n} in a row)": "Pemeriksaan terakhir {when}: tidak ada jawaban ({n} kali berturut-turut)",
+ "Not checked yet": "Belum diperiksa",
+ "Switched to a faster proxy {when}": "Beralih ke proxy yang lebih cepat {when}",
+ "No working proxy found: {msg}": "Tidak ada proxy yang berfungsi: {msg}",
+ "Switched to a working proxy": "Beralih ke proxy yang berfungsi",
+ "The proxy works ({ms} ms)": "Proxy berfungsi ({ms} md)",
+ "Check failed: {msg}": "Pemeriksaan gagal: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

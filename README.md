@@ -149,7 +149,7 @@ Four distinct designs, not just accent colors, switched in one tap under **Setti
 <summary><b>The 4 themes and 16 languages</b></summary>
 
 - **Spatial Glass** (default): split hero card, translucent glass surfaces, floating pill dock.
-- **Swiss OLED**: pure `#000` tactical power bar, monospace telemetry, crisp top-border tabs.
+- **Swiss OLED**: pure `#000` with an animated protection dial, interactive hourly charts, Home shortcuts for your favourite settings and settings that open as floating popups.
 - **Material Expressive**: Material 3 tonal containers with a shape-morphing power button.
 - **Aurora Alive**: animated ambient hero with orbital status chips.
 

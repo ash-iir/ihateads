@@ -1075,6 +1075,17 @@
  "{n} networks": {
   "one": "{n} نیٹ ورک",
   "other": "{n} نیٹ ورکس"
- }
+ },
+ "Public proxy in use": "استعمال میں عوامی پراکسی",
+ "Check now and switch if needed": "ابھی چیک کریں اور ضرورت ہو تو بدلیں",
+ "Working": "کام کر رہی ہے",
+ "Last check {when}: answered in {ms} ms": "آخری چیک {when}: {ms} ms میں جواب",
+ "Last check {when}: no answer ({n} in a row)": "آخری چیک {when}: کوئی جواب نہیں (لگاتار {n})",
+ "Not checked yet": "ابھی چیک نہیں ہوئی",
+ "Switched to a faster proxy {when}": "تیز پراکسی پر بدلا گیا {when}",
+ "No working proxy found: {msg}": "کوئی کام کرنے والی پراکسی نہیں ملی: {msg}",
+ "Switched to a working proxy": "کام کرنے والی پراکسی پر بدل دیا",
+ "The proxy works ({ms} ms)": "پراکسی کام کر رہی ہے ({ms} ms)",
+ "Check failed: {msg}": "چیک ناکام: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

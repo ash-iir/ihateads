@@ -1036,6 +1036,17 @@
  "Stop trusting this network": "このネットワークの信頼をやめる",
  "Paused: {list}": "一時停止中: {list}",
  "Paused here": "ここで一時停止中",
- "{n} networks": "{n} 件のネットワーク"
+ "{n} networks": "{n} 件のネットワーク",
+ "Public proxy in use": "使用中の公開プロキシ",
+ "Check now and switch if needed": "今すぐ確認し、必要なら切り替え",
+ "Working": "動作中",
+ "Last check {when}: answered in {ms} ms": "前回の確認 {when}：{ms} ms で応答",
+ "Last check {when}: no answer ({n} in a row)": "前回の確認 {when}：応答なし（{n} 回連続）",
+ "Not checked yet": "まだ確認していません",
+ "Switched to a faster proxy {when}": "{when}に高速なプロキシへ切り替えました",
+ "No working proxy found: {msg}": "動作するプロキシが見つかりません：{msg}",
+ "Switched to a working proxy": "動作するプロキシに切り替えました",
+ "The proxy works ({ms} ms)": "プロキシは動作しています（{ms} ms）",
+ "Check failed: {msg}": "確認に失敗しました：{msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

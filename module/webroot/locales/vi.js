@@ -1036,6 +1036,17 @@
  "Stop trusting this network": "Bỏ tin cậy mạng này",
  "Paused: {list}": "Tạm dừng: {list}",
  "Paused here": "Tạm dừng tại đây",
- "{n} networks": "{n} mạng"
+ "{n} networks": "{n} mạng",
+ "Public proxy in use": "Proxy công cộng đang dùng",
+ "Check now and switch if needed": "Kiểm tra ngay và đổi nếu cần",
+ "Working": "Đang hoạt động",
+ "Last check {when}: answered in {ms} ms": "Lần kiểm tra cuối {when}: phản hồi trong {ms} ms",
+ "Last check {when}: no answer ({n} in a row)": "Lần kiểm tra cuối {when}: không phản hồi ({n} lần liên tiếp)",
+ "Not checked yet": "Chưa kiểm tra",
+ "Switched to a faster proxy {when}": "Đã chuyển sang proxy nhanh hơn {when}",
+ "No working proxy found: {msg}": "Không tìm thấy proxy hoạt động: {msg}",
+ "Switched to a working proxy": "Đã chuyển sang proxy hoạt động",
+ "The proxy works ({ms} ms)": "Proxy hoạt động ({ms} ms)",
+ "Check failed: {msg}": "Kiểm tra thất bại: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
   <script>(function(){try{var t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';document.documentElement.setAttribute('data-ui-theme',t);}catch(e){document.documentElement.setAttribute('data-ui-theme','spatial');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1146">
+  <link rel="stylesheet" href="style.css?v=1147">
   <link rel="stylesheet" href="i18n.css?v=7">
 </head>
 <body class="state-on on-dashboard">
@@ -1485,6 +1485,16 @@
 
           <!-- VPN Tab 2: Free Proxies -->
           <div id="vpn-panel-discover" class="sni-subpanel hidden">
+            <section id="public-proxy-status" class="sheet-subcard adv-card hidden" aria-live="polite">
+              <div class="row-between">
+                <h3 data-i18n>Public proxy in use</h3>
+                <span id="pp-state" class="badge"></span>
+              </div>
+              <p id="pp-name" class="muted small" dir="ltr">—</p>
+              <p id="pp-check" class="muted small">—</p>
+              <p id="pp-switch" class="muted small hidden"></p>
+              <button type="button" id="btn-pp-refresh" class="btn btn-subtle btn-block btn-sm" data-i18n>Check now and switch if needed</button>
+            </section>
             <div id="public-proxy-finder" class="discover-card">
               <div class="discover-controls">
                 <select id="discover-proto" class="select-sm" aria-label="Proxy Protocol" data-i18n-aria>
@@ -2179,6 +2189,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="i18n.js?v=10"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1146"></script>
+  <script src="app.js?v=1147"></script>
 </body>
 </html>

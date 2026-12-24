@@ -59,6 +59,7 @@ jobs:
           node tests/js/us_options.test.js
           node tests/js/api_gate.test.js
           node tests/js/trusted_wifi.test.js
+          node tests/js/public_proxy_status.test.js
 
       - name: Validate module shell scripts
         run: |

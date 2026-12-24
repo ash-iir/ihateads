@@ -6485,6 +6485,49 @@
     if (seg) seg.setAttribute('aria-busy', saving ? 'true' : 'false');
   }
 
+  // ---- Public proxy in use: liveness, last automatic switch, manual refresh ----
+  async function loadPublicProxyStatus() {
+    const box = $('public-proxy-status');
+    if (!box) return;
+    let r;
+    try { r = await api('/api/proxy/public/status'); } catch { return; }
+    const id = r.active_public_id || r.selected_public_id;
+    box.classList.toggle('hidden', !id);
+    if (!id) return;
+    const st = r.status || {};
+    const prof = ((state.config && state.config.proxy_profiles) || []).find((p) => p.id === id);
+    $('pp-name').textContent = prof ? (prof.name || id) : id;
+    const badge = $('pp-state');
+    if (!r.active_public_id) { badge.textContent = t('Off'); badge.className = 'badge'; }
+    else if (!st.last_check) { badge.textContent = t('Checking…'); badge.className = 'badge'; }
+    else if (st.last_ok) { badge.textContent = t('Working'); badge.className = 'badge badge-allowed'; }
+    else { badge.textContent = t('Not responding'); badge.className = 'badge badge-glow'; }
+    $('pp-check').textContent = st.last_check
+      ? (st.last_ok
+        ? t('Last check {when}: answered in {ms} ms', { when: fmtRelative(st.last_check), ms: st.last_latency_ms })
+        : t('Last check {when}: no answer ({n} in a row)', { when: fmtRelative(st.last_check), n: st.failures || 1 }))
+      : t('Not checked yet');
+    const sw = $('pp-switch');
+    sw.classList.toggle('hidden', !st.last_switch);
+    if (st.last_switch) sw.textContent = t('Switched to a faster proxy {when}', { when: fmtRelative(st.last_switch) });
+  }
+  $('btn-pp-refresh')?.addEventListener('click', async () => {
+    const b = $('btn-pp-refresh');
+    b.disabled = true;
+    try {
+      const r = await api('/api/proxy/public/refresh', { method: 'POST' });
+      if (!r.ok) toast(t('No working proxy found: {msg}', { msg: r.error || '' }));
+      else if (r.switched) toast(t('Switched to a working proxy'));
+      else toast(t('The proxy works ({ms} ms)', { ms: r.latency_ms || 0 }));
+      await loadConfig().catch(() => {});
+    } catch (err) {
+      toast(t('Check failed: {msg}', { msg: err.message }));
+    } finally {
+      b.disabled = false;
+      loadPublicProxyStatus();
+    }
+  });
+
   $('vpn-subtab-bar')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-vpn-tab]');
     if (!btn) return;
@@ -6494,6 +6537,7 @@
     );
     $('vpn-panel-profiles')?.classList.toggle('hidden', tab !== 'profiles');
     $('vpn-panel-discover')?.classList.toggle('hidden', tab !== 'discover');
+    if (tab === 'discover') loadPublicProxyStatus();
     $('vpn-panel-options')?.classList.toggle('hidden', tab !== 'options');
   });
 

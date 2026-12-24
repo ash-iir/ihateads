@@ -1075,6 +1075,17 @@
  "{n} networks": {
   "one": "{n} नेटवर्क",
   "other": "{n} नेटवर्क"
- }
+ },
+ "Public proxy in use": "इस्तेमाल में सार्वजनिक प्रॉक्सी",
+ "Check now and switch if needed": "अभी जाँचें और ज़रूरत हो तो बदलें",
+ "Working": "काम कर रही है",
+ "Last check {when}: answered in {ms} ms": "आख़िरी जाँच {when}: {ms} ms में जवाब",
+ "Last check {when}: no answer ({n} in a row)": "आख़िरी जाँच {when}: कोई जवाब नहीं (लगातार {n})",
+ "Not checked yet": "अभी जाँच नहीं हुई",
+ "Switched to a faster proxy {when}": "तेज़ प्रॉक्सी पर बदला गया {when}",
+ "No working proxy found: {msg}": "कोई चालू प्रॉक्सी नहीं मिली: {msg}",
+ "Switched to a working proxy": "चालू प्रॉक्सी पर बदल दिया",
+ "The proxy works ({ms} ms)": "प्रॉक्सी काम कर रही है ({ms} ms)",
+ "Check failed: {msg}": "जाँच विफल: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

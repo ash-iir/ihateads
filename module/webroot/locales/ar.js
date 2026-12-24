@@ -1106,6 +1106,17 @@
   "few": "{n} شبكات",
   "many": "{n} شبكة",
   "other": "{n} شبكة"
- }
+ },
+ "Public proxy in use": "الوكيل العام المستخدم",
+ "Check now and switch if needed": "افحص الآن وبدّل عند الحاجة",
+ "Working": "يعمل",
+ "Last check {when}: answered in {ms} ms": "آخر فحص {when}: استجاب خلال {ms} مللي ثانية",
+ "Last check {when}: no answer ({n} in a row)": "آخر فحص {when}: لا استجابة ({n} متتالية)",
+ "Not checked yet": "لم يُفحص بعد",
+ "Switched to a faster proxy {when}": "تم التبديل إلى وكيل أسرع {when}",
+ "No working proxy found: {msg}": "لم يُعثر على وكيل يعمل: {msg}",
+ "Switched to a working proxy": "تم التبديل إلى وكيل يعمل",
+ "The proxy works ({ms} ms)": "الوكيل يعمل ({ms} مللي ثانية)",
+ "Check failed: {msg}": "فشل الفحص: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

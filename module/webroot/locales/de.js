@@ -1081,6 +1081,17 @@
  "{n} networks": {
   "one": "{n} Netz",
   "other": "{n} Netze"
- }
+ },
+ "Public proxy in use": "Öffentlicher Proxy in Verwendung",
+ "Check now and switch if needed": "Jetzt prüfen und bei Bedarf wechseln",
+ "Working": "Funktioniert",
+ "Last check {when}: answered in {ms} ms": "Letzte Prüfung {when}: Antwort in {ms} ms",
+ "Last check {when}: no answer ({n} in a row)": "Letzte Prüfung {when}: keine Antwort ({n}× hintereinander)",
+ "Not checked yet": "Noch nicht geprüft",
+ "Switched to a faster proxy {when}": "Zu einem schnelleren Proxy gewechselt {when}",
+ "No working proxy found: {msg}": "Kein funktionierender Proxy gefunden: {msg}",
+ "Switched to a working proxy": "Zu einem funktionierenden Proxy gewechselt",
+ "The proxy works ({ms} ms)": "Der Proxy funktioniert ({ms} ms)",
+ "Check failed: {msg}": "Prüfung fehlgeschlagen: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

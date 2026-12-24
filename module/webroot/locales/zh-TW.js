@@ -1036,6 +1036,17 @@
  "Stop trusting this network": "不再信任此網路",
  "Paused: {list}": "已暫停：{list}",
  "Paused here": "此處已暫停",
- "{n} networks": "{n} 個網路"
+ "{n} networks": "{n} 個網路",
+ "Public proxy in use": "正在使用的公共代理",
+ "Check now and switch if needed": "立即檢查，必要時切換",
+ "Working": "正常",
+ "Last check {when}: answered in {ms} ms": "上次檢查 {when}：{ms} 毫秒內回應",
+ "Last check {when}: no answer ({n} in a row)": "上次檢查 {when}：無回應（連續 {n} 次）",
+ "Not checked yet": "尚未檢查",
+ "Switched to a faster proxy {when}": "{when}已切換到更快的代理",
+ "No working proxy found: {msg}": "找不到可用的代理：{msg}",
+ "Switched to a working proxy": "已切換到可用的代理",
+ "The proxy works ({ms} ms)": "代理正常（{ms} 毫秒）",
+ "Check failed: {msg}": "檢查失敗：{msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

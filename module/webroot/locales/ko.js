@@ -1036,6 +1036,17 @@
  "Stop trusting this network": "이 네트워크 신뢰 해제",
  "Paused: {list}": "일시 중지됨: {list}",
  "Paused here": "여기서 일시 중지됨",
- "{n} networks": "네트워크 {n}개"
+ "{n} networks": "네트워크 {n}개",
+ "Public proxy in use": "사용 중인 공개 프록시",
+ "Check now and switch if needed": "지금 확인하고 필요하면 전환",
+ "Working": "작동 중",
+ "Last check {when}: answered in {ms} ms": "마지막 확인 {when}: {ms}ms 만에 응답",
+ "Last check {when}: no answer ({n} in a row)": "마지막 확인 {when}: 응답 없음 ({n}회 연속)",
+ "Not checked yet": "아직 확인 안 함",
+ "Switched to a faster proxy {when}": "{when} 더 빠른 프록시로 전환됨",
+ "No working proxy found: {msg}": "작동하는 프록시를 찾지 못함: {msg}",
+ "Switched to a working proxy": "작동하는 프록시로 전환됨",
+ "The proxy works ({ms} ms)": "프록시 작동 중 ({ms}ms)",
+ "Check failed: {msg}": "확인 실패: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

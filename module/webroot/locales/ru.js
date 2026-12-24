@@ -1111,6 +1111,17 @@
   "few": "{n} сети",
   "many": "{n} сетей",
   "other": "{n} сети"
- }
+ },
+ "Public proxy in use": "Используемый публичный прокси",
+ "Check now and switch if needed": "Проверить сейчас и сменить при необходимости",
+ "Working": "Работает",
+ "Last check {when}: answered in {ms} ms": "Последняя проверка {when}: ответ за {ms} мс",
+ "Last check {when}: no answer ({n} in a row)": "Последняя проверка {when}: нет ответа ({n} подряд)",
+ "Not checked yet": "Ещё не проверялся",
+ "Switched to a faster proxy {when}": "Переключено на более быстрый прокси {when}",
+ "No working proxy found: {msg}": "Рабочий прокси не найден: {msg}",
+ "Switched to a working proxy": "Переключено на рабочий прокси",
+ "The proxy works ({ms} ms)": "Прокси работает ({ms} мс)",
+ "Check failed: {msg}": "Проверка не удалась: {msg}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');
