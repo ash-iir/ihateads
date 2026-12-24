@@ -55,6 +55,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     buttons.forEach((btn, i) => {
       btn.getBoundingClientRect = () => ({ left: i * 70, width: 70 });
     });
+    const offset = () => nav.querySelector('.nav-track').style.getPropertyValue('--nav-offset');
     function drag(type, clientX) {
       const event = new w.Event('touch' + type, { bubbles: true, cancelable: true });
       const point = { clientX, clientY: 680 };
@@ -69,13 +70,16 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     drag('move', 315);
     check('drag previews Settings without leaving Home', buttons[4].classList.contains('nav-preview') &&
       one('#tab-dashboard.active'));
+    check('Settings preview centered on fifth slot', offset() === '400%');
     drag('move', 245);
     check('drag reverses to Logs', buttons[3].classList.contains('nav-preview'));
     check('release suppresses original tap', drag('end', 245));
     check('release selects Logs directly', one('#tab-logs.active') && !nav.querySelector('.nav-preview'));
+    check('Logs remains on fourth slot after release', offset() === '300%');
     drag('start', 245);
     drag('move', 35);
     drag('cancel', 35);
+    check('cancel restores Logs highlight', offset() === '300%');
     check('cancel keeps Logs', one('#tab-logs.active') && !nav.classList.contains('scrubbing'));
     drag('start', 245);
     drag('move', 35);

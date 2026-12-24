@@ -3224,22 +3224,19 @@
 
   let suppressPopCount = 0;
 
-  // Sliding pill under the active nav button.
-  function moveNavIndicator() {
-    const nav = document.querySelector('.bottom-nav');
-    const ind = nav && nav.querySelector('.nav-indicator');
-    const btn = nav && (nav.querySelector('.nav-preview') || nav.querySelector('.nav-btn.active'));
-    if (!ind || !btn || !btn.offsetWidth) return;
-    const inset = 4;
-    ind.style.width = `${btn.offsetWidth - inset * 2}px`;
-    ind.style.transform = `translateX(${btn.offsetLeft + inset}px)`;
-    nav.classList.add('has-indicator');
-  }
-  window.addEventListener('resize', debounce(moveNavIndicator, 100));
-
-  // Preview the nearest tab while scrubbing. Only load a page on release.
   const bottomNav = document.querySelector('.bottom-nav');
   const navButtons = [...bottomNav.querySelectorAll('.nav-btn[data-tab]')];
+  const navTrack = bottomNav.querySelector('.nav-track');
+  // One grid track is exactly one button, even at fractional viewport widths.
+  function moveNavIndicator() {
+    const button = bottomNav.querySelector('.nav-preview') || bottomNav.querySelector('.nav-btn.active');
+    const index = navButtons.indexOf(button);
+    if (index < 0) return;
+    navTrack.style.setProperty('--nav-offset', (index * 100) + '%');
+    bottomNav.classList.add('has-indicator');
+  }
+
+  // Preview the nearest tab while scrubbing. Only load a page on release.
   let navDrag = null;
   function previewNav(x) {
     const next = navDrag.targets.reduce((best, item) =>
@@ -3287,8 +3284,8 @@
     event.preventDefault();
     previewNav(x);
     const tab = navDrag.preview.dataset.tab;
-    finishNavDrag();
     if (tab !== state.tab) switchTab(tab);
+    finishNavDrag();
   }, { passive: false });
   bottomNav.addEventListener('touchcancel', finishNavDrag);
   bottomNav.addEventListener('contextmenu', event => event.preventDefault());
@@ -7563,8 +7560,7 @@
   // Initial load
   try { applyUiTheme(localStorage.getItem('ihateads_ui_theme') || 'spatial'); } catch { applyUiTheme('spatial'); }
   try { applyAccent(localStorage.getItem('ihateads_accent') || 'emerald'); } catch { applyAccent('emerald'); }
-  requestAnimationFrame(moveNavIndicator);
-  setTimeout(moveNavIndicator, 400);
+  moveNavIndicator();
   try {
     const savedLive = localStorage.getItem('ihateads_logs_live');
     if (savedLive !== null && $('logs-autorefresh')) $('logs-autorefresh').checked = savedLive !== '0';
