@@ -20,7 +20,7 @@ const read = file => fs.readFileSync(path.join(__dirname, '../../module/webroot'
       const data = {
         '/api/status': { enabled: true, rules: {}, web_filter: {}, proxy: {}, lists_update: {} },
         '/api/config': { filter_lists: [], proxy: {}, userscripts: [], firewall_rules: [] },
-        '/api/stats': { hourly },
+        '/api/stats': { hourly, dns_total: 200, dns_blocked: 50, dns_cached: 40 },
         '/api/logs': { logs: [], apps: {} }
       }[new URL(url).pathname] || {};
       return { ok: true, status: 200, json: async () => data };
@@ -29,6 +29,14 @@ const read = file => fs.readFileSync(path.join(__dirname, '../../module/webroot'
     for (let i = 0; i < 50 && pick.disabled; i++) await new Promise(r => setTimeout(r, 40));
     assert.equal(pick.disabled, false);
     assert.match(pick.getAttribute('aria-valuetext'), /this hour.*33 queries.*23 blocked/);
+    const theme = (k) => d.querySelector('[data-ui-theme-pick="' + k + '"]').click();
+    for (const k of ['editorial','material','aurora','spatial','editorial']) {
+      theme(k);
+      assert.equal(d.documentElement.dataset.uiTheme,k);
+    }
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(d.querySelector('#hero-rate').textContent,'25.0%');
+    console.log('Theme switches and live rate passed');
     pick.value = '3';
     pick.dispatchEvent(new w.Event('input'));
     assert.match(d.getElementById('act-detail').textContent, /20h ago.*13 queries.*3 blocked/);
