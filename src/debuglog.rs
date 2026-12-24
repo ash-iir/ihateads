@@ -109,41 +109,57 @@ pub fn record_request(mut e: HarEntry) {
     }
 }
 
-/// `name(args)` of every scriptlet in an injected script (one `try { … }` block per scriptlet).
-pub fn scriptlet_calls(script: &str) -> Vec<String> {
+const CALL_END: &str = "\n} catch ( e ) { }";
+
+/// Byte ranges of the scriptlet calls: each is the single line between `try {\n` and the
+/// engine's own `\n} catch ( e ) { }` (library code before them has other `try` blocks).
+fn call_ranges(script: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
-    let mut rest = script;
-    while let Some(i) = rest.find("try {\n") {
-        rest = &rest[i + 6..];
-        let end = rest.find("\n} catch ( e ) { }").unwrap_or(rest.len());
-        let call = rest[..end].trim();
-        let short: String = call.chars().take(160).collect();
-        if !short.is_empty() {
-            out.push(short);
+    let mut from = 0;
+    while let Some(i) = script[from..].find(CALL_END) {
+        let end = from + i;
+        if let Some(t) = script[..end].rfind("try {\n") {
+            let start = t + 6;
+            if start <= end && !script[start..end].contains('\n') {
+                out.push((start, end));
+            }
         }
-        rest = &rest[end..];
+        from = end + CALL_END.len();
     }
     out
+}
+
+/// `name(args)` of every scriptlet in an injected script.
+pub fn scriptlet_calls(script: &str) -> Vec<String> {
+    call_ranges(script)
+        .into_iter()
+        .map(|(a, b)| script[a..b].trim().chars().take(160).collect::<String>())
+        .filter(|c| !c.is_empty())
+        .collect()
 }
 
 /// The scriptlet code with every failure reported to the page log instead of dropped.
 pub fn debug_scriptlets(script: &str) -> String {
     let mut out = String::with_capacity(script.len() + 256);
-    let mut rest = script;
-    while let Some(i) = rest.find("try {\n") {
-        out.push_str(&rest[..i + 6]);
-        rest = &rest[i + 6..];
-        let Some(end) = rest.find("\n} catch ( e ) { }") else { break };
-        let call = &rest[..end];
-        let name: String = call.split('(').next().unwrap_or("").trim().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '$').take(60).collect();
-        out.push_str(call);
+    let mut last = 0;
+    for (a, b) in call_ranges(script) {
+        let name: String = script[a..b]
+            .split('(')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '$')
+            .take(60)
+            .collect();
+        out.push_str(&script[last..b]);
         out.push_str(&format!(
             "\n}} catch ( e ) {{ try {{ (window.__ihaDbgErr = window.__ihaDbgErr || []).push('{}: ' + String(e && e.message || e)); }} catch (_) {{}} }}",
             name
         ));
-        rest = &rest[end + "\n} catch ( e ) { }".len()..];
+        last = b + CALL_END.len();
     }
-    out.push_str(rest);
+    out.push_str(&script[last..]);
     out
 }
 
@@ -357,12 +373,12 @@ mod tests {
 
     #[test]
     fn scriptlets_are_listed_and_failures_reported() {
-        let s = "function a(){}\ntry {\nsetConstant(\"x\", \"1\")\n} catch ( e ) { }\ntry {\nabortOnPropertyRead(\"y\")\n} catch ( e ) { }\n";
+        let s = "function a(){ try {\n x();\n } catch { }\n}\ntry {\nsetConstant(\"x\", \"1\")\n} catch ( e ) { }\ntry {\nabortOnPropertyRead(\"y\")\n} catch ( e ) { }\n";
         assert_eq!(scriptlet_calls(s), vec!["setConstant(\"x\", \"1\")", "abortOnPropertyRead(\"y\")"]);
         let d = debug_scriptlets(s);
-        assert!(d.starts_with("function a(){}\ntry {\nsetConstant(\"x\", \"1\")\n} catch ( e ) { try { (window.__ihaDbgErr"));
+        assert!(d.starts_with("function a(){ try {\n x();\n } catch { }\n}\ntry {\nsetConstant(\"x\", \"1\")\n} catch ( e ) { try { (window.__ihaDbgErr"));
         assert!(d.contains("'abortOnPropertyRead: '"));
-        assert_eq!(d.matches("try {\n").count(), 2);
+        assert_eq!(d.matches("__ihaDbgErr").count(), 4);
         assert_eq!(debug_scriptlets("no scriptlets"), "no scriptlets");
     }
 
