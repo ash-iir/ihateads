@@ -1879,10 +1879,14 @@
   const CERT_APPLY_MAX_MS = 150000;
   function renderCerts(st) {
     if (!st || st.ok === false) return;
-    if (st.applying && state.certApplyAt && Date.now() - state.certApplyAt > CERT_APPLY_MAX_MS) {
-      st = { ...st, applying: false, progress: null, last_apply: { at: Math.floor(Date.now() / 1000), ok: false } };
-    }
+    // A background sync can begin after an idle poll or before this page opens.
+    // Keep a timed-out run failed until the daemon reports idle or a new Apply starts.
     if (!st.applying) state.certApplyAt = 0;
+    else if (!state.certApplyAt) state.certApplyAt = Date.now();
+    if (st.applying && Date.now() - state.certApplyAt > CERT_APPLY_MAX_MS) {
+      const at = Math.floor((state.certApplyAt + CERT_APPLY_MAX_MS) / 1000);
+      st = { ...st, applying: false, progress: null, last_apply: { at, ok: false } };
+    }
     state.certs = st;
     renderCertsSummary(st);
     const custom = st.custom || [];
@@ -2816,6 +2820,7 @@
     if (sig === lastLogsSig) return;
     lastLogsSig = sig;
     if (!filtered.length) {
+      state.logVisibleDomains = [];
       el.innerHTML = `<p class="empty">${esc(!liveOn && !state.logs.length ? t('Query logging is OFF — toggle Live ON to capture new queries.') : (state.logs.length ? t('No entries match this filter.') : t('No queries yet. Open any app or site and they appear here live.')))}</p>`;
       return;
     }
@@ -3073,8 +3078,22 @@
     }
   }
 
+  // An older poll must not replace a newer app selection or resurrect cleared rows.
+  let logRequest = 0;
+  let appliedLogRequest = 0;
+  function resetClearedLogs() {
+    appliedLogRequest = ++logRequest;
+    state.logs = [];
+    logsPendingRender = false;
+    setLogSelect(false);
+  }
+
   async function refreshLogs() {
+    const request = ++logRequest;
+    const app = state.logApp;
     const data = await api(`/api/logs?limit=${state.logApp ? 300 : 400}${state.logApp ? `&uid=${encodeURIComponent(state.logApp)}` : ''}`);
+    if (request <= appliedLogRequest || app !== state.logApp) return;
+    appliedLogRequest = request;
     state.logs = data.logs || [];
     Object.assign(state.logApps, data.apps || {});
     syncLogAppFilter();
@@ -3536,16 +3555,22 @@
     }
   });
 
-  $('log-search').addEventListener('input', debounce(renderLogs, 120));
+  const queueLogSearch = debounce(renderLogs, 120);
+  $('log-search').addEventListener('input', () => {
+    if (state.logSelect) setLogSelect(true);
+    else queueLogSearch();
+  });
   $('log-top')?.addEventListener('click', (e) => {
     const it = e.target.closest('[data-log-search]');
     if (!it) return;
     const inp = $('log-search');
     inp.value = inp.value === it.dataset.logSearch ? '' : it.dataset.logSearch;
-    renderLogs();
+    if (state.logSelect) setLogSelect(true);
+    else renderLogs();
   });
   document.querySelectorAll('[data-log-filter]').forEach((btn) =>
     btn.addEventListener('click', () => {
+      if (state.logSelect && state.logFilter !== btn.dataset.logFilter) setLogSelect(false);
       state.logFilter = btn.dataset.logFilter;
       document.querySelectorAll('[data-log-filter]').forEach((c) => c.classList.toggle('active', c === btn));
       renderLogs();
@@ -3590,6 +3615,7 @@
   });
   if ($('logs-paused-pill')) {
     $('logs-paused-pill').addEventListener('click', () => {
+      $('log-list').scrollTop = 0;
       window.scrollTo({ top: 0, behavior: 'smooth' });
       logsScrollPaused = false;
       $('logs-paused-pill').classList.add('hidden');
@@ -3619,9 +3645,7 @@
   $('btn-clear-logs').addEventListener('click', async () => {
     try {
       await api('/api/logs', { method: 'DELETE' });
-      lastLogsSig = '';
-      state.logs = [];
-      renderLogs();
+      resetClearedLogs();
       toast(t('Logs cleared'));
     } catch (err) {
       toast(t('Clear failed: {msg}', { msg: err.message }));
@@ -3644,12 +3668,15 @@
     btn.addEventListener('click', () => setDnsSubTab(btn.dataset.dnsTab))
   );
 
+  let savingProvider = false;
   $('dns-provider-grid').addEventListener('click', async (e) => {
+    if (savingProvider) return;
     const card = e.target.closest('[data-provider]');
     if (!card) return;
     const id = card.dataset.provider;
     const p = DNS_PROVIDERS.find((x) => x.id === id);
     if (!p) return;
+    const previous = { id: state.selectedProvider, mode: getSelectedMode(), endpoint: $('upstream-dns').value };
     state.selectedProvider = id;
     if (id === 'custom') {
       setDnsSubTab('server');
@@ -3666,10 +3693,22 @@
     const endpoint = p.endpoints[mode] || '';
     $('upstream-dns').value = endpoint;
     renderProviders();
+    savingProvider = true;
+    $('dns-provider-grid').setAttribute('aria-busy', 'true');
     try {
       await savePartialConfig({ upstream_mode: mode, upstream_dns: endpoint }, t('DNS switched to {name}', { name: p.name }));
     } catch (err) {
+      // Keep any subsequent manual edits intact.
+      if (state.selectedProvider === id && $('upstream-dns').value === endpoint && getSelectedMode() === mode) {
+        state.selectedProvider = previous.id;
+        $('upstream-dns').value = previous.endpoint;
+        document.querySelector('input[name="upstream_mode"][value="' + previous.mode + '"]').checked = true;
+        renderProviders();
+      }
       toast(t('DNS save failed: {msg}', { msg: err.message }));
+    } finally {
+      savingProvider = false;
+      $('dns-provider-grid').removeAttribute('aria-busy');
     }
   });
 
@@ -4546,8 +4585,7 @@
   $('btn-settings-clear-logs').addEventListener('click', async () => {
     try {
       await api('/api/logs', { method: 'DELETE' });
-      state.logs = [];
-      renderLogs();
+      resetClearedLogs();
       toast(t('Query logs cleared'));
     } catch (err) {
       toast(t('Clear failed: {msg}', { msg: err.message }));
@@ -5747,10 +5785,55 @@
     e.target.value = '';
   });
 
+  // Only store stable page IDs. Titles and icons come from the current locale.
+  const pinKey = 'ihateads_home_pins';
+  const pageRows = new Map([...document.querySelectorAll('.cat-row[data-open-sheet]')]
+    .map(row => [row.dataset.openSheet, row]));
+  const pins = new Set();
+  try {
+    const saved = JSON.parse(localStorage.getItem(pinKey) || '[]');
+    if (Array.isArray(saved)) saved.forEach(id => { if (pageRows.has(id)) pins.add(id); });
+  } catch { /* Storage is optional in embedded WebViews. */ }
+
+  function renderPins() {
+    const strip = $('home-pins');
+    strip.replaceChildren();
+    for (const id of pins) {
+      const row = pageRows.get(id);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.pinnedSheet = id;
+      const icon = row.querySelector('.cat-ico');
+      if (icon) button.append(icon.cloneNode(true));
+      button.append(row.querySelector('strong')?.textContent || row.dataset.sheetTitle);
+      button.addEventListener('click', () => openSheet(id, row.dataset.sheetTitle));
+      strip.append(button);
+    }
+  }
+  function syncPin(id) {
+    const btn = $('btn-pin-sheet');
+    btn.classList.toggle('hidden', !pageRows.has(id));
+    btn.dataset.page = id;
+    btn.setAttribute('aria-pressed', String(pins.has(id)));
+    btn.setAttribute('aria-label', [pins.has(id) ? t('Remove') : t('Add'), t('Home'), $('category-sheet-title').textContent].join(' · '));
+  }
+  $('btn-pin-sheet').addEventListener('click', () => {
+    const id = $('btn-pin-sheet').dataset.page;
+    if (!pageRows.has(id)) return;
+    if (pins.has(id)) pins.delete(id);
+    else pins.add(id);
+    try { localStorage.setItem(pinKey, JSON.stringify([...pins])); } catch {}
+    syncPin(id);
+    renderPins();
+    toast((pins.has(id) ? '★ ' : '☆ ') + t('Home') + ' · ' + $('category-sheet-title').textContent);
+  });
+  renderPins();
+
   function openSheet(panelId, title) {
     const sheet = $('category-sheet');
     if (!sheet) return;
     $('category-sheet-title').textContent = title || t('Settings');
+    syncPin(panelId);
     document.querySelectorAll('#category-sheet-body .sheet-panel').forEach((p) =>
       p.classList.toggle('active', p.dataset.sheetPanel === panelId)
     );
@@ -6715,10 +6798,23 @@
 
   document.querySelectorAll('[data-jump-tab]').forEach((el) =>
     el.addEventListener('click', () => {
-      switchTab(el.dataset.jumpTab);
+      if (el.dataset.historyFilter) {
+        $('log-search').value = '';
+        state.logApp = '';
+        syncLogAppFilter();
+        if (state.logSelect) setLogSelect(false);
+        document.querySelector('[data-log-filter="' + el.dataset.historyFilter + '"]').click();
+        $('log-list').scrollTop = 0;
+      }
+      if (state.tab !== el.dataset.jumpTab) switchTab(el.dataset.jumpTab);
+      if (el.dataset.historyFilter) {
+        window.scrollTo(0, 0);
+        updateLogsScrollPause();
+      }
       if (el.dataset.jumpSheet) {
         const targetCard = document.querySelector(`[data-open-sheet="${el.dataset.jumpSheet}"]`);
         openSheet(el.dataset.jumpSheet, targetCard?.dataset.sheetTitle || el.dataset.jumpSheet.toUpperCase());
+        if (el.dataset.dnsSection) setDnsSubTab(el.dataset.dnsSection);
       }
     })
   );
@@ -6894,7 +6990,14 @@
       sub: app.package || `UID ${uid}`,
       iconHtml: appIconHtml(app, 'am-app-ico'),
       items: [
-        { icon: AM_ICO.filter, label: t('Show only this app in Logs'), run: () => { state.logApp = String(uid); switchTab('logs'); syncLogAppFilter(); lastLogsSig = ''; refreshLogs().catch(() => {}); } },
+        { icon: AM_ICO.filter, label: t('Show only this app in Logs'), run: () => {
+          state.logApp = String(uid);
+          $('log-search').value = '';
+          if (state.logSelect) setLogSelect(false);
+          document.querySelector('[data-log-filter="all"]').click();
+          syncLogAppFilter();
+          switchTab('logs');
+        } },
         excluded
           ? { icon: AM_ICO.shield, label: t('Remove from Bypass'), hint: t('IHateAds filters this app again'), run: () => configOps({ excluded_remove: uid }, t('{app} removed from Bypass', { app: app.label })) }
           : { icon: AM_ICO.shield, tone: 'warn', label: t('Add to Bypass'), hint: t('This app skips all IHateAds filtering'), run: () => configOps({ excluded_add: uid }, t('{app} added to Bypass', { app: app.label })) },
@@ -7120,6 +7223,7 @@
   $('log-select-toggle')?.addEventListener('click', () => setLogSelect(!state.logSelect));
   $('log-bulk-cancel')?.addEventListener('click', () => setLogSelect(false));
   $('log-bulk-all')?.addEventListener('click', () => {
+    renderLogs();
     const vis = state.logVisibleDomains || [];
     const all = vis.length && vis.every((d) => state.logSel.has(d));
     state.logSel = all ? new Set() : new Set(vis);
@@ -7171,7 +7275,7 @@
   }
   $('log-app-filter').addEventListener('change', (e) => {
     state.logApp = e.target.value;
-    lastLogsSig = '';
+    setLogSelect(false);
     refreshLogs().catch(() => {});
   });
   function syncGroupBtn() {
