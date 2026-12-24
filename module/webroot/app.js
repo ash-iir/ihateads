@@ -5820,8 +5820,32 @@
     });
     return out;
   }
+  // Filter the directory without changing the existing cross-category search.
+  const settingsSections = [...document.querySelectorAll('#tab-settings > .cat-section-label')];
+  const settingsFilters = $('settings-filters');
+  function selectSettingsSection(selected) {
+    settingsSections.forEach((heading) => {
+      const excluded = !!selected && heading !== selected;
+      heading.classList.toggle('outside-section', excluded);
+      heading.nextElementSibling.classList.toggle('outside-section', excluded);
+    });
+    [...settingsFilters.children].forEach((btn, i) => {
+      btn.setAttribute('aria-pressed', String(settingsSections[i - 1] === selected));
+    });
+  }
+  [undefined, ...settingsSections].forEach((heading) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = heading ? heading.textContent : t('All');
+    btn.addEventListener('click', () => selectSettingsSection(heading));
+    settingsFilters.appendChild(btn);
+  });
+  selectSettingsSection();
+
   function runSettingsSearch() {
     const q = normText($('settings-search').value);
+    settingsFilters.classList.toggle('hidden', !!q);
+    if (q) selectSettingsSection();
     const box = $('settings-search-results');
     const groups = document.querySelectorAll('#tab-settings > .cat-section-label, #tab-settings > .cat-group-card:not(#settings-search-results)');
     groups.forEach((g) => g.classList.toggle('hidden', !!q));

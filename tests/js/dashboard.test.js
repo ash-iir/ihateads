@@ -46,5 +46,24 @@ const read = file => fs.readFileSync(path.join(__dirname, '../../module/webroot'
     assert.equal(d.querySelector('.nav-btn[aria-current]').dataset.tab, 'logs');
     assert.equal(d.querySelectorAll('.nav-btn[aria-current]').length, 1);
     console.log('Dashboard hour selection and log navigation passed');
+    d.querySelector('[data-tab="settings"]').click();
+    const filters = d.querySelectorAll('#settings-filters button');
+    const network = [...filters].find(btn => btn.textContent === 'Network');
+    network.click();
+    assert.equal(network.getAttribute('aria-pressed'), 'true');
+    const visible = '#tab-settings .cat-group-card:not(.outside-section) [data-open-sheet]';
+    assert.deepEqual([...d.querySelectorAll(visible)].map(b => b.dataset.openSheet), ['vpn', 'tuning']);
+    const search = d.getElementById('settings-search');
+    search.value = 'Bootstrap DNS';
+    search.dispatchEvent(new w.Event('input'));
+    await new Promise(r => setTimeout(r, 160));
+    assert.ok(d.querySelector('#settings-search-results .settings-hit'));
+    assert.equal(filters[0].getAttribute('aria-pressed'), 'true');
+    search.value = '';
+    search.dispatchEvent(new w.Event('input'));
+    await new Promise(r => setTimeout(r, 160));
+    assert.equal(d.querySelectorAll('#tab-settings .outside-section').length, 0);
+    assert.ok(!d.getElementById('settings-filters').classList.contains('hidden'));
+    console.log('Settings filters and cross-category search passed');
   } finally { w.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });
