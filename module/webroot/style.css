@@ -3744,3 +3744,22 @@ html[data-ui-theme="editorial"] #log-list .lg-picked { background: var(--accent-
 .oem-card .card-title-block { flex: 1 1 200px; }
 .oem-card h2 { font-size: 1rem; margin: 0 0 4px; }
 .oem-card .btn { flex: 0 0 auto; }
+
+/* v1.0.147: Focus mode (Apps → Firewall). Wraps at 412 px and in RTL. */
+.fw-focus { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; margin: 0 0 12px; border-radius: 16px; background: var(--surface-2, rgba(255,255,255,0.04)); border: 1px solid var(--border); }
+.fw-focus.focus-active { border-color: var(--accent); }
+.fw-focus .focus-status { color: var(--accent); }
+.focus-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fw-chip.focus-on { background: var(--surface-3, rgba(129,140,248,0.18)); border-color: var(--accent); color: var(--accent); }
+html[data-ui-theme="editorial"] .fw-focus { background: var(--surface); padding: 14px; border-radius: 18px; }
+@media (prefers-reduced-motion: reduce) { .fw-focus { transition: none; } }
+
+/* v1.0.147: privacy report picture. */
+.stats-tool-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.report-overlay { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,0.72); }
+.report-overlay.hidden { display: none; }
+.report-box { width: 100%; max-width: 420px; max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 20px; background: var(--surface, #0f172a); border: 1px solid var(--border); }
+.report-box h2 { margin: 0; font-size: 1.1rem; }
+.report-img { width: 100%; height: auto; border-radius: 14px; aspect-ratio: 1080 / 1350; background: #0b1220; }
+.report-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.report-actions .btn { flex: 1 1 140px; }

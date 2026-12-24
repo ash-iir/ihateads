@@ -1261,6 +1261,7 @@
   }
 
   function updateStatsUI(st) {
+    state.lastStats = st;
     const blocked = (st.dns_blocked || 0) + (st.https_blocked || 0);
     const total = (st.dns_total || 0) + (st.https_total || 0);
     const rawRate = Number.isFinite(Number(st.block_rate_pct))
@@ -1339,6 +1340,101 @@
   }
 
   let lastTopAppsSig = null;
+  // Privacy report (v1.0.147): a share-ready picture drawn here from the stats. Numbers only;
+  // app names only when the user switches them on. Nothing is uploaded.
+  function reportData(st, withApps) {
+    const blocked = Number(st.dns_blocked || 0) + Number(st.https_blocked || 0);
+    const total = Number(st.dns_total || 0) + Number(st.https_total || 0);
+    const rate = total > 0 ? Math.max(0, Math.min(100, (blocked / total) * 100)) : 0;
+    const apps = withApps
+      ? (st.top_apps || []).filter((a) => Number(a.blocked) > 0).sort((a, b) => b.blocked - a.blocked).slice(0, 3)
+        .map((a) => ({ name: a.label || appInfo(a.uid).label, n: Number(a.blocked) }))
+      : [];
+    const cTotal = (st.top_countries || []).reduce((s, c) => s + Number(c.count || 0), 0);
+    const countries = (st.top_countries || []).slice(0, 3)
+      .map((c) => ({ name: c.name || c.code || '?', pct: cTotal ? Math.round((Number(c.count) / cTotal) * 100) : 0 }));
+    const since = Number(st.stats_since || 0) * 1000;
+    return { blocked, total, rate, apps, countries, since };
+  }
+  function drawReport(canvas, d) {
+    const W = 1080, H = 1350;
+    canvas.width = W; canvas.height = H;
+    const c = canvas.getContext('2d');
+    if (!c) return false;
+    const rtl = document.documentElement.dir === 'rtl';
+    const X = rtl ? W - 90 : 90;
+    const font = (w, px) => `${w} ${px}px system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif`;
+    c.direction = rtl ? 'rtl' : 'ltr';
+    c.textAlign = rtl ? 'right' : 'left';
+    const g = c.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#0b1220'); g.addColorStop(1, '#1e1b4b');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#818cf8'; c.font = font(700, 40); c.fillText('IHateAds', X, 120);
+    c.fillStyle = '#ffffff'; c.font = font(800, 72); c.fillText(t('Privacy report'), X, 220);
+    const sinceTxt = d.since ? t('Since {date}', { date: new Date(d.since).toLocaleDateString(document.documentElement.lang || undefined, { day: 'numeric', month: 'long', year: 'numeric' }) }) : '';
+    c.fillStyle = '#94a3b8'; c.font = font(500, 36); c.fillText(sinceTxt, X, 280);
+    c.fillStyle = '#34d399'; c.font = font(900, 170); c.fillText(fmt(d.blocked), X, 500);
+    c.fillStyle = '#e2e8f0'; c.font = font(600, 46); c.fillText(t('ads & trackers blocked'), X, 575);
+    c.fillStyle = '#94a3b8'; c.font = font(500, 38);
+    c.fillText(t('{rate}% of all requests', { rate: d.rate.toFixed(1) }), X, 635);
+    let y = 760;
+    const section = (title, rows) => {
+      if (!rows.length) return;
+      c.fillStyle = '#818cf8'; c.font = font(700, 38); c.fillText(title, X, y); y += 64;
+      c.font = font(500, 40);
+      rows.forEach(([a, b]) => {
+        c.fillStyle = '#f8fafc';
+        const name = a.length > 26 ? a.slice(0, 25) + '…' : a;
+        c.fillText(name, X, y);
+        c.fillStyle = '#34d399';
+        c.textAlign = rtl ? 'left' : 'right';
+        c.fillText(b, rtl ? 90 : W - 90, y);
+        c.textAlign = rtl ? 'right' : 'left';
+        y += 58;
+      });
+      y += 40;
+    };
+    section(t('Most protected apps'), d.apps.map((a) => [a.name, fmt(a.n)]));
+    section(t('Blocked servers by country'), d.countries.map((k) => [k.name, `${k.pct}%`]));
+    c.fillStyle = '#64748b'; c.font = font(500, 32);
+    c.fillText(t('Blocked on my phone with IHateAds'), X, H - 110);
+    c.fillText('github.com/ash-iir/ihateads', X, H - 64);
+    return true;
+  }
+  function renderReport() {
+    const st = state.lastStats || {};
+    const canvas = document.createElement('canvas');
+    const ok = drawReport(canvas, reportData(st, $('report-apps').checked));
+    let url = '';
+    try { url = ok ? canvas.toDataURL('image/png') : ''; } catch (_) { url = ''; }
+    state.reportPng = url;
+    $('report-img').src = url;
+    $('report-img').classList.toggle('hidden', !url);
+    $('report-save').disabled = !url;
+  }
+  $('btn-privacy-report')?.addEventListener('click', () => {
+    $('report-overlay').classList.remove('hidden');
+    renderReport();
+    $('report-close').focus();
+  });
+  $('report-apps')?.addEventListener('change', renderReport);
+  $('report-close')?.addEventListener('click', () => $('report-overlay').classList.add('hidden'));
+  $('report-overlay')?.addEventListener('click', (e) => { if (e.target === $('report-overlay')) $('report-overlay').classList.add('hidden'); });
+  $('report-save')?.addEventListener('click', async () => {
+    const png = String(state.reportPng || '').replace(/^data:image\/png;base64,/, '');
+    if (!png) return;
+    $('report-save').disabled = true;
+    try {
+      const res = await api('/api/report/save', { method: 'POST', body: { png }, timeout: 20000 });
+      if (!res.ok) throw new Error(res.error || 'error');
+      toast(t('Saved to {path}', { path: res.path }));
+    } catch (err) {
+      toast(t('Save failed: {msg}', { msg: err.message }));
+    } finally {
+      $('report-save').disabled = false;
+    }
+  });
+
   function renderTopApps(apps) {
     const card = $('top-apps-card');
     const list = $('top-apps-list');
@@ -2261,6 +2357,15 @@
     state.excludedUids = new Set((cfg.excluded_uids || []).map(Number));
     state.gamingUids = new Set((cfg.gaming_uids || []).map(Number));
     state.dnsDirectUids = new Set((cfg.dns_direct_uids || []).map(Number));
+    const fm = cfg.focus_mode || {};
+    state.focus = {
+      uids: (fm.uids || []).map(Number),
+      sched_days: Number(fm.sched_days || 0),
+      sched_start: Number(fm.sched_start || 0),
+      sched_end: Number(fm.sched_end || 0),
+      until: Number(fm.until || 0),
+    };
+    if (typeof renderFocus === 'function') renderFocus();
     state.firewallMap = new Map();
     (cfg.firewall_rules || []).forEach((r) => {
       const rule = fwNormalize(r);
@@ -2535,6 +2640,69 @@
     else state.firewallMap.set(uid, next);
     return next;
   }
+  // Focus mode (v1.0.147): the apps marked "Focus" lose Wi-Fi and mobile data for a while
+  // ("Focus now", at most a day) or at set times. iptables.sh applies it with the firewall.
+  function focusState() {
+    return state.focus || { uids: [], sched_days: 0, sched_start: 0, sched_end: 0, until: 0 };
+  }
+  function focusHas(uid) {
+    return focusState().uids.includes(Number(uid));
+  }
+  function focusNowOn() {
+    return focusState().until * 1000 > Date.now();
+  }
+  function focusSchedOn() {
+    const f = focusState();
+    if (!f.sched_days) return false;
+    const d = new Date();
+    const dow = (d.getDay() + 6) % 7;
+    if (!(f.sched_days & (1 << dow))) return false;
+    const m = d.getHours() * 60 + d.getMinutes();
+    if (f.sched_start === f.sched_end) return true;
+    return f.sched_start < f.sched_end ? m >= f.sched_start && m < f.sched_end : m >= f.sched_start || m < f.sched_end;
+  }
+  function renderFocus() {
+    const box = $('fw-focus');
+    if (!box) return;
+    const f = focusState();
+    const nowOn = focusNowOn();
+    const n = f.uids.length;
+    let txt;
+    if (!n) txt = t('Mark apps with Focus in the list below.');
+    else {
+      let st;
+      if (nowOn) {
+        const time = new Date(f.until * 1000).toLocaleTimeString(document.documentElement.lang || undefined, { hour: '2-digit', minute: '2-digit' });
+        st = t('On until {time}', { time });
+      } else st = focusSchedOn() ? t('On by schedule') : t('Off');
+      txt = `${st} · ${t('{n} apps', { n })}`;
+    }
+    $('focus-status').textContent = txt;
+    box.classList.toggle('focus-active', !!n && (nowOn || focusSchedOn()));
+    $('focus-stop').classList.toggle('hidden', !nowOn);
+    const sched = !!f.sched_days;
+    $('focus-sched-on').checked = sched;
+    $('focus-sched').classList.toggle('hidden', !sched);
+    const names = fwDayNames();
+    $('focus-days').innerHTML = names.map((nm, i) => `<button type="button" class="fw-day${f.sched_days & (1 << i) ? ' on' : ''}" data-focus-day="${i}" aria-pressed="${!!(f.sched_days & (1 << i))}">${esc(nm)}</button>`).join('');
+    if (document.activeElement !== $('focus-start')) $('focus-start').value = fwHHMM(f.sched_start);
+    if (document.activeElement !== $('focus-end')) $('focus-end').value = fwHHMM(f.sched_end);
+  }
+  async function saveFocus(patch, okMsg) {
+    const prev = { ...focusState(), uids: [...focusState().uids] };
+    state.focus = { ...prev, ...patch };
+    renderFocus();
+    if (state.apps && state.appsMode === 'firewall') renderFirewallApps();
+    try {
+      await savePartialConfig({ focus_mode: state.focus }, okMsg);
+    } catch (err) {
+      state.focus = prev;
+      renderFocus();
+      if (state.apps && state.appsMode === 'firewall') renderFirewallApps();
+      toast(t('Firewall save failed: {msg}', { msg: err.message }));
+    }
+  }
+
   function renderFwDetail(a, r) {
     const names = fwDayNames();
     const sched = !!r.sched_days;
@@ -2603,6 +2771,7 @@
           <div class="fw-toggles">
             <button type="button" class="fw-chip${wifiOn ? ' fw-on' : ''}" data-fw-wifi="${a.uid}">${esc(t('Wi-Fi'))}</button>
             <button type="button" class="fw-chip${mobOn ? ' fw-on' : ''}" data-fw-mobile="${a.uid}">5G</button>
+            <button type="button" class="fw-chip${focusHas(a.uid) ? ' focus-on' : ''}" data-fw-focus="${a.uid}" aria-pressed="${focusHas(a.uid)}">${esc(t('Focus'))}</button>
             <button type="button" class="fw-more" data-fw-more="${a.uid}" aria-expanded="${open}" aria-label="${esc(t('More firewall options'))}">${open ? '▴' : '▾'}</button>
           </div>
         </div>${tags ? `<div class="fw-tags">${tags}</div>` : ''}${open ? renderFwDetail(a, r) : ''}</div>`;
@@ -4472,6 +4641,14 @@
       scheduleFirewallSave();
       return;
     }
+    const fBtn = e.target.closest('[data-fw-focus]');
+    if (fBtn) {
+      const uid = Number(fBtn.dataset.fwFocus);
+      const cur = focusState().uids;
+      const uids = cur.includes(uid) ? cur.filter((u) => u !== uid) : [...cur, uid];
+      saveFocus({ uids });
+      return;
+    }
     const wBtn = e.target.closest('[data-fw-wifi]');
     const mBtn = e.target.closest('[data-fw-mobile]');
     if (!wBtn && !mBtn) return;
@@ -4498,6 +4675,36 @@
     renderFirewallApps();
     scheduleFirewallSave();
   });
+  $('fw-focus')?.addEventListener('click', (e) => {
+    const forBtn = e.target.closest('[data-focus-for]');
+    if (forBtn) {
+      if (!focusState().uids.length) { toast(t('Mark apps with Focus in the list below.')); return; }
+      const until = Math.floor(Date.now() / 1000) + Number(forBtn.dataset.focusFor) * 60;
+      const time = new Date(until * 1000).toLocaleTimeString(document.documentElement.lang || undefined, { hour: '2-digit', minute: '2-digit' });
+      saveFocus({ until }, t('Focus on until {time}', { time }));
+      return;
+    }
+    if (e.target.closest('#focus-stop')) {
+      saveFocus({ until: 0 }, t('Focus stopped'));
+      return;
+    }
+    const day = e.target.closest('[data-focus-day]');
+    if (day) saveFocus({ sched_days: (focusState().sched_days ^ (1 << Number(day.dataset.focusDay))) & 127 });
+  });
+  $('focus-sched-on')?.addEventListener('change', (e) => {
+    const f = focusState();
+    // Default: weekdays 22:00-07:00.
+    saveFocus(e.target.checked
+      ? { sched_days: f.sched_days || 31, sched_start: f.sched_days ? f.sched_start : 1320, sched_end: f.sched_days ? f.sched_end : 420 }
+      : { sched_days: 0, sched_start: 0, sched_end: 0 });
+  });
+  ['focus-start', 'focus-end'].forEach((id) => $(id)?.addEventListener('change', (e) => {
+    if (!e.target.value) return;
+    saveFocus({ [id === 'focus-start' ? 'sched_start' : 'sched_end']: fwMin(e.target.value) });
+  }));
+  // The status line follows the clock (focus ends, schedule starts) while the page is open.
+  setInterval(() => { if (!document.hidden && state.focus) renderFocus(); }, 30000);
+
   ['fw-new-wifi', 'fw-new-mobile'].forEach((id) => $(id)?.addEventListener('change', async () => {
     try {
       await savePartialConfig({ fw_new_apps_wifi: $('fw-new-wifi').checked, fw_new_apps_mobile: $('fw-new-mobile').checked },

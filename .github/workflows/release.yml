@@ -64,6 +64,8 @@ jobs:
           node tests/js/root_bridge.test.js
           node tests/js/cookie_reject.test.js
           node tests/js/clean_links.test.js
+          node tests/js/focus_mode.test.js
+          node tests/js/privacy_report.test.js
 
       - name: Validate module shell scripts
         run: |
@@ -80,6 +82,7 @@ jobs:
           sh tests/sh/wg_rules.test.sh
           sh tests/sh/wg_rules_fast.test.sh
           sh tests/sh/trusted_wifi.test.sh
+          sh tests/sh/fw_rules.test.sh
           sh tests/sh/sni_rules.test.sh
           sh tests/sh/api_gate.test.sh
 

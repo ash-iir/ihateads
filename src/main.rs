@@ -174,7 +174,7 @@ fn task_owns_listener(name: &str) -> bool {
 }
 
 /// Run `iptables.sh sync` in the background (root only; no-op elsewhere, e.g. tests).
-fn request_iptables_sync() {
+pub(crate) fn request_iptables_sync() {
     if unsafe { libc::geteuid() } != 0 || !std::path::Path::new(IPTABLES_SCRIPT).exists() {
         return;
     }

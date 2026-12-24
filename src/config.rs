@@ -226,6 +226,46 @@ fn is_zero_u16(v: &u16) -> bool {
     *v == 0
 }
 
+/// Focus mode (v1.0.147): its apps lose Wi-Fi and mobile data inside the schedule, or until
+/// `until` ("Focus now"). Applied by `iptables.sh` (`json_get_firewall_rules`) with the
+/// per-app firewall; the 30 s sync turns it on and off.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FocusMode {
+    #[serde(default)]
+    pub uids: Vec<u32>,
+    /// Days (bit 0 = Monday … bit 6 = Sunday); 0 = no schedule.
+    #[serde(default)]
+    pub sched_days: u8,
+    /// Window in minutes after midnight (`end < start` runs past midnight, equal = all day).
+    #[serde(default)]
+    pub sched_start: u16,
+    #[serde(default)]
+    pub sched_end: u16,
+    /// "Focus now": on until this Unix time in seconds (0 = off).
+    #[serde(default)]
+    pub until: u64,
+}
+
+impl FocusMode {
+    /// Clamps the schedule, keeps app uids only (>= 10000), no duplicates, at most 500 apps.
+    pub fn sanitize(&mut self) {
+        self.sched_days &= 0x7f;
+        self.sched_start = self.sched_start.min(1439);
+        self.sched_end = self.sched_end.min(1439);
+        let mut seen = std::collections::HashSet::new();
+        self.uids.retain(|u| *u >= 10_000 && seen.insert(*u));
+        self.uids.truncate(500);
+        // "Focus now" never lasts more than a day.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        if now > 0 && self.until > now + 86_400 {
+            self.until = now + 86_400;
+        }
+    }
+}
+
 /// Per-app DNS rule (issue #15, AdGuard-style "only for this app"): `action` is "block" or
 /// "allow" for `domain` and its subdomains, applied only when the lookup is attributed to `uid`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -444,6 +484,9 @@ pub struct Config {
     /// Per-app Wi-Fi / Mobile firewall rules.
     #[serde(default)]
     pub firewall_rules: Vec<FirewallRule>,
+    /// Focus mode: cut chosen apps off on a schedule or for a while (`FocusMode`).
+    #[serde(default)]
+    pub focus_mode: FocusMode,
     /// Newly installed apps get a firewall rule blocking Wi-Fi and/or mobile data.
     #[serde(default)]
     pub fw_new_apps_wifi: bool,
@@ -1194,6 +1237,7 @@ impl Default for Config {
             excluded_uids: Vec::new(),
             dns_direct_uids: Vec::new(),
             firewall_rules: Vec::new(),
+            focus_mode: FocusMode::default(),
             fw_new_apps_wifi: false,
             fw_new_apps_mobile: false,
             blocked_ttl: default_blocked_ttl(),
@@ -1807,6 +1851,7 @@ impl Config {
         }
         let mut updated: Config = serde_json::from_value(current).map_err(|e| e.to_string())?;
         updated.tuning.clamp_bounds();
+        updated.focus_mode.sanitize();
         updated.dns_block_mode = normalize_dns_block_mode(&updated.dns_block_mode);
         updated.update_channel = normalize_update_channel(&updated.update_channel);
         updated.normalize_list_update();
@@ -3103,8 +3148,16 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(Config::default().anti_adblock_enabled);
         assert!(Config::default().collapse_empty_ads);
         assert!(Config::default().cookie_auto_reject);
+        let mut c = Config::default();
+        c.merge_json(&serde_json::json!({"focus_mode": {"uids": [10100, 99, 10100, 10200],
+            "sched_days": 255, "sched_start": 5000, "sched_end": 60, "until": u64::MAX}})).unwrap();
+        assert_eq!(c.focus_mode.uids, vec![10100, 10200]);
+        assert_eq!((c.focus_mode.sched_days, c.focus_mode.sched_start, c.focus_mode.sched_end), (127, 1439, 60));
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        assert!(c.focus_mode.until <= now + 86_400 + 5);
         let old: Config = serde_json::from_str("{}").unwrap();
         assert!(old.cookie_auto_reject, "configs from before 1.0.147 get the default");
+        assert_eq!(old.focus_mode, FocusMode::default());
 
         let patch = serde_json::json!({
             "firewall_rules": [{ "uid": 10189, "block_wifi": true, "block_mobile": false }],

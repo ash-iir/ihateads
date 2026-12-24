@@ -334,6 +334,8 @@ fn max_body_for(method: &str, path: &str) -> usize {
         | ("POST", "/api/certs/install") => MAX_REQUEST_BYTES,
         // Userscript values restored from a backup (each script's store is capped at 4 MB).
         ("POST", "/api/userscripts/values") => 8 * 1024 * 1024,
+        // Privacy report picture (PNG, base64).
+        ("POST", "/api/report/save") => 4 * 1024 * 1024,
         _ => MAX_SMALL_BODY_BYTES,
     }
 }
@@ -757,6 +759,10 @@ async fn handle_connection(
                         }
                     };
                     stats.set_logging_enabled(updated.query_logging_enabled);
+                    // Focus mode on/off now instead of at the next 30 s sync.
+                    if val.get("focus_mode").is_some() {
+                        crate::request_iptables_sync();
+                    }
                     if val.get("userscripts").is_some() {
                         crate::userscripts::prune_removed(&updated.userscripts);
                     }
@@ -1154,6 +1160,28 @@ async fn handle_connection(
             };
             match res {
                 Ok(path) => write_json(&mut stream, 200, &json!({ "ok": true, "path": path, "entries": n })).await?,
+                Err(e) => write_json(&mut stream, 200, &json!({ "ok": false, "error": e })).await?,
+            }
+        }
+        ("POST", "/api/report/save") => {
+            // v1.0.147: the WebUI draws the privacy report; it is saved to the Download folder.
+            let res = serde_json::from_slice::<serde_json::Value>(body)
+                .ok()
+                .and_then(|v| v.get("png").and_then(|p| p.as_str()).map(|s| s.to_string()))
+                .ok_or_else(|| "missing picture".to_string())
+                .and_then(|b64| decode_report_png(&b64));
+            let res = match res {
+                Ok(bytes) => {
+                    let name = format!(
+                        "IHateAds-report-{}.png",
+                        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+                    );
+                    crate::us_download::save_bytes(&name, &bytes).await
+                }
+                Err(e) => Err(e),
+            };
+            match res {
+                Ok(path) => write_json(&mut stream, 200, &json!({ "ok": true, "path": path })).await?,
                 Err(e) => write_json(&mut stream, 200, &json!({ "ok": false, "error": e })).await?,
             }
         }
@@ -3074,6 +3102,21 @@ async fn check_firewall_state() -> (bool, bool, bool, String) {
     (ipv4, ipv6, dot, pdns)
 }
 
+/// Decodes the privacy report picture: base64 PNG, at most 3 MB.
+pub(crate) fn decode_report_png(b64: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|_| "picture is not base64".to_string())?;
+    if bytes.len() > 3 * 1024 * 1024 {
+        return Err("picture too large".to_string());
+    }
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("not a PNG picture".to_string());
+    }
+    Ok(bytes)
+}
+
 /// What the VPN IPv6 check concludes from what it saw (`None`: VPN off, no check).
 pub(crate) fn vpn_ipv6_verdict(
     vpn_on: bool,
@@ -4595,6 +4638,18 @@ pub(crate) mod fuzz_hooks {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn v147_report_png_checked() {
+        use base64::Engine as _;
+        let png = b"\x89PNG\r\n\x1a\nrest";
+        let ok = base64::engine::general_purpose::STANDARD.encode(png);
+        assert_eq!(decode_report_png(&ok).unwrap(), png.to_vec());
+        let gif = base64::engine::general_purpose::STANDARD.encode(b"GIF89a....");
+        assert!(decode_report_png(&gif).is_err());
+        assert!(decode_report_png("%%%").is_err());
+        assert_eq!(max_body_for("POST", "/api/report/save"), 4 * 1024 * 1024);
+    }
+
     #[test]
     fn v147_vpn_ipv6_leak_check() {
         assert!(vpn_ipv6_verdict(false, false, false, true).is_none());

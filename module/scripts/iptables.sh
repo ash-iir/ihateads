@@ -320,51 +320,73 @@ fw_roaming() {
 # Rules that apply right now, one per line: "<uid> <block_wifi> <block_mobile> <block_lan>".
 # A rule with a schedule (sched_days bitmask, Mon = bit 0) only applies inside its window;
 # block_roaming blocks mobile data while roaming. The 30 s sync re-evaluates both.
+# Focus mode (v1.0.147, "focus_mode":{"uids":[..],"sched_days","sched_start","sched_end","until"})
+# blocks Wi-Fi and mobile data for its apps inside its window, or until the Unix time `until`
+# ("Focus now"). A uid in both gets the union of the blocks, printed once.
 json_get_firewall_rules() {
     [ -f "$CONFIG_FILE" ] || return 0
     _fw_dow="$(date +%u 2>/dev/null)"; case "$_fw_dow" in [1-7]) ;; *) _fw_dow=1 ;; esac
     _fw_h="$(date +%H 2>/dev/null)"; _fw_m="$(date +%M 2>/dev/null)"
     case "$_fw_h$_fw_m" in ''|*[!0-9]*) _fw_h=0; _fw_m=0 ;; esac
     _fw_min=$(( ${_fw_h#0} * 60 + ${_fw_m#0} ))
-    json_strip_userscripts | awk -v dow="$_fw_dow" -v mins="$_fw_min" -v roam="$(fw_roaming)" '
+    _fw_now="$(date +%s 2>/dev/null)"; case "$_fw_now" in ''|*[!0-9]*) _fw_now=0 ;; esac
+    json_strip_userscripts | awk -v dow="$_fw_dow" -v mins="$_fw_min" -v roam="$(fw_roaming)" -v now="$_fw_now" '
+    function num(obj, key,   v) {
+        if (match(obj, "\"" key "\"[[:space:]]*:[[:space:]]*[0-9]+")) { v = substr(obj, RSTART, RLENGTH); sub(/.*:[[:space:]]*/, "", v); return v + 0; }
+        return 0;
+    }
+    function inwin(days, st, en,   on) {
+        if (days <= 0) return 1;
+        on = 0;
+        if (int(days / (2 ^ (dow - 1))) % 2 == 1) {
+            if (st == en) on = 1;
+            else if (st < en) on = (mins >= st && mins < en);
+            else on = (mins >= st || mins < en);
+        }
+        return on;
+    }
+    function add(uid, bw, bm, bl) {
+        if (!(uid in W)) { order[++n] = uid; W[uid] = "false"; M[uid] = "false"; L[uid] = "false"; }
+        if (bw == "true") W[uid] = "true";
+        if (bm == "true") M[uid] = "true";
+        if (bl == "true") L[uid] = "true";
+    }
     { content = content $0 " "; }
     END {
-        if (!match(content, /"firewall_rules"[[:space:]]*:[[:space:]]*\[/)) exit 0;
-        rest = substr(content, RSTART + RLENGTH);
-        end_idx = index(rest, "]");
-        if (end_idx == 0) exit 0;
-        arr = substr(rest, 1, end_idx - 1);
-        while (match(arr, /\{[^}]*\}/)) {
-            obj = substr(arr, RSTART, RLENGTH);
-            arr = substr(arr, RSTART + RLENGTH);
-            uid = ""; bw = "false"; bm = "false";
-            if (match(obj, /"uid"[[:space:]]*:[[:space:]]*[0-9]+/)) {
-                u = substr(obj, RSTART, RLENGTH);
-                sub(/.*:[[:space:]]*/, "", u);
-                uid = u;
-            }
-            if (match(obj, /"block_wifi"[[:space:]]*:[[:space:]]*true/)) bw = "true";
-            if (match(obj, /"block_mobile"[[:space:]]*:[[:space:]]*true/)) bm = "true";
-            bl = "false";
-            if (match(obj, /"block_lan"[[:space:]]*:[[:space:]]*true/)) bl = "true";
-            if (roam == 1 && match(obj, /"block_roaming"[[:space:]]*:[[:space:]]*true/)) bm = "true";
-            days = 0; st = 0; en = 0;
-            if (match(obj, /"sched_days"[[:space:]]*:[[:space:]]*[0-9]+/)) { v = substr(obj, RSTART, RLENGTH); sub(/.*:[[:space:]]*/, "", v); days = v + 0; }
-            if (match(obj, /"sched_start"[[:space:]]*:[[:space:]]*[0-9]+/)) { v = substr(obj, RSTART, RLENGTH); sub(/.*:[[:space:]]*/, "", v); st = v + 0; }
-            if (match(obj, /"sched_end"[[:space:]]*:[[:space:]]*[0-9]+/)) { v = substr(obj, RSTART, RLENGTH); sub(/.*:[[:space:]]*/, "", v); en = v + 0; }
-            if (days > 0) {
-                on = 0;
-                if (int(days / (2 ^ (dow - 1))) % 2 == 1) {
-                    if (st == en) on = 1;
-                    else if (st < en) on = (mins >= st && mins < en);
-                    else on = (mins >= st || mins < en);
+        n = 0;
+        if (match(content, /"firewall_rules"[[:space:]]*:[[:space:]]*\[/)) {
+            rest = substr(content, RSTART + RLENGTH);
+            end_idx = index(rest, "]");
+            arr = end_idx > 0 ? substr(rest, 1, end_idx - 1) : "";
+            while (match(arr, /\{[^}]*\}/)) {
+                obj = substr(arr, RSTART, RLENGTH);
+                arr = substr(arr, RSTART + RLENGTH);
+                uid = ""; bw = "false"; bm = "false"; bl = "false";
+                if (match(obj, /"uid"[[:space:]]*:[[:space:]]*[0-9]+/)) {
+                    u = substr(obj, RSTART, RLENGTH);
+                    sub(/.*:[[:space:]]*/, "", u);
+                    uid = u;
                 }
-                if (!on) continue;
-            }
-            if (uid != "" && (bw == "true" || bm == "true" || bl == "true")) {
-                print uid " " bw " " bm " " bl;
+                if (match(obj, /"block_wifi"[[:space:]]*:[[:space:]]*true/)) bw = "true";
+                if (match(obj, /"block_mobile"[[:space:]]*:[[:space:]]*true/)) bm = "true";
+                if (match(obj, /"block_lan"[[:space:]]*:[[:space:]]*true/)) bl = "true";
+                if (roam == 1 && match(obj, /"block_roaming"[[:space:]]*:[[:space:]]*true/)) bm = "true";
+                if (!inwin(num(obj, "sched_days"), num(obj, "sched_start"), num(obj, "sched_end"))) continue;
+                if (uid != "" && (bw == "true" || bm == "true" || bl == "true")) add(uid, bw, bm, bl);
             }
         }
+        if (match(content, /"focus_mode"[[:space:]]*:[[:space:]]*\{[^}]*\}/)) {
+            fo = substr(content, RSTART, RLENGTH);
+            until = num(fo, "until"); days = num(fo, "sched_days");
+            active = (until > 0 && now > 0 && now < until) || (days > 0 && inwin(days, num(fo, "sched_start"), num(fo, "sched_end")));
+            if (active && match(fo, /"uids"[[:space:]]*:[[:space:]]*\[[^]]*\]/)) {
+                ul = substr(fo, RSTART, RLENGTH);
+                sub(/^[^[]*\[/, "", ul); sub(/\]$/, "", ul);
+                k = split(ul, parts, /[^0-9]+/);
+                for (i = 1; i <= k; i++) if (parts[i] != "" && parts[i] + 0 >= 10000) add(parts[i] + 0, "true", "true", "false");
+            }
+        }
+        for (i = 1; i <= n; i++) { u = order[i]; print u " " W[u] " " M[u] " " L[u]; }
     }' 2>/dev/null
 }
 
