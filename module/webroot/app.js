@@ -5944,6 +5944,71 @@
     updateRail();
   }
 
+  // Navigate only between views. Radio groups, update channels and app
+  // scopes can change saved settings, so never infer targets from role alone.
+  function swipeView(target, step) {
+    const panel = swipePanel();
+    let buttons;
+    if (panel) {
+      if (!target.closest('#category-sheet-card')) return;
+      const tabs = panel.querySelectorAll('[data-dns-tab], [data-us-tab], [data-adv-tab], [data-sni-tab], [data-vpn-tab], [data-fcat]');
+      if (tabs.length > 1 && !target.closest('.sheet-header')) {
+        buttons = [...tabs];
+      } else {
+        const row = pageRows.get(panel.dataset.sheetPanel);
+        if (!row) return;
+        const rows = [...row.closest('.tab').querySelectorAll('.cat-row[data-open-sheet]')];
+        const next = rows[rows.indexOf(row) + step];
+        if (next) next.click();
+        return;
+      }
+    } else if (target.closest('#settings-filters')) {
+      buttons = [...settingsFilters.children];
+    } else if (target.closest('[data-app-filter]')) {
+      buttons = [...document.querySelectorAll('[data-app-filter]')];
+    } else if (state.tab === 'applog' || target.closest('.log-filters')) {
+      buttons = [...document.querySelectorAll('.tab.active .log-filters button')];
+    } else {
+      buttons = [...document.querySelectorAll('.nav-btn[data-tab]')];
+    }
+    const index = buttons.findIndex(btn => btn.matches('.active, [aria-pressed="true"]'));
+    const next = buttons[index + step];
+    if (index < 0 || !next || next.disabled) return;
+    next.click();
+    if (panel) sheetBody.scrollTop = 0;
+  }
+
+  const swipePanel = () => document.querySelector('#category-sheet:not(.hidden) .sheet-panel.active');
+  let swipeStart = null;
+  const swipeBlocked = () => document.querySelector('dialog[open], .modal-backdrop:not(.hidden), .am-backdrop:not(.hidden)');
+  document.addEventListener('touchstart', event => {
+    swipeStart = null;
+    if (event.touches.length !== 1 || swipeBlocked() ||
+        event.target.closest('input, textarea, select, [contenteditable], [role="slider"], .switch, #home-pins, .list-preview-sample')) return;
+    const touch = event.touches[0];
+    swipeStart = { x: touch.clientX, y: touch.clientY, tab: state.tab, panel: swipePanel(), time: event.timeStamp };
+  }, { passive: true });
+  document.addEventListener('touchmove', event => {
+    if (!swipeStart) return;
+    const touch = event.touches[0];
+    const dy = Math.abs(touch.clientY - swipeStart.y);
+    if (dy > 12 && dy > Math.abs(touch.clientX - swipeStart.x)) swipeStart = null;
+  }, { passive: true });
+  document.addEventListener('touchcancel', () => { swipeStart = null; }, { passive: true });
+  document.addEventListener('touchend', event => {
+    const start = swipeStart;
+    swipeStart = null;
+    if (!start || event.touches.length || event.timeStamp - start.time > 800 ||
+        start.tab !== state.tab || start.panel !== swipePanel() || swipeBlocked()) return;
+    const touch = event.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.65) return;
+    if (event.cancelable) event.preventDefault();
+    const rtl = document.documentElement.dir === 'rtl';
+    swipeView(event.target, (dx < 0) !== rtl ? 1 : -1);
+  }, { passive: false });
+
   function openSheet(panelId, title) {
     const sheet = $('category-sheet');
     if (!sheet) return;

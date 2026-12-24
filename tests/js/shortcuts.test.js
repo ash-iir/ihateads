@@ -50,11 +50,39 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     };
     w.eval(read('app.js'));
     await wait(180);
+    function swipe(selector, dx, dy = 0) {
+      const target = one(selector);
+      for (const type of ['touchstart', 'touchmove', 'touchend']) {
+        const event = new w.Event(type, { bubbles: true, cancelable: true });
+        const point = type === 'touchstart' ? { clientX: 150, clientY: 100 } :
+          { clientX: 150 + dx, clientY: 100 + dy };
+        event.touches = type === 'touchend' ? [] : [point];
+        event.changedTouches = [point];
+        target.dispatchEvent(event);
+      }
+    }
+    swipe('#tab-dashboard', -80, 120);
+    swipe('#act-hour', -90);
+    swipe('#tab-dashboard', -20);
+    check('scrolling, slider and short motions stay on Home', one('#tab-dashboard.active'));
+    swipe('#tab-dashboard', -90);
+    check('left swipe opens Filters', one('#tab-filters.active'));
+    swipe('#tab-filters', 90);
+    await wait(80);
+    check('right swipe returns Home', one('#tab-dashboard.active'));
     click('.qa-btn[data-jump-sheet="dns"]');
     await wait(50);
     check('DNS test opens Test', one('[data-dns-panel="test"]').classList.contains('active'));
     check('DNS popup keeps Home underneath', one('#tab-dashboard.active') &&
       !one('#category-sheet').classList.contains('hidden'));
+    swipe('#category-sheet-body', 90);
+    check('swipe within DNS opens Tuning', one('[data-dns-panel="tuning"].active'));
+    swipe('#category-sheet-body', -90);
+    check('popup swipe leaves Home in place', one('[data-dns-panel="test"].active') && one('#tab-dashboard.active'));
+    swipe('#category-sheet-title', -90);
+    check('header swipe opens adjacent popup', one('#sheet-https.active'));
+    swipe('#category-sheet-title', 90);
+    check('header swipe returns to DNS', one('#sheet-dns.active'));
     const body = one('#category-sheet-body');
     const rail = one('.sheet-rail');
     Object.defineProperty(body, 'clientHeight', { configurable: true, value: 400 });
