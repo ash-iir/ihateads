@@ -6105,9 +6105,13 @@
     let buttons;
     if (panel) {
       if (!target.closest('#category-sheet-card')) return;
-      const tabs = panel.querySelectorAll('[data-dns-tab], [data-us-tab], [data-adv-tab], [data-sni-tab], [data-vpn-tab], [data-fcat]');
-      if (tabs.length > 1 && !target.closest('.sheet-header')) {
-        buttons = [...tabs];
+      const tabs = [...panel.querySelectorAll('[data-dns-tab], [data-us-tab], [data-adv-tab], [data-sni-tab], [data-vpn-tab], [data-fcat]')]
+        .filter(btn => !btn.closest('.hidden'));
+      const at = tabs.findIndex(btn => btn.matches('.active, [aria-pressed="true"], [aria-selected="true"]'));
+      // Inside a card the swipe walks its tabs; past the first or last tab it goes on to the
+      // previous or next card, like a swipe on the card's header.
+      if (tabs.length > 1 && !target.closest('.sheet-header') && at >= 0 && tabs[at + step]) {
+        buttons = tabs;
       } else {
         const row = pageRows.get(panel.dataset.sheetPanel);
         if (!row) return;

@@ -125,6 +125,15 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     check('header swipe opens adjacent popup', one('#sheet-https.active'));
     swipe('#category-sheet-title', 90);
     check('header swipe returns to DNS', one('#sheet-dns.active'));
+    // Past the last tab, a body swipe goes on to the next card (and back).
+    const dnsTabs = [...document_tabs()];
+    function document_tabs() { return w.document.querySelectorAll('#sheet-dns [data-dns-tab]'); }
+    dnsTabs[dnsTabs.length - 1].click();
+    await wait(30);
+    swipe('#category-sheet-body', -90);
+    check('swipe past last tab opens next card', one('#sheet-https.active'));
+    swipe('#category-sheet-title', 90);
+    check('and returns to DNS', one('#sheet-dns.active'));
     const body = one('#category-sheet-body');
     const rail = one('.sheet-rail');
     Object.defineProperty(body, 'clientHeight', { configurable: true, value: 400 });
