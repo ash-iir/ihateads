@@ -845,7 +845,9 @@ pub fn spawn_wireguard_watchdog(config: crate::config::SharedConfig) {
             }
             let gen_before = WG_SYNC_GEN.load(std::sync::atomic::Ordering::SeqCst);
             let snapshot = config.read().await.proxy.clone();
-            let want = snapshot.enabled && snapshot.protocol.eq_ignore_ascii_case("wireguard");
+            let want = snapshot.enabled
+                && snapshot.protocol.eq_ignore_ascii_case("wireguard")
+                && !crate::trusted_wifi::vpn_paused();
             // The boot attempt always (re)applies the config, as before, even if a tunnel from
             // the previous daemon run is still up; later rounds only act when it is missing.
             let boot_round = delay.is_zero();
@@ -895,7 +897,8 @@ async fn sync_wireguard_locked(cfg: &ProxyConfig) -> Result<(), String> {
         return Err("WireGuard requires root (uid 0)".to_string());
     }
     let script = Path::new(WIREGUARD_SCRIPT);
-    let want_wg = cfg.enabled && cfg.protocol.eq_ignore_ascii_case("wireguard");
+    // Trusted Wi-Fi may pause the tunnel; it comes back when the phone leaves that network.
+    let want_wg = cfg.enabled && cfg.protocol.eq_ignore_ascii_case("wireguard") && !crate::trusted_wifi::vpn_paused();
     if !want_wg {
         if script.exists() {
             let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "stop"]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;

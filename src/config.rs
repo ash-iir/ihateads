@@ -477,6 +477,9 @@ pub struct Config {
     /// Apps whose QUIC (UDP 443) is never blocked.
     #[serde(default)]
     pub quic_allowed_uids: Vec<u32>,
+    /// Trusted Wi-Fi: saved networks and what pauses while the phone is on one of them.
+    #[serde(default)]
+    pub trusted_wifi: TrustedWifi,
     /// Per-app DNS allow/block rules (issue #15).
     #[serde(default)]
     pub app_rules: Vec<AppRule>,
@@ -669,6 +672,28 @@ pub fn normalize_domain_entry(raw: &str) -> Option<String> {
         return None;
     }
     Some(d)
+}
+
+/// Trusted Wi-Fi settings. By default DNS blocking and HTTPS filtering pause on a saved
+/// network; the firewall and the VPN keep running unless the user turns those on too.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct TrustedWifi {
+    #[serde(default)]
+    pub ssids: Vec<String>,
+    #[serde(default = "default_true")]
+    pub pause_dns: bool,
+    #[serde(default = "default_true")]
+    pub pause_https: bool,
+    #[serde(default)]
+    pub pause_firewall: bool,
+    #[serde(default)]
+    pub pause_vpn: bool,
+}
+
+impl Default for TrustedWifi {
+    fn default() -> Self {
+        Self { ssids: Vec::new(), pause_dns: true, pause_https: true, pause_firewall: false, pause_vpn: false }
+    }
 }
 
 fn default_true() -> bool {
@@ -1161,6 +1186,7 @@ impl Default for Config {
             https_extra_ports: Vec::new(),
             never_filter_ranges: Vec::new(),
             quic_allowed_uids: Vec::new(),
+            trusted_wifi: TrustedWifi::default(),
             app_rules: Vec::new(),
             stats_retention_days: 0,
             webui_idle_minutes: default_webui_idle_minutes(),
@@ -1648,7 +1674,7 @@ impl Config {
         let mut current = serde_json::to_value(&*self).map_err(|e| e.to_string())?;
         if let (Some(curr_obj), Some(patch_obj)) = (current.as_object_mut(), patch.as_object()) {
             for (k, v) in patch_obj {
-                if k == "proxy" || k == "tuning" {
+                if k == "proxy" || k == "tuning" || k == "trusted_wifi" {
                     if let (Some(curr_sub), Some(patch_sub)) = (
                         curr_obj.get_mut(k).and_then(|x| x.as_object_mut()),
                         v.as_object(),
@@ -1750,6 +1776,13 @@ impl Config {
             if out.len() > 16 { return Err("At most 16 extra ports".to_string()); }
             out.sort_unstable();
             current["https_extra_ports"] = serde_json::json!(out);
+        }
+        if let Some(v) = patch.get("trusted_wifi") {
+            let obj = v.as_object().ok_or("trusted_wifi must be an object")?;
+            if let Some(list) = obj.get("ssids") {
+                let arr = list.as_array().ok_or("trusted_wifi.ssids must be a list")?;
+                current["trusted_wifi"]["ssids"] = serde_json::json!(crate::trusted_wifi::sanitize_ssids(arr)?);
+            }
         }
         let mut updated: Config = serde_json::from_value(current).map_err(|e| e.to_string())?;
         updated.tuning.clamp_bounds();

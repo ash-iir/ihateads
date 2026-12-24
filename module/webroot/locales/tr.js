@@ -1014,6 +1014,31 @@
  "{n} failed": "{n} başarısız",
  "{n} hidden": "{n} gizlendi",
  "{n} pages logged": "{n} sayfa kaydedildi",
- "{n} requests recorded": "{n} istek kaydedildi"
+ "{n} requests recorded": "{n} istek kaydedildi",
+ "Trusted Wi-Fi": "Güvenilir Wi-Fi",
+ "Pause chosen protections on your own networks": "Kendi ağlarınızda seçtiğiniz korumaları duraklatın",
+ "This network": "Bu ağ",
+ "Trust this network": "Bu ağa güven",
+ "Trusted networks": "Güvenilir ağlar",
+ "Names must match exactly, including upper and lower case.": "Ad, büyük ve küçük harfler dahil tam eşleşmelidir.",
+ "No trusted networks yet.": "Henüz güvenilir ağ yok.",
+ "On a trusted network, pause": "Güvenilir ağda duraklat",
+ "DNS blocking": "DNS engelleme",
+ "Ads and trackers are no longer blocked by name.": "Reklam ve izleyiciler artık adla engellenmez.",
+ "HTTPS filtering": "HTTPS filtreleme",
+ "Also pauses the SNI check for the chosen apps.": "Seçilen uygulamaların SNI denetimini de duraklatır.",
+ "Apps blocked on Wi-Fi can connect again.": "Wi-Fi'da engellenen uygulamalar yeniden bağlanabilir.",
+ "The WireGuard tunnel goes down and comes back when you leave.": "WireGuard tüneli kapanır ve ayrıldığınızda geri gelir.",
+ "Everything comes back on its own when the phone leaves the network.": "Telefon ağdan ayrılınca her şey kendiliğinden geri gelir.",
+ "Wi-Fi name": "Wi-Fi adı",
+ "Paused on trusted Wi-Fi": "Güvenilir Wi-Fi'da duraklatıldı",
+ "Not on Wi-Fi": "Wi-Fi yok",
+ "Stop trusting this network": "Bu ağa artık güvenme",
+ "Paused: {list}": "Duraklatıldı: {list}",
+ "Paused here": "Burada duraklatıldı",
+ "{n} networks": {
+  "one": "{n} ağ",
+  "other": "{n} ağ"
+ }
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

@@ -1084,6 +1084,33 @@
  "{n} failed": "Ошибок: {n}",
  "{n} hidden": "Скрыто: {n}",
  "{n} pages logged": "Страниц в журнале: {n}",
- "{n} requests recorded": "Записано запросов: {n}"
+ "{n} requests recorded": "Записано запросов: {n}",
+ "Trusted Wi-Fi": "Доверенный Wi-Fi",
+ "Pause chosen protections on your own networks": "Приостанавливать выбранную защиту в ваших сетях",
+ "This network": "Эта сеть",
+ "Trust this network": "Доверять этой сети",
+ "Trusted networks": "Доверенные сети",
+ "Names must match exactly, including upper and lower case.": "Имя должно совпадать точно, с учётом регистра.",
+ "No trusted networks yet.": "Доверенных сетей пока нет.",
+ "On a trusted network, pause": "В доверенной сети приостанавливать",
+ "DNS blocking": "Блокировка DNS",
+ "Ads and trackers are no longer blocked by name.": "Реклама и трекеры больше не блокируются по имени.",
+ "HTTPS filtering": "Фильтрация HTTPS",
+ "Also pauses the SNI check for the chosen apps.": "Также приостанавливает проверку SNI для выбранных приложений.",
+ "Apps blocked on Wi-Fi can connect again.": "Приложения, заблокированные в Wi-Fi, снова смогут подключаться.",
+ "The WireGuard tunnel goes down and comes back when you leave.": "Туннель WireGuard отключается и возвращается, когда вы уходите.",
+ "Everything comes back on its own when the phone leaves the network.": "Всё вернётся само, когда телефон покинет сеть.",
+ "Wi-Fi name": "Имя Wi-Fi",
+ "Paused on trusted Wi-Fi": "Приостановлено в доверенном Wi-Fi",
+ "Not on Wi-Fi": "Нет Wi-Fi",
+ "Stop trusting this network": "Больше не доверять этой сети",
+ "Paused: {list}": "Приостановлено: {list}",
+ "Paused here": "Здесь приостановлено",
+ "{n} networks": {
+  "one": "{n} сеть",
+  "few": "{n} сети",
+  "many": "{n} сетей",
+  "other": "{n} сети"
+ }
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

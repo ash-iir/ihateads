@@ -90,6 +90,8 @@ FIREWALL_RULES=""
 API_TRUSTED_PACKAGES="me.weishu.kernelsu com.rifsxd.ksunext com.sukisu.ultra com.sukisu.nova org.bakasu.bakasu com.resukisu.resukisu me.bmax.apatch com.topjohnwu.magisk io.github.vvb2060.magisk io.github.huskydg.magisk io.github.a13e300.ksuwebui com.dergoogler.mmrl com.dergoogler.mmrl.wx"
 # Opt-out: with this file present the API port is left open to every local app (pre-1.0.133).
 API_OPEN_FLAG="${DATA_DIR}/webui_open_access"
+# Trusted Wi-Fi (daemon, RAM only): space separated parts to pause on this network (dns https fw).
+TRUSTED_FLAG="${IHATEADS_TRUSTED_FLAG:-/dev/.ihateads_trusted}"
 # Dedicated daemon GID bypassed to prevent redirect loops without bypassing netd (UID 0 / GID 0)
 BYPASS_GID="${IHATEADS_BYPASS_GID:-19999}"
 
@@ -485,6 +487,8 @@ load_config() {
     # Issue #17: without the IHateAds CA in the system trust store, MITM would only break TLS
     # for the selected apps, so the TCP/443 redirect for HTTPS apps is never installed.
     # SNI-proxy rules (no decryption) keep working.
+    TRUSTED_PAUSE=""
+    [ -r "$TRUSTED_FLAG" ] && TRUSTED_PAUSE=" $(head -c 64 "$TRUSTED_FLAG" 2>/dev/null | tr -cd 'a-z ') "
     [ -e "$CA_DISABLE_FLAG" ] && CA_TRUST="false"
     [ "$CA_TRUST" = "false" ] && HTTPS_MITM_ENABLED="false"
     # Trust switched on is not enough: the 443 redirect is only installed once the CURRENT
@@ -953,15 +957,23 @@ compute_desired() {
     PDNS_MODE="n/a"
     SNI_GATE="n/a"
 
+    # Trusted Wi-Fi: the parts the user chose stay off while the phone is on a saved network.
+    TW_DNS=0; TW_HTTPS=0; TW_FW=0
+    case "$TRUSTED_PAUSE" in *" dns "*) TW_DNS=1 ;; esac
+    case "$TRUSTED_PAUSE" in *" https "*) TW_HTTPS=1 ;; esac
+    case "$TRUSTED_PAUSE" in *" fw "*) TW_FW=1 ;; esac
+
     TARGET_UIDS=""
-    [ "$HTTPS_MITM_ENABLED" = "true" ] && TARGET_UIDS="$HTTPS_UIDS"
-    [ -n "$(echo "$SNI_PROXY_UIDS" | tr -d ' ')" ] && TARGET_UIDS="$TARGET_UIDS $SNI_PROXY_UIDS"
+    if [ "$TW_HTTPS" -eq 0 ]; then
+        [ "$HTTPS_MITM_ENABLED" = "true" ] && TARGET_UIDS="$HTTPS_UIDS"
+        [ -n "$(echo "$SNI_PROXY_UIDS" | tr -d ' ')" ] && TARGET_UIDS="$TARGET_UIDS $SNI_PROXY_UIDS"
+    fi
     TARGET_UIDS="$(echo "$TARGET_UIDS" | tr ' ' '\n' | grep -E '^[0-9]+$' | grep -v '^0$' | sort -u | tr '\n' ' ')"
     # An app the firewall blocks on the network in use is never sent to the HTTPS proxy: the
     # proxy's own connection would carry its traffic past the firewall.
     _fw_net="n/a"
     FW_BLOCKED_NOW=""
-    if [ "$ENABLED" = "true" ] && [ -n "$FIREWALL_RULES" ]; then
+    if [ "$ENABLED" = "true" ] && [ -n "$FIREWALL_RULES" ] && [ "$TW_FW" -eq 0 ]; then
         _fw_net="$(get_active_net_type)"
         FW_BLOCKED_NOW="$(printf '%s\n' "$FIREWALL_RULES" | awk -v net="$_fw_net" '
             ($2 == "true" && $3 == "true") || ($2 == "true" && net == "wifi") || ($3 == "true" && net == "mobile") { print $1 }' | tr '\n' ' ')"
@@ -972,10 +984,12 @@ compute_desired() {
     fi
 
     if [ "$ENABLED" = "true" ]; then
-        listener_up /proc/net/udp "$DNS_PORT" 0 && W_DNS4_UDP=1
-        listener_up /proc/net/tcp "$DNS_PORT" 1 && W_DNS4_TCP=1
-        listener_up /proc/net/udp6 "$DNS6_PORT" 0 && W_DNS6_UDP=1
-        listener_up /proc/net/tcp6 "$DNS6_PORT" 1 && W_DNS6_TCP=1
+        if [ "$TW_DNS" -eq 0 ]; then
+            listener_up /proc/net/udp "$DNS_PORT" 0 && W_DNS4_UDP=1
+            listener_up /proc/net/tcp "$DNS_PORT" 1 && W_DNS4_TCP=1
+            listener_up /proc/net/udp6 "$DNS6_PORT" 0 && W_DNS6_UDP=1
+            listener_up /proc/net/tcp6 "$DNS6_PORT" 1 && W_DNS6_TCP=1
+        fi
         if [ -n "$(echo "$TARGET_UIDS" | tr -d ' ')" ]; then
             listener_up /proc/net/tcp "$HTTP_PORT" 1 && W_HTTP4=1
             [ "$W_HTTP4" -eq 1 ] && listener_up /proc/net/tcp6 "$HTTP_PORT" 1 && W_HTTP6=1
@@ -994,7 +1008,7 @@ compute_desired() {
     # is up, the daemon's own HTTPS follows route_https and is marked as daemon traffic, so the
     # check only runs where that is the way the app's traffic goes anyway: exclude mode with
     # route_https on. Otherwise it pauses (apps keep their own route, fail open).
-    if [ "$ENABLED" = "true" ] && [ "$SNI_BLOCK" = "true" ]; then
+    if [ "$ENABLED" = "true" ] && [ "$SNI_BLOCK" = "true" ] && [ "$TW_HTTPS" -eq 0 ]; then
         SNI_GATE="ok"
         if ip link show dev "$WG_IF" >/dev/null 2>&1; then
             if [ "$PROXY_VPN_MODE" != "exclude" ] || [ "$PROXY_ROUTE_HTTPS" = "false" ]; then
@@ -1011,7 +1025,7 @@ compute_desired() {
     [ "$BLOCK_DOH_BYPASS" = "true" ] && [ "$W_DNS4_UDP" -eq 1 ] && W_QUIC=1
     [ "$W_SNI4" -eq 1 ] && W_QUIC=1
     # The per-app firewall is a user block list, independent of the daemon's listeners.
-    [ "$ENABLED" = "true" ] && [ -n "$FIREWALL_RULES" ] && W_FW=1
+    [ "$ENABLED" = "true" ] && [ -n "$FIREWALL_RULES" ] && [ "$TW_FW" -eq 0 ] && W_FW=1
 
     # WebUI / API gate: whenever the daemon runs (also with protection paused), unless opted out.
     W_API=0
@@ -1021,7 +1035,7 @@ compute_desired() {
         API_ALLOW_UIDS="$(printf '%s\n' $(api_trusted_uids) $(api_grant_uids) | grep -E '^[0-9]+$' | sort -un | tr '\n' ' ')"
     fi
 
-    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} adv=$(printf "%s|%s|%s" "$QUIC_OK_UIDS" "$EXTRA_PORTS" "$NEVER_RANGES" | cksum | cut -d" " -f1) fwr=$(printf '%s' "$FIREWALL_RULES" | cksum | cut -d' ' -f1) ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
+    DESIRED_SIG="e=${ENABLED} tw=${TW_DNS}${TW_HTTPS}${TW_FW} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} adv=$(printf "%s|%s|%s" "$QUIC_OK_UIDS" "$EXTRA_PORTS" "$NEVER_RANGES" | cksum | cut -d" " -f1) fwr=$(printf '%s' "$FIREWALL_RULES" | cksum | cut -d' ' -f1) ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
 }
 
 start_input_guard_v6() {

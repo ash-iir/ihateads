@@ -23,6 +23,7 @@ mod proc_run;
 mod proxy;
 mod requester;
 mod sniblock;
+mod trusted_wifi;
 mod stats;
 mod userscripts;
 mod us_match;
@@ -578,6 +579,34 @@ async fn async_main() {
                         }
                     }
                     last_fp = Some(curr_fp);
+                }
+
+                // Trusted Wi-Fi: read the network only when networks are saved (on a network
+                // change, every 30 s, or right after the settings changed).
+                let trusted = net_cfg.read().await.trusted_wifi.clone();
+                let recheck = crate::trusted_wifi::take_recheck();
+                if recheck || (!trusted.ssids.is_empty() && (net_changed || ticks.is_multiple_of(15))) {
+                    let ssid = if trusted.ssids.is_empty() {
+                        None
+                    } else {
+                        crate::trusted_wifi::current_ssid().await
+                    };
+                    let parts = crate::trusted_wifi::paused_parts(&trusted, ssid.as_deref());
+                    let (rules_changed, vpn_changed) = crate::trusted_wifi::apply(ssid, parts.clone());
+                    if rules_changed || vpn_changed {
+                        eprintln!("[net] trusted Wi-Fi: paused [{}]", parts.join(" "));
+                    }
+                    if rules_changed {
+                        net_changed = true;
+                    }
+                    if vpn_changed {
+                        let proxy_cfg = net_cfg.read().await.proxy.clone();
+                        tokio::spawn(async move {
+                            if let Err(e) = proxy::sync_wireguard(&proxy_cfg).await {
+                                eprintln!("[net] trusted Wi-Fi: VPN change failed: {}", e);
+                            }
+                        });
+                    }
                 }
 
                 // Periodically ensure OPLUS/Android hasn't moved us back into an app cgroup (every 30s)

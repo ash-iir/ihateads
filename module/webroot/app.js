@@ -710,7 +710,11 @@
     state.nordRepicks = p.nord_repicks || 0;
     state.nordGaveUp = !!p.nord_gave_up;
     if (typeof updateNordCard === 'function') updateNordCard();
-    if (state.proxyNoResponse) {
+    if (enabled && p.trusted_paused) {
+      pill.textContent = t('Paused on trusted Wi-Fi');
+      pill.className = 'pill pill-warn';
+      if (accVpn) { accVpn.textContent = `${protoLabel} · ${t('Paused')}`; accVpn.className = 'badge'; }
+    } else if (state.proxyNoResponse) {
       pill.textContent = t('Server not responding');
       pill.className = 'pill pill-warn';
       if (accVpn) { accVpn.textContent = `${protoLabel} · ${t('Not responding')}`; accVpn.className = 'badge badge-glow'; }
@@ -1073,6 +1077,7 @@
 
   function updateStatusUI(s) {
     state.status = s;
+    if (typeof renderTrustedWifi === 'function') renderTrustedWifi();
     const webNote = $('web-engine-note');
     if (webNote) webNote.textContent = webEngineText();
     setProtectionUI(s.enabled);
@@ -2271,6 +2276,7 @@
     renderUserScripts();
     renderFilterLists();
     renderAdvanced();
+    if (typeof renderTrustedWifi === 'function') renderTrustedWifi();
     if (state.apps) {
       renderFirewallApps();
       renderExcludedApps();
@@ -5796,6 +5802,88 @@
     }
   });
 
+  // ---- Trusted Wi-Fi: pause chosen protections on the user's own networks ----
+  var TW_DEFAULTS = { ssids: [], pause_dns: true, pause_https: true, pause_firewall: false, pause_vpn: false };
+  var TW_SWITCHES = [['tw-pause-dns', 'pause_dns'], ['tw-pause-https', 'pause_https'], ['tw-pause-fw', 'pause_firewall'], ['tw-pause-vpn', 'pause_vpn']];
+  var TW_PART_LABEL = { dns: 'DNS', https: 'HTTPS', fw: 'Firewall', vpn: 'VPN' };
+  state.twCurrent = undefined;
+  function twCfg() { return Object.assign({}, TW_DEFAULTS, (state.config && state.config.trusted_wifi) || {}); }
+  function renderTrustedWifi() {
+    if (!$('sheet-trusted-wifi') || !TW_SWITCHES) return;
+    const cfg = twCfg();
+    const st = (state.status && state.status.trusted_wifi) || {};
+    TW_SWITCHES.forEach(([id, key]) => { const el = $(id); if (el) el.checked = !!cfg[key]; });
+    const list = $('tw-list');
+    list.innerHTML = cfg.ssids.map((n) => `<span class="adv-tag"><span dir="auto">${esc(n)}</span>`
+      + `<button type="button" class="adv-tag-x" data-tw-remove="${esc(n)}" aria-label="${esc(t('Remove'))}">✕</button></span>`).join('');
+    $('tw-empty').classList.toggle('hidden', cfg.ssids.length > 0);
+    const cur = state.twCurrent !== undefined ? state.twCurrent : (st.ssid || null);
+    $('tw-current').textContent = cur || t('Not on Wi-Fi');
+    const trusted = !!cur && cfg.ssids.includes(cur);
+    const add = $('tw-add-current');
+    add.disabled = !cur;
+    add.textContent = trusted ? t('Stop trusting this network') : t('Trust this network');
+    add.classList.toggle('btn-primary', !trusted);
+    add.classList.toggle('btn-subtle', trusted);
+    const badge = $('tw-state');
+    const parts = (st.paused || []).map((p) => t(TW_PART_LABEL[p] || p));
+    if (st.active && parts.length) {
+      badge.textContent = t('Paused: {list}', { list: parts.join(', ') });
+      badge.className = 'badge badge-glow';
+    } else if (trusted) {
+      badge.textContent = t('Trusted');
+      badge.className = 'badge badge-allowed';
+    } else {
+      badge.className = 'badge hidden';
+    }
+    const pill = $('tw-pill');
+    if (pill) {
+      if (st.active) { pill.textContent = t('Paused here'); pill.className = 'badge badge-glow'; }
+      else if (cfg.ssids.length) { pill.textContent = t('{n} networks', { n: cfg.ssids.length }); pill.className = 'badge'; }
+      else pill.className = 'badge hidden';
+    }
+  }
+  async function loadTrustedWifiCurrent() {
+    try {
+      const r = await api('/api/trusted_wifi/current');
+      state.twCurrent = r.ssid || null;
+    } catch { /* keep the last known name */ }
+    renderTrustedWifi();
+  }
+  async function twSave(patch, okMsg) {
+    try {
+      await savePartialConfig({ trusted_wifi: patch }, okMsg || t('Saved'));
+      // The daemon applies the change within a few seconds.
+      setTimeout(() => refreshDashboard().then(renderTrustedWifi).catch(() => {}), 3000);
+    } catch (err) {
+      toast(t('Save failed: {msg}', { msg: err.message }));
+    }
+    renderTrustedWifi();
+  }
+  function twAddName(name) {
+    const n = String(name || '');
+    if (!n.trim()) return;
+    const ssids = twCfg().ssids;
+    if (ssids.includes(n)) return;
+    twSave({ ssids: ssids.concat([n]) });
+  }
+  if ($('sheet-trusted-wifi')) {
+    TW_SWITCHES.forEach(([id, key]) => $(id).addEventListener('change', (e) => twSave({ [key]: e.target.checked })));
+    $('tw-add').addEventListener('click', () => { twAddName($('tw-input').value); $('tw-input').value = ''; });
+    $('tw-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('tw-add').click(); } });
+    $('tw-add-current').addEventListener('click', () => {
+      const cur = state.twCurrent;
+      if (!cur) return;
+      const ssids = twCfg().ssids;
+      if (ssids.includes(cur)) twSave({ ssids: ssids.filter((x) => x !== cur) });
+      else twAddName(cur);
+    });
+    $('tw-list').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-tw-remove]');
+      if (b) twSave({ ssids: twCfg().ssids.filter((x) => x !== b.dataset.twRemove) });
+    });
+  }
+
   // Backup parts: every config key belongs to one part; keys not listed are "general".
   const BACKUP_PARTS = {
     rules: ['custom_block', 'custom_allow', 'filter_lists', 'known_preset_lists', 'list_update_interval_hours', 'list_update_time',
@@ -5806,7 +5894,7 @@
     dns: ['upstream_dns', 'upstream_mode', 'fallback_dns', 'cache_size', 'dns_rebinding_protection', 'strict_encrypted_dns',
       'block_doh_bypass', 'safe_search_enabled', 'privacy_shield_enabled', 'tuning', 'sni_block', 'sni_block_port',
       'sni_proxy_rules', 'sni_spoof_rules', 'blocked_ttl', 'block_ip4', 'block_ip6', 'bootstrap_dns', 'fallback_domains',
-      'local_names_to_network', 'block_ech', 'validate_upstream', 'https_extra_ports', 'never_filter_ranges'],
+      'local_names_to_network', 'block_ech', 'validate_upstream', 'https_extra_ports', 'never_filter_ranges', 'trusted_wifi'],
     vpn: ['proxy', 'proxy_profiles', 'active_proxy_id'],
     userscripts: ['userscripts', 'userscript_values'],
   };
@@ -6083,6 +6171,7 @@
     if (panelId === 'userscripts') setUsSubTab('installed');
     if (panelId === 'filter-lists' || panelId === 'list-updates') loadListSchedule();
     if (panelId === 'certs') { resetCertAdd(); loadCerts(); }
+    if (panelId === 'trusted-wifi') loadTrustedWifiCurrent();
     if (panelId === 'advanced') {
       setAdvTab('dns');
       renderAdvanced();

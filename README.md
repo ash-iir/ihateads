@@ -62,6 +62,7 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 - LRU cache with DoH and DoT connection pooling, flushed automatically on Wi-Fi / Mobile / Dual-SIM switches.
 - 4 block modes: `Null IP (0.0.0.0)`, `NXDOMAIN`, `NODATA`, `REFUSED`.
 - Built-in DNS Speed Test, DNS Leak Test, DNS Rebinding Protection and optional SafeSearch (Google, YouTube, Bing, DuckDuckGo).
+- **Trusted Wi-Fi**: on your own Wi-Fi networks, pause the protections you choose (DNS blocking, HTTPS filtering, firewall, VPN); they come back on their own when you leave.
 - **Settings → Advanced settings**: how long blocks are remembered, your own block address, bootstrap DNS, names that go to your Wi-Fi's own DNS (router, intranet), hiding Encrypted Client Hello, a test before a new DNS server is saved, extra HTTPS ports, IP ranges that are never filtered and apps allowed to keep QUIC. Its Debug tab records a HAR file of filtered traffic and a per-page log of scriptlets, errors and hidden elements.
 - Curated DNS lists from HaGeZi, OISD, AdGuard, StevenBlack and Peter Lowe, refreshed automatically on your schedule (every 6 h to 7 days, default 24 h, optional time of day and Wi-Fi only) or by hand.
 

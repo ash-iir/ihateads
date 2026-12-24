@@ -1077,6 +1077,35 @@
  "{n} failed": "{n} فشل",
  "{n} hidden": "{n} مخفي",
  "{n} pages logged": "{n} صفحة مسجلة",
- "{n} requests recorded": "{n} طلب مسجل"
+ "{n} requests recorded": "{n} طلب مسجل",
+ "Trusted Wi-Fi": "شبكة Wi-Fi موثوقة",
+ "Pause chosen protections on your own networks": "إيقاف الحمايات المختارة مؤقتًا على شبكاتك",
+ "This network": "هذه الشبكة",
+ "Trust this network": "الوثوق بهذه الشبكة",
+ "Trusted networks": "الشبكات الموثوقة",
+ "Names must match exactly, including upper and lower case.": "يجب أن يطابق الاسم تمامًا، بما في ذلك الأحرف الكبيرة والصغيرة.",
+ "No trusted networks yet.": "لا توجد شبكات موثوقة بعد.",
+ "On a trusted network, pause": "على شبكة موثوقة، أوقف مؤقتًا",
+ "DNS blocking": "حظر DNS",
+ "Ads and trackers are no longer blocked by name.": "لم تعد الإعلانات والمتتبعات تُحظر بالاسم.",
+ "HTTPS filtering": "تصفية HTTPS",
+ "Also pauses the SNI check for the chosen apps.": "يوقف أيضًا فحص SNI للتطبيقات المختارة.",
+ "Apps blocked on Wi-Fi can connect again.": "يمكن للتطبيقات المحظورة على Wi-Fi الاتصال مجددًا.",
+ "The WireGuard tunnel goes down and comes back when you leave.": "يتوقف نفق WireGuard ويعود عند مغادرتك.",
+ "Everything comes back on its own when the phone leaves the network.": "يعود كل شيء تلقائيًا عندما يغادر الهاتف الشبكة.",
+ "Wi-Fi name": "اسم Wi-Fi",
+ "Paused on trusted Wi-Fi": "متوقف مؤقتًا على Wi-Fi موثوقة",
+ "Not on Wi-Fi": "غير متصل بـ Wi-Fi",
+ "Stop trusting this network": "التوقف عن الوثوق بهذه الشبكة",
+ "Paused: {list}": "متوقف: {list}",
+ "Paused here": "متوقف هنا",
+ "{n} networks": {
+  "zero": "{n} شبكة",
+  "one": "شبكة واحدة",
+  "two": "شبكتان",
+  "few": "{n} شبكات",
+  "many": "{n} شبكة",
+  "other": "{n} شبكة"
+ }
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

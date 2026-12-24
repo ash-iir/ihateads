@@ -58,6 +58,7 @@ jobs:
           node tests/js/us_menu.test.js
           node tests/js/us_options.test.js
           node tests/js/api_gate.test.js
+          node tests/js/trusted_wifi.test.js
 
       - name: Validate module shell scripts
         run: |
@@ -73,6 +74,7 @@ jobs:
           sh tests/sh/bounded.test.sh
           sh tests/sh/wg_rules.test.sh
           sh tests/sh/wg_rules_fast.test.sh
+          sh tests/sh/trusted_wifi.test.sh
           sh tests/sh/sni_rules.test.sh
           sh tests/sh/api_gate.test.sh
 

@@ -1056,6 +1056,31 @@
  "{n} failed": "{n} fallidos",
  "{n} hidden": "{n} ocultos",
  "{n} pages logged": "{n} páginas registradas",
- "{n} requests recorded": "{n} solicitudes grabadas"
+ "{n} requests recorded": "{n} solicitudes grabadas",
+ "Trusted Wi-Fi": "Wi-Fi de confianza",
+ "Pause chosen protections on your own networks": "Pausa las protecciones que elijas en tus propias redes",
+ "This network": "Esta red",
+ "Trust this network": "Confiar en esta red",
+ "Trusted networks": "Redes de confianza",
+ "Names must match exactly, including upper and lower case.": "El nombre debe coincidir exactamente, incluidas mayúsculas y minúsculas.",
+ "No trusted networks yet.": "Aún no hay redes de confianza.",
+ "On a trusted network, pause": "En una red de confianza, pausar",
+ "DNS blocking": "Bloqueo DNS",
+ "Ads and trackers are no longer blocked by name.": "Los anuncios y rastreadores ya no se bloquean por nombre.",
+ "HTTPS filtering": "Filtrado HTTPS",
+ "Also pauses the SNI check for the chosen apps.": "También pausa la comprobación SNI de las apps elegidas.",
+ "Apps blocked on Wi-Fi can connect again.": "Las apps bloqueadas en Wi-Fi pueden volver a conectarse.",
+ "The WireGuard tunnel goes down and comes back when you leave.": "El túnel WireGuard se desactiva y vuelve cuando sales.",
+ "Everything comes back on its own when the phone leaves the network.": "Todo vuelve solo cuando el teléfono sale de la red.",
+ "Wi-Fi name": "Nombre de Wi-Fi",
+ "Paused on trusted Wi-Fi": "En pausa en Wi-Fi de confianza",
+ "Not on Wi-Fi": "Sin Wi-Fi",
+ "Stop trusting this network": "Dejar de confiar en esta red",
+ "Paused: {list}": "En pausa: {list}",
+ "Paused here": "En pausa aquí",
+ "{n} networks": {
+  "one": "{n} red",
+  "other": "{n} redes"
+ }
 };
 if (window.I18N && window.I18N._late) window.I18N._late('es');

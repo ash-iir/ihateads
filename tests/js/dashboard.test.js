@@ -62,7 +62,7 @@ const read = file => fs.readFileSync(path.join(__dirname, '../../module/webroot'
     network.click();
     assert.equal(network.getAttribute('aria-pressed'), 'true');
     const visible = '#tab-settings .cat-group-card:not(.outside-section) [data-open-sheet]';
-    assert.deepEqual([...d.querySelectorAll(visible)].map(b => b.dataset.openSheet), ['vpn', 'tuning']);
+    assert.deepEqual([...d.querySelectorAll(visible)].map(b => b.dataset.openSheet), ['trusted-wifi', 'vpn', 'tuning']);
     const search = d.getElementById('settings-search');
     search.value = 'Bootstrap DNS';
     search.dispatchEvent(new w.Event('input'));
@@ -90,7 +90,7 @@ const read = file => fs.readFileSync(path.join(__dirname, '../../module/webroot'
     finder.close = () => { finder.open = false; finder.dispatchEvent(new w.Event('close')); };
     const openFinder = () => d.getElementById('btn-sheet-find').click();
     openFinder();
-    assert.equal(d.querySelectorAll('#sheet-results button').length, 16);
+    assert.equal(d.querySelectorAll('#sheet-results button').length, 17);
     d.getElementById('btn-finder-close').click();
     assert.ok(d.getElementById('sheet-dns').classList.contains('active'));
     for (const [term, panel] of [['Bootstrap DNS', 'advanced'], ['DNS Cache Size', 'dns']]) {

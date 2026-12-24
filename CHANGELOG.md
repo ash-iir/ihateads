@@ -1,3 +1,8 @@
+## [1.0.145]
+
+- **Trusted Wi-Fi** (Settings → Network → Trusted Wi-Fi): save your own Wi-Fi networks and choose what pauses while the phone is on one of them: DNS blocking, HTTPS filtering, the firewall and the VPN. By default only DNS blocking and HTTPS filtering pause. Tap **Trust this network** to add the one you are on, or type a name. Everything comes back on its own as soon as the phone leaves that network. The network name is only read while at least one network is saved.
+- The VPN card shows **Paused on trusted Wi-Fi** while the tunnel is paused there.
+
 ## [1.0.144]
 
 - **Smoother tab changes**: switching tabs from the bottom bar no longer makes the screen flash or blink. Each page now slides in once, quickly, instead of fading every card in again. Tapping the tab you are already on no longer replays the animation.

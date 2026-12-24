@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
   <script>(function(){try{var t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';document.documentElement.setAttribute('data-ui-theme',t);}catch(e){document.documentElement.setAttribute('data-ui-theme','spatial');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1145">
+  <link rel="stylesheet" href="style.css?v=1146">
   <link rel="stylesheet" href="i18n.css?v=7">
 </head>
 <body class="state-on on-dashboard">
@@ -662,6 +662,20 @@
 
       <div class="cat-section-label" data-i18n>Network</div>
       <div class="card cat-group-card">
+        <button type="button" id="row-trusted-wifi" class="cat-row" data-open-sheet="trusted-wifi" data-sheet-title="Trusted Wi-Fi" data-i18n-sheet-title>
+          <span class="cat-row-left">
+            <span class="cat-ico ico-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.8a15 15 0 0 1 20 0"/><path d="M5 12.6a10 10 0 0 1 14 0"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><path d="M10.2 19.6l1.3 1.3 2.6-2.6"/></svg></span>
+            <span class="cat-row-text">
+              <strong data-i18n>Trusted Wi-Fi</strong>
+              <span id="tw-summary" class="muted muted-wrap" data-i18n>Pause chosen protections on your own networks</span>
+            </span>
+          </span>
+          <span class="cat-row-right">
+            <span id="tw-pill" class="badge hidden"></span>
+            <svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+          </span>
+        </button>
+
         <button type="button" class="cat-row" data-open-sheet="vpn" data-sheet-title="Proxy &amp; WireGuard VPN" data-i18n-sheet-title>
           <span class="cat-row-left">
             <span class="cat-ico ico-purple"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></span>
@@ -1654,6 +1668,69 @@
         </div>
 
         <!-- Sheet: Advanced settings (v1.0.142) -->
+        <div id="sheet-trusted-wifi" class="sheet-panel" data-sheet-panel="trusted-wifi">
+          <section class="sheet-subcard adv-card tw-now">
+            <h3 data-i18n>This network</h3>
+            <div class="row-between">
+              <strong id="tw-current" class="tw-current" dir="auto">—</strong>
+              <span id="tw-state" class="badge hidden"></span>
+            </div>
+            <button type="button" id="tw-add-current" class="btn btn-primary btn-block btn-sm" data-i18n>Trust this network</button>
+          </section>
+
+          <section class="sheet-subcard adv-card">
+            <h3 data-i18n>Trusted networks</h3>
+            <p class="muted small" data-i18n>Names must match exactly, including upper and lower case.</p>
+            <div class="adv-add">
+              <input type="text" id="tw-input" dir="auto" maxlength="32" placeholder="Wi-Fi name" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Wi-Fi name" data-i18n-placeholder data-i18n-aria>
+              <button type="button" id="tw-add" class="btn btn-subtle btn-sm" data-i18n>Add</button>
+            </div>
+            <div id="tw-list" class="adv-tags"></div>
+            <p id="tw-empty" class="muted small" data-i18n>No trusted networks yet.</p>
+          </section>
+
+          <section class="sheet-subcard adv-card">
+            <h3 data-i18n>On a trusted network, pause</h3>
+            <div class="setting-subrow">
+              <div class="card-title-block">
+                <span class="subrow-title" data-i18n>DNS blocking</span>
+                <p class="muted small" data-i18n>Ads and trackers are no longer blocked by name.</p>
+              </div>
+              <label class="switch switch-sm" aria-label="DNS blocking" data-i18n-aria>
+                <input type="checkbox" id="tw-pause-dns"><span class="slider"></span>
+              </label>
+            </div>
+            <div class="setting-subrow">
+              <div class="card-title-block">
+                <span class="subrow-title" data-i18n>HTTPS filtering</span>
+                <p class="muted small" data-i18n>Also pauses the SNI check for the chosen apps.</p>
+              </div>
+              <label class="switch switch-sm" aria-label="HTTPS filtering" data-i18n-aria>
+                <input type="checkbox" id="tw-pause-https"><span class="slider"></span>
+              </label>
+            </div>
+            <div class="setting-subrow">
+              <div class="card-title-block">
+                <span class="subrow-title" data-i18n>Firewall</span>
+                <p class="muted small" data-i18n>Apps blocked on Wi-Fi can connect again.</p>
+              </div>
+              <label class="switch switch-sm" aria-label="Firewall" data-i18n-aria>
+                <input type="checkbox" id="tw-pause-fw"><span class="slider"></span>
+              </label>
+            </div>
+            <div class="setting-subrow">
+              <div class="card-title-block">
+                <span class="subrow-title" data-i18n>VPN</span>
+                <p class="muted small" data-i18n>The WireGuard tunnel goes down and comes back when you leave.</p>
+              </div>
+              <label class="switch switch-sm" aria-label="VPN" data-i18n-aria>
+                <input type="checkbox" id="tw-pause-vpn"><span class="slider"></span>
+              </label>
+            </div>
+            <p class="muted small" data-i18n>Everything comes back on its own when the phone leaves the network.</p>
+          </section>
+        </div>
+
         <div id="sheet-advanced" class="sheet-panel" data-sheet-panel="advanced">
           <p class="adv-warn muted small" data-i18n>Defaults suit almost everyone. Change these only when you know what they do.</p>
           <div class="dns-subtabs adv-subtabs" role="tablist" aria-label="Advanced sections" data-i18n-aria>
@@ -2102,6 +2179,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="i18n.js?v=10"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1145"></script>
+  <script src="app.js?v=1146"></script>
 </body>
 </html>

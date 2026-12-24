@@ -563,7 +563,9 @@ async fn handle_connection(
                     "active_proxy_id": cfg.active_proxy_id,
                     "kill_switch": cfg.proxy.kill_switch,
                     "vpn_mode": cfg.proxy.vpn_mode,
+                    "trusted_paused": crate::trusted_wifi::vpn_paused(),
                 },
+                "trusted_wifi": crate::trusted_wifi::status(),
             });
             let mut payload = payload;
             payload["trust_user_certs"] = json!(cfg.trust_user_certs);
@@ -699,6 +701,11 @@ async fn handle_connection(
             stats.clear_logs();
             write_json(&mut stream, 200, &json!({ "ok": true })).await?;
         }
+        ("GET", "/api/trusted_wifi/current") => {
+            // The Wi-Fi network the phone is on now, for "Add this network".
+            let ssid = crate::trusted_wifi::current_ssid().await;
+            write_json(&mut stream, 200, &json!({ "ssid": ssid })).await?;
+        }
         ("GET", "/api/config") => {
             let cfg = config.read().await.clone();
             write_json(&mut stream, 200, &cfg).await?;
@@ -803,6 +810,9 @@ async fn handle_connection(
                     }
                     if val.get("tuning").is_some() {
                         crate::config::apply_network_tuning(&updated.tuning);
+                    }
+                    if val.get("trusted_wifi").is_some() {
+                        crate::trusted_wifi::request_recheck();
                     }
                     let mut wg_pending = false;
                     let wg_change = if val.get("proxy").is_some() {

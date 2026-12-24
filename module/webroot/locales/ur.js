@@ -1050,6 +1050,31 @@
  "{n} failed": "{n} ناکام",
  "{n} hidden": "{n} چھپے",
  "{n} pages logged": "{n} صفحات لاگ ہوئے",
- "{n} requests recorded": "{n} ریکویسٹس ریکارڈ ہوئیں"
+ "{n} requests recorded": "{n} ریکویسٹس ریکارڈ ہوئیں",
+ "Trusted Wi-Fi": "قابلِ اعتماد Wi-Fi",
+ "Pause chosen protections on your own networks": "اپنے نیٹ ورکس پر منتخب حفاظت روکیں",
+ "This network": "یہ نیٹ ورک",
+ "Trust this network": "اس نیٹ ورک پر اعتماد کریں",
+ "Trusted networks": "قابلِ اعتماد نیٹ ورکس",
+ "Names must match exactly, including upper and lower case.": "نام بالکل ویسا ہی ہونا چاہیے، چھوٹے بڑے حروف سمیت۔",
+ "No trusted networks yet.": "ابھی کوئی قابلِ اعتماد نیٹ ورک نہیں۔",
+ "On a trusted network, pause": "قابلِ اعتماد نیٹ ورک پر روکیں",
+ "DNS blocking": "DNS بلاکنگ",
+ "Ads and trackers are no longer blocked by name.": "اشتہار اور ٹریکر اب نام سے بلاک نہیں ہوں گے۔",
+ "HTTPS filtering": "HTTPS فلٹرنگ",
+ "Also pauses the SNI check for the chosen apps.": "منتخب ایپس کا SNI چیک بھی رک جاتا ہے۔",
+ "Apps blocked on Wi-Fi can connect again.": "Wi-Fi پر بلاک ایپس دوبارہ کنیکٹ ہو سکیں گی۔",
+ "The WireGuard tunnel goes down and comes back when you leave.": "WireGuard ٹنل بند ہو جاتی ہے اور نیٹ ورک چھوڑنے پر واپس آ جاتی ہے۔",
+ "Everything comes back on its own when the phone leaves the network.": "فون کے نیٹ ورک چھوڑتے ہی سب کچھ خود واپس آ جاتا ہے۔",
+ "Wi-Fi name": "Wi-Fi کا نام",
+ "Paused on trusted Wi-Fi": "قابلِ اعتماد Wi-Fi پر رکا ہوا",
+ "Not on Wi-Fi": "Wi-Fi پر نہیں",
+ "Stop trusting this network": "اس نیٹ ورک پر اعتماد ختم کریں",
+ "Paused: {list}": "رکا ہوا: {list}",
+ "Paused here": "یہاں رکا ہوا",
+ "{n} networks": {
+  "one": "{n} نیٹ ورک",
+  "other": "{n} نیٹ ورکس"
+ }
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');
