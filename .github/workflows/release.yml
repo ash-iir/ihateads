@@ -61,6 +61,7 @@ jobs:
           node tests/js/trusted_wifi.test.js
           node tests/js/public_proxy_status.test.js
           node tests/js/vpn_gave_up.test.js
+          node tests/js/root_bridge.test.js
 
       - name: Validate module shell scripts
         run: |

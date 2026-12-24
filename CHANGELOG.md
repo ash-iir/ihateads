@@ -1,6 +1,7 @@
 ## [1.0.146]
 
 - **Element picker**: new **⬇️ Child** button next to **⬆️ Parent**. It goes back down the way Parent went up, so a tap too many on Parent is no longer a dead end.
+- Fixed: on some WebUI apps (for example KsuWebUIStandalone on Magisk) the WebUI could freeze on "Starting…", block the other tabs and show a black screen when opened again (#30).
 
 ## [1.0.145]
 

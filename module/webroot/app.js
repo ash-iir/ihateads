@@ -41,12 +41,19 @@
   function readTokenViaRoot() {
     const bridge = rootBridge();
     if (!bridge) return Promise.resolve('');
-    // 1) KernelSU's synchronous exec(cmd) -> stdout
-    try {
-      const out = bridge.exec(TOKEN_CMD);
-      if (typeof out === 'string' && TOKEN_RE.test(out.trim())) return Promise.resolve(out.trim());
-    } catch {}
-    // 2) Async exec(cmd, options, callbackName) used by KernelSU's JS API / APatch
+    // Issue #30: the async exec(cmd, options, callbackName) runs off the page's thread. The
+    // synchronous exec(cmd) blocks the whole page until a root shell answers, which on some
+    // WebUI hosts (KsuWebUIStandalone on Magisk opens a new su shell per call) takes seconds:
+    // the page froze on "Starting…" and showed a black screen when reopened. It is only a
+    // fallback for bridges without the async form.
+    const sync = () => {
+      try {
+        const out = bridge.exec(TOKEN_CMD);
+        return typeof out === 'string' && TOKEN_RE.test(out.trim()) ? out.trim() : '';
+      } catch {
+        return '';
+      }
+    };
     return new Promise((resolve) => {
       const cb = `__ihaTok${Date.now()}${Math.floor(Math.random() * 1e6)}`;
       const timer = setTimeout(() => { delete window[cb]; resolve(''); }, 3000);
@@ -61,7 +68,7 @@
       } catch {
         clearTimeout(timer);
         delete window[cb];
-        resolve('');
+        resolve(sync());
       }
     });
   }
