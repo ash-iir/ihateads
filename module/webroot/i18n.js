@@ -22,7 +22,7 @@
 (function () {
   'use strict';
 
-  var I18N_VERSION = '11';
+  var I18N_VERSION = '12';
   var DATA_DIR = '/data/adb/ihateads';
   var LS_USER = 'ihateads_lang';
   var LS_DEVICE = 'ihateads_lang_device';
