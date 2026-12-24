@@ -3195,33 +3195,58 @@ html[data-ui-theme="editorial"] #tab-settings .cat-row-right > :is(.badge,.pill)
 html[data-ui-theme="editorial"] .cat-chev { flex-shrink: 0; }
 html[data-ui-theme="editorial"] .settings-hit .muted { white-space: normal; overflow-wrap: anywhere; }
 
-/* Swiss OLED detail pages share one scroll surface and one back action. */
+/* A compact dialog keeps the originating screen in view. */
 html[data-ui-theme="editorial"] .modal-backdrop, html[data-ui-theme="editorial"] .am-backdrop { background: #000a; backdrop-filter: blur(7px); }
-html[data-ui-theme="editorial"] #category-sheet { background: #000; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html[data-ui-theme="editorial"] #category-sheet {
+  align-items: center; padding: max(14px,env(safe-area-inset-top,0px)) 12px max(14px,env(safe-area-inset-bottom,0px));
+  background: #0009; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
+  overscroll-behavior: contain;
+}
 html[data-ui-theme="editorial"] #category-sheet-card {
-  background: #000; height: 100%; max-height: 100%; max-width: 720px;
-  border: none; border-radius: 0; --page-inset: clamp(16px,5vw,26px);
+  --dialog-face: #111215; --page-inset: clamp(14px,4vw,22px);
+  background: var(--dialog-face); max-width: 520px; max-height: 82%;
+  border: 1px solid #ffffff25; border-radius: 26px;
+  box-shadow: 0 20px 72px #000b, inset 0 1px #ffffff08;
 }
 html[data-ui-theme="editorial"] .sheet-header {
-  padding: calc(6px + env(safe-area-inset-top,0px)) var(--page-inset) 6px;
-  gap: 8px; background: #000; border: 0;
+  padding: 9px 9px 9px var(--page-inset); gap: 3px;
+  background: linear-gradient(110deg,var(--accent-soft),transparent 72%);
 }
+html[data-ui-theme="editorial"][dir="rtl"] .sheet-header { padding-inline: var(--page-inset) 9px; }
 html[data-ui-theme="editorial"] .sheet-title {
-  text-align: start; font-size: clamp(17px,5vw,21px); font-weight: 700; letter-spacing: -.035em;
-  line-height: 1.22; white-space: normal; overflow-wrap: anywhere;
+  text-align: start; font-size: clamp(16px,4.6vw,19px); font-weight: 680;
+  letter-spacing: -.025em; line-height: 1.24; white-space: normal; overflow-wrap: anywhere;
 }
-html[data-ui-theme="editorial"] #btn-sheet-back {
-  width: 44px; height: 44px; flex: none; margin-inline-start: -12px;
-  background: transparent; border: none; color: var(--text);
+html[data-ui-theme="editorial"] #btn-sheet-back { display: none; }
+html[data-ui-theme="editorial"] #btn-sheet-close {
+  display: grid; width: 44px; height: 44px; flex: none; font-size: 23px;
+  background: #ffffff0d; color: var(--text); border: none; border-radius: 50%;
 }
-html[data-ui-theme="editorial"] #btn-sheet-back svg { fill: none; width: 24px; height: 24px; }
-html[data-ui-theme="editorial"][dir="rtl"] #btn-sheet-back svg { transform: scaleX(-1); }
-html[data-ui-theme="editorial"] #btn-sheet-close { display: none; }
 html[data-ui-theme="editorial"] .sheet-body {
-  padding: 0 var(--page-inset) calc(28px + env(safe-area-inset-bottom,0px));
-  min-height: 0; overscroll-behavior: contain; scroll-padding-block: 70px 16px;
-  scrollbar-color: var(--accent) #090909;
+  padding: 3px var(--page-inset) 16px; flex: 0 1 auto;
+  min-height: 0; overscroll-behavior: contain; scroll-padding-block: 62px 16px;
+  scrollbar-color: var(--accent) transparent;
 }
+html[data-ui-theme="editorial"] .sheet-panel > :is(.row-between,.setting-subrow):last-child { padding-bottom: 4px; }
+html[data-ui-theme="editorial"] #category-sheet .sheet-panel .card-title-block p.muted { font-size: 12.5px; }
+@media (max-height: 510px) {
+  html[data-ui-theme="editorial"] #category-sheet-card { max-height: 100%; }
+  html[data-ui-theme="editorial"] .sheet-header { padding-block: 4px; }
+}
+.sheet-shortcuts { display: none; }
+html[data-ui-theme="editorial"] .sheet-shortcuts {
+  display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px;
+  border-bottom: 1px solid var(--divider);
+}
+html[data-ui-theme="editorial"] .sheet-shortcuts:last-child { border-bottom: none; }
+html[data-ui-theme="editorial"] #tab-settings .has-shortcuts { border-bottom: 0; padding-bottom: 9px; }
+html[data-ui-theme="editorial"] .sheet-shortcuts button {
+  flex: 1 1 60px; min-width: 0; min-height: 40px; padding: 6px 7px;
+  background: #ffffff09; border: 1px solid #ffffff10; border-radius: 12px;
+  font: inherit; font-size: 12px; font-weight: 600; color: var(--text);
+  cursor: pointer; overflow-wrap: anywhere;
+}
+html[data-ui-theme="editorial"] .sheet-shortcuts button:active { background: var(--accent-soft); border-color: var(--accent); }
 html[data-ui-theme="editorial"] .sheet-panel.active { gap: 10px; }
 html[data-ui-theme="editorial"] .sheet-panel :is(.row-between,.card-title-block,.field,.add-row,.adv-label,.subrow-title) {
   min-width: 0; overflow-wrap: anywhere;
@@ -3243,10 +3268,12 @@ html[data-ui-theme="editorial"] .sheet-panel .sheet-subcard h3, html[data-ui-the
 }
 html[data-ui-theme="editorial"] .sheet-panel .sub-acc summary { font-size: 15px; padding-block: 6px; }
 html[data-ui-theme="editorial"] .sheet-panel .sub-acc-body { padding-top: 6px; }
-@keyframes swissPageIn { from { opacity: .4; transform: translateX(var(--page-start,26px)); } }
+@keyframes swissPopupIn {
+  from { opacity: 0; transform: translateY(10px) scale(.97); }
+  to { opacity: 1; transform: none; }
+}
 @media (prefers-reduced-motion: no-preference) {
-  html[data-ui-theme="editorial"][dir="rtl"] #category-sheet-card { --page-start: -26px; }
-  html[data-ui-theme="editorial"] #category-sheet-card { animation: swissPageIn .24s var(--ease); }
+  html[data-ui-theme="editorial"] #category-sheet-card, html[data-ui-theme="editorial"] #sheet-finder[open] { animation: swissPopupIn .22s var(--ease); }
 }
 @media (prefers-reduced-motion: reduce) {
   html[data-ui-theme="editorial"] #category-sheet-card { animation: none; }
@@ -3303,7 +3330,7 @@ html[data-ui-theme="editorial"] .sheet-panel .segmented input:checked + label {
 }
 html[data-ui-theme="editorial"] .sheet-panel > :is(.dns-subtabs,.us-subtabs,.segmented[role="tablist"]) {
   position: sticky; top: 0; z-index: 4; order: -1;
-  background: #000; padding: 0; gap: 0; border: none; border-bottom: 1px solid var(--border-hi);
+  background: var(--dialog-face); padding: 0; gap: 0; border: none; border-bottom: 1px solid var(--border-hi);
   border-radius: 0; flex-shrink: 0;
 }
 html[data-ui-theme="editorial"] .sheet-panel > :is(.dns-subtabs,.us-subtabs,.segmented[role="tablist"]) > button {
@@ -3330,14 +3357,14 @@ html[data-ui-theme="editorial"] #sheet-dns [data-dns-panel="server"] > .dns-card
 html[data-ui-theme="editorial"] #sheet-dns .provider-grid { grid-template-columns: minmax(0,1fr); gap: 0; }
 html[data-ui-theme="editorial"] #sheet-dns .provider-card {
   display: grid; align-items: center; grid-template-columns: 38px minmax(0,1fr) 22px;
-  grid-template-rows: auto auto; gap: 2px 12px; min-height: 60px; padding: 9px 2px;
+  grid-template-rows: auto auto; gap: 2px 12px; min-height: 55px; padding: 7px 2px;
   text-align: start; background: none; border: 0; border-radius: 0; box-shadow: none;
 }
 html[data-ui-theme="editorial"] #sheet-dns .provider-card + .provider-card { border-top: 1px solid var(--divider); }
 html[data-ui-theme="editorial"] #sheet-dns .provider-card:active { background: var(--surface); }
 html[data-ui-theme="editorial"] #sheet-dns .provider-head { grid-area: 1 / 1 / 3 / 2; }
 html[data-ui-theme="editorial"] #sheet-dns .provider-tag { display: none; }
-html[data-ui-theme="editorial"] #sheet-dns .provider-ico { width: 38px; height: 38px; border-radius: 50%; background: #19191d; color: #cecfd6; }
+html[data-ui-theme="editorial"] #sheet-dns .provider-ico { width: 38px; height: 38px; border-radius: 50%; background: #202126; color: #cecfd6; }
 html[data-ui-theme="editorial"] #sheet-dns .provider-ico svg { width: 18px; height: 18px; }
 html[data-ui-theme="editorial"] #sheet-dns .provider-card.selected .provider-ico { color: var(--ink); background: var(--accent-soft); }
 html[data-ui-theme="editorial"] #sheet-dns .provider-name { grid-area: 1 / 2; align-self: end; font-size: 15px; line-height: 1.2; }
@@ -3407,7 +3434,7 @@ html[data-ui-theme="editorial"] .fw-chip { min-height: 36px; border-radius: 12px
   html[data-ui-theme="editorial"] .switch .slider, html[data-ui-theme="editorial"] .switch .slider::before, html[data-ui-theme="editorial"] #settings-filters button { transition: none; }
 }
 
-/* Search stays above the open detail page and follows the keyboard viewport. */
+/* Search is a compact dialog over the current settings. */
 #btn-sheet-find, #sheet-finder:not([open]) { display: none; }
 html[data-ui-theme="editorial"] #btn-sheet-find {
   display: grid; width: 44px; height: 44px; flex: none; place-items: center;
@@ -3418,11 +3445,11 @@ html[data-ui-theme="editorial"] #btn-sheet-find:active, #sheet-results button:ac
 html[data-ui-theme="editorial"] .sheet-header { border-bottom: 1px solid var(--divider); }
 #sheet-finder[open] {
   display: flex; flex-direction: column; box-sizing: border-box;
-  width: min(100%,720px); max-width: 100%; height: 100%; max-height: 100%;
-  margin: 0 auto; border: 0; padding: calc(10px + env(safe-area-inset-top,0px)) 16px 0;
-  background: var(--bg); color: var(--text); overflow: hidden;
+  width: min(calc(100% - 32px),480px); height: 72vh; height: 72dvh;
+  margin: auto; border: 1px solid var(--border-hi); border-radius: 23px; padding: 12px 14px 0;
+  background: #111215; color: var(--text); overflow: hidden;
 }
-#sheet-finder::backdrop { background: #000; }
+#sheet-finder::backdrop { background: #000b; }
 .finder-head { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding-bottom: 10px; }
 #sheet-query { min-width: 0; flex: 1; background: var(--surface-2); border-radius: 16px; height: 46px; }
 #sheet-query:focus { border-color: var(--accent); }
@@ -3442,7 +3469,6 @@ html[data-ui-theme="editorial"] #sheet-dns .provider-card.selected .provider-nam
 html[data-ui-theme="editorial"] .dns-sum-endpoint { white-space: normal; overflow-wrap: anywhere; }
 html[data-ui-theme="editorial"] .sheet-panel :is(.field,.adv-field,.setting-subrow,.adv-label,.row-between) { scroll-margin-block: 10px; }
 @media (prefers-reduced-motion: no-preference) {
-  #sheet-finder[open] { animation: swissEnter .18s var(--ease); }
   html[data-ui-theme="editorial"] #sheet-dns .provider-card.selected::after { animation: swissEnter .22s var(--ease); }
 }
 @media (prefers-reduced-motion: reduce) {

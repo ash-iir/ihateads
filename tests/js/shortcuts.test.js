@@ -48,6 +48,8 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     click('.qa-btn[data-jump-sheet="dns"]');
     await wait(50);
     check('DNS test opens Test', one('[data-dns-panel="test"]').classList.contains('active'));
+    check('DNS popup keeps Home underneath', one('#tab-dashboard.active') &&
+      !one('#category-sheet').classList.contains('hidden'));
     click('[data-dns-tab="server"]');
     const before = one('#upstream-dns').value;
     click('[data-provider="cloudflare"]');
@@ -58,7 +60,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       click('#btn-pin-sheet');
       check('pin persists', JSON.parse(w.localStorage.getItem('ihateads_home_pins')).includes('dns'));
     }
-    click('#btn-sheet-back');
+    click('#btn-sheet-close');
     await wait(80);
     if (one('#btn-pin-sheet')) {
       click('#home-pins button');
@@ -68,6 +70,16 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       click('#btn-sheet-back');
       await wait(80);
     }
+    click('[data-tab="settings"]');
+    for (const id of ['dns', 'sni', 'vpn', 'advanced']) {
+      check(id + ' has direct shortcuts', one('[data-open-sheet="' + id + '"] + .sheet-shortcuts button'));
+    }
+    click('[data-open-sheet="dns"] + .sheet-shortcuts button:last-child');
+    check('one tap opens Test from Settings', one('#sheet-dns.active [data-dns-panel="test"].active'));
+    click('#category-sheet');
+    await wait(80);
+    check('backdrop returns to Settings', one('#category-sheet.hidden') && one('#tab-settings.active'));
+    click('[data-tab="dashboard"]');
     click('#stat-blocked');
     await wait(80);
     check('blocked tile filters logs', one('[data-log-filter="blocked"]').classList.contains('active'));

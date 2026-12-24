@@ -1852,9 +1852,9 @@
     setTimeout(loadListSchedule, 2500);
     loadListSchedule();
   }
-  // Filters -> Filter Lists "Change schedule": show Settings underneath and open its Filter updates page.
+  // Keep the originating tab visible behind Swiss OLED popups.
   function openListSchedulePage() {
-    switchTab('settings');
+    if (!swissPopups()) switchTab('settings');
     openSheet('list-updates', t('Filter updates'));
   }
 
@@ -3333,7 +3333,7 @@
   const pickerPillEl = $('picker-active-pill');
   if (pickerPillEl) {
     pickerPillEl.addEventListener('click', () => {
-      switchTab('filters');
+      if (!swissPopups()) switchTab('filters');
       openSheet('shields', t('Browser Shields & Picker'));
     });
   }
@@ -5888,6 +5888,32 @@
   });
   renderPins();
 
+  const swissPopups = () => document.documentElement.dataset.uiTheme === 'editorial';
+  // Reuse the translated tab labels and handlers, including the version-specific
+  // Advanced tabs. The shortcuts never toggle a setting themselves.
+  for (const id of ['dns', 'sni', 'vpn', 'advanced']) {
+    const row = pageRows.get(id);
+    const tabs = document.querySelectorAll('#sheet-' + id + ' > [role="tablist"] > button');
+    if (!row || !tabs.length) continue;
+    const strip = document.createElement('div');
+    strip.className = 'sheet-shortcuts';
+    strip.setAttribute('role', 'group');
+    strip.setAttribute('aria-label', row.dataset.sheetTitle);
+    for (const tab of tabs) {
+      const shortcut = document.createElement('button');
+      shortcut.type = 'button';
+      shortcut.textContent = (tab.querySelector('[data-i18n]') || tab).textContent.trim();
+      shortcut.setAttribute('aria-haspopup', 'dialog');
+      shortcut.addEventListener('click', () => {
+        openSheet(id, row.dataset.sheetTitle);
+        tab.click();
+      });
+      strip.append(shortcut);
+    }
+    row.classList.add('has-shortcuts');
+    row.after(strip);
+  }
+
   function openSheet(panelId, title) {
     const sheet = $('category-sheet');
     if (!sheet) return;
@@ -5897,7 +5923,6 @@
       p.classList.toggle('active', p.dataset.sheetPanel === panelId)
     );
     const body = $('category-sheet-body');
-    if (body) body.scrollTop = 0;
     if (panelId === 'dns') setDnsSubTab('server');
     if (panelId === 'userscripts') setUsSubTab('installed');
     if (panelId === 'filter-lists' || panelId === 'list-updates') loadListSchedule();
@@ -5908,6 +5933,7 @@
       if (!state.apps) loadApps().then(renderAdvanced).catch(() => {});
     }
     sheet.classList.remove('hidden');
+    if (body) body.scrollTop = 0;
     if (panelId === 'vpn' && !state.apps) {
       loadApps().catch(() => {});
     }
@@ -6865,14 +6891,14 @@
         document.querySelector('[data-log-filter="' + el.dataset.historyFilter + '"]').click();
         $('log-list').scrollTop = 0;
       }
-      if (state.tab !== el.dataset.jumpTab) switchTab(el.dataset.jumpTab);
+      const popup = el.dataset.jumpSheet || (swissPopups() && el.dataset.swissPopup);
+      if (state.tab !== el.dataset.jumpTab && !(popup && swissPopups())) switchTab(el.dataset.jumpTab);
       if (el.dataset.historyFilter) {
         window.scrollTo(0, 0);
         updateLogsScrollPause();
       }
-      if (el.dataset.jumpSheet) {
-        const targetCard = document.querySelector(`[data-open-sheet="${el.dataset.jumpSheet}"]`);
-        openSheet(el.dataset.jumpSheet, targetCard?.dataset.sheetTitle || el.dataset.jumpSheet.toUpperCase());
+      if (popup) {
+        openSheet(popup, pageRows.get(popup)?.dataset.sheetTitle || popup.toUpperCase());
         if (el.dataset.dnsSection) setDnsSubTab(el.dataset.dnsSection);
       }
     })
