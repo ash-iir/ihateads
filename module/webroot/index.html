@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#090f17">
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
-  <script>(function(){try{var t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';document.documentElement.setAttribute('data-ui-theme',t);}catch(e){document.documentElement.setAttribute('data-ui-theme','spatial');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1152">
+  <script>(function(){var h=document.documentElement,t='spatial',m='dark';try{t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';var p=localStorage.getItem('ihateads_swiss_mode');m=(p==='light'||p==='dark')?p:(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');}catch(e){}h.setAttribute('data-ui-theme',t);h.setAttribute('data-swiss-mode',m);if(t==='editorial'){var c=document.querySelector('meta[name="theme-color"]');if(c)c.setAttribute('content',m==='light'?'#f3f3f0':'#000000');}})();</script>
+  <link rel="stylesheet" href="style.css?v=1153">
   <link rel="stylesheet" href="i18n.css?v=7">
 </head>
 <body class="state-on on-dashboard">
@@ -1702,6 +1702,24 @@
               </span>
             </button>
           </div>
+          <div id="swiss-mode-row" class="swiss-mode-row" hidden>
+            <div class="sub-label" data-i18n>Swiss OLED appearance</div>
+            <div id="swiss-mode" class="seg-toggle swiss-mode-seg" role="radiogroup" aria-label="Swiss OLED appearance" data-i18n-aria>
+              <button type="button" class="seg-opt active" role="radio" aria-checked="true" data-swiss-mode-pick="system">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-6v2h3v2H7v-2h3v-2H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm1 2v8h7V7H5Z"/></svg>
+                <span data-i18n="System (appearance)">System</span>
+              </button>
+              <button type="button" class="seg-opt" role="radio" aria-checked="false" data-swiss-mode-pick="light">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm-1-6h2v3h-2V1Zm0 19h2v3h-2v-3ZM1 11h3v2H1v-2Zm19 0h3v2h-3v-2ZM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1Zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1ZM18.4 4.2l1.4 1.4-2.1 2.1-1.4-1.4 2.1-2.1ZM6.3 16.3l1.4 1.4-2.1 2.1-1.4-1.4 2.1-2.1Z"/></svg>
+                <span data-i18n>Light</span>
+              </button>
+              <button type="button" class="seg-opt" role="radio" aria-checked="false" data-swiss-mode-pick="dark">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 2.5A9.5 9.5 0 1 0 21.5 15 8 8 0 0 1 14.5 2.5Z"/></svg>
+                <span data-i18n>Dark</span>
+              </button>
+            </div>
+            <p class="muted small" data-i18n>System follows your phone's light or dark mode.</p>
+          </div>
           <p class="muted" data-i18n>Choose your accent color across switches, orbital ring, and active highlights.</p>
           <div id="accent-grid" class="accent-grid" role="radiogroup" aria-label="Accent Color" data-i18n-aria>
             <button type="button" class="accent-swatch active" data-accent="emerald" style="--sw:#22c55e" title="Emerald" aria-label="Emerald" data-i18n-title data-i18n-aria></button>
@@ -2239,8 +2257,8 @@
       </div>
     </div>
   </div>
-  <script src="i18n.js?v=12"></script>
+  <script src="i18n.js?v=13"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1152"></script>
+  <script src="app.js?v=1153"></script>
 </body>
 </html>

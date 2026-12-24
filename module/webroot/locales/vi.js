@@ -1082,6 +1082,11 @@
  "Blocked on my phone with IHateAds": "Đã chặn trên điện thoại của tôi bằng IHateAds",
  "Saved to {path}": "Đã lưu vào {path}",
  "DNS blocked": "Chặn qua DNS",
- "HTTPS blocked": "Chặn qua HTTPS"
+ "HTTPS blocked": "Chặn qua HTTPS",
+ "Swiss OLED appearance": "Giao diện Swiss OLED",
+ "System (appearance)": "Hệ thống",
+ "Light": "Sáng",
+ "Dark": "Tối",
+ "System follows your phone's light or dark mode.": "Hệ thống sẽ theo chế độ sáng hoặc tối của điện thoại."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

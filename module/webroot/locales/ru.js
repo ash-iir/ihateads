@@ -1157,6 +1157,11 @@
  "Blocked on my phone with IHateAds": "Заблокировано на моём телефоне с IHateAds",
  "Saved to {path}": "Сохранено: {path}",
  "DNS blocked": "Заблокировано DNS",
- "HTTPS blocked": "Заблокировано HTTPS"
+ "HTTPS blocked": "Заблокировано HTTPS",
+ "Swiss OLED appearance": "Оформление Swiss OLED",
+ "System (appearance)": "Система",
+ "Light": "Светлая",
+ "Dark": "Тёмная",
+ "System follows your phone's light or dark mode.": "«Система» следует светлому или тёмному режиму телефона."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

@@ -232,19 +232,70 @@
     aurora: 'Aurora Alive',
   };
 
+  let accentKey = '';
+
+  // Swiss OLED appearance: 'system' (default) follows the phone's light/dark setting live; 'light'/'dark' are fixed.
+  // index.html applies the same choice before the first paint, so there is no flash.
+  const SWISS_MODES = ['system', 'light', 'dark'];
+  const swissMq = (() => { try { return window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null; } catch { return null; } })();
+  function swissModePref() {
+    try { const m = localStorage.getItem('ihateads_swiss_mode'); return SWISS_MODES.includes(m) ? m : 'system'; } catch { return 'system'; }
+  }
+  const resolveSwissMode = (pref) => (pref === 'light' || pref === 'dark' ? pref : (swissMq && swissMq.matches ? 'light' : 'dark'));
+  const swissLight = () => document.documentElement.dataset.uiTheme === 'editorial' && document.documentElement.dataset.swissMode === 'light';
+  function syncThemeColor() {
+    const theme = document.documentElement.dataset.uiTheme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content',
+      theme === 'editorial' ? (swissLight() ? '#f3f3f0' : '#000000') : '#090f17');
+  }
+  function applySwissMode(pref, save) {
+    const p = SWISS_MODES.includes(pref) ? pref : 'system';
+    const prev = document.documentElement.dataset.swissMode;
+    document.documentElement.setAttribute('data-swiss-mode', resolveSwissMode(p));
+    if (save) { try { if (p === 'system') localStorage.removeItem('ihateads_swiss_mode'); else localStorage.setItem('ihateads_swiss_mode', p); } catch {} }
+    document.querySelectorAll('#swiss-mode [data-swiss-mode-pick]').forEach((btn) => {
+      const on = btn.dataset.swissModePick === p;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    syncThemeColor();
+    if (prev !== document.documentElement.dataset.swissMode && accentKey) applyAccent(accentKey);
+  }
+  if (swissMq) {
+    const follow = () => { if (swissModePref() === 'system') applySwissMode('system', false); };
+    if (swissMq.addEventListener) swissMq.addEventListener('change', follow);
+    else if (swissMq.addListener) swissMq.addListener(follow);
+  }
+
   function applyUiTheme(key) {
     const k = UI_THEMES[key] ? key : 'spatial';
+    const prevLight = swissLight();
     document.documentElement.setAttribute('data-ui-theme', k);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', k === 'editorial' ? '#000000' : '#090f17');
+    syncThemeColor();
     try { localStorage.setItem('ihateads_ui_theme', k); } catch {}
     document.querySelectorAll('#ui-theme-grid [data-ui-theme-pick]').forEach((btn) =>
       btn.classList.toggle('active', btn.dataset.uiThemePick === k)
     );
+    const row = $('swiss-mode-row');
+    if (row) row.hidden = k !== 'editorial';
+    if (prevLight !== swissLight() && accentKey) applyAccent(accentKey);
   }
 
+  // Swiss OLED light: deeper shades of the same accents, so accent text and fills stay readable on white.
+  const ACCENT_LIGHT = {
+    emerald: ['#047857', '4, 120, 87'],
+    indigo: ['#4f46e5', '79, 70, 229'],
+    sky: ['#0369a1', '3, 105, 161'],
+    rose: ['#e11d48', '225, 29, 72'],
+    amber: ['#b45309', '180, 83, 9'],
+    violet: ['#7c3aed', '124, 58, 237'],
+    teal: ['#0f766e', '15, 118, 110'],
+  };
   function applyAccent(key) {
-    const p = ACCENT_PRESETS[key] || ACCENT_PRESETS.emerald;
     const k = ACCENT_PRESETS[key] ? key : 'emerald';
+    accentKey = k;
+    const lt = swissLight() && ACCENT_LIGHT[k];
+    const p = lt ? { ...ACCENT_PRESETS[k], hex: lt[0], soft: `rgba(${lt[1]}, 0.12)`, glow: `rgba(${lt[1]}, 0.28)` } : ACCENT_PRESETS[k];
     const root = document.documentElement.style;
     root.setProperty('--accent', p.hex);
     root.setProperty('--accent-soft', p.soft);
@@ -5894,6 +5945,12 @@
     toast(UI_THEMES[key] || 'Spatial Glass');
   });
 
+  $('swiss-mode')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-swiss-mode-pick]');
+    if (!btn) return;
+    applySwissMode(btn.dataset.swissModePick, true);
+  });
+
   $('accent-grid')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-accent]');
     if (!btn) return;
@@ -8030,6 +8087,7 @@
 
   // Initial load
   try { applyUiTheme(localStorage.getItem('ihateads_ui_theme') || 'spatial'); } catch { applyUiTheme('spatial'); }
+  applySwissMode(swissModePref(), false);
   try { applyAccent(localStorage.getItem('ihateads_accent') || 'emerald'); } catch { applyAccent('emerald'); }
   moveNavIndicator();
   try {

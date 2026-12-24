@@ -1082,6 +1082,11 @@
  "Blocked on my phone with IHateAds": "Diblokir di ponselku dengan IHateAds",
  "Saved to {path}": "Disimpan di {path}",
  "DNS blocked": "Diblokir DNS",
- "HTTPS blocked": "Diblokir HTTPS"
+ "HTTPS blocked": "Diblokir HTTPS",
+ "Swiss OLED appearance": "Tampilan Swiss OLED",
+ "System (appearance)": "Sistem",
+ "Light": "Terang",
+ "Dark": "Gelap",
+ "System follows your phone's light or dark mode.": "Sistem mengikuti mode terang atau gelap ponselmu."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

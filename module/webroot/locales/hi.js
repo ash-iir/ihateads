@@ -1121,6 +1121,11 @@
  "Blocked on my phone with IHateAds": "मेरे फ़ोन पर IHateAds से ब्लॉक",
  "Saved to {path}": "{path} में सेव किया",
  "DNS blocked": "DNS से ब्लॉक",
- "HTTPS blocked": "HTTPS से ब्लॉक"
+ "HTTPS blocked": "HTTPS से ब्लॉक",
+ "Swiss OLED appearance": "Swiss OLED रूप",
+ "System (appearance)": "सिस्टम",
+ "Light": "लाइट",
+ "Dark": "डार्क",
+ "System follows your phone's light or dark mode.": "सिस्टम आपके फ़ोन के लाइट या डार्क मोड के हिसाब से चलता है।"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

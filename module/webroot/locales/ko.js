@@ -1082,6 +1082,11 @@
  "Blocked on my phone with IHateAds": "IHateAds로 내 휴대폰에서 차단",
  "Saved to {path}": "{path}에 저장됨",
  "DNS blocked": "DNS 차단",
- "HTTPS blocked": "HTTPS 차단"
+ "HTTPS blocked": "HTTPS 차단",
+ "Swiss OLED appearance": "Swiss OLED 화면 모드",
+ "System (appearance)": "시스템",
+ "Light": "라이트",
+ "Dark": "다크",
+ "System follows your phone's light or dark mode.": "시스템은 휴대폰의 라이트 또는 다크 모드를 따릅니다."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

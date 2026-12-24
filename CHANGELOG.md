@@ -1,3 +1,7 @@
+## [1.0.148]
+
+- **Swiss OLED light and dark** (Settings → Appearance): Swiss OLED now also comes in a light version. Choose **System**, **Light** or **Dark**. **System** is the default and follows your phone's light or dark mode, also when it changes while the WebUI is open. **Dark** is the pure black look as before.
+
 ## [1.0.147]
 
 - **Auto-reject cookie banners** (Filters → Shields, on by default): cookie popups are answered with **Reject all** (or **Only necessary**), so sites remember your no instead of asking again. Works with OneTrust, Cookiebot, Didomi, Usercentrics, Google consent and more, in many languages. It never taps an Accept button and never opens another page.

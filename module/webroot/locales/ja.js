@@ -1082,6 +1082,11 @@
  "Blocked on my phone with IHateAds": "IHateAds でスマホからブロック",
  "Saved to {path}": "{path} に保存しました",
  "DNS blocked": "DNS でブロック",
- "HTTPS blocked": "HTTPS でブロック"
+ "HTTPS blocked": "HTTPS でブロック",
+ "Swiss OLED appearance": "Swiss OLED の外観",
+ "System (appearance)": "システム",
+ "Light": "ライト",
+ "Dark": "ダーク",
+ "System follows your phone's light or dark mode.": "システムは端末のライト／ダークモードに合わせます。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

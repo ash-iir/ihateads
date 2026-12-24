@@ -1085,6 +1085,11 @@
  "Blocked on my phone with IHateAds": "Telefonumda IHateAds ile engellendi",
  "Saved to {path}": "{path} konumuna kaydedildi",
  "DNS blocked": "DNS ile engellenen",
- "HTTPS blocked": "HTTPS ile engellenen"
+ "HTTPS blocked": "HTTPS ile engellenen",
+ "Swiss OLED appearance": "Swiss OLED görünümü",
+ "System (appearance)": "Sistem",
+ "Light": "Açık",
+ "Dark": "Koyu",
+ "System follows your phone's light or dark mode.": "Sistem, telefonunun açık veya koyu moduna uyar."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

@@ -1127,6 +1127,11 @@
  "Blocked on my phone with IHateAds": "Auf meinem Handy blockiert mit IHateAds",
  "Saved to {path}": "Gespeichert unter {path}",
  "DNS blocked": "DNS blockiert",
- "HTTPS blocked": "HTTPS blockiert"
+ "HTTPS blocked": "HTTPS blockiert",
+ "Swiss OLED appearance": "Swiss-OLED-Darstellung",
+ "System (appearance)": "System",
+ "Light": "Hell",
+ "Dark": "Dunkel",
+ "System follows your phone's light or dark mode.": "System folgt dem hellen oder dunklen Modus deines Handys."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

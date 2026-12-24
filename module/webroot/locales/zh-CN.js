@@ -1082,6 +1082,11 @@
  "Blocked on my phone with IHateAds": "用 IHateAds 在我的手机上拦截",
  "Saved to {path}": "已保存到 {path}",
  "DNS blocked": "DNS 已拦截",
- "HTTPS blocked": "HTTPS 已拦截"
+ "HTTPS blocked": "HTTPS 已拦截",
+ "Swiss OLED appearance": "Swiss OLED 外观",
+ "System (appearance)": "跟随系统",
+ "Light": "浅色",
+ "Dark": "深色",
+ "System follows your phone's light or dark mode.": "跟随系统会使用手机的浅色或深色模式。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');
