@@ -63,6 +63,7 @@ jobs:
           node tests/js/vpn_gave_up.test.js
           node tests/js/root_bridge.test.js
           node tests/js/cookie_reject.test.js
+          node tests/js/clean_links.test.js
 
       - name: Validate module shell scripts
         run: |

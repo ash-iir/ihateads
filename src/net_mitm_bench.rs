@@ -165,6 +165,7 @@ fn bench_html_pipeline_as_shipped() {
                 strip_scripts: true,
                 collapse: true,
                 cookie_reject: false,
+                clean_links: false,
                 desktop: false,
                 css,
                 anti_adblock: true,

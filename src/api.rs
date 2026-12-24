@@ -2883,8 +2883,9 @@ async fn run_dns_leak_test(cfg: &Config) -> LeakTestReport {
     let q1 = query_txt_ips(&dns_addr, "o-o.myaddr.l.google.com", 0x6101);
     let q2 = query_txt_ips(&dns_addr, "whoami.ds.akahelp.net", 0x6102);
     let fw = check_firewall_state();
-    let (ips1, ips2, (ipv4_intercept, ipv6_tproxy, dot_blocked, private_dns_mode)) =
-        tokio::join!(q1, q2, fw);
+    let vpn6 = check_vpn_ipv6(cfg);
+    let (ips1, ips2, (ipv4_intercept, ipv6_tproxy, dot_blocked, private_dns_mode), vpn6) =
+        tokio::join!(q1, q2, fw, vpn6);
 
     let mut seen = HashSet::new();
     let mut resolver_ips = Vec::new();
@@ -2902,7 +2903,7 @@ async fn run_dns_leak_test(cfg: &Config) -> LeakTestReport {
         "warning".to_string()
     };
 
-    let checks = vec![
+    let mut checks = vec![
         LeakCheck {
             name: "IPv4 Redirect".to_string(),
             ok: ipv4_intercept,
@@ -2940,6 +2941,15 @@ async fn run_dns_leak_test(cfg: &Config) -> LeakTestReport {
             },
         },
     ];
+    // v1.0.147: with the WireGuard VPN on, IPv6 must go through the tunnel or be blocked,
+    // otherwise IPv6 sites see the real address.
+    let mut status = status;
+    if let Some((ok, detail)) = vpn6 {
+        if !ok && status == "protected" {
+            status = "warning".to_string();
+        }
+        checks.push(LeakCheck { name: "VPN IPv6".to_string(), ok, detail });
+    }
 
     LeakTestReport {
         ok: true,
@@ -3062,6 +3072,79 @@ async fn check_firewall_state() -> (bool, bool, bool, String) {
         .filter(|s| !s.is_empty() && s != "null")
         .unwrap_or_else(|| "unknown".to_string());
     (ipv4, ipv6, dot, pdns)
+}
+
+/// What the VPN IPv6 check concludes from what it saw (`None`: VPN off, no check).
+pub(crate) fn vpn_ipv6_verdict(
+    vpn_on: bool,
+    tunnel_v6: bool,
+    v6_blocked: bool,
+    phone_global_v6: bool,
+) -> Option<(bool, String)> {
+    if !vpn_on {
+        return None;
+    }
+    Some(if tunnel_v6 {
+        (true, "IPv6 goes through the VPN".to_string())
+    } else if v6_blocked {
+        (true, "IPv6 blocked while the VPN is on".to_string())
+    } else if !phone_global_v6 {
+        (true, "No IPv6 on this network".to_string())
+    } else {
+        (
+            false,
+            "IPv6 goes around the VPN: turn on Block IPv6 on IPv4-only VPN".to_string(),
+        )
+    })
+}
+
+/// True when `ip -6 addr` output shows a global address on an interface other than the
+/// VPN tunnel (`wg_ihateads`) or loopback.
+pub(crate) fn has_global_v6_outside_tunnel(ip6_addr: &str) -> bool {
+    let mut iface = String::new();
+    for line in ip6_addr.lines() {
+        let t = line.trim_start();
+        if !line.starts_with(' ') {
+            // "3: wlan0: <...>" -> "wlan0"
+            iface = line.split(':').nth(1).map(|s| s.trim().split('@').next().unwrap_or("").to_string()).unwrap_or_default();
+            continue;
+        }
+        if t.starts_with("inet6 ")
+            && t.contains("scope global")
+            && iface != "lo"
+            && iface != "wg_ihateads"
+            && !iface.starts_with("tun")
+            && !iface.starts_with("dummy")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+async fn check_vpn_ipv6(cfg: &Config) -> Option<(bool, String)> {
+    let vpn_on = cfg.proxy.enabled
+        && cfg.proxy.protocol.eq_ignore_ascii_case("wireguard")
+        && crate::proxy::is_wg_active();
+    if !vpn_on || unsafe { libc::geteuid() } != 0 {
+        return None;
+    }
+    let tunnel = crate::proc_run::output(
+        crate::proc_run::cmd("ip", ["-6", "addr", "show", "dev", "wg_ihateads"]),
+        crate::proc_run::TOOL_TIMEOUT,
+    );
+    let all = crate::proc_run::output(
+        crate::proc_run::cmd("ip", ["-6", "addr", "show", "scope", "global"]),
+        crate::proc_run::TOOL_TIMEOUT,
+    );
+    let blk = cmd_ok("ip6tables", &["-t", "filter", "-S", "IHATEADS_WG6_BLK"]);
+    let (tunnel, all, blk) = tokio::join!(tunnel, all, blk);
+    let text = |r: std::io::Result<std::process::Output>| {
+        r.ok().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default()
+    };
+    let tunnel_v6 = text(tunnel).lines().any(|l| l.trim_start().starts_with("inet6 ") && l.contains("scope global"));
+    let phone_v6 = has_global_v6_outside_tunnel(&text(all));
+    vpn_ipv6_verdict(true, tunnel_v6, blk, phone_v6)
 }
 
 async fn cmd_ok(bin: &str, args: &[&str]) -> bool {
@@ -4512,6 +4595,22 @@ pub(crate) mod fuzz_hooks {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn v147_vpn_ipv6_leak_check() {
+        assert!(vpn_ipv6_verdict(false, false, false, true).is_none());
+        assert!(vpn_ipv6_verdict(true, true, false, true).unwrap().0);
+        assert!(vpn_ipv6_verdict(true, false, true, true).unwrap().0);
+        assert!(vpn_ipv6_verdict(true, false, false, false).unwrap().0);
+        assert!(!vpn_ipv6_verdict(true, false, false, true).unwrap().0);
+        let out = "1: lo: <LOOPBACK,UP>\n    inet6 ::1/128 scope host\n\
+3: rmnet_data0: <UP>\n    inet6 2a00:1:2::5/64 scope global dynamic\n";
+        assert!(has_global_v6_outside_tunnel(out));
+        let only_wg = "9: wg_ihateads: <POINTOPOINT>\n    inet6 fd00::2/128 scope global\n\
+4: wlan0: <UP>\n    inet6 fe80::1/64 scope link\n";
+        assert!(!has_global_v6_outside_tunnel(only_wg));
+        assert!(!has_global_v6_outside_tunnel(""));
+    }
+
     use super::*;
 
     // ---- v1.0.129: config before WireGuard ----

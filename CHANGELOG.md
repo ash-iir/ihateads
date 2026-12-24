@@ -2,6 +2,8 @@
 
 - **Auto-reject cookie banners** (Filters → Shields, on by default): cookie popups are answered with **Reject all** (or **Only necessary**), so sites remember your no instead of asking again. Works with OneTrust, Cookiebot, Didomi, Usercentrics, Google consent and more, in many languages. It never taps an Accept button and never opens another page.
 - **Phone maker trackers**: on Xiaomi, Samsung, OPPO, Realme, OnePlus, Huawei, Honor, vivo and iQOO phones, Filters shows a one-tap card that blocks the trackers built into that phone. New lists for Huawei / Honor and vivo / iQOO.
+- **Clean links** (with the URL Tracking Stripper): links you see and share are clean too. The address bar, links you long-press and copy, and the sites' own **Copy link** and **Share** buttons (YouTube, Instagram, X, …) drop utm_*, fbclid, si, igsh and other tracking parts. More tracking parameters are now removed (TikTok, X, LinkedIn, Google Shopping).
+- **Leak test** (DNS Test → Run Leak Test) now also checks the VPN: with WireGuard on, it warns when IPv6 traffic goes around the tunnel and says how to fix it.
 
 ## [1.0.146]
 

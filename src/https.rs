@@ -2710,6 +2710,12 @@ where
             && !filter.is_collapse_exempt_site(&domain);
         // Cookie banner auto-reject: same exemptions as the collapse scriptlet (user allowlist,
         // essential sites); YouTube/Google consent pages are included on purpose.
+        // Clean links (address bar, page links, copy-link / share buttons): with the URL
+        // Tracking Stripper, never on sign-in / OAuth pages.
+        let eff_clean_links = inject_candidate
+            && strip_tracking_params
+            && !domain.is_empty()
+            && should_strip_tracking_for_request(&domain, &target, true);
         let eff_cookie = inject_candidate
             && cookie_auto_reject
             && !domain.is_empty()
@@ -2733,6 +2739,7 @@ where
             || element_picker_enabled
             || eff_collapse
             || eff_cookie
+            || eff_clean_links
             || is_us_store;
         // Cosmetic CSS is built only for responses that may get injected, and only once the
         // response is known to be injectable, unless it alone decides whether to inject
@@ -2970,6 +2977,7 @@ where
                             && (eff_anti_adblock || privacy_shield_enabled || element_picker_enabled))
                             || eff_collapse
                             || eff_cookie
+                            || eff_clean_links
                             || is_us_store
                             || has_userscripts
                             || us_desktop_page
@@ -2986,6 +2994,7 @@ where
                         strip_scripts: enabled,
                         collapse: eff_collapse && scripts_ok,
                         cookie_reject: eff_cookie && scripts_ok,
+                        clean_links: eff_clean_links && scripts_ok,
                         desktop: us_desktop_page && scripts_ok,
                         css: pipe_css,
                         anti_adblock: enabled && eff_anti_adblock && scripts_ok,
@@ -3930,12 +3939,19 @@ const TRACKING_PARAMS: &[&str] = &[
     "mc_cid",
     "mc_eid",
     "igshid",
+    "igsh",
     "si",
     "_hsenc",
     "_hsmi",
     "ref_src",
     "ref_url",
     "spm",
+    "ttclid",
+    "twclid",
+    "li_fat_id",
+    "mkt_tok",
+    "srsltid",
+    "gad_source",
 ];
 
 /// Returns true when tracking parameter stripping should run for this request:
@@ -5108,6 +5124,8 @@ struct HtmlPipelineInput {
     collapse: bool,
     /// Inject the cookie-banner auto-reject scriptlet.
     cookie_reject: bool,
+    /// Inject the clean-links scriptlet.
+    clean_links: bool,
     /// Site is in desktop mode for a userscript: report a desktop browser to page scripts.
     desktop: bool,
     css: Option<Arc<str>>,
@@ -5148,6 +5166,7 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         strip_scripts,
         collapse,
         cookie_reject,
+        clean_links,
         desktop,
         css,
         anti_adblock,
@@ -5192,6 +5211,11 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
     };
     let body = if cookie_reject {
         inject_head_scriptlet_checked(&body, COOKIE_REJECT_SCRIPTLET, csp_nonce.as_deref())
+    } else {
+        body
+    };
+    let body = if clean_links {
+        inject_head_scriptlet_checked(&body, CLEAN_LINKS_SCRIPTLET, csp_nonce.as_deref())
     } else {
         body
     };
@@ -5308,6 +5332,14 @@ const COLLAPSE_ADS_SCRIPTLET: &str = concat!(
 const COOKIE_REJECT_SCRIPTLET: &str = concat!(
     "<script data-ihateads=\"cookie-reject\">",
     include_str!("cookie_reject.js"),
+    "</script>"
+);
+
+/// "Clean links" scriptlet (source: `src/clean_links.js`, tests: `tests/js/clean_links.test.js`).
+/// Cleans tracking parameters from the address bar, page links and copy-link / share buttons.
+const CLEAN_LINKS_SCRIPTLET: &str = concat!(
+    "<script data-ihateads=\"clean-links\">",
+    include_str!("clean_links.js"),
     "</script>"
 );
 
@@ -7212,6 +7244,7 @@ mod tests {
             strip_scripts: true,
             collapse: false,
             cookie_reject: on,
+            clean_links: false,
             desktop: false,
             css: None,
             anti_adblock: false,
@@ -7236,6 +7269,52 @@ mod tests {
             _ => panic!("expected Injected"),
         };
         assert!(!off.contains("cookie-reject"));
+    }
+
+    #[test]
+    fn v147_clean_links_list_matches_rust_and_injects() {
+        let js = include_str!("clean_links.js");
+        assert!(!js.contains("</script"));
+        let start = js.find("var P=[").expect("param list") + "var P=[".len();
+        let end = start + js[start..].find("];").unwrap();
+        let mut js_params: Vec<String> =
+            js[start..end].split(',').map(|s| s.trim().trim_matches('\'').to_string()).collect();
+        let mut rs_params: Vec<String> = TRACKING_PARAMS.iter().map(|s| s.to_string()).collect();
+        js_params.sort();
+        rs_params.sort();
+        assert_eq!(js_params, rs_params, "src/clean_links.js and TRACKING_PARAMS must list the same params");
+        assert_eq!(
+            strip_tracking_params_from_target("/p/abc/?igsh=MWQ1&x=1"),
+            "/p/abc/?x=1"
+        );
+        let filter = FilterEngine::new();
+        let out = match run_html_pipeline(HtmlPipelineInput {
+            raw_body: b"<html><head></head><body>ok</body></html>".to_vec(),
+            is_br: false,
+            is_gzip: false,
+            is_uncompressed: true,
+            domain: "news.example.com".to_string(),
+            filter,
+            strip_scripts: true,
+            collapse: false,
+            cookie_reject: false,
+            clean_links: true,
+            desktop: false,
+            css: None,
+            anti_adblock: false,
+            privacy_shield: false,
+            element_picker: false,
+            userscripts: Vec::new(),
+            csp_nonce: Some("cl1".to_string()),
+            meta_csp_scripts: true,
+            meta_csp_styles: false,
+            web: None,
+            web_styles: false,
+        }) {
+            HtmlPipelineOutput::Injected(b) => String::from_utf8(b).unwrap(),
+            _ => panic!("expected Injected"),
+        };
+        assert!(out.contains("<script nonce=\"cl1\" data-ihateads=\"clean-links\">"));
     }
 
     #[test]
@@ -7309,6 +7388,7 @@ mod tests {
             strip_scripts: true,
             collapse: false,
             cookie_reject: false,
+            clean_links: false,
             desktop: false,
             css: Some(".ad-banner { display: none; }".into()),
             anti_adblock: false,
@@ -7341,6 +7421,7 @@ mod tests {
             strip_scripts: true,
             collapse: false,
             cookie_reject: false,
+            clean_links: false,
             desktop: false,
             css: None,
             anti_adblock: true,
@@ -7412,6 +7493,7 @@ mod tests {
             strip_scripts: true,
             collapse: false,
             cookie_reject: false,
+            clean_links: false,
             desktop: false,
             css: None,
             anti_adblock: false,
@@ -7439,6 +7521,7 @@ mod tests {
             strip_scripts: true,
             collapse: false,
             cookie_reject: false,
+            clean_links: false,
             desktop: false,
             css: None,
             anti_adblock: true,
@@ -7499,6 +7582,7 @@ mod tests {
             strip_scripts: true,
             collapse: false,
             cookie_reject: false,
+            clean_links: false,
             desktop: false,
             css: Some(".promotedlink { display: none; }".into()),
             anti_adblock: false,
