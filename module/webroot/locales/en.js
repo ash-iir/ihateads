@@ -615,6 +615,8 @@
  "Since {date}": "Since {date}",
  "ads & trackers blocked": "ads & trackers blocked",
  "{rate}% of all requests": "{rate}% of all requests",
+ "DNS blocked": "DNS blocked",
+ "HTTPS blocked": "HTTPS blocked",
  "Most protected apps": "Most protected apps",
  "Blocked servers by country": "Blocked servers by country",
  "Blocked on my phone with IHateAds": "Blocked on my phone with IHateAds",

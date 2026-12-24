@@ -1080,6 +1080,8 @@
  "Most protected apps": "最も守られたアプリ",
  "Blocked servers by country": "国別のブロックしたサーバー",
  "Blocked on my phone with IHateAds": "IHateAds でスマホからブロック",
- "Saved to {path}": "{path} に保存しました"
+ "Saved to {path}": "{path} に保存しました",
+ "DNS blocked": "DNS でブロック",
+ "HTTPS blocked": "HTTPS でブロック"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

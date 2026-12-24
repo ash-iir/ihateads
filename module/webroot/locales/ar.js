@@ -1150,6 +1150,8 @@
  "Most protected apps": "أكثر التطبيقات حماية",
  "Blocked servers by country": "الخوادم المحظورة حسب الدولة",
  "Blocked on my phone with IHateAds": "تم الحظر على هاتفي باستخدام IHateAds",
- "Saved to {path}": "تم الحفظ في {path}"
+ "Saved to {path}": "تم الحفظ في {path}",
+ "DNS blocked": "محظور عبر DNS",
+ "HTTPS blocked": "محظور عبر HTTPS"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

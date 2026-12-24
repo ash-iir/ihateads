@@ -1125,6 +1125,8 @@
  "Most protected apps": "Am besten geschützte Apps",
  "Blocked servers by country": "Blockierte Server nach Land",
  "Blocked on my phone with IHateAds": "Auf meinem Handy blockiert mit IHateAds",
- "Saved to {path}": "Gespeichert unter {path}"
+ "Saved to {path}": "Gespeichert unter {path}",
+ "DNS blocked": "DNS blockiert",
+ "HTTPS blocked": "HTTPS blockiert"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

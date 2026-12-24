@@ -1080,6 +1080,8 @@
  "Most protected apps": "가장 많이 보호된 앱",
  "Blocked servers by country": "국가별 차단된 서버",
  "Blocked on my phone with IHateAds": "IHateAds로 내 휴대폰에서 차단",
- "Saved to {path}": "{path}에 저장됨"
+ "Saved to {path}": "{path}에 저장됨",
+ "DNS blocked": "DNS 차단",
+ "HTTPS blocked": "HTTPS 차단"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

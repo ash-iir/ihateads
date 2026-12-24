@@ -1080,6 +1080,8 @@
  "Most protected apps": "受保護最多的應用程式",
  "Blocked servers by country": "依國家統計的封鎖伺服器",
  "Blocked on my phone with IHateAds": "用 IHateAds 在我的手機上封鎖",
- "Saved to {path}": "已儲存到 {path}"
+ "Saved to {path}": "已儲存到 {path}",
+ "DNS blocked": "DNS 已封鎖",
+ "HTTPS blocked": "HTTPS 已封鎖"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

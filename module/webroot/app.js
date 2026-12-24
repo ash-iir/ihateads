@@ -1342,8 +1342,22 @@
   let lastTopAppsSig = null;
   // Privacy report (v1.0.147): a share-ready picture drawn here from the stats. Numbers only;
   // app names only when the user switches them on. Nothing is uploaded.
+  function reportFlag(code) {
+    const c = String(code || '').toUpperCase();
+    if (!/^[A-Z]{2}$/.test(c)) return '🌐';
+    return String.fromCodePoint(0x1f1e6 + c.charCodeAt(0) - 65, 0x1f1e6 + c.charCodeAt(1) - 65);
+  }
+  function reportCountryName(c) {
+    try {
+      const dn = new Intl.DisplayNames([document.documentElement.lang || 'en'], { type: 'region' });
+      const n = /^[A-Z]{2}$/i.test(c.code || '') ? dn.of(String(c.code).toUpperCase()) : '';
+      if (n) return n;
+    } catch (_) { /* old WebView */ }
+    return c.name || c.code || '?';
+  }
   function reportData(st, withApps) {
-    const blocked = Number(st.dns_blocked || 0) + Number(st.https_blocked || 0);
+    const dnsB = Number(st.dns_blocked || 0), httpsB = Number(st.https_blocked || 0);
+    const blocked = dnsB + httpsB;
     const total = Number(st.dns_total || 0) + Number(st.https_total || 0);
     const rate = total > 0 ? Math.max(0, Math.min(100, (blocked / total) * 100)) : 0;
     const apps = withApps
@@ -1351,54 +1365,96 @@
         .map((a) => ({ name: a.label || appInfo(a.uid).label, n: Number(a.blocked) }))
       : [];
     const cTotal = (st.top_countries || []).reduce((s, c) => s + Number(c.count || 0), 0);
-    const countries = (st.top_countries || []).slice(0, 3)
-      .map((c) => ({ name: c.name || c.code || '?', pct: cTotal ? Math.round((Number(c.count) / cTotal) * 100) : 0 }));
+    const countries = (st.top_countries || []).slice(0, 4).map((c) => ({
+      flag: reportFlag(c.code), name: reportCountryName(c),
+      pct: cTotal ? Math.round((Number(c.count) / cTotal) * 100) : 0,
+    }));
     const since = Number(st.stats_since || 0) * 1000;
-    return { blocked, total, rate, apps, countries, since };
+    return { blocked, dnsB, httpsB, total, rate, apps, countries, since };
   }
   function drawReport(canvas, d) {
-    const W = 1080, H = 1350;
+    const W = 1080;
+    const rowsH = (d.apps.length ? 110 + d.apps.length * 92 : 0) + (d.countries.length ? 110 + d.countries.length * 92 : 0);
+    const H = Math.max(1350, 900 + rowsH + 170);
     canvas.width = W; canvas.height = H;
     const c = canvas.getContext('2d');
     if (!c) return false;
     const rtl = document.documentElement.dir === 'rtl';
-    const X = rtl ? W - 90 : 90;
-    const font = (w, px) => `${w} ${px}px system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif`;
+    const L = 70, R = W - 70;
+    const S = rtl ? R : L, E = rtl ? L : R;
+    const ff = 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Color Emoji", sans-serif';
+    const font = (w, px) => `${w} ${px}px ${ff}`;
+    const align = (a) => { c.textAlign = a === 'start' ? (rtl ? 'right' : 'left') : (rtl ? 'left' : 'right'); };
+    const rr = (x, y, w, h, r) => { c.beginPath(); c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r);
+      c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h); c.lineTo(x + r, y + h);
+      c.quadraticCurveTo(x, y + h, x, y + h - r); c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath(); };
     c.direction = rtl ? 'rtl' : 'ltr';
-    c.textAlign = rtl ? 'right' : 'left';
+    // Background with soft glows.
     const g = c.createLinearGradient(0, 0, W, H);
-    g.addColorStop(0, '#0b1220'); g.addColorStop(1, '#1e1b4b');
+    g.addColorStop(0, '#070b16'); g.addColorStop(1, '#151033');
     c.fillStyle = g; c.fillRect(0, 0, W, H);
-    c.fillStyle = '#818cf8'; c.font = font(700, 40); c.fillText('IHateAds', X, 120);
-    c.fillStyle = '#ffffff'; c.font = font(800, 72); c.fillText(t('Privacy report'), X, 220);
+    const glow = (x, y, r, col) => { const rg = c.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, col); rg.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = rg; c.fillRect(0, 0, W, H); };
+    glow(W * 0.85, 180, 520, 'rgba(99,102,241,0.35)');
+    glow(W * 0.1, H * 0.55, 560, 'rgba(16,185,129,0.18)');
+    // Header.
+    align('start');
+    c.fillStyle = '#a5b4fc'; c.font = font(800, 38); c.fillText('🛡️ IHateAds', S, 118);
+    c.fillStyle = '#ffffff'; c.font = font(800, 66); c.fillText(t('Privacy report'), S, 204);
     const sinceTxt = d.since ? t('Since {date}', { date: new Date(d.since).toLocaleDateString(document.documentElement.lang || undefined, { day: 'numeric', month: 'long', year: 'numeric' }) }) : '';
-    c.fillStyle = '#94a3b8'; c.font = font(500, 36); c.fillText(sinceTxt, X, 280);
-    c.fillStyle = '#34d399'; c.font = font(900, 170); c.fillText(fmt(d.blocked), X, 500);
-    c.fillStyle = '#e2e8f0'; c.font = font(600, 46); c.fillText(t('ads & trackers blocked'), X, 575);
-    c.fillStyle = '#94a3b8'; c.font = font(500, 38);
-    c.fillText(t('{rate}% of all requests', { rate: d.rate.toFixed(1) }), X, 635);
-    let y = 760;
+    c.fillStyle = '#94a3b8'; c.font = font(500, 34); c.fillText(sinceTxt, S, 258);
+    // Hero card with a ring.
+    const cardY = 310, cardH = 400;
+    c.fillStyle = 'rgba(255,255,255,0.06)'; rr(L, cardY, R - L, cardH, 44); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.10)'; c.lineWidth = 2; c.stroke();
+    const cx = rtl ? L + 180 : R - 180, cy = cardY + cardH / 2, rad = 125;
+    c.lineCap = 'round'; c.lineWidth = 30;
+    c.strokeStyle = 'rgba(255,255,255,0.10)'; c.beginPath(); c.arc(cx, cy, rad, 0, Math.PI * 2); c.stroke();
+    const ring = c.createLinearGradient(cx - rad, cy - rad, cx + rad, cy + rad);
+    ring.addColorStop(0, '#34d399'); ring.addColorStop(1, '#818cf8');
+    c.strokeStyle = ring; c.beginPath(); c.arc(cx, cy, rad, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, d.rate / 100)); c.stroke();
+    c.textAlign = 'center'; c.fillStyle = '#ffffff'; c.font = font(800, 58); c.fillText(`${d.rate.toFixed(1)}%`, cx, cy + 12);
+    c.fillStyle = '#94a3b8'; c.font = font(500, 26); c.fillText(t('blocked'), cx, cy + 52);
+    const hx = rtl ? R - 50 : L + 50;
+    align('start');
+    c.fillStyle = '#34d399'; c.font = font(900, d.blocked >= 1e7 ? 96 : 120); c.fillText(fmt(d.blocked), hx, cardY + 190);
+    c.fillStyle = '#e2e8f0'; c.font = font(600, 38); c.fillText(t('ads & trackers blocked'), hx, cardY + 250);
+    c.fillStyle = '#94a3b8'; c.font = font(500, 30);
+    c.fillText(t('{rate}% of all requests', { rate: d.rate.toFixed(1) }), hx, cardY + 300);
+    // Two stat tiles.
+    const tileY = cardY + cardH + 30, tileW = (R - L - 30) / 2, tileH = 170;
+    [[t('DNS blocked'), d.dnsB, '#818cf8'], [t('HTTPS blocked'), d.httpsB, '#f472b6']].forEach(([lab, val, col], i) => {
+      const x = rtl ? R - tileW - i * (tileW + 30) : L + i * (tileW + 30);
+      c.fillStyle = 'rgba(255,255,255,0.06)'; rr(x, tileY, tileW, tileH, 36); c.fill();
+      const tx = rtl ? x + tileW - 40 : x + 40;
+      align('start');
+      c.fillStyle = col; c.font = font(800, 60); c.fillText(fmt(val), tx, tileY + 90);
+      c.fillStyle = '#94a3b8'; c.font = font(500, 28); c.fillText(lab, tx, tileY + 135);
+    });
+    // Bar sections.
+    let y = tileY + tileH + 90;
     const section = (title, rows) => {
       if (!rows.length) return;
-      c.fillStyle = '#818cf8'; c.font = font(700, 38); c.fillText(title, X, y); y += 64;
-      c.font = font(500, 40);
-      rows.forEach(([a, b]) => {
-        c.fillStyle = '#f8fafc';
-        const name = a.length > 26 ? a.slice(0, 25) + '…' : a;
-        c.fillText(name, X, y);
-        c.fillStyle = '#34d399';
-        c.textAlign = rtl ? 'left' : 'right';
-        c.fillText(b, rtl ? 90 : W - 90, y);
-        c.textAlign = rtl ? 'right' : 'left';
-        y += 58;
+      align('start'); c.fillStyle = '#a5b4fc'; c.font = font(700, 34); c.fillText(title, S, y); y += 40;
+      const max = Math.max(1, ...rows.map((r) => r.v));
+      rows.forEach((r) => {
+        c.fillStyle = 'rgba(255,255,255,0.06)'; rr(L, y, R - L, 76, 26); c.fill();
+        const w = Math.max(60, ((R - L) * r.v) / max);
+        const bg = c.createLinearGradient(L, 0, R, 0);
+        bg.addColorStop(0, 'rgba(52,211,153,0.35)'); bg.addColorStop(1, 'rgba(129,140,248,0.35)');
+        c.fillStyle = bg; rr(rtl ? R - w : L, y, w, 76, 26); c.fill();
+        align('start'); c.fillStyle = '#f8fafc'; c.font = font(600, 34);
+        const name = r.label.length > 24 ? r.label.slice(0, 23) + '…' : r.label;
+        c.fillText(name, rtl ? R - 28 : L + 28, y + 50);
+        align('end'); c.fillStyle = '#34d399'; c.font = font(700, 34); c.fillText(r.text, rtl ? L + 28 : R - 28, y + 50);
+        y += 92;
       });
-      y += 40;
+      y += 50;
     };
-    section(t('Most protected apps'), d.apps.map((a) => [a.name, fmt(a.n)]));
-    section(t('Blocked servers by country'), d.countries.map((k) => [k.name, `${k.pct}%`]));
-    c.fillStyle = '#64748b'; c.font = font(500, 32);
-    c.fillText(t('Blocked on my phone with IHateAds'), X, H - 110);
-    c.fillText('github.com/ash-iir/ihateads', X, H - 64);
+    section(t('Most protected apps'), d.apps.map((a) => ({ label: a.name, v: a.n, text: fmt(a.n) })));
+    section(t('Blocked servers by country'), d.countries.map((k) => ({ label: `${k.flag}  ${k.name}`, v: k.pct, text: `${k.pct}%` })));
+    align('start'); c.fillStyle = '#64748b'; c.font = font(500, 28);
+    c.fillText(t('Blocked on my phone with IHateAds'), S, H - 96);
+    c.fillText('github.com/ash-iir/ihateads', S, H - 56);
     return true;
   }
   function renderReport() {

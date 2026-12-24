@@ -1155,6 +1155,8 @@
  "Most protected apps": "Самые защищённые приложения",
  "Blocked servers by country": "Заблокированные серверы по странам",
  "Blocked on my phone with IHateAds": "Заблокировано на моём телефоне с IHateAds",
- "Saved to {path}": "Сохранено: {path}"
+ "Saved to {path}": "Сохранено: {path}",
+ "DNS blocked": "Заблокировано DNS",
+ "HTTPS blocked": "Заблокировано HTTPS"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

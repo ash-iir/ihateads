@@ -25,7 +25,9 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     w.ResizeObserver = class { observe() {} };
     const grad = { addColorStop() {} };
     w.HTMLCanvasElement.prototype.getContext = function () {
-      return { fillRect() {}, createLinearGradient: () => grad, fillText: (s) => texts.push(String(s)) };
+      const noop = () => {};
+      return { fillRect: noop, beginPath: noop, moveTo: noop, lineTo: noop, quadraticCurveTo: noop, closePath: noop, fill: noop,
+        stroke: noop, arc: noop, createLinearGradient: () => grad, createRadialGradient: () => grad, fillText: (s) => texts.push(String(s)) };
     };
     w.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,iVBORw0KGgo=';
     w.fetch = async (url, opts = {}) => {
@@ -39,6 +41,8 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       else if (u.pathname === '/api/logs') data = { logs: [], apps: {} };
       return { ok: true, status: 200, json: async () => data };
     };
+    const html = read('index.html');
+    check('report popup is in the page before app.js (its buttons get handlers)', html.indexOf('id="report-overlay"') < html.indexOf('src="app.js'));
     w.eval(read('app.js'));
     await wait(250);
     texts = [];
@@ -46,7 +50,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     await wait(30);
     check('overlay opens', !one('#report-overlay').classList.contains('hidden'));
     check('shows blocked total', texts.includes('250'));
-    check('shows countries', texts.includes('United States') && texts.includes('75%'));
+    check('shows countries with flags', texts.some((x) => x.includes('🇺🇸') && x.includes('United States')) && texts.includes('75%'));
     check('no app names by default', !texts.some((s) => /Secret Chat|Game X/.test(s)));
     texts = [];
     one('#report-apps').checked = true;

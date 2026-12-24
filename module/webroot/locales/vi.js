@@ -1080,6 +1080,8 @@
  "Most protected apps": "Ứng dụng được bảo vệ nhiều nhất",
  "Blocked servers by country": "Máy chủ bị chặn theo quốc gia",
  "Blocked on my phone with IHateAds": "Đã chặn trên điện thoại của tôi bằng IHateAds",
- "Saved to {path}": "Đã lưu vào {path}"
+ "Saved to {path}": "Đã lưu vào {path}",
+ "DNS blocked": "Chặn qua DNS",
+ "HTTPS blocked": "Chặn qua HTTPS"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

@@ -4,7 +4,7 @@
 - **Phone maker trackers**: on Xiaomi, Samsung, OPPO, Realme, OnePlus, Huawei, Honor, vivo and iQOO phones, Filters shows a one-tap card that blocks the trackers built into that phone. New lists for Huawei / Honor and vivo / iQOO.
 - **Clean links** (with the URL Tracking Stripper): links you see and share are clean too. The address bar, links you long-press and copy, and the sites' own **Copy link** and **Share** buttons (YouTube, Instagram, X, …) drop utm_*, fbclid, si, igsh and other tracking parts. More tracking parameters are now removed (TikTok, X, LinkedIn, Google Shopping).
 - **Focus mode** (Apps → Firewall): mark apps with **Focus**, then cut them off the internet for 30 minutes, 1 hour or 2 hours, or at set times (for example weekday nights). Focus ends by itself; **Stop** ends it early.
-- **Privacy report** (Home → Statistics → Privacy report): a ready-to-share picture of how many ads and trackers were blocked and where the blocked servers are. It is made on the phone and shows only numbers; app names appear only if you switch them on. **Save image** puts it in the Download folder.
+- **Privacy report** (Home → Statistics → Privacy report): a ready-to-share picture of how many ads and trackers were blocked and where the blocked servers are. It is made on the phone and shows only numbers; app names appear only if you switch them on. **Save image** puts it in the Download folder. New design with country flags.
 - **Leak test** (DNS Test → Run Leak Test) now also checks the VPN: with WireGuard on, it warns when IPv6 traffic goes around the tunnel and says how to fix it.
 
 ## [1.0.146]

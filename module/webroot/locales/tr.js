@@ -1083,6 +1083,8 @@
  "Most protected apps": "En çok korunan uygulamalar",
  "Blocked servers by country": "Ülkeye göre engellenen sunucular",
  "Blocked on my phone with IHateAds": "Telefonumda IHateAds ile engellendi",
- "Saved to {path}": "{path} konumuna kaydedildi"
+ "Saved to {path}": "{path} konumuna kaydedildi",
+ "DNS blocked": "DNS ile engellenen",
+ "HTTPS blocked": "HTTPS ile engellenen"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

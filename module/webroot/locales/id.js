@@ -1080,6 +1080,8 @@
  "Most protected apps": "Aplikasi paling terlindungi",
  "Blocked servers by country": "Server diblokir per negara",
  "Blocked on my phone with IHateAds": "Diblokir di ponselku dengan IHateAds",
- "Saved to {path}": "Disimpan di {path}"
+ "Saved to {path}": "Disimpan di {path}",
+ "DNS blocked": "Diblokir DNS",
+ "HTTPS blocked": "Diblokir HTTPS"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

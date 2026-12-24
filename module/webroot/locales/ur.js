@@ -1119,6 +1119,8 @@
  "Most protected apps": "سب سے زیادہ محفوظ ایپس",
  "Blocked servers by country": "ملک کے لحاظ سے بلاک شدہ سرورز",
  "Blocked on my phone with IHateAds": "میرے فون پر IHateAds سے بلاک",
- "Saved to {path}": "{path} میں محفوظ"
+ "Saved to {path}": "{path} میں محفوظ",
+ "DNS blocked": "DNS سے بلاک",
+ "HTTPS blocked": "HTTPS سے بلاک"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');
