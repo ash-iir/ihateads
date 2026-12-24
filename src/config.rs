@@ -188,6 +188,42 @@ pub struct FirewallRule {
     pub block_wifi: bool,
     #[serde(default)]
     pub block_mobile: bool,
+    /// Block mobile data only while the phone is roaming.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub block_roaming: bool,
+    /// Block the local network (router, printers, other devices); DNS keeps working.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub block_lan: bool,
+    /// Days the blocks apply (bit 0 = Monday … bit 6 = Sunday); 0 = every day, all day.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub sched_days: u8,
+    /// Window on those days in minutes after midnight (`start == end` = the whole day;
+    /// `end < start` runs past midnight).
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub sched_start: u16,
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub sched_end: u16,
+}
+
+impl FirewallRule {
+    /// True when the rule blocks anything at all.
+    pub fn blocks_any(&self) -> bool {
+        self.block_wifi || self.block_mobile || self.block_roaming || self.block_lan
+    }
+
+    /// Clamps the schedule to valid values.
+    pub fn sanitize(&mut self) {
+        self.sched_days &= 0x7f;
+        self.sched_start = self.sched_start.min(1439);
+        self.sched_end = self.sched_end.min(1439);
+    }
+}
+
+fn is_zero_u8(v: &u8) -> bool {
+    *v == 0
+}
+fn is_zero_u16(v: &u16) -> bool {
+    *v == 0
 }
 
 /// Per-app DNS rule (issue #15, AdGuard-style "only for this app"): `action` is "block" or
@@ -400,6 +436,11 @@ pub struct Config {
     /// Per-app Wi-Fi / Mobile firewall rules.
     #[serde(default)]
     pub firewall_rules: Vec<FirewallRule>,
+    /// Newly installed apps get a firewall rule blocking Wi-Fi and/or mobile data.
+    #[serde(default)]
+    pub fw_new_apps_wifi: bool,
+    #[serde(default)]
+    pub fw_new_apps_mobile: bool,
     /// Per-app DNS allow/block rules (issue #15).
     #[serde(default)]
     pub app_rules: Vec<AppRule>,
@@ -1026,6 +1067,8 @@ impl Default for Config {
             excluded_uids: Vec::new(),
             dns_direct_uids: Vec::new(),
             firewall_rules: Vec::new(),
+            fw_new_apps_wifi: false,
+            fw_new_apps_mobile: false,
             app_rules: Vec::new(),
             stats_retention_days: 0,
             webui_idle_minutes: default_webui_idle_minutes(),

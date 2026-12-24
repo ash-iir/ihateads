@@ -277,10 +277,24 @@ json_get_uint_array() {
         | tr -cd '0-9 '
 }
 
-# Extract firewall_rules array objects as lines: "<uid> <block_wifi> <block_mobile>"
+# Roaming on any SIM (gsm.operator.isroaming is "false,true" on dual-SIM phones).
+fw_roaming() {
+    case "$(getprop gsm.operator.isroaming 2>/dev/null)" in
+        *true*) echo 1 ;;
+        *) echo 0 ;;
+    esac
+}
+
+# Rules that apply right now, one per line: "<uid> <block_wifi> <block_mobile> <block_lan>".
+# A rule with a schedule (sched_days bitmask, Mon = bit 0) only applies inside its window;
+# block_roaming blocks mobile data while roaming. The 30 s sync re-evaluates both.
 json_get_firewall_rules() {
     [ -f "$CONFIG_FILE" ] || return 0
-    json_strip_userscripts | awk '
+    _fw_dow="$(date +%u 2>/dev/null)"; case "$_fw_dow" in [1-7]) ;; *) _fw_dow=1 ;; esac
+    _fw_h="$(date +%H 2>/dev/null)"; _fw_m="$(date +%M 2>/dev/null)"
+    case "$_fw_h$_fw_m" in ''|*[!0-9]*) _fw_h=0; _fw_m=0 ;; esac
+    _fw_min=$(( ${_fw_h#0} * 60 + ${_fw_m#0} ))
+    json_strip_userscripts | awk -v dow="$_fw_dow" -v mins="$_fw_min" -v roam="$(fw_roaming)" '
     { content = content $0 " "; }
     END {
         if (!match(content, /"firewall_rules"[[:space:]]*:[[:space:]]*\[/)) exit 0;
@@ -299,8 +313,24 @@ json_get_firewall_rules() {
             }
             if (match(obj, /"block_wifi"[[:space:]]*:[[:space:]]*true/)) bw = "true";
             if (match(obj, /"block_mobile"[[:space:]]*:[[:space:]]*true/)) bm = "true";
-            if (uid != "" && (bw == "true" || bm == "true")) {
-                print uid " " bw " " bm;
+            bl = "false";
+            if (match(obj, /"block_lan"[[:space:]]*:[[:space:]]*true/)) bl = "true";
+            if (roam == 1 && match(obj, /"block_roaming"[[:space:]]*:[[:space:]]*true/)) bm = "true";
+            days = 0; st = 0; en = 0;
+            if (match(obj, /"sched_days"[[:space:]]*:[[:space:]]*[0-9]+/)) { v = substr(obj, RSTART, RLENGTH); sub(/.*:[[:space:]]*/, "", v); days = v + 0; }
+            if (match(obj, /"sched_start"[[:space:]]*:[[:space:]]*[0-9]+/)) { v = substr(obj, RSTART, RLENGTH); sub(/.*:[[:space:]]*/, "", v); st = v + 0; }
+            if (match(obj, /"sched_end"[[:space:]]*:[[:space:]]*[0-9]+/)) { v = substr(obj, RSTART, RLENGTH); sub(/.*:[[:space:]]*/, "", v); en = v + 0; }
+            if (days > 0) {
+                on = 0;
+                if (int(days / (2 ^ (dow - 1))) % 2 == 1) {
+                    if (st == en) on = 1;
+                    else if (st < en) on = (mins >= st && mins < en);
+                    else on = (mins >= st || mins < en);
+                }
+                if (!on) continue;
+            }
+            if (uid != "" && (bw == "true" || bm == "true" || bl == "true")) {
+                print uid " " bw " " bm " " bl;
             }
         }
     }' 2>/dev/null
@@ -927,7 +957,7 @@ compute_desired() {
         API_ALLOW_UIDS="$(printf '%s\n' $(api_trusted_uids) $(api_grant_uids) | grep -E '^[0-9]+$' | sort -un | tr '\n' ' ')"
     fi
 
-    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
+    DESIRED_SIG="e=${ENABLED} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} fwr=$(printf '%s' "$FIREWALL_RULES" | cksum | cut -d' ' -f1) ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
 }
 
 start_input_guard_v6() {
@@ -1320,7 +1350,7 @@ apply_fw_chain() {
     $cmd -t filter -A "$FW_CHAIN" -d "$lo_net" -j RETURN
     $cmd -t filter -A "$FW_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
 
-    printf '%s\n' "$FIREWALL_RULES" | while IFS=' ' read -r cfg_uid bw bm; do
+    printf '%s\n' "$FIREWALL_RULES" | while IFS=' ' read -r cfg_uid bw bm bl; do
         case "$cfg_uid" in ''|*[!0-9]*) continue ;; esac
         [ "$cfg_uid" = "0" ] && continue
         # The same app in the work profile / clone / other users is blocked too (NET #9)
@@ -1336,6 +1366,17 @@ apply_fw_chain() {
                 for ifc in rmnet+ ccmni+ v4-rmnet+ v4-ccmni+ r_rmnet+ seth_lte+ sipa_eth+; do
                     $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
                     $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -j REJECT
+                done
+            fi
+            if [ "$bl" = "true" ]; then
+                # Local network (router admin, printers, casting, other devices). DNS to the
+                # router keeps working so the app still resolves names.
+                $cmd -t filter -A "$FW_CHAIN" -m owner --uid-owner "$uid" -p udp --dport 53 -j RETURN
+                $cmd -t filter -A "$FW_CHAIN" -m owner --uid-owner "$uid" -p tcp --dport 53 -j RETURN
+                if [ "$cmd" = "ipt6" ]; then _lans="fc00::/7 fe80::/10"; else _lans="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16"; fi
+                for net in $_lans; do
+                    $cmd -t filter -A "$FW_CHAIN" -d "$net" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
+                    $cmd -t filter -A "$FW_CHAIN" -d "$net" -m owner --uid-owner "$uid" -j REJECT
                 done
             fi
             # Prevent bypassing Per-App Firewall over WireGuard (wg_ihateads)

@@ -139,7 +139,7 @@ pub(crate) fn verdict(cfg: &Config, filter: &FilterEngine, host: &str, uid: Opti
         if cfg
             .firewall_rules
             .iter()
-            .any(|r| r.uid % 100_000 == app && (r.block_wifi || r.block_mobile))
+            .any(|r| r.uid % 100_000 == app && r.blocks_any())
         {
             return Verdict::Pass;
         }
@@ -647,12 +647,12 @@ mod tests {
         cfg.excluded_uids = vec![10300];
         cfg.gaming_uids = vec![10301];
         cfg.dns_direct_uids = vec![10302];
-        cfg.firewall_rules = vec![FirewallRule { uid: 10303, block_wifi: true, block_mobile: false }];
+        cfg.firewall_rules = vec![FirewallRule { uid: 10303, block_wifi: true, block_mobile: false, ..Default::default() }];
         for uid in [10300u32, 10301, 10302, 10303, 1_010_300, 1_010_303] {
             assert_eq!(verdict(&cfg, &f, "ads.example.net", Some(uid)), Verdict::Pass, "uid {}", uid);
         }
         // A firewall rule that blocks nothing does not exempt the app.
-        cfg.firewall_rules = vec![FirewallRule { uid: 10304, block_wifi: false, block_mobile: false }];
+        cfg.firewall_rules = vec![FirewallRule { uid: 10304, block_wifi: false, block_mobile: false, ..Default::default() }];
         assert_eq!(verdict(&cfg, &f, "ads.example.net", Some(10304)), Verdict::Block("sni_block"));
         // An app the HTTPS filter handles is not checked here while that filter is effective;
         // the same app in another user (not MITM'd there) is.

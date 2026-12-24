@@ -548,7 +548,7 @@ async fn handle_connection(
                 "upstream_dns": cfg.upstream_dns,
                 "rules": filter.stats(),
                 "excluded_count": cfg.excluded_uids.len(),
-                "firewall_count": cfg.firewall_rules.iter().filter(|r| r.block_wifi || r.block_mobile).count(),
+                "firewall_count": cfg.firewall_rules.iter().filter(|r| r.blocks_any()).count(),
                 "userscripts_active": cfg.userscripts.iter().filter(|u| u.enabled).count(),
                 "gaming_count": cfg.gaming_uids.len(),
                 "tuning_status": crate::config::read_tuning_status(),
@@ -1641,11 +1641,22 @@ fn apply_config_ops(
             }
             "firewall_set" => {
                 let uid = v.get("uid").and_then(|u| u.as_u64()).ok_or("firewall_set needs uid")? as u32;
-                let wifi = v.get("block_wifi").and_then(|b| b.as_bool()).unwrap_or(false);
-                let mobile = v.get("block_mobile").and_then(|b| b.as_bool()).unwrap_or(false);
+                let b = |k: &str| v.get(k).and_then(|b| b.as_bool()).unwrap_or(false);
+                let n = |k: &str| v.get(k).and_then(|b| b.as_u64()).unwrap_or(0);
+                let mut rule = crate::config::FirewallRule {
+                    uid,
+                    block_wifi: b("block_wifi"),
+                    block_mobile: b("block_mobile"),
+                    block_roaming: b("block_roaming"),
+                    block_lan: b("block_lan"),
+                    sched_days: n("sched_days").min(0x7f) as u8,
+                    sched_start: n("sched_start").min(1439) as u16,
+                    sched_end: n("sched_end").min(1439) as u16,
+                };
+                rule.sanitize();
                 cfg.firewall_rules.retain(|r| r.uid != uid);
-                if (wifi || mobile) && uid >= 10_000 {
-                    cfg.firewall_rules.push(crate::config::FirewallRule { uid, block_wifi: wifi, block_mobile: mobile });
+                if rule.blocks_any() && uid >= 10_000 {
+                    cfg.firewall_rules.push(rule);
                 }
             }
             "filter_list_set" => {
@@ -4918,6 +4929,27 @@ mod tests {
         assert!(cfg.filter_lists.iter().any(|l| l.url == "https://b.example/l.txt" && l.enabled));
         let mut bad = json!({"filter_list_set": {"url": "https://nope", "enabled": true}});
         assert!(apply_config_ops(&mut cfg, &take_config_ops(&mut bad)).is_err());
+    }
+
+    #[test]
+    fn firewall_set_keeps_roaming_lan_and_schedule() {
+        let mut cfg = Config::default();
+        let mut p = json!({"firewall_set": {"uid": 10300, "block_roaming": true, "block_lan": true,
+            "sched_days": 255, "sched_start": 540, "sched_end": 9999}});
+        apply_config_ops(&mut cfg, &take_config_ops(&mut p)).unwrap();
+        let r = cfg.firewall_rules.iter().find(|r| r.uid == 10300).unwrap();
+        assert!(r.block_roaming && r.block_lan && !r.block_wifi && !r.block_mobile);
+        assert_eq!((r.sched_days, r.sched_start, r.sched_end), (127, 540, 1439));
+        assert!(r.blocks_any());
+        // Old configs and rules without the new fields stay compact and load as before.
+        let plain = crate::config::FirewallRule { uid: 10400, block_wifi: true, ..Default::default() };
+        assert_eq!(serde_json::to_string(&plain).unwrap(), r#"{"uid":10400,"block_wifi":true,"block_mobile":false}"#);
+        let old: crate::config::FirewallRule = serde_json::from_str(r#"{"uid":10400,"block_mobile":true}"#).unwrap();
+        assert!(old.block_mobile && old.sched_days == 0 && !old.block_lan);
+        // A schedule alone blocks nothing: the rule is dropped.
+        let mut p = json!({"firewall_set": {"uid": 10300, "sched_days": 31}});
+        apply_config_ops(&mut cfg, &take_config_ops(&mut p)).unwrap();
+        assert!(!cfg.firewall_rules.iter().any(|r| r.uid == 10300));
     }
 
     #[test]

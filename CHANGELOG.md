@@ -1,3 +1,11 @@
+## [1.0.141]
+
+- **Firewall (Apps → Firewall)**: tap ▾ on an app for more: block mobile data only while roaming, block the local network (router, printers, other devices; DNS keeps working) and a schedule (days + from/to time, also past midnight). New **Block new apps** option: apps you install from now on start blocked over Wi-Fi and/or 5G (`src/fw_newapps.rs`, `scripts/iptables.sh`).
+- **Logs**: **Select** several domains and block or allow them all at once.
+- **Settings search**: finds every category and the settings inside it, opens the right sheet and sub-tab and highlights the setting.
+- **Backup parts**: choose what to export or restore: Filters & rules, Apps & firewall, DNS & network, VPN & proxy (private keys), Userscripts, General.
+- **Livelier WebUI**: springy press feedback, a nav pill that slides between tabs, tabs that slide in from the side you came from, tap ripples. Off with the system's reduce-motion setting.
+
 ## [1.0.140]
 
 - **Smoother in-app updates (`src/main.rs`, `module/service.sh`, WebUI)**: while the module restarts after an update, its card in the root manager says **Starting** instead of **Stopped**, and the WebUI shows **Starting…** instead of **Offline** until protection is back.

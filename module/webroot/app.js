@@ -2152,10 +2152,13 @@
     state.dnsDirectUids = new Set((cfg.dns_direct_uids || []).map(Number));
     state.firewallMap = new Map();
     (cfg.firewall_rules || []).forEach((r) => {
-      if (r.block_wifi || r.block_mobile) {
-        state.firewallMap.set(Number(r.uid), { uid: Number(r.uid), block_wifi: !!r.block_wifi, block_mobile: !!r.block_mobile });
-      }
+      const rule = fwNormalize(r);
+      if (fwBlocksAny(rule)) state.firewallMap.set(rule.uid, rule);
     });
+    if ($('fw-new-wifi')) {
+      $('fw-new-wifi').checked = !!cfg.fw_new_apps_wifi;
+      $('fw-new-mobile').checked = !!cfg.fw_new_apps_mobile;
+    }
     $('selected-app-count').textContent = state.selectedUids.size;
     $('excluded-app-count').textContent = state.excludedUids.size;
     $('excluded-tab-count').textContent = state.excludedUids.size;
@@ -2381,6 +2384,72 @@
     </span>`;
   }
 
+  // Firewall rule: Wi-Fi / mobile / roaming-only / local network, optionally on a schedule
+  // (sched_days bitmask Mon = bit 0, window in minutes; start == end = all day).
+  function fwNormalize(r) {
+    return {
+      uid: Number(r.uid),
+      block_wifi: !!r.block_wifi,
+      block_mobile: !!r.block_mobile,
+      block_roaming: !!r.block_roaming,
+      block_lan: !!r.block_lan,
+      sched_days: Number(r.sched_days || 0) & 127,
+      sched_start: Math.min(1439, Number(r.sched_start || 0)),
+      sched_end: Math.min(1439, Number(r.sched_end || 0)),
+    };
+  }
+  const fwBlocksAny = (r) => !!(r && (r.block_wifi || r.block_mobile || r.block_roaming || r.block_lan));
+  const fwHHMM = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const fwMin = (v) => { const [h, m] = String(v || '0:0').split(':').map(Number); return Math.min(1439, (h || 0) * 60 + (m || 0)); };
+  function fwDayNames() {
+    // Mon … Sun in the UI language (2024-01-01 was a Monday).
+    let fmt;
+    try { fmt = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { weekday: 'narrow' }); } catch (_) { fmt = null; }
+    return [0, 1, 2, 3, 4, 5, 6].map((i) => (fmt ? fmt.format(new Date(2024, 0, 1 + i)) : 'MTWTFSS'[i]));
+  }
+  function fwScheduleLabel(r) {
+    if (!r.sched_days) return '';
+    const names = fwDayNames();
+    const days = r.sched_days === 127 ? t('Every day') : r.sched_days === 31 ? t('Weekdays') : r.sched_days === 96 ? t('Weekend')
+      : names.filter((_, i) => r.sched_days & (1 << i)).join(' ');
+    const win = r.sched_start === r.sched_end ? t('All day') : `${fwHHMM(r.sched_start)}–${fwHHMM(r.sched_end)}`;
+    return `${days} · ${win}`;
+  }
+  function fwSetRule(uid, patch) {
+    const cur = state.firewallMap.get(uid) || fwNormalize({ uid });
+    const next = fwNormalize({ ...cur, ...patch, uid });
+    if (!fwBlocksAny(next)) state.firewallMap.delete(uid);
+    else state.firewallMap.set(uid, next);
+    return next;
+  }
+  function renderFwDetail(a, r) {
+    const names = fwDayNames();
+    const sched = !!r.sched_days;
+    const opt = (key, label, hint) => `<label class="fw-opt">
+        <span class="fw-opt-text"><strong>${esc(label)}</strong><span class="muted small">${esc(hint)}</span></span>
+        <span class="switch switch-sm"><input type="checkbox" data-fw-opt="${key}" data-uid="${a.uid}"${r[key] ? ' checked' : ''}><span class="slider"></span></span>
+      </label>`;
+    return `<div class="fw-detail" data-fw-detail="${a.uid}">
+      <div class="fw-group-title">${esc(t('Block'))}</div>
+      ${opt('block_wifi', t('Wi-Fi'), t('No internet over Wi-Fi'))}
+      ${opt('block_mobile', t('Mobile data'), t('No internet over mobile data'))}
+      ${opt('block_roaming', t('Only while roaming'), t('Mobile data is blocked abroad only'))}
+      ${opt('block_lan', t('Local network'), t('Router, printers and other devices; DNS keeps working'))}
+      <div class="fw-group-title">${esc(t('Schedule'))}</div>
+      <label class="fw-opt">
+        <span class="fw-opt-text"><strong>${esc(t('Only at set times'))}</strong><span class="muted small">${esc(t('Outside these times the app is not blocked'))}</span></span>
+        <span class="switch switch-sm"><input type="checkbox" data-fw-sched-on="${a.uid}"${sched ? ' checked' : ''}><span class="slider"></span></span>
+      </label>
+      <div class="fw-sched${sched ? '' : ' hidden'}">
+        <div class="fw-days">${names.map((n, i) => `<button type="button" class="fw-day${r.sched_days & (1 << i) ? ' on' : ''}" data-fw-day="${i}" data-uid="${a.uid}" aria-pressed="${!!(r.sched_days & (1 << i))}">${esc(n)}</button>`).join('')}</div>
+        <div class="fw-times">
+          <label>${esc(t('From'))} <input type="time" data-fw-time="sched_start" data-uid="${a.uid}" value="${fwHHMM(r.sched_start)}"></label>
+          <label>${esc(t('To'))} <input type="time" data-fw-time="sched_end" data-uid="${a.uid}" value="${fwHHMM(r.sched_end)}"></label>
+        </div>
+      </div>
+    </div>`;
+  }
+
   function renderFirewallApps() {
     const el = $('fw-list');
     if (!el) return;
@@ -2397,7 +2466,7 @@
     const q = $('fw-search').value.trim().toLowerCase();
     const filtered = scoped.filter((a) => {
       const rule = state.firewallMap.get(a.uid);
-      const isBlocked = !!(rule && (rule.block_wifi || rule.block_mobile));
+      const isBlocked = fwBlocksAny(rule);
       if (state.fwFilter === 'blocked' && !isBlocked) return false;
       return matchesAppQuery(a, q);
     });
@@ -2407,16 +2476,23 @@
     }
     el.innerHTML = filtered
       .map((a) => {
-        const r = state.firewallMap.get(a.uid) || { block_wifi: false, block_mobile: false };
+        const r = state.firewallMap.get(a.uid) || fwNormalize({ uid: a.uid });
         const wifiOn = !!r.block_wifi;
         const mobOn = !!r.block_mobile;
-        return `<div class="app-row${wifiOn || mobOn ? ' excluded-checked' : ''}">
+        const open = state.fwOpenUid === a.uid;
+        const tags = [
+          r.block_roaming ? `<span class="fw-tag">${esc(t('Roaming'))}</span>` : '',
+          r.block_lan ? `<span class="fw-tag">${esc(t('LAN'))}</span>` : '',
+          r.sched_days ? `<span class="fw-tag fw-tag-time">${esc(fwScheduleLabel(r))}</span>` : '',
+        ].join('');
+        return `<div class="fw-item${open ? ' open' : ''}"><div class="app-row${fwBlocksAny(r) ? ' excluded-checked' : ''}">
           ${renderAppIconHTML(a)}
           <div class="fw-toggles">
             <button type="button" class="fw-chip${wifiOn ? ' fw-on' : ''}" data-fw-wifi="${a.uid}">${esc(t('Wi-Fi'))}</button>
             <button type="button" class="fw-chip${mobOn ? ' fw-on' : ''}" data-fw-mobile="${a.uid}">5G</button>
+            <button type="button" class="fw-more" data-fw-more="${a.uid}" aria-expanded="${open}" aria-label="${esc(t('More firewall options'))}">${open ? '▴' : '▾'}</button>
           </div>
-        </div>`;
+        </div>${tags ? `<div class="fw-tags">${tags}</div>` : ''}${open ? renderFwDetail(a, r) : ''}</div>`;
       })
       .join('');
   }
@@ -2715,7 +2791,9 @@
     const liveOn = !!$('logs-autorefresh')?.checked;
     const userBlock = new Set((state.config && state.config.custom_block) || []);
     const userAllow = new Set((state.config && state.config.custom_allow) || []);
-    const sig = `${userBlock.size}:${userAllow.size}:${[...userBlock].slice(-1)}:${[...userAllow].slice(-1)}|${liveOn}|${state.logFilter}|${state.logApp}|${state.logGroup}|${q}|${filtered.length}|${first ? `${first.timestamp}:${first.domain}:${first.blocked}` : ''}|${last ? `${last.timestamp}:${last.domain}:${last.blocked}` : ''}`;
+    const selOn = !!state.logSelect;
+    const sel = state.logSel || new Set();
+    const sig = `${selOn ? `sel:${sel.size}:${[...sel].join(',').length}` : ''}|${userBlock.size}:${userAllow.size}:${[...userBlock].slice(-1)}:${[...userAllow].slice(-1)}|${liveOn}|${state.logFilter}|${state.logApp}|${state.logGroup}|${q}|${filtered.length}|${first ? `${first.timestamp}:${first.domain}:${first.blocked}` : ''}|${last ? `${last.timestamp}:${last.domain}:${last.blocked}` : ''}`;
     if (sig === lastLogsSig) return;
     lastLogsSig = sig;
     if (!filtered.length) {
@@ -2752,6 +2830,7 @@
         rows.push({ ...l, _n: 1, _uids: new Set(l.uid ? [l.uid] : []) });
       }
     }
+    state.logVisibleDomains = [...new Set(rows.map((l) => l.domain))];
     el.innerHTML = rows
       .map((l) => {
         // A rule the user just added wins over what this (older) log entry recorded.
@@ -2784,7 +2863,8 @@
           ? `<span class="lg-app" data-app-page="${uids[0]}">${esc(appInfo(uids[0]).label)}</span>`
           : uids.length > 1 ? `<span class="lg-app">${esc(t('{n} apps', { n: uids.length }))}</span>` : `<span class="lg-app lg-app-none">${esc(t('Unknown app'))}</span>`;
         const mixed = state.logGroup && l._b > 0 && l._b < l._n ? `<span>${esc(t('{n} blocked', { n: l._b }))}</span>` : '';
-        return `<div class="lg-row lg-tap lgr-${st}${ruled ? ' lgr-ruled' : ''}" data-domain-menu="${esc(l.domain)}" data-uid="${uids.length === 1 ? uids[0] : ''}">
+        const picked = selOn && sel.has(l.domain);
+        return `<div class="lg-row lg-tap lgr-${st}${ruled ? ' lgr-ruled' : ''}${picked ? ' lg-picked' : ''}" data-domain-menu="${esc(l.domain)}" data-uid="${uids.length === 1 ? uids[0] : ''}">
           <span class="lg-dot" aria-hidden="true"></span>
           <div class="lg-main">
             <div class="lg-top">
@@ -2801,7 +2881,9 @@
               ${appChip}
             </div>
           </div>
-          <button type="button" class="lg-act lg-act-${act}" data-quick="${act}" data-domain="${esc(l.domain)}" aria-label="${actTxt} ${esc(l.domain)}" title="${actTxt}">${actIco}</button>
+          ${selOn
+            ? `<span class="lg-check${picked ? ' on' : ''}" aria-hidden="true">${picked ? ICO_CHECK : ''}</span>`
+            : `<button type="button" class="lg-act lg-act-${act}" data-quick="${act}" data-domain="${esc(l.domain)}" aria-label="${actTxt} ${esc(l.domain)}" title="${actTxt}">${actIco}</button>`}
         </div>`;
       })
       .join('');
@@ -3045,6 +3127,42 @@
 
   let suppressPopCount = 0;
 
+  // Sliding pill under the active nav button.
+  function moveNavIndicator() {
+    const nav = document.querySelector('.bottom-nav');
+    const ind = nav && nav.querySelector('.nav-indicator');
+    const btn = nav && nav.querySelector('.nav-btn.active');
+    if (!ind || !btn || !btn.offsetWidth) return;
+    const inset = 4;
+    ind.style.width = `${btn.offsetWidth - inset * 2}px`;
+    ind.style.transform = `translateX(${btn.offsetLeft + inset}px)`;
+    nav.classList.add('has-indicator');
+  }
+  window.addEventListener('resize', debounce(moveNavIndicator, 100));
+
+  // Tap ripple on buttons and rows (one element, removed when its animation ends).
+  const RIPPLE_SEL = '.btn, .cat-row, .seg-btn, .chip, .qa-btn, .lf-btn, .theme-card, .settings-hit';
+  document.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    const host = e.target.closest(RIPPLE_SEL);
+    if (!host || host.disabled) return;
+    try { if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return; } catch (_) { /* old WebView */ }
+    const r = host.getBoundingClientRect();
+    const size = Math.max(r.width, r.height) * 2.2;
+    const dot = document.createElement('span');
+    dot.className = 'rpl';
+    dot.style.width = dot.style.height = `${size}px`;
+    dot.style.left = `${e.clientX - r.left - size / 2}px`;
+    dot.style.top = `${e.clientY - r.top - size / 2}px`;
+    if (!host.classList.contains('rpl-host')) {
+      if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+      host.classList.add('rpl-host');
+    }
+    host.appendChild(dot);
+    dot.addEventListener('animationend', () => dot.remove(), { once: true });
+    setTimeout(() => dot.remove(), 900);
+  }, { passive: true });
+
   function switchTab(tab, fromPop = false) {
     const prevTab = state.tab;
     state.tab = tab;
@@ -3074,9 +3192,20 @@
         }
       } catch {}
     }
-    document.querySelectorAll('.tab').forEach((s) => s.classList.toggle('active', s.id === `tab-${tab}`));
+    // Slide the new tab in from the side of the tab it replaces (nav order).
+    const order = ['dashboard', 'filters', 'https', 'logs', 'settings'];
+    const fromIdx = order.indexOf(prevTab === 'applog' ? state.appReturnTab : prevTab);
+    const toIdx = order.indexOf(tab);
+    const dir = tab === prevTab || fromIdx < 0 || toIdx < 0 ? '' : toIdx > fromIdx ? 'from-right' : 'from-left';
+    document.querySelectorAll('.tab').forEach((s) => {
+      const on = s.id === `tab-${tab}`;
+      s.classList.toggle('active', on);
+      s.classList.remove('from-right', 'from-left');
+      if (on && dir) s.classList.add(dir);
+    });
     const navTab = tab === 'applog' ? state.appReturnTab || 'dashboard' : tab;
     document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === navTab));
+    moveNavIndicator();
     document.body.classList.toggle('on-dashboard', tab === 'dashboard');
     if (tab === 'applog') window.scrollTo(0, 0);
     if (tab === 'dashboard') refreshDashboard().catch(() => {});
@@ -4071,21 +4200,58 @@
   }
 
   $('fw-list').addEventListener('click', (e) => {
+    const more = e.target.closest('[data-fw-more]');
+    if (more) {
+      const uid = Number(more.dataset.fwMore);
+      state.fwOpenUid = state.fwOpenUid === uid ? null : uid;
+      renderFirewallApps();
+      return;
+    }
+    const day = e.target.closest('[data-fw-day]');
+    if (day) {
+      const uid = Number(day.dataset.uid);
+      const cur = state.firewallMap.get(uid) || fwNormalize({ uid });
+      const days = (cur.sched_days ^ (1 << Number(day.dataset.fwDay))) & 127;
+      // The last day switched off turns the schedule off (the rule applies all the time again).
+      fwSetRule(uid, { sched_days: days });
+      renderFirewallApps();
+      scheduleFirewallSave();
+      return;
+    }
     const wBtn = e.target.closest('[data-fw-wifi]');
     const mBtn = e.target.closest('[data-fw-mobile]');
     if (!wBtn && !mBtn) return;
     const uid = Number((wBtn || mBtn).dataset.fwWifi || (wBtn || mBtn).dataset.fwMobile);
-    const cur = state.firewallMap.get(uid) || { uid, block_wifi: false, block_mobile: false };
-    const next = {
-      uid,
-      block_wifi: wBtn ? !cur.block_wifi : cur.block_wifi,
-      block_mobile: mBtn ? !cur.block_mobile : cur.block_mobile,
-    };
-    if (!next.block_wifi && !next.block_mobile) state.firewallMap.delete(uid);
-    else state.firewallMap.set(uid, next);
+    const cur = state.firewallMap.get(uid) || fwNormalize({ uid });
+    fwSetRule(uid, wBtn ? { block_wifi: !cur.block_wifi } : { block_mobile: !cur.block_mobile });
     renderFirewallApps();
     scheduleFirewallSave();
   });
+  $('fw-list').addEventListener('change', (e) => {
+    const el = e.target;
+    const uid = Number(el.dataset.uid || el.dataset.fwSchedOn);
+    if (!uid) return;
+    if (el.dataset.fwOpt) fwSetRule(uid, { [el.dataset.fwOpt]: el.checked });
+    else if (el.dataset.fwSchedOn) {
+      const cur = state.firewallMap.get(uid) || fwNormalize({ uid });
+      // Default schedule: weekdays 09:00–17:00.
+      fwSetRule(uid, el.checked
+        ? { sched_days: cur.sched_days || 31, sched_start: cur.sched_days ? cur.sched_start : 540, sched_end: cur.sched_days ? cur.sched_end : 1020 }
+        : { sched_days: 0, sched_start: 0, sched_end: 0 });
+      if (el.checked && !fwBlocksAny(state.firewallMap.get(uid))) toast(t('Choose what to block first'));
+    } else if (el.dataset.fwTime) fwSetRule(uid, { [el.dataset.fwTime]: fwMin(el.value) });
+    else return;
+    renderFirewallApps();
+    scheduleFirewallSave();
+  });
+  ['fw-new-wifi', 'fw-new-mobile'].forEach((id) => $(id)?.addEventListener('change', async () => {
+    try {
+      await savePartialConfig({ fw_new_apps_wifi: $('fw-new-wifi').checked, fw_new_apps_mobile: $('fw-new-mobile').checked },
+        t('New apps setting saved'));
+    } catch (err) {
+      toast(t('Firewall save failed: {msg}', { msg: err.message }));
+    }
+  }));
 
   $('excl-search').addEventListener('input', debounce(renderExcludedApps, 120));
   document.querySelectorAll('[data-excl-filter]').forEach((btn) =>
@@ -5228,14 +5394,48 @@
     });
   })();
 
+  // Backup parts: every config key belongs to one part; keys not listed are "general".
+  const BACKUP_PARTS = {
+    rules: ['custom_block', 'custom_allow', 'filter_lists', 'known_preset_lists', 'list_update_interval_hours', 'list_update_time',
+      'list_update_wifi_only', 'list_download_concurrency', 'app_rules', 'web_filters_migrated', 'dns_block_mode',
+      'collapse_empty_ads', 'anti_adblock_enabled', 'element_picker_enabled', 'strip_tracking_params'],
+    apps: ['firewall_rules', 'fw_new_apps_wifi', 'fw_new_apps_mobile', 'excluded_uids', 'gaming_uids', 'dns_direct_uids',
+      'https_uids', 'https_uids_customized', 'https_skip_domains'],
+    dns: ['upstream_dns', 'upstream_mode', 'fallback_dns', 'cache_size', 'dns_rebinding_protection', 'strict_encrypted_dns',
+      'block_doh_bypass', 'safe_search_enabled', 'privacy_shield_enabled', 'tuning', 'sni_block', 'sni_block_port',
+      'sni_proxy_rules', 'sni_spoof_rules'],
+    vpn: ['proxy', 'proxy_profiles', 'active_proxy_id'],
+    userscripts: ['userscripts', 'userscript_values'],
+  };
+  function backupPartOf(key) {
+    for (const [part, keys] of Object.entries(BACKUP_PARTS)) if (keys.includes(key)) return part;
+    return 'general';
+  }
+  function backupPartsChosen() {
+    const on = new Set();
+    document.querySelectorAll('#backup-parts [data-backup-part]').forEach((c) => { if (c.checked) on.add(c.dataset.backupPart); });
+    return on;
+  }
+  // Keeps only the keys of the chosen parts.
+  function pickBackupParts(obj, parts) {
+    const out = {};
+    Object.keys(obj).forEach((k) => { if (parts.has(backupPartOf(k))) out[k] = obj[k]; });
+    return out;
+  }
+
   $('btn-export-backup')?.addEventListener('click', async () => {
     try {
-      const cfg = await api('/api/config');
+      const parts = backupPartsChosen();
+      if (!parts.size) { toast(t('Choose at least one part')); return; }
+      const full = await api('/api/config');
       // Saved values of userscripts (GM_setValue) travel with the backup.
-      try {
-        const v = await api('/api/userscripts/values');
-        if (v && v.values && Object.keys(v.values).length) cfg.userscript_values = v.values;
-      } catch {}
+      if (parts.has('userscripts')) {
+        try {
+          const v = await api('/api/userscripts/values');
+          if (v && v.values && Object.keys(v.values).length) full.userscript_values = v.values;
+        } catch {}
+      }
+      const cfg = pickBackupParts(full, parts);
       const jsonStr = JSON.stringify(cfg, null, 2);
       if (/PrivateKey\s*=/i.test(jsonStr)
         && !window.confirm(t('This backup contains your VPN private keys. Anyone with the file can use your VPN. Keep it private. Continue?'))) return;
@@ -5258,7 +5458,10 @@
   });
 
   // Restore a backup: userscript values go to their own store, the rest to the config.
-  async function restoreBackup(parsed) {
+  async function restoreBackup(all) {
+    const parts = backupPartsChosen();
+    const parsed = pickBackupParts(all, parts);
+    if (!Object.keys(parsed).length) throw new Error(t('The backup has none of the chosen parts'));
     const values = parsed.userscript_values;
     delete parsed.userscript_values;
     await savePartialConfig(parsed, t('Backup restored & applied'));
@@ -5340,6 +5543,79 @@
   document.querySelectorAll('[data-open-sheet]').forEach((btn) =>
     btn.addEventListener('click', () => openSheet(btn.dataset.openSheet, btn.dataset.sheetTitle || btn.textContent.trim()))
   );
+
+  // ---- Settings search: every category and the settings inside its sheet ---------------
+  let settingsIndex = null;
+  const normText = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+  function buildSettingsIndex() {
+    const out = [];
+    document.querySelectorAll('#tab-settings .cat-row[data-open-sheet]').forEach((row) => {
+      const sheet = row.dataset.openSheet;
+      const sheetTitle = row.dataset.sheetTitle || row.querySelector('strong')?.textContent.trim() || '';
+      const desc = row.querySelector('.cat-row-text .muted')?.textContent.trim() || '';
+      out.push({ sheet, sheetTitle, label: sheetTitle, hint: desc, el: null, key: normText(`${sheetTitle} ${desc}`) });
+      const panel = document.querySelector(`#category-sheet-body .sheet-panel[data-sheet-panel="${sheet}"]`);
+      if (!panel) return;
+      const seen = new Set([normText(sheetTitle)]);
+      panel.querySelectorAll('strong, h2, h3, h4, .sub-label, label, .setting-title, .subrow-title, .dns-card-title').forEach((el) => {
+        if (el.closest('select, option, button.chip')) return;
+        const label = el.textContent.replace(/\s+/g, ' ').trim();
+        const k = normText(label);
+        if (!label || label.length > 80 || seen.has(k)) return;
+        seen.add(k);
+        const near = el.closest('.card-title-block, .row-between, .field, .setting-row, .sheet-subcard')?.querySelector('.muted, .field-hint, .setting-desc');
+        const hint = near && near !== el ? near.textContent.replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+        out.push({ sheet, sheetTitle, label, hint, el, key: normText(`${label} ${hint}`) });
+      });
+    });
+    return out;
+  }
+  function runSettingsSearch() {
+    const q = normText($('settings-search').value);
+    const box = $('settings-search-results');
+    const groups = document.querySelectorAll('#tab-settings > .cat-section-label, #tab-settings > .cat-group-card:not(#settings-search-results)');
+    groups.forEach((g) => g.classList.toggle('hidden', !!q));
+    box.classList.toggle('hidden', !q);
+    if (!q) { box.innerHTML = ''; settingsIndex = null; return; }
+    // Built when a search starts, so it follows the current UI language.
+    if (!settingsIndex) settingsIndex = buildSettingsIndex();
+    const words = q.split(' ');
+    const hits = settingsIndex.filter((e) => words.every((w) => e.key.includes(w))).slice(0, 30);
+    state.settingsHits = hits;
+    box.innerHTML = hits.length
+      ? hits.map((h, i) => `<button type="button" class="cat-row settings-hit" data-settings-hit="${i}" role="listitem">
+          <span class="cat-row-text">
+            <strong>${esc(h.label)}</strong>
+            <span class="muted">${esc(h.el ? `${h.sheetTitle}${h.hint ? ` · ${h.hint}` : ''}` : h.hint)}</span>
+          </span>
+          <svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>`).join('')
+      : `<p class="empty">${esc(t('No setting matches “{q}”', { q: $('settings-search').value.trim() }))}</p>`;
+  }
+  $('settings-search')?.addEventListener('input', debounce(runSettingsSearch, 80));
+  $('settings-search-results')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-settings-hit]');
+    if (!b) return;
+    const h = (state.settingsHits || [])[Number(b.dataset.settingsHit)];
+    if (!h) return;
+    openSheet(h.sheet, h.sheetTitle);
+    if (!h.el) return;
+    // A setting on another sub-tab of the sheet: switch to that sub-tab first.
+    for (let n = h.el.parentElement; n && !n.classList.contains('sheet-panel'); n = n.parentElement) {
+      const m = /^([a-z]+)-panel-([a-z-]+)$/.exec(n.id || '');
+      if (m && n.classList.contains('hidden')) document.querySelector(`[data-${m[1]}-tab="${m[2]}"]`)?.click();
+      if (n.dataset.dnsPanel && !n.classList.contains('active')) setDnsSubTab(n.dataset.dnsPanel);
+      if (n.dataset.usPanel && !n.classList.contains('active')) setUsSubTab(n.dataset.usPanel);
+    }
+    setTimeout(() => {
+      if (!h.el.offsetParent) return;
+      const target = h.el.closest('.sheet-subcard, .setting-row, .row-between, .field') || h.el;
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      target.classList.remove('search-flash');
+      void target.offsetWidth;
+      target.classList.add('search-flash');
+    }, 220);
+  });
   $('btn-sheet-back')?.addEventListener('click', () => closeSheet());
   $('btn-sheet-close')?.addEventListener('click', () => closeSheet());
   $('category-sheet')?.addEventListener('click', (e) => {
@@ -6256,7 +6532,7 @@
     const excluded = (cfg.excluded_uids || []).map(Number).includes(uid);
     const dnsDirect = (cfg.dns_direct_uids || []).map(Number).includes(uid);
     const fw = (cfg.firewall_rules || []).find((r) => Number(r.uid) === uid) || {};
-    const setFw = (wifi, mobile, msg) => configOps({ firewall_set: { uid, block_wifi: wifi, block_mobile: mobile } }, msg);
+    const setFw = (wifi, mobile, msg) => configOps({ firewall_set: { ...fw, uid, block_wifi: wifi, block_mobile: mobile } }, msg);
     openActionMenu({
       title: app.label,
       sub: app.package || `UID ${uid}`,
@@ -6467,6 +6743,60 @@
     }
   });
 
+  // ---- logs tab: select several domains, then block or allow them at once ------
+  state.logSel = new Set();
+  function updateLogBulk() {
+    const on = !!state.logSelect;
+    $('log-bulk')?.classList.toggle('hidden', !on);
+    $('log-select-toggle')?.setAttribute('aria-pressed', String(on));
+    $('log-select-toggle')?.classList.toggle('active', on);
+    if ($('log-bulk-count')) $('log-bulk-count').textContent = t('{n} selected', { n: state.logSel.size });
+    ['log-bulk-block', 'log-bulk-allow'].forEach((id) => { if ($(id)) $(id).disabled = !state.logSel.size; });
+    lastLogsSig = '';
+    renderLogs();
+  }
+  function setLogSelect(on) {
+    state.logSelect = on;
+    state.logSel = new Set();
+    updateLogBulk();
+  }
+  $('log-select-toggle')?.addEventListener('click', () => setLogSelect(!state.logSelect));
+  $('log-bulk-cancel')?.addEventListener('click', () => setLogSelect(false));
+  $('log-bulk-all')?.addEventListener('click', () => {
+    const vis = state.logVisibleDomains || [];
+    const all = vis.length && vis.every((d) => state.logSel.has(d));
+    state.logSel = all ? new Set() : new Set(vis);
+    updateLogBulk();
+  });
+  async function logBulkApply(action) {
+    const list = [...state.logSel];
+    if (!list.length) return;
+    const ops = action === 'block'
+      ? { custom_block_add: list, custom_allow_remove: list }
+      : { custom_allow_add: list, custom_block_remove: list };
+    try {
+      await savePartialConfig(ops, action === 'block'
+        ? t('Blocked {n} domains', { n: list.length })
+        : t('Allowed {n} domains', { n: list.length }));
+      setLogSelect(false);
+    } catch (err) {
+      toast(t('Rule failed: {msg}', { msg: err.message }));
+    }
+  }
+  $('log-bulk-block')?.addEventListener('click', () => logBulkApply('block'));
+  $('log-bulk-allow')?.addEventListener('click', () => logBulkApply('allow'));
+  // In select mode a tap on a row picks it instead of opening its menu.
+  $('log-list').addEventListener('click', (e) => {
+    if (!state.logSelect) return;
+    const row = e.target.closest('[data-domain-menu]');
+    if (!row) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const d = row.dataset.domainMenu;
+    if (state.logSel.has(d)) state.logSel.delete(d); else state.logSel.add(d);
+    updateLogBulk();
+  }, true);
+
   // ---- logs tab: app filter + merge toggle ------------------------------------
   function syncLogAppFilter() {
     const sel = $('log-app-filter');
@@ -6534,6 +6864,8 @@
   // Initial load
   try { applyUiTheme(localStorage.getItem('ihateads_ui_theme') || 'spatial'); } catch { applyUiTheme('spatial'); }
   try { applyAccent(localStorage.getItem('ihateads_accent') || 'emerald'); } catch { applyAccent('emerald'); }
+  requestAnimationFrame(moveNavIndicator);
+  setTimeout(moveNavIndicator, 400);
   try {
     const savedLive = localStorage.getItem('ihateads_logs_live');
     if (savedLive !== null && $('logs-autorefresh')) $('logs-autorefresh').checked = savedLive !== '0';

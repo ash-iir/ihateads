@@ -2944,3 +2944,123 @@ html[data-ui-theme="material"] .us-subtab.active { box-shadow: none; }
 .nord-conn .prof-name { color: var(--accent); }
 .nord-warn { display: block; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; color: #fbbf24; background: var(--amber-bg); }
 #btn-nord-disconnect { margin-top: 8px; }
+
+/* ===== Firewall: per-app options, schedules, new apps ===== */
+.fw-newapps { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; margin: 4px 0 12px; border-radius: 16px; background: var(--surface-2, rgba(255,255,255,0.04)); border: 1px solid var(--border); }
+.fw-newapps-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fw-newapps-opts { display: flex; gap: 10px; flex-shrink: 0; }
+.fw-newapps-opt { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
+.fw-item { border-radius: 16px; transition: background 0.25s var(--ease); }
+.fw-item.open { background: var(--surface-2, rgba(255,255,255,0.04)); margin-bottom: 8px; }
+.fw-more { width: 30px; height: 30px; border-radius: 10px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
+.fw-item.open .fw-more { color: var(--accent); border-color: var(--accent); }
+.fw-tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px 58px; margin-top: -4px; }
+.fw-tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--rose-bg); color: #fda4af; }
+.fw-tag-time { background: var(--accent-soft); color: var(--accent); }
+.fw-detail { padding: 4px 12px 14px; animation: riseIn 0.28s var(--ease); }
+.fw-group-title { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted-2, var(--muted)); margin: 12px 2px 4px; }
+.fw-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 2px; cursor: pointer; }
+.fw-opt-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.fw-days { display: flex; gap: 6px; margin: 6px 0 10px; }
+.fw-day { flex: 1; height: 36px; border-radius: 12px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-weight: 600; cursor: pointer; transition: transform 0.15s var(--ease), background 0.2s var(--ease); }
+.fw-day.on { background: var(--accent); border-color: transparent; color: #04120a; }
+.fw-day:active { transform: scale(0.92); }
+.fw-times { display: flex; gap: 10px; }
+.fw-times label { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.fw-times input { padding: 8px 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; color-scheme: dark; }
+
+/* ===== Logs: select several domains ===== */
+#log-select-toggle.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.log-bulk { position: sticky; top: 64px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 8px 10px; margin: 0 0 8px; border-radius: 16px; background: color-mix(in srgb, var(--surface-2) 88%, transparent); border: 1px solid var(--accent); backdrop-filter: blur(14px); animation: riseIn 0.25s var(--ease); }
+.log-bulk-count { flex: 1; font-weight: 600; font-size: 13px; }
+.lg-check { width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%; border: 2px solid var(--muted-2); display: grid; place-items: center; transition: transform 0.18s var(--ease), background 0.18s var(--ease); }
+.lg-check.on { background: var(--accent); border-color: var(--accent); transform: scale(1.06); }
+.lg-check svg { width: 15px; height: 15px; fill: #04120a; }
+.lg-row.lg-picked { background: var(--accent-soft); }
+
+/* ===== Settings search ===== */
+.settings-search { margin: 2px 0 14px; }
+.settings-results { padding: 4px 0; animation: riseIn 0.22s var(--ease); }
+.settings-hit .cat-row-text { min-width: 0; }
+.settings-hit .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@keyframes searchFlash { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 30% { box-shadow: 0 0 0 3px var(--accent); } }
+.search-flash { animation: searchFlash 1.4s var(--ease) 2; border-radius: 14px; }
+
+/* ===== Backup parts ===== */
+.backup-parts { display: grid; gap: 6px; margin: 4px 0 14px; }
+.backup-part { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface-2); cursor: pointer; transition: border-color 0.2s var(--ease), transform 0.15s var(--ease); }
+.backup-part:active { transform: scale(0.985); }
+.backup-part input { width: 20px; height: 20px; accent-color: var(--accent); flex-shrink: 0; }
+.backup-part:has(input:checked) { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.backup-part-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+
+/* ==========================================================================
+   v1.0.141 motion layer (owner feedback 2026-12-24: UI felt static and boring).
+   Springy feedback everywhere you touch, a nav pill that slides between tabs,
+   tabs that slide in from the side you came from, a tap ripple and numbers that
+   count up. Transforms and opacity only (GPU), off with prefers-reduced-motion.
+   ========================================================================== */
+:root { --spring: cubic-bezier(0.34, 1.56, 0.64, 1); --spring-soft: cubic-bezier(0.22, 1.2, 0.36, 1); }
+
+/* Sliding nav pill */
+.bottom-nav { position: fixed; }
+.nav-indicator {
+  position: absolute; top: 7px; bottom: 7px; left: 0; width: 0; border-radius: 9999px; pointer-events: none; z-index: 0;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 30%, transparent), rgba(167, 139, 250, 0.24));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 18px -6px var(--accent-glow);
+  transition: transform 0.45s var(--spring), width 0.45s var(--spring), opacity 0.2s;
+  opacity: 0;
+}
+.bottom-nav.has-indicator .nav-indicator { opacity: 1; }
+.bottom-nav.has-indicator .nav-btn::before { display: none; }
+.nav-btn { z-index: 1; }
+.nav-btn svg { transition: color 0.18s var(--ease), transform 0.4s var(--spring); }
+.nav-btn.active svg { transform: translateY(-1px) scale(1.12); }
+
+/* Tabs slide in from the side of the tab you came from */
+.tab.active.from-right { animation: tabFromRight 0.42s var(--spring-soft) both; }
+.tab.active.from-left { animation: tabFromLeft 0.42s var(--spring-soft) both; }
+@keyframes tabFromRight { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes tabFromLeft { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+
+/* Springy press feedback */
+.btn, .chip, .seg-btn, .cat-row, .fw-chip, .fw-more, .lf-btn, .orbit-chip, .nav-btn, .qa-btn, .theme-card,
+.accent-swatch, .lg-act, .app-row, .lg-row, .settings-hit, .stat-tile, .tile {
+  transition-property: transform, background, color, border-color, box-shadow, opacity;
+  transition-duration: 0.35s, 0.2s, 0.2s, 0.2s, 0.2s, 0.2s;
+  transition-timing-function: var(--spring), var(--ease), var(--ease), var(--ease), var(--ease), var(--ease);
+}
+.btn:active, .chip:active, .seg-btn:active, .fw-chip:active, .fw-more:active, .lf-btn:active, .orbit-chip:active,
+.qa-btn:active, .theme-card:active, .accent-swatch:active, .lg-act:active { transform: scale(0.93); transition-duration: 0.08s; }
+.cat-row:active, .app-row:active, .lg-row:active, .settings-hit:active { transform: scale(0.98); transition-duration: 0.08s; }
+.nav-btn:active svg { transform: scale(0.86); transition-duration: 0.08s; }
+
+/* Tap ripple */
+.rpl-host { overflow: hidden; }
+.rpl {
+  position: absolute; border-radius: 50%; pointer-events: none; transform: scale(0); opacity: 0.32;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 70%, #fff) 0%, transparent 70%);
+  animation: rpl 0.6s var(--ease) forwards;
+}
+@keyframes rpl { to { transform: scale(1); opacity: 0; } }
+
+/* Toggle: the thumb stretches while it travels */
+.switch input:active + .slider::before { width: 24px; }
+.switch-sm input:active + .slider::before { width: 18px; }
+
+/* Sheets spring up */
+.sheet:not(.hidden) .sheet-card, #category-sheet:not(.hidden) > * { animation-timing-function: var(--spring-soft); }
+
+/* Settings rows cascade in */
+.tab.active .cat-group-card > .cat-row { animation: riseIn 0.45s var(--spring-soft) both; }
+.tab.active .cat-group-card > .cat-row:nth-child(2) { animation-delay: 0.04s; }
+.tab.active .cat-group-card > .cat-row:nth-child(3) { animation-delay: 0.08s; }
+.tab.active .cat-group-card > .cat-row:nth-child(4) { animation-delay: 0.12s; }
+.tab.active .cat-group-card > .cat-row:nth-child(n+5) { animation-delay: 0.16s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-indicator, .nav-btn svg { transition: none !important; }
+  .tab.active.from-right, .tab.active.from-left, .rpl, .tab.active .cat-group-card > .cat-row { animation: none !important; }
+  .btn:active, .chip:active, .cat-row:active, .app-row:active, .lg-row:active { transform: none !important; }
+}
