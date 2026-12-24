@@ -4,6 +4,7 @@
 - The VPN card shows **Paused on trusted Wi-Fi** while the tunnel is paused there.
 - **Public proxy status** (VPN → Free proxies): when a public proxy is in use, see whether it answers, how fast it was at the last check and when IHateAds last switched to a faster one. **Check now and switch if needed** runs that check on demand.
 - **Own WireGuard server down**: when your own WireGuard server stops answering, IHateAds reconnects once; if it still does not answer, the VPN turns off so the internet keeps working (like NordVPN). With the Kill Switch on, nothing changes. The VPN card says **Turned off: server not answering**.
+- Fixed: some page cleanup scripts (for example the cookie banner fix on GitHub) stopped with "scriptletGlobals is not defined".
 - **Allow HTML on strict sites** (per downloaded userscript, in its options): for scripts that stop on YouTube or Google. Off by default, and only that script's pages are affected.
 
 ## [1.0.144]

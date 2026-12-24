@@ -474,7 +474,13 @@ fn page_classes_and_ids(html: &[u8]) -> (Vec<String>, Vec<String>) {
 /// the code from ending the element early.
 pub fn script_tag(code: &str) -> String {
     let safe = code.replace("</script", "<\\/script").replace("</SCRIPT", "<\\/SCRIPT");
-    format!("<script data-ihateads=\"scriptlets\">(function(){{\n{}\n}})();</script>", safe)
+    // uBlock Origin's scriptlets (their `safeSelf` helper) read a `scriptletGlobals` object that
+    // the injecting extension defines; an empty one is what they expect without logging. It sits
+    // in an outer scope so the library may still declare its own.
+    format!(
+        "<script data-ihateads=\"scriptlets\">(function(){{var scriptletGlobals={{}};(function(){{\n{}\n}})();}})();</script>",
+        safe
+    )
 }
 
 /// A tiny resource library for tests: `set-flag(name)` (`function setFlag(name) { window[name] = true; }`)
@@ -639,6 +645,7 @@ mod tests {
     #[test]
     fn v131_script_tag_cannot_be_closed_early() {
         let t = script_tag("var s='</script><b>';");
+        assert!(t.contains("var scriptletGlobals={};"), "{}", t);
         assert!(!t[..t.len() - 9].contains("</script"));
         assert!(t.starts_with("<script data-ihateads=\"scriptlets\">"));
     }
