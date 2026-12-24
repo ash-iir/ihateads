@@ -61,27 +61,35 @@ KernelSU, Magisk ve APatch için bir root modülü: DNS ve sayfa içi HTTPS filt
 **Şifreli DNS motoru (DoH / DoT / IPv6)**
 - DoH ve DoT bağlantı havuzlu LRU önbelleği; Wi-Fi / Mobil veri / Çift SIM geçişlerinde otomatik olarak temizlenir.
 - 4 engelleme modu: `Null IP (0.0.0.0)`, `NXDOMAIN`, `NODATA`, `REFUSED`.
-- Yerleşik DNS Hız Testi, DNS Sızıntı Testi, DNS Rebinding Koruması ve isteğe bağlı SafeSearch (Google, YouTube, Bing, DuckDuckGo).
+- Yerleşik DNS Hız Testi, DNS Sızıntı Testi (WireGuard açıkken IPv6 trafiği tünelin dışından giderse de uyarır), DNS Rebinding Koruması ve isteğe bağlı SafeSearch (Google, YouTube, Bing, DuckDuckGo).
+- **Trusted Wi-Fi**: kendi Wi-Fi ağlarınızda seçtiğiniz korumaları (DNS engelleme, HTTPS filtreleme, güvenlik duvarı, VPN) duraklatır; ağdan ayrıldığınızda kendiliğinden geri açılırlar.
+- **Settings → Advanced settings**: engellemelerin ne kadar süre hatırlanacağı, kendi engelleme adresiniz, bootstrap DNS, kendi Wi-Fi'nizin DNS'ine giden adlar (modem, intranet), Encrypted Client Hello'yu gizleme, yeni bir DNS sunucusu kaydedilmeden önce test, ek HTTPS portları, hiç filtrelenmeyen IP aralıkları ve QUIC kullanmaya devam edebilecek uygulamalar. Debug sekmesi, filtrelenen trafiğin HAR dosyasını ve her sayfa için scriptlet, hata ve gizlenen öğe günlüğünü kaydeder.
+- **Phone maker trackers**: Xiaomi, Samsung, OPPO, Realme, OnePlus, Huawei, Honor, vivo ve iQOO telefonlarda Filters, telefona yerleşik izleyicileri tek dokunuşla engelleyen bir kart gösterir.
 - HaGeZi, OISD, AdGuard, StevenBlack ve Peter Lowe'dan özenle seçilmiş DNS listeleri; belirlediğiniz takvime göre otomatik (6 saatten 7 güne kadar, varsayılan 24 saat, isteğe bağlı saat ve yalnızca Wi-Fi seçeneği) ya da elle güncellenir.
 
 **Seçici HTTPS filtreleme**
 - Yalnızca seçtiğiniz tarayıcılarda ve uygulamalarda çalışır (Chrome, DuckDuckGo ve Brave otomatik ayarlanır; Firefox/Gecko varsayılan olarak hariç tutulur). Bankacılık, ödemeler, video akışları ve indirmeler her zaman doğrudan geçer.
 - Filtrelenen tarayıcılar için filtre motoru (adblock-rust): web filtre listelerinden ağ kuralları, kozmetik filtreler ve scriptlet'ler (hızlı düzeltmeler, unbreak, gizlilik ve zararlı yazılım için uBlock filtreleri, EasyList, EasyPrivacy, Fanboy, URLhaus, Brave listeleri ve bir bölgesel liste). YouTube reklamlarını, çerez onay bannerlarını ve izleyici isteklerini kaldırır; scriptlet kütüphanesi bir filtre listesi gibi çalışma anında indirilir.
 - Reklam engelleyici karşıtı duvarları da gizler ve boş reklam alanlarını daraltır.
-- Sayfa içi öğe seçici: bir bannera dokunun, kalıcı olarak gizlensin.
+- **Auto-reject cookie banners** (Filters → Shields, varsayılan olarak açık): çerez pencerelerine **Reject all** veya **Only necessary** ile yanıt verilir, böylece siteler reddinizi hatırlar. Hiçbir zaman kabul düğmesine dokunmaz ve başka bir sayfa açmaz.
+- Sayfa içi öğe seçici: bir bannera dokunun, kalıcı olarak gizlensin; **Parent** ve **Child** seçilen alanı hassas şekilde ayarlar.
 - Kendi UserScript'lerinizi standart `GM_*` betik API'siyle çalıştırır: betik mağazalarından tek dokunuşla kurulum (önce betiğin ne istediğini gösterir), yalnızca betiğin `@connect` sunucularına siteler arası istekler, menü komutları, Download klasörüne indirme, güncelleme denetimi, son hatalar ve betik başına seçenekler: seçilen sitelerde kapatma, mobil (`m.`) sitelerde çalıştırma veya sitelerini masaüstü sürümüyle yükleme.
 - CAPTCHA'lara (Cloudflare Turnstile, hCaptcha, reCAPTCHA), giriş/OAuth pencerelerine ve arama çubuklarına dokunmaz.
 
 **Privacy Shield**
-- İzleme parametrelerini (`utm_*`, `fbclid`, `gclid`, `si` ve diğerleri) istekler telefonunuzdan çıkmadan önce temizler.
+- İzleme parametrelerini (`utm_*`, `fbclid`, `gclid`, `si`, `igsh` ve diğerleri) istekler telefonunuzdan çıkmadan önce temizler.
+- **Clean links**: adres çubuğu, uzun basıp kopyaladığınız bağlantılar ve sitelerin kendi **Copy link** ve **Share** düğmeleri de temiz bağlantı verir.
+- **Privacy report** (Home → Statistics): kaç reklam ve izleyicinin engellendiğini ve engellenen sunucuların nerede olduğunu gösteren, paylaşmaya hazır bir görsel. Telefonda oluşturulur, yalnızca sayılar içerir; uygulama adları yalnızca siz açarsanız görünür.
 - Google Meet, Discord ve WhatsApp Web aramaları çalışmaya devam ederken WebRTC yerel IP sızıntılarını engeller.
 - Global Privacy Control (GPC) başlıkları gönderir ve pil üzerinden parmak izi takibini maskeler.
 
 **WireGuard, proxy ve güvenlik duvarı**
 - Android'in VPN yuvasını kullanmadan çekirdek WireGuard (`wg0.conf`), SOCKS5 ve HTTP proxy profilleri ile katı bir IPv4 + IPv6 Kill Switch.
-- Scan Live çalışan herkese açık proxy'leri bulur ve çevrimdışı olanı değiştirir.
+- Scan Live çalışan herkese açık proxy'leri bulur ve çevrimdışı olanı değiştirir; proxy kartı yanıt verip vermediğini, hızını ve bir **Check now** düğmesini gösterir.
+- Kendi WireGuard sunucunuz yanıt vermeyi keserse IHateAds bir kez yeniden bağlanır, ardından internet çalışmaya devam etsin diye VPN'i kapatır (Kill Switch açıksa trafik engelli kalır).
 - İş Profili ve Klon Uygulama desteğiyle dahil etme/hariç tutma bazlı bölünmüş tünel.
-- Uygulama bazlı güvenlik duvarı (Wi-Fi / Mobil veri / İkisi de), Gaming Bypass ve eksiksiz bir App Bypass listesi. Alan adı veya uygulama bazında SNI/DPI atlatma kuralları.
+- Uygulama bazlı güvenlik duvarı (Wi-Fi / Mobil veri / İkisi de, yalnızca dolaşımda, yerel ağ, zamanlamaya göre ve yeni uygulamalar baştan engelli), Gaming Bypass ve eksiksiz bir App Bypass listesi. Alan adı veya uygulama bazında SNI/DPI atlatma kuralları.
+- **Focus mode** (Apps → Firewall): işaretlediğiniz uygulamaların internetini 30 dakika, 1 saat veya 2 saat boyunca ya da belirlediğiniz saatlerde keser. Kendiliğinden biter; **Stop** daha erken bitirir.
 
 **5G ve Çift SIM hotspot**
 - Hotspot cihazlarında reklamlar, izleyiciler, açılır reklamlar ve çoğu çerez bannerı ağ düzeyinde engellenir; cihazlara hiçbir şey kurmanız gerekmez.
@@ -147,7 +155,7 @@ Yalnızca vurgu renkleri değil, birbirinden tamamen farklı dört tasarım; **S
 <summary><b>4 tema ve 16 dil</b></summary>
 
 - **Spatial Glass** (varsayılan): bölünmüş hero kartı, yarı saydam cam yüzeyler, yüzen hap biçimli dock.
-- **Swiss OLED**: saf `#000` taktik güç çubuğu, eş aralıklı yazı tipiyle telemetri, keskin üst kenarlıklı sekmeler.
+- **Swiss OLED**: animasyonlu koruma göstergesi, etkileşimli saatlik grafikler, sık kullandığınız ayarlar için Ana sayfa kısayolları ve kayan pencerelerde açılan ayarlarla saf `#000`.
 - **Material Expressive**: biçim değiştiren güç düğmesiyle Material 3 tonal kapsayıcılar.
 - **Aurora Alive**: yörüngesel durum çipleriyle animasyonlu ambiyans hero alanı.
 

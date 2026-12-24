@@ -61,27 +61,35 @@ Cần một điện thoại đã root chạy **Android 10–17+** với **Kernel
 **Công cụ DNS mã hóa (DoH / DoT / IPv6)**
 - Bộ nhớ đệm LRU với gộp kết nối DoH và DoT, tự động được xóa khi chuyển đổi Wi-Fi / Di động / Hai SIM.
 - 4 chế độ chặn: `Null IP (0.0.0.0)`, `NXDOMAIN`, `NODATA`, `REFUSED`.
-- Tích hợp sẵn Kiểm tra tốc độ DNS, Kiểm tra rò rỉ DNS, Bảo vệ chống DNS Rebinding và SafeSearch tùy chọn (Google, YouTube, Bing, DuckDuckGo).
+- Tích hợp sẵn Kiểm tra tốc độ DNS, Kiểm tra rò rỉ DNS (khi bật WireGuard, công cụ này còn cảnh báo nếu lưu lượng IPv6 đi vòng ra ngoài đường hầm), Bảo vệ chống DNS Rebinding và SafeSearch tùy chọn (Google, YouTube, Bing, DuckDuckGo).
+- **Trusted Wi-Fi**: trên các mạng Wi-Fi của chính bạn, tạm dừng các lớp bảo vệ bạn chọn (chặn DNS, lọc HTTPS, tường lửa, VPN); chúng tự bật lại khi bạn rời đi.
+- **Settings → Advanced settings**: thời gian ghi nhớ các lượt chặn, địa chỉ chặn của riêng bạn, DNS khởi động (bootstrap), các tên được gửi tới DNS của chính mạng Wi-Fi (router, mạng nội bộ), ẩn Encrypted Client Hello, kiểm tra trước khi lưu máy chủ DNS mới, cổng HTTPS bổ sung, các dải IP không bao giờ bị lọc và các ứng dụng được phép giữ QUIC. Tab Debug ghi tệp HAR của lưu lượng đã lọc và nhật ký theo từng trang về scriptlet, lỗi và phần tử bị ẩn.
+- **Phone maker trackers**: trên điện thoại Xiaomi, Samsung, OPPO, Realme, OnePlus, Huawei, Honor, vivo và iQOO, Filters hiển thị một thẻ chặn bằng một chạm các trình theo dõi được cài sẵn trong máy.
 - Danh sách DNS chọn lọc từ HaGeZi, OISD, AdGuard, StevenBlack và Peter Lowe, được làm mới tự động theo lịch của bạn (mỗi 6 giờ đến 7 ngày, mặc định 24 giờ, tùy chọn giờ trong ngày và chỉ qua Wi-Fi) hoặc thủ công.
 
 **Lọc HTTPS có chọn lọc**
 - Chỉ chạy trên các trình duyệt và ứng dụng bạn chọn (Chrome, DuckDuckGo và Brave được thiết lập tự động; Firefox/Gecko mặc định bị loại trừ). Ngân hàng, thanh toán, luồng video và tải xuống luôn được cho đi thẳng.
 - Công cụ lọc (adblock-rust) cho các trình duyệt được lọc: quy tắc mạng, bộ lọc giao diện và scriptlet từ các danh sách bộ lọc web (bộ lọc uBlock với các bản sửa nhanh, unbreak, quyền riêng tư và phần mềm độc hại, EasyList, EasyPrivacy, Fanboy, URLhaus, các danh sách của Brave và một danh sách theo khu vực). Loại bỏ quảng cáo YouTube, banner đồng ý cookie và yêu cầu của trình theo dõi; thư viện scriptlet được tải xuống khi chạy giống như một danh sách bộ lọc.
 - Đồng thời ẩn các bức tường chống chặn quảng cáo và thu gọn các khung quảng cáo trống.
-- Bộ chọn phần tử ngay trong trang: chạm vào một banner để ẩn nó vĩnh viễn.
+- **Auto-reject cookie banners** (Filters → Shields, bật theo mặc định): các cửa sổ cookie được trả lời bằng **Reject all** hoặc **Only necessary**, để trang web ghi nhớ lựa chọn từ chối của bạn. Không bao giờ chạm vào nút đồng ý và không bao giờ mở trang khác.
+- Bộ chọn phần tử ngay trong trang: chạm vào một banner để ẩn nó vĩnh viễn; **Parent** và **Child** giúp tinh chỉnh phần được chọn.
 - Chạy UserScript của riêng bạn với API script `GM_*` tiêu chuẩn: cài một chạm từ các kho script (hiện trước những gì script yêu cầu), yêu cầu liên trang chỉ tới các host `@connect` của script, lệnh menu, tải về thư mục Download, kiểm tra cập nhật, lỗi gần đây, và tùy chọn cho từng script: tắt trên các trang chọn, chạy trên trang di động (`m.`) hoặc tải các trang của nó ở phiên bản máy tính.
 - Không can thiệp vào CAPTCHA (Cloudflare Turnstile, hCaptcha, reCAPTCHA), hộp thoại đăng nhập/OAuth và thanh tìm kiếm.
 
 **Privacy Shield**
-- Loại bỏ tham số theo dõi (`utm_*`, `fbclid`, `gclid`, `si` và nhiều hơn nữa) trước khi yêu cầu rời khỏi điện thoại của bạn.
+- Loại bỏ tham số theo dõi (`utm_*`, `fbclid`, `gclid`, `si`, `igsh` và nhiều hơn nữa) trước khi yêu cầu rời khỏi điện thoại của bạn.
+- **Clean links**: thanh địa chỉ, các liên kết bạn nhấn giữ để sao chép, cùng các nút **Copy link** và **Share** của chính trang web cũng cho ra liên kết sạch.
+- **Privacy report** (Home → Statistics): một hình ảnh sẵn sàng để chia sẻ, cho biết đã chặn bao nhiêu quảng cáo và trình theo dõi, và các máy chủ bị chặn nằm ở đâu. Được tạo ngay trên điện thoại, chỉ có số liệu; tên ứng dụng chỉ hiện khi bạn bật lên.
 - Chặn rò rỉ IP cục bộ qua WebRTC trong khi các cuộc gọi Google Meet, Discord và WhatsApp Web vẫn hoạt động.
 - Gửi header Global Privacy Control (GPC) và che giấu dấu vân tay pin.
 
 **WireGuard, proxy và tường lửa**
 - WireGuard ở cấp kernel (`wg0.conf`), hồ sơ proxy SOCKS5 và HTTP với Kill Switch IPv4 + IPv6 nghiêm ngặt, mà không cần khe VPN của Android.
-- Scan Live tìm các proxy công khai đang hoạt động và thay thế proxy nào bị ngoại tuyến.
+- Scan Live tìm các proxy công khai đang hoạt động và thay thế proxy nào bị ngoại tuyến; thẻ proxy cho biết proxy có phản hồi không, tốc độ và có nút **Check now**.
+- Nếu máy chủ WireGuard của riêng bạn ngừng phản hồi, IHateAds kết nối lại một lần rồi tắt VPN để internet vẫn hoạt động (khi bật Kill Switch, lưu lượng vẫn bị chặn).
 - Chia đường hầm theo kiểu bao gồm/loại trừ, hỗ trợ Hồ sơ công việc và Ứng dụng nhân bản.
-- Tường lửa theo từng ứng dụng (Wi-Fi / Di động / Cả hai), Gaming Bypass và danh sách App Bypass đầy đủ. Quy tắc vượt SNI/DPI theo từng tên miền hoặc ứng dụng.
+- Tường lửa theo từng ứng dụng (Wi-Fi / Di động / Cả hai, chỉ khi chuyển vùng, mạng cục bộ, theo lịch và chặn ứng dụng mới ngay từ đầu), Gaming Bypass và danh sách App Bypass đầy đủ. Quy tắc vượt SNI/DPI theo từng tên miền hoặc ứng dụng.
+- **Focus mode** (Apps → Firewall): ngắt internet của các ứng dụng bạn đánh dấu trong 30 phút, 1 giờ hoặc 2 giờ, hoặc vào khung giờ đã đặt. Tự kết thúc; **Stop** để kết thúc sớm.
 
 **Điểm phát sóng 5G và Hai SIM**
 - Thiết bị kết nối điểm phát sóng được chặn quảng cáo, trình theo dõi, quảng cáo bật lên và hầu hết banner cookie ở cấp mạng, mà không cần cài gì lên chúng.
@@ -147,7 +155,7 @@ Bốn thiết kế khác biệt thực sự, không chỉ là màu nhấn, chuy�
 <summary><b>4 chủ đề và 16 ngôn ngữ</b></summary>
 
 - **Spatial Glass** (mặc định): thẻ hero chia đôi, bề mặt kính mờ trong suốt, thanh dock hình viên thuốc nổi.
-- **Swiss OLED**: thanh nguồn kiểu chiến thuật nền `#000` thuần, thông số đo hiển thị bằng phông chữ đơn cách, tab có viền trên sắc nét.
+- **Swiss OLED**: nền `#000` thuần với vòng bảo vệ chuyển động, biểu đồ theo giờ có thể tương tác, lối tắt trên Trang chủ tới các cài đặt yêu thích và các cài đặt mở dưới dạng cửa sổ nổi.
 - **Material Expressive**: các vùng chứa tông màu Material 3 với nút nguồn biến đổi hình dạng.
 - **Aurora Alive**: phần hero nền chuyển động với các chip trạng thái dạng quỹ đạo.
 

@@ -61,27 +61,35 @@
 **加密 DNS 引擎（DoH / DoT / IPv6）**
 - LRU 缓存，配合 DoH 和 DoT 连接池；在 Wi-Fi / 移动数据 / 双卡切换时自动清空。
 - 4 种拦截模式：`Null IP (0.0.0.0)`、`NXDOMAIN`、`NODATA`、`REFUSED`。
-- 内置 DNS 测速、DNS 泄露检测、DNS 重绑定防护，以及可选的安全搜索（Google、YouTube、Bing、DuckDuckGo）。
+- 内置 DNS 测速、DNS 泄露检测（开启 WireGuard 时，IPv6 流量绕过隧道也会发出警告）、DNS 重绑定防护，以及可选的安全搜索（Google、YouTube、Bing、DuckDuckGo）。
+- **Trusted Wi-Fi**：在你自己的 Wi-Fi 网络中，暂停你选择的防护（DNS 拦截、HTTPS 过滤、防火墙、VPN）；离开后会自动恢复。
+- **Settings → Advanced settings**：拦截记录的保留时长、自定义拦截地址、引导（bootstrap）DNS、交给 Wi-Fi 自身 DNS 解析的名称（路由器、内网）、隐藏 Encrypted Client Hello、保存新 DNS 服务器前先测试、额外的 HTTPS 端口、永不过滤的 IP 段，以及允许继续使用 QUIC 的应用。其中的 Debug 标签页可录制已过滤流量的 HAR 文件，并按页面记录 scriptlet、错误和被隐藏元素的日志。
+- **Phone maker trackers**：在 Xiaomi、Samsung、OPPO、Realme、OnePlus、Huawei、Honor、vivo 和 iQOO 手机上，Filters 会显示一张卡片，一键拦截该手机内置的跟踪器。
 - 精选来自 HaGeZi、OISD、AdGuard、StevenBlack 和 Peter Lowe 的 DNS 列表，可按你设定的计划自动更新（每 6 小时至 7 天，默认 24 小时，可选指定时间和仅限 Wi-Fi），也可手动更新。
 
 **选择性 HTTPS 过滤**
 - 仅对你选择的浏览器和应用生效（Chrome、DuckDuckGo 和 Brave 自动配置；Firefox/Gecko 默认排除）。银行、支付、视频流和下载始终直接放行。
 - 为已过滤的浏览器提供过滤引擎（adblock-rust）：使用网页过滤列表中的网络规则、元素隐藏过滤器和 scriptlet（uBlock filters 及其 quick fixes、unbreak、privacy 和 badware 列表，EasyList、EasyPrivacy、Fanboy、URLhaus、Brave 列表以及一份地区列表）。可移除 YouTube 广告、Cookie 同意横幅和跟踪器请求；scriptlet 库会像过滤列表一样在运行时下载。
 - 还能隐藏反广告拦截墙，并折叠空白的广告容器。
-- 页面内元素选择器：点按横幅即可永久隐藏。
+- **Auto-reject cookie banners**（Filters → Shields，默认开启）：用 **Reject all** 或 **Only necessary** 回应 Cookie 弹窗，让网站记住你的拒绝。它从不点按“接受”按钮，也从不打开其他页面。
+- 页面内元素选择器：点按横幅即可永久隐藏；用 **Parent** 和 **Child** 微调选中的范围。
 - 以标准 `GM_*` 脚本 API 运行你自己的 UserScripts：从脚本商店一键安装（安装前显示脚本所需权限），跨站请求仅限脚本的 `@connect` 主机，菜单命令，下载到 Download 文件夹，更新检查，最近错误，以及每个脚本的选项：在指定网站关闭、在移动版（`m.`）网站运行，或以桌面版加载其网站。
 - 不干扰 CAPTCHA（Cloudflare Turnstile、hCaptcha、reCAPTCHA）、登录/OAuth 对话框和搜索栏。
 
 **隐私护盾（Privacy Shield）**
-- 在请求离开手机之前剥离跟踪参数（`utm_*`、`fbclid`、`gclid`、`si` 等）。
+- 在请求离开手机之前剥离跟踪参数（`utm_*`、`fbclid`、`gclid`、`si`、`igsh` 等）。
+- **Clean links**：地址栏、长按复制的链接，以及网站自带的 **Copy link** 和 **Share** 按钮，也都会给出干净的链接。
+- **Privacy report**（Home → Statistics）：一张可直接分享的图片，展示拦截了多少广告和跟踪器，以及被拦截的服务器位于何处。在手机上生成，只含数字；只有你开启后才会显示应用名称。
 - 阻止 WebRTC 本地 IP 泄露，同时 Google Meet、Discord 和 WhatsApp Web 通话照常可用。
 - 发送全球隐私控制（GPC）标头，并屏蔽电池指纹识别。
 
 **WireGuard、代理与防火墙**
 - 内核 WireGuard（`wg0.conf`）、SOCKS5 和 HTTP 代理配置，带严格的 IPv4 + IPv6 Kill Switch，且无需占用 Android 的 VPN 槽位。
-- Scan Live 会查找可用的公共代理，并替换掉已离线的代理。
+- Scan Live 会查找可用的公共代理，并替换掉已离线的代理；代理卡片会显示它是否有响应、速度，并提供 **Check now** 按钮。
+- 如果你自己的 WireGuard 服务器不再响应，IHateAds 会重连一次，然后关闭 VPN，让网络保持可用（开启 Kill Switch 时，流量仍保持拦截）。
 - 包含/排除式分流，支持工作资料和应用分身。
-- 按应用防火墙（Wi-Fi / 移动数据 / 两者）、游戏绕过（Gaming Bypass）以及完整的应用绕过列表。可按域名或应用设置 SNI/DPI 绕过规则。
+- 按应用防火墙（Wi-Fi / 移动数据 / 两者、仅漫游时、本地网络、按计划，以及新应用一开始就被拦截）、游戏绕过（Gaming Bypass）以及完整的应用绕过列表。可按域名或应用设置 SNI/DPI 绕过规则。
+- **Focus mode**（Apps → Firewall）：让你标记的应用断网 30 分钟、1 小时或 2 小时，或在设定的时段断网。到时自动结束；点 **Stop** 可提前结束。
 
 **5G 与双卡热点**
 - 热点设备可在网络层拦截广告、跟踪器、弹出式广告和大部分 Cookie 横幅，设备上无需安装任何东西。
@@ -147,7 +155,7 @@
 <summary><b>4 款主题与 16 种语言</b></summary>
 
 - **Spatial Glass**（默认）：分栏式主卡片、半透明玻璃质感界面、悬浮胶囊式底栏。
-- **Swiss OLED**：纯 `#000` 战术风电源栏、等宽字体遥测数据、利落的顶部边框标签页。
+- **Swiss OLED**：纯 `#000` 背景，配有动画防护表盘、可交互的每小时图表、首页上常用设置的快捷入口，以及以浮动弹窗打开的设置。
 - **Material Expressive**：Material 3 色调容器，搭配可变形的电源按钮。
 - **Aurora Alive**：动态氛围主卡片，配有环绕式状态标签。
 

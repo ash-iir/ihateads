@@ -61,27 +61,35 @@ KernelSU, Magisk, APatch용 루트 모듈입니다. DNS 및 페이지 내 HTTPS 
 **암호화 DNS 엔진 (DoH / DoT / IPv6)**
 - DoH 및 DoT 연결 풀링을 갖춘 LRU 캐시로, Wi-Fi / 모바일 / 듀얼 SIM 전환 시 자동으로 비워집니다.
 - 4가지 차단 모드: `Null IP (0.0.0.0)`, `NXDOMAIN`, `NODATA`, `REFUSED`.
-- DNS 속도 테스트, DNS 유출 테스트, DNS 리바인딩 보호 기능이 내장되어 있으며, SafeSearch(Google, YouTube, Bing, DuckDuckGo)를 선택적으로 사용할 수 있습니다.
+- DNS 속도 테스트, DNS 유출 테스트(WireGuard가 켜져 있으면 IPv6 트래픽이 터널을 우회할 때도 경고합니다), DNS 리바인딩 보호 기능이 내장되어 있으며, SafeSearch(Google, YouTube, Bing, DuckDuckGo)를 선택적으로 사용할 수 있습니다.
+- **Trusted Wi-Fi**: 내 Wi-Fi 네트워크에서는 선택한 보호 기능(DNS 차단, HTTPS 필터링, 방화벽, VPN)을 일시 중지합니다. 네트워크를 벗어나면 자동으로 다시 켜집니다.
+- **Settings → Advanced settings**: 차단 기억 시간, 직접 지정하는 차단 주소, 부트스트랩 DNS, Wi-Fi 자체 DNS로 보낼 이름(공유기, 인트라넷), Encrypted Client Hello 숨기기, 새 DNS 서버 저장 전 테스트, 추가 HTTPS 포트, 필터링하지 않을 IP 범위, QUIC 사용을 허용할 앱을 설정합니다. Debug 탭에서는 필터링된 트래픽의 HAR 파일과 페이지별 스크립틀릿, 오류, 숨긴 요소 로그를 기록합니다.
+- **Phone maker trackers**: Xiaomi, Samsung, OPPO, Realme, OnePlus, Huawei, Honor, vivo, iQOO 휴대폰에서는 Filters에 카드가 표시되어, 휴대폰에 내장된 추적기를 한 번의 탭으로 차단합니다.
 - HaGeZi, OISD, AdGuard, StevenBlack, Peter Lowe의 엄선된 DNS 목록을 원하는 일정(6시간~7일 간격, 기본 24시간, 시각 지정 및 Wi-Fi 전용 옵션)에 따라 자동으로, 또는 수동으로 갱신합니다.
 
 **선택적 HTTPS 필터링**
 - 사용자가 선택한 브라우저와 앱에서만 작동합니다(Chrome, DuckDuckGo, Brave는 자동 설정, Firefox/Gecko는 기본적으로 제외). 뱅킹, 결제, 동영상 스트림, 다운로드는 항상 그대로 통과합니다.
 - 필터링 대상 브라우저용 필터 엔진(adblock-rust): 웹 필터 목록(빠른 수정, 오류 해제, 개인정보 보호, 악성 소프트웨어용 uBlock 필터, EasyList, EasyPrivacy, Fanboy, URLhaus, Brave 목록, 지역 목록)의 네트워크 규칙, 외형 필터, 스크립틀릿을 적용합니다. YouTube 광고, 쿠키 동의 배너, 트래커 요청을 제거하며, 스크립틀릿 라이브러리는 필터 목록처럼 실행 시점에 다운로드됩니다.
 - 광고 차단 방지 장벽도 숨기고 빈 광고 영역을 접습니다.
-- 페이지 내 요소 선택기: 배너를 탭하면 영구히 숨깁니다.
+- **Auto-reject cookie banners**(Filters → Shields, 기본으로 켜짐): 쿠키 팝업에 **Reject all** 또는 **Only necessary**로 응답하므로 사이트가 거부 의사를 기억합니다. 동의 버튼을 누르거나 다른 페이지를 여는 일은 없습니다.
+- 페이지 내 요소 선택기: 배너를 탭하면 영구히 숨깁니다. **Parent**와 **Child**로 선택 범위를 세밀하게 조정할 수 있습니다.
 - 표준 `GM_*` 스크립트 API로 사용자가 직접 만든 UserScript를 실행합니다: 스크립트 스토어에서 한 번에 설치(설치 전 요청 권한 표시), 스크립트의 `@connect` 호스트로만 제한된 교차 사이트 요청, 메뉴 명령, Download 폴더로 다운로드, 업데이트 확인, 최근 오류, 그리고 스크립트별 옵션(선택한 사이트에서 끄기, 모바일 `m.` 사이트에서 실행, 대상 사이트를 데스크톱 사이트로 열기).
 - CAPTCHA(Cloudflare Turnstile, hCaptcha, reCAPTCHA), 로그인/OAuth 대화상자, 검색창은 건드리지 않습니다.
 
 **Privacy Shield**
-- 요청이 휴대폰을 떠나기 전에 추적 매개변수(`utm_*`, `fbclid`, `gclid`, `si` 등)를 제거합니다.
+- 요청이 휴대폰을 떠나기 전에 추적 매개변수(`utm_*`, `fbclid`, `gclid`, `si`, `igsh` 등)를 제거합니다.
+- **Clean links**: 주소창, 길게 눌러 복사한 링크, 사이트 자체의 **Copy link** 및 **Share** 버튼에서도 깔끔한 링크를 얻을 수 있습니다.
+- **Privacy report**(Home → Statistics): 차단된 광고와 추적기 수, 차단된 서버의 위치를 보여 주는 공유용 이미지입니다. 휴대폰에서 만들어지며 숫자만 담기고, 앱 이름은 직접 켠 경우에만 표시됩니다.
 - Google Meet, Discord, WhatsApp Web 통화는 그대로 작동하면서 WebRTC 로컬 IP 유출을 차단합니다.
 - Global Privacy Control(GPC) 헤더를 전송하고 배터리 핑거프린팅을 차단합니다.
 
 **WireGuard, 프록시 및 방화벽**
 - Android의 VPN 슬롯 없이 커널 WireGuard(`wg0.conf`), SOCKS5 및 HTTP 프록시 프로필과 엄격한 IPv4 + IPv6 Kill Switch를 제공합니다.
-- Scan Live가 작동하는 공개 프록시를 찾아 주고, 오프라인이 된 프록시는 교체합니다.
+- Scan Live가 작동하는 공개 프록시를 찾아 주고, 오프라인이 된 프록시는 교체합니다. 프록시 카드에는 응답 여부, 속도, **Check now** 버튼이 표시됩니다.
+- 직접 운영하는 WireGuard 서버가 응답하지 않으면 IHateAds가 한 번 다시 연결한 뒤 VPN을 꺼서 인터넷이 계속 작동하게 합니다(Kill Switch가 켜져 있으면 트래픽은 계속 차단됩니다).
 - 업무 프로필과 앱 복제를 지원하는 포함/제외 방식 분할 터널링.
-- 앱별 방화벽(Wi-Fi / 모바일 / 둘 다), Gaming Bypass, 전체 App Bypass 목록. 도메인 또는 앱별 SNI/DPI 우회 규칙.
+- 앱별 방화벽(Wi-Fi / 모바일 / 둘 다, 로밍 중에만, 로컬 네트워크, 예약, 새 앱은 처음부터 차단), Gaming Bypass, 전체 App Bypass 목록. 도메인 또는 앱별 SNI/DPI 우회 규칙.
+- **Focus mode**(Apps → Firewall): 표시한 앱의 인터넷을 30분, 1시간 또는 2시간 동안, 혹은 정해진 시간에 차단합니다. 자동으로 끝나며, **Stop**으로 일찍 끝낼 수 있습니다.
 
 **5G 및 듀얼 SIM 핫스팟**
 - 핫스팟 연결 기기는 아무것도 설치하지 않아도 네트워크 수준에서 광고, 트래커, 팝업 광고와 대부분의 쿠키 배너가 차단됩니다.
@@ -147,7 +155,7 @@ IHateAds는 여덟 가지를 모두 MIT 라이선스로 무료 제공합니다. 
 <summary><b>4가지 테마와 16개 언어</b></summary>
 
 - **Spatial Glass**(기본값): 분할형 히어로 카드, 반투명 글래스 표면, 떠 있는 알약형 독.
-- **Swiss OLED**: 순수 `#000` 전술형 전원 바, 고정폭 글꼴 텔레메트리, 선명한 상단 테두리 탭.
+- **Swiss OLED**: 순수 `#000` 바탕에 움직이는 보호 다이얼, 인터랙티브 시간별 차트, 즐겨 쓰는 설정으로 가는 홈 바로가기, 떠 있는 팝업으로 열리는 설정.
 - **Material Expressive**: 모양이 변하는 전원 버튼을 갖춘 Material 3 톤 컨테이너.
 - **Aurora Alive**: 궤도형 상태 칩이 있는 애니메이션 앰비언트 히어로.
 

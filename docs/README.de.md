@@ -61,27 +61,35 @@ Voraussetzung ist ein gerootetes Smartphone mit **Android 10–17+** und **Kerne
 **Verschlüsselte DNS-Engine (DoH / DoT / IPv6)**
 - LRU-Cache mit Connection-Pooling für DoH und DoT, der beim Wechsel zwischen WLAN, Mobilfunk und Dual-SIM automatisch geleert wird.
 - 4 Blockiermodi: `Null IP (0.0.0.0)`, `NXDOMAIN`, `NODATA`, `REFUSED`.
-- Integrierter DNS-Geschwindigkeitstest, DNS-Leak-Test, Schutz vor DNS-Rebinding und optionales SafeSearch (Google, YouTube, Bing, DuckDuckGo).
+- Integrierter DNS-Geschwindigkeitstest, DNS-Leak-Test (bei aktivem WireGuard warnt er auch, wenn IPv6-Verkehr am Tunnel vorbeigeht), Schutz vor DNS-Rebinding und optionales SafeSearch (Google, YouTube, Bing, DuckDuckGo).
+- **Trusted Wi-Fi**: In Ihren eigenen WLANs pausieren die Schutzfunktionen, die Sie auswählen (DNS-Blockierung, HTTPS-Filterung, Firewall, VPN); sobald Sie das Netz verlassen, sind sie von selbst wieder aktiv.
+- **Settings → Advanced settings**: wie lange Blockierungen gespeichert bleiben, eine eigene Blockier-Adresse, Bootstrap-DNS, Namen, die an das DNS Ihres WLANs gehen (Router, Intranet), Ausblenden von Encrypted Client Hello, ein Test, bevor ein neuer DNS-Server gespeichert wird, zusätzliche HTTPS-Ports, IP-Bereiche, die nie gefiltert werden, und Apps, die QUIC behalten dürfen. Der Tab Debug zeichnet eine HAR-Datei des gefilterten Verkehrs auf und protokolliert pro Seite Scriptlets, Fehler und ausgeblendete Elemente.
+- **Phone maker trackers**: Auf Smartphones von Xiaomi, Samsung, OPPO, Realme, OnePlus, Huawei, Honor, vivo und iQOO zeigt Filters eine Karte, die die im Smartphone eingebauten Tracker mit einem Tippen blockiert.
 - Kuratierte DNS-Listen von HaGeZi, OISD, AdGuard, StevenBlack und Peter Lowe, die automatisch nach Ihrem Zeitplan (alle 6 h bis alle 7 Tage, standardmäßig 24 h, optional zu einer bestimmten Uhrzeit und nur im WLAN) oder manuell aktualisiert werden.
 
 **Selektive HTTPS-Filterung**
 - Greift nur bei den Browsern und Apps, die Sie auswählen (Chrome, DuckDuckGo und Brave werden automatisch eingerichtet; Firefox/Gecko ist standardmäßig ausgenommen). Banking, Zahlungen, Videostreams und Downloads werden stets direkt durchgeleitet.
 - Filter-Engine (adblock-rust) für die gefilterten Browser: Netzwerkregeln, kosmetische Filter und Scriptlets aus den Web-Filterlisten (uBlock-Filter mit Quick Fixes, Unbreak, Privacy und Badware, EasyList, EasyPrivacy, Fanboy, URLhaus, die Brave-Listen und eine regionale Liste). Entfernt YouTube-Werbung, Cookie-Zustimmungsbanner und Tracker-Anfragen; die Scriptlet-Bibliothek wird zur Laufzeit wie eine Filterliste heruntergeladen.
 - Blendet zudem Anti-Adblock-Sperren aus und lässt leere Werbecontainer zusammenfallen.
-- Elementauswahl direkt in der Seite: Tippen Sie auf ein Banner, um es dauerhaft auszublenden.
+- **Auto-reject cookie banners** (Filters → Shields, standardmäßig an): Cookie-Pop-ups werden mit **Reject all** oder **Only necessary** beantwortet, sodass sich Websites Ihr Nein merken. Es wird nie eine Zustimmen-Schaltfläche angetippt und nie eine andere Seite geöffnet.
+- Elementauswahl direkt in der Seite: Tippen Sie auf ein Banner, um es dauerhaft auszublenden; mit **Parent** und **Child** passen Sie die Auswahl genau an.
 - Führt Ihre eigenen UserScripts mit der Standard-`GM_*`-Skript-API aus: Installation mit einem Tipp aus Skript-Stores (zeigt vorher, was ein Skript verlangt), seitenübergreifende Anfragen nur zu den `@connect`-Hosts des Skripts, Menübefehle, Downloads in den Download-Ordner, Update-Prüfung, letzte Fehler und Optionen pro Skript: auf gewählten Seiten ausschalten, auf mobilen Seiten (`m.`) ausführen oder seine Seiten als Desktop-Version laden.
 - Lässt CAPTCHAs (Cloudflare Turnstile, hCaptcha, reCAPTCHA), Anmelde-/OAuth-Dialoge und Suchleisten unangetastet.
 
 **Privacy Shield**
-- Entfernt Tracking-Parameter (`utm_*`, `fbclid`, `gclid`, `si` und weitere), bevor Anfragen Ihr Smartphone verlassen.
+- Entfernt Tracking-Parameter (`utm_*`, `fbclid`, `gclid`, `si`, `igsh` und weitere), bevor Anfragen Ihr Smartphone verlassen.
+- **Clean links**: Auch die Adressleiste, Links, die Sie lange drücken und kopieren, sowie die eigenen Schaltflächen **Copy link** und **Share** der Websites liefern saubere Links.
+- **Privacy report** (Home → Statistics): ein Bild zum Teilen, das zeigt, wie viele Werbeanzeigen und Tracker blockiert wurden und wo die blockierten Server stehen. Es entsteht auf dem Smartphone und enthält nur Zahlen; App-Namen erscheinen nur, wenn Sie sie einschalten.
 - Blockiert lokale IP-Leaks über WebRTC, während Anrufe über Google Meet, Discord und WhatsApp Web weiterhin funktionieren.
 - Sendet Global-Privacy-Control-Header (GPC) und verschleiert Akku-Fingerprinting.
 
 **WireGuard, Proxy und Firewall**
 - Kernel-WireGuard (`wg0.conf`), SOCKS5- und HTTP-Proxyprofile mit striktem IPv4- + IPv6-Kill-Switch, ohne den VPN-Slot von Android zu belegen.
-- Scan Live findet funktionierende öffentliche Proxys und tauscht einen aus, der offline geht.
+- Scan Live findet funktionierende öffentliche Proxys und tauscht einen aus, der offline geht; die Proxy-Karte zeigt, ob er antwortet, seine Geschwindigkeit und eine Schaltfläche **Check now**.
+- Antwortet Ihr eigener WireGuard-Server nicht mehr, verbindet IHateAds einmal neu und schaltet das VPN dann aus, damit das Internet weiter funktioniert (bei aktivem Kill Switch bleibt der Verkehr blockiert).
 - Split-Tunneling per Ein- oder Ausschluss, mit Unterstützung für Arbeitsprofil und geklonte Apps.
-- Firewall pro App (WLAN / Mobilfunk / beides), Gaming Bypass und eine vollständige App-Bypass-Liste. SNI/DPI-Umgehungsregeln pro Domain oder App.
+- Firewall pro App (WLAN / Mobilfunk / beides, nur beim Roaming, lokales Netzwerk, nach Zeitplan und neue Apps von Anfang an blockiert), Gaming Bypass und eine vollständige App-Bypass-Liste. SNI/DPI-Umgehungsregeln pro Domain oder App.
+- **Focus mode** (Apps → Firewall): Trennt die markierten Apps für 30 Minuten, 1 Stunde oder 2 Stunden oder zu festen Zeiten vom Internet. Er endet von selbst; **Stop** beendet ihn vorzeitig.
 
 **5G- und Dual-SIM-Hotspot**
 - Bei Hotspot-Geräten werden Werbung, Tracker, Pop-up-Werbung und die meisten Cookie-Banner auf Netzwerkebene blockiert, ohne dass darauf etwas installiert werden muss.
@@ -147,7 +155,7 @@ Vier eigenständige Designs, nicht bloß andere Akzentfarben, umschaltbar mit ei
 <summary><b>Die 4 Themes und 16 Sprachen</b></summary>
 
 - **Spatial Glass** (Standard): geteilte Hero-Karte, durchscheinende Glasflächen, schwebendes Pill-Dock.
-- **Swiss OLED**: taktische Power-Leiste in reinem `#000`, Telemetrie in Monospace-Schrift, klare Tabs mit oberer Randlinie.
+- **Swiss OLED**: reines `#000` mit animierter Schutzanzeige, interaktiven Stundendiagrammen, Verknüpfungen zu Ihren Lieblingseinstellungen auf der Startseite und Einstellungen, die sich als schwebende Pop-ups öffnen.
 - **Material Expressive**: tonale Material-3-Container mit einem formwandelnden Power-Button.
 - **Aurora Alive**: animierter Ambient-Hero-Bereich mit kreisenden Status-Chips.
 

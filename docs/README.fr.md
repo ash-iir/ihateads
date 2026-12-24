@@ -61,27 +61,35 @@ Nécessite un téléphone rooté sous **Android 10–17+** avec **KernelSU**, **
 **Moteur DNS chiffré (DoH / DoT / IPv6)**
 - Cache LRU avec mutualisation des connexions DoH et DoT, vidé automatiquement lors des basculements Wi-Fi / données mobiles / double SIM.
 - 4 modes de blocage : `Null IP (0.0.0.0)`, `NXDOMAIN`, `NODATA`, `REFUSED`.
-- Test de vitesse DNS, test de fuite DNS et protection contre le DNS rebinding intégrés, ainsi que SafeSearch en option (Google, YouTube, Bing, DuckDuckGo).
+- Test de vitesse DNS, test de fuite DNS (avec WireGuard actif, il signale aussi le trafic IPv6 qui contourne le tunnel) et protection contre le DNS rebinding intégrés, ainsi que SafeSearch en option (Google, YouTube, Bing, DuckDuckGo).
+- **Trusted Wi-Fi** : sur vos propres réseaux Wi-Fi, les protections que vous choisissez (blocage DNS, filtrage HTTPS, pare-feu, VPN) sont mises en pause ; elles se réactivent d'elles-mêmes quand vous partez.
+- **Settings → Advanced settings** : durée de mémorisation des blocages, votre propre adresse de blocage, DNS d'amorçage, noms envoyés au DNS de votre propre Wi-Fi (routeur, intranet), masquage d'Encrypted Client Hello, test avant l'enregistrement d'un nouveau serveur DNS, ports HTTPS supplémentaires, plages d'IP jamais filtrées et applications autorisées à garder QUIC. Son onglet Debug enregistre un fichier HAR du trafic filtré et un journal par page des scriptlets, des erreurs et des éléments masqués.
+- **Phone maker trackers** : sur les téléphones Xiaomi, Samsung, OPPO, Realme, OnePlus, Huawei, Honor, vivo et iQOO, Filters affiche une carte qui bloque d'une touche les traqueurs intégrés au téléphone.
 - Listes DNS sélectionnées issues de HaGeZi, OISD, AdGuard, StevenBlack et Peter Lowe, actualisées automatiquement selon votre planning (de toutes les 6 h à tous les 7 jours, 24 h par défaut, heure de la journée et Wi-Fi uniquement en option) ou manuellement.
 
 **Filtrage HTTPS sélectif**
 - S'applique uniquement aux navigateurs et applications de votre choix (Chrome, DuckDuckGo et Brave configurés automatiquement ; Firefox/Gecko exclus par défaut). Les services bancaires, les paiements, les flux vidéo et les téléchargements passent toujours directement.
 - Moteur de filtrage (adblock-rust) pour les navigateurs filtrés : règles réseau, filtres cosmétiques et scriptlets issus des listes de filtres Web (filtres uBlock avec quick fixes, unbreak, privacy et badware, EasyList, EasyPrivacy, Fanboy, URLhaus, les listes Brave et une liste régionale). Supprime les publicités YouTube, les bannières de consentement aux cookies et les requêtes des traqueurs ; la bibliothèque de scriptlets est téléchargée à l'exécution, comme une liste de filtres.
 - Masque également les murs anti-bloqueurs de publicités et réduit les emplacements publicitaires vides.
-- Sélecteur d'éléments dans la page : touchez une bannière pour la masquer définitivement.
+- **Auto-reject cookie banners** (Filters → Shields, activé par défaut) : les fenêtres de cookies reçoivent la réponse **Reject all** ou **Only necessary**, pour que les sites retiennent votre refus. Aucun bouton d'acceptation n'est jamais touché et aucune autre page n'est ouverte.
+- Sélecteur d'éléments dans la page : touchez une bannière pour la masquer définitivement ; **Parent** et **Child** affinent la sélection.
 - Exécute vos propres UserScripts avec l’API de script standard `GM_*` : installation en un geste depuis les stores de scripts (avec ce que le script demande, avant), requêtes inter-sites limitées aux hôtes `@connect` du script, commandes de menu, téléchargements dans le dossier Download, vérification des mises à jour, erreurs récentes et options par script pour le désactiver sur certains sites, l’exécuter sur les sites mobiles (`m.`) ou charger ses sites en version ordinateur.
 - Ne touche pas aux CAPTCHA (Cloudflare Turnstile, hCaptcha, reCAPTCHA), aux fenêtres de connexion/OAuth ni aux barres de recherche.
 
 **Privacy Shield**
-- Supprime les paramètres de suivi (`utm_*`, `fbclid`, `gclid`, `si` et d'autres) avant que les requêtes ne quittent votre téléphone.
+- Supprime les paramètres de suivi (`utm_*`, `fbclid`, `gclid`, `si`, `igsh` et d'autres) avant que les requêtes ne quittent votre téléphone.
+- **Clean links** : la barre d'adresse, les liens copiés par appui long et les boutons **Copy link** et **Share** des sites donnent eux aussi des liens propres.
+- **Privacy report** (Home → Statistics) : une image prête à partager qui montre combien de publicités et de traqueurs ont été bloqués et où se trouvent les serveurs bloqués. Créée sur le téléphone, uniquement des chiffres ; les noms des applications n'apparaissent que si vous les activez.
 - Bloque les fuites d'adresse IP locale via WebRTC tout en laissant fonctionner les appels Google Meet, Discord et WhatsApp Web.
 - Envoie les en-têtes Global Privacy Control (GPC) et masque l'empreinte liée à la batterie.
 
 **WireGuard, proxy et pare-feu**
 - WireGuard noyau (`wg0.conf`), profils de proxy SOCKS5 et HTTP avec un Kill Switch strict IPv4 + IPv6, sans utiliser l'emplacement VPN d'Android.
-- Scan Live trouve des proxys publics fonctionnels et remplace celui qui se déconnecte.
+- Scan Live trouve des proxys publics fonctionnels et remplace celui qui se déconnecte ; la carte du proxy indique s'il répond, sa vitesse et propose un bouton **Check now**.
+- Si votre propre serveur WireGuard ne répond plus, IHateAds se reconnecte une fois, puis désactive le VPN pour qu'Internet continue de fonctionner (avec le Kill Switch activé, le trafic reste bloqué).
 - Split tunneling par inclusion/exclusion, compatible avec le profil professionnel et les applications clonées.
-- Pare-feu par application (Wi-Fi / données mobiles / les deux), Gaming Bypass et une liste App Bypass complète. Règles de contournement SNI/DPI par domaine ou par application.
+- Pare-feu par application (Wi-Fi / données mobiles / les deux, en itinérance uniquement, réseau local, selon un horaire, et nouvelles applications bloquées dès le départ), Gaming Bypass et une liste App Bypass complète. Règles de contournement SNI/DPI par domaine ou par application.
+- **Focus mode** (Apps → Firewall) : coupe l'accès à Internet des applications que vous marquez pendant 30 minutes, 1 heure ou 2 heures, ou à des heures fixes. Il s'arrête tout seul ; **Stop** y met fin plus tôt.
 
 **Point d'accès 5G et double SIM**
 - Les appareils connectés au point d'accès bénéficient du blocage, au niveau du réseau, des publicités, des traqueurs, des publicités pop-up et de la plupart des bannières de cookies, sans rien installer sur ces appareils.
@@ -147,7 +155,7 @@ Quatre designs véritablement distincts, et pas seulement des couleurs d'accentu
 <summary><b>Les 4 thèmes et les 16 langues</b></summary>
 
 - **Spatial Glass** (par défaut) : carte d'en-tête scindée, surfaces en verre translucide, dock flottant en forme de pilule.
-- **Swiss OLED** : barre d'alimentation tactique en `#000` pur, télémétrie en police à chasse fixe, onglets nets soulignés par une bordure supérieure.
+- **Swiss OLED** : `#000` pur avec un cadran de protection animé, des graphiques horaires interactifs, des raccourcis sur l'accueil vers vos réglages favoris et des réglages qui s'ouvrent en fenêtres flottantes.
 - **Material Expressive** : conteneurs tonaux Material 3 avec un bouton d'alimentation qui change de forme.
 - **Aurora Alive** : en-tête d'ambiance animé avec des puces d'état en orbite.
 

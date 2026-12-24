@@ -61,27 +61,35 @@ Butuh ponsel yang sudah di-root dengan **Android 10–17+** dan **KernelSU**, **
 **Mesin DNS terenkripsi (DoH / DoT / IPv6)**
 - Cache LRU dengan connection pooling DoH dan DoT, dikosongkan otomatis saat berpindah Wi-Fi / Seluler / Dual-SIM.
 - 4 mode blokir: `Null IP (0.0.0.0)`, `NXDOMAIN`, `NODATA`, `REFUSED`.
-- Tes Kecepatan DNS, Tes Kebocoran DNS, Perlindungan DNS Rebinding bawaan, dan SafeSearch opsional (Google, YouTube, Bing, DuckDuckGo).
+- Tes Kecepatan DNS, Tes Kebocoran DNS (saat WireGuard aktif, tes ini juga memperingatkan bila lalu lintas IPv6 lewat di luar tunnel), Perlindungan DNS Rebinding bawaan, dan SafeSearch opsional (Google, YouTube, Bing, DuckDuckGo).
+- **Trusted Wi-Fi**: di jaringan Wi-Fi milik Anda sendiri, jeda perlindungan yang Anda pilih (pemblokiran DNS, pemfilteran HTTPS, firewall, VPN); semuanya aktif kembali sendiri saat Anda pergi.
+- **Settings → Advanced settings**: berapa lama pemblokiran diingat, alamat blokir Anda sendiri, bootstrap DNS, nama yang diarahkan ke DNS Wi-Fi Anda sendiri (router, intranet), menyembunyikan Encrypted Client Hello, tes sebelum server DNS baru disimpan, port HTTPS tambahan, rentang IP yang tidak pernah difilter, dan aplikasi yang boleh tetap memakai QUIC. Tab Debug-nya merekam file HAR dari lalu lintas yang difilter dan log per halaman berisi scriptlet, error, dan elemen yang disembunyikan.
+- **Phone maker trackers**: di ponsel Xiaomi, Samsung, OPPO, Realme, OnePlus, Huawei, Honor, vivo, dan iQOO, Filters menampilkan kartu sekali ketuk yang memblokir pelacak bawaan ponsel tersebut.
 - Daftar DNS pilihan dari HaGeZi, OISD, AdGuard, StevenBlack, dan Peter Lowe, diperbarui otomatis sesuai jadwal Anda (setiap 6 jam hingga 7 hari, default 24 jam, opsional pada jam tertentu dan hanya lewat Wi-Fi) atau secara manual.
 
 **Penyaringan HTTPS selektif**
 - Hanya berjalan di browser dan aplikasi yang Anda pilih (Chrome, DuckDuckGo, dan Brave diatur otomatis; Firefox/Gecko dikecualikan secara default). Perbankan, pembayaran, streaming video, dan unduhan selalu diteruskan langsung.
 - Mesin filter (adblock-rust) untuk browser yang disaring: aturan jaringan, filter kosmetik, dan scriptlet dari daftar filter web (filter uBlock dengan quick fixes, unbreak, privasi dan badware, EasyList, EasyPrivacy, Fanboy, URLhaus, daftar Brave, dan satu daftar regional). Menghapus iklan YouTube, banner persetujuan cookie, dan permintaan pelacak; pustaka scriptlet diunduh saat berjalan, sama seperti daftar filter.
 - Juga menyembunyikan dinding anti-adblock dan merapatkan wadah iklan yang kosong.
-- Pemilih elemen di halaman: ketuk sebuah banner untuk menyembunyikannya selamanya.
+- **Auto-reject cookie banners** (Filters → Shields, aktif secara default): popup cookie dijawab dengan **Reject all** atau **Only necessary**, sehingga situs mengingat penolakan Anda. Tidak pernah mengetuk tombol setuju dan tidak pernah membuka halaman lain.
+- Pemilih elemen di halaman: ketuk sebuah banner untuk menyembunyikannya selamanya; **Parent** dan **Child** menyempurnakan apa yang dipilih.
 - Menjalankan UserScripts Anda sendiri dengan API skrip standar `GM_*`: pasang sekali ketuk dari toko skrip (menampilkan dulu apa yang diminta skrip), permintaan lintas situs hanya ke host `@connect` milik skrip, perintah menu, unduhan ke folder Download, cek pembaruan, galat terbaru, dan opsi per skrip untuk mematikan skrip di situs tertentu, menjalankannya di situs seluler (`m.`), atau memuat situsnya sebagai versi desktop.
 - Tidak mengganggu CAPTCHA (Cloudflare Turnstile, hCaptcha, reCAPTCHA), dialog login/OAuth, dan kolom pencarian.
 
 **Privacy Shield**
-- Menghapus parameter pelacakan (`utm_*`, `fbclid`, `gclid`, `si`, dan lainnya) sebelum permintaan keluar dari ponsel Anda.
+- Menghapus parameter pelacakan (`utm_*`, `fbclid`, `gclid`, `si`, `igsh`, dan lainnya) sebelum permintaan keluar dari ponsel Anda.
+- **Clean links**: bilah alamat, tautan yang Anda tekan lama lalu salin, serta tombol **Copy link** dan **Share** milik situs juga menghasilkan tautan bersih.
+- **Privacy report** (Home → Statistics): gambar siap dibagikan tentang berapa banyak iklan dan pelacak yang diblokir dan di mana server yang diblokir berada. Dibuat di ponsel, hanya berisi angka; nama aplikasi hanya muncul jika Anda mengaktifkannya.
 - Memblokir kebocoran IP lokal lewat WebRTC, sementara panggilan Google Meet, Discord, dan WhatsApp Web tetap berjalan.
 - Mengirim header Global Privacy Control (GPC) dan menyamarkan fingerprinting baterai.
 
 **WireGuard, proxy, dan firewall**
 - WireGuard kernel (`wg0.conf`), profil proxy SOCKS5 dan HTTP dengan Kill Switch IPv4 + IPv6 yang ketat, tanpa slot VPN Android.
-- Scan Live menemukan proxy publik yang berfungsi dan mengganti proxy yang offline.
+- Scan Live menemukan proxy publik yang berfungsi dan mengganti proxy yang offline; kartu proxy menunjukkan apakah proxy merespons, kecepatannya, dan tombol **Check now**.
+- Jika server WireGuard milik Anda berhenti merespons, IHateAds menyambung ulang sekali lalu mematikan VPN agar internet tetap berjalan (jika Kill Switch aktif, lalu lintas tetap diblokir).
 - Split tunneling include/exclude dengan dukungan Profil Kerja dan Aplikasi Kloning.
-- Firewall per aplikasi (Wi-Fi / Seluler / Keduanya), Gaming Bypass, dan daftar App Bypass lengkap. Aturan bypass SNI/DPI per domain atau aplikasi.
+- Firewall per aplikasi (Wi-Fi / Seluler / Keduanya, hanya saat roaming, jaringan lokal, terjadwal, dan aplikasi baru langsung diblokir), Gaming Bypass, dan daftar App Bypass lengkap. Aturan bypass SNI/DPI per domain atau aplikasi.
+- **Focus mode** (Apps → Firewall): putuskan aplikasi yang Anda tandai dari internet selama 30 menit, 1 jam, atau 2 jam, atau pada jam tertentu. Berakhir sendiri; **Stop** mengakhirinya lebih awal.
 
 **Hotspot 5G dan Dual-SIM**
 - Perangkat di hotspot mendapat pemblokiran iklan, pelacak, iklan pop-up, dan sebagian besar banner cookie di tingkat jaringan, tanpa perlu memasang apa pun di perangkat tersebut.
@@ -147,7 +155,7 @@ Empat desain yang benar-benar berbeda, bukan sekadar warna aksen, diganti sekali
 <summary><b>4 tema dan 16 bahasa</b></summary>
 
 - **Spatial Glass** (default): kartu utama terbelah, permukaan kaca transparan, dock berbentuk pil yang melayang.
-- **Swiss OLED**: bilah daya taktis dengan `#000` murni, telemetri monospace, tab dengan garis atas yang tegas.
+- **Swiss OLED**: `#000` murni dengan indikator perlindungan beranimasi, grafik per jam yang interaktif, pintasan di Beranda ke pengaturan favorit Anda, dan pengaturan yang terbuka sebagai popup mengambang.
 - **Material Expressive**: wadah tonal Material 3 dengan tombol daya yang berubah bentuk.
 - **Aurora Alive**: latar utama beranimasi dengan chip status yang mengorbit.
 
