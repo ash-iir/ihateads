@@ -1,6 +1,7 @@
 ## [1.0.141]
 
 - **Firewall (Apps → Firewall)**: tap ▾ on an app for more: block mobile data only while roaming, block the local network (router, printers, other devices; DNS keeps working) and a schedule (days + from/to time, also past midnight). New **Block new apps** option: apps you install from now on start blocked over Wi-Fi and/or 5G (`src/fw_newapps.rs`, `scripts/iptables.sh`).
+- **Fix: firewall vs HTTPS filtering**: an app in the HTTPS filter list (for example Chrome) that the firewall blocks on the network in use is no longer sent through the HTTPS proxy, whose own connection let its web traffic past the block.
 - **Logs**: **Select** several domains and block or allow them all at once.
 - **Settings search**: finds every category and the settings inside it, opens the right sheet and sub-tab and highlights the setting.
 - **Backup parts**: choose what to export or restore: Filters & rules, Apps & firewall, DNS & network, VPN & proxy (private keys), Userscripts, General.

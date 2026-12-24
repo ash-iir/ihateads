@@ -902,6 +902,19 @@ compute_desired() {
     [ "$HTTPS_MITM_ENABLED" = "true" ] && TARGET_UIDS="$HTTPS_UIDS"
     [ -n "$(echo "$SNI_PROXY_UIDS" | tr -d ' ')" ] && TARGET_UIDS="$TARGET_UIDS $SNI_PROXY_UIDS"
     TARGET_UIDS="$(echo "$TARGET_UIDS" | tr ' ' '\n' | grep -E '^[0-9]+$' | grep -v '^0$' | sort -u | tr '\n' ' ')"
+    # An app the firewall blocks on the network in use is never sent to the HTTPS proxy: the
+    # proxy's own connection would carry its traffic past the firewall.
+    _fw_net="n/a"
+    FW_BLOCKED_NOW=""
+    if [ "$ENABLED" = "true" ] && [ -n "$FIREWALL_RULES" ]; then
+        _fw_net="$(get_active_net_type)"
+        FW_BLOCKED_NOW="$(printf '%s\n' "$FIREWALL_RULES" | awk -v net="$_fw_net" '
+            ($2 == "true" && $3 == "true") || ($2 == "true" && net == "wifi") || ($3 == "true" && net == "mobile") { print $1 }' | tr '\n' ' ')"
+        if [ -n "$(echo "$FW_BLOCKED_NOW" | tr -d ' ')" ]; then
+            _fwb=" $(expand_uids_all_users "$FW_BLOCKED_NOW") "
+            TARGET_UIDS="$(for _u in $TARGET_UIDS; do case "$_fwb" in *" $_u "*) ;; *) printf '%s ' "$_u" ;; esac; done)"
+        fi
+    fi
 
     if [ "$ENABLED" = "true" ]; then
         listener_up /proc/net/udp "$DNS_PORT" 0 && W_DNS4_UDP=1
@@ -944,10 +957,6 @@ compute_desired() {
     [ "$W_SNI4" -eq 1 ] && W_QUIC=1
     # The per-app firewall is a user block list, independent of the daemon's listeners.
     [ "$ENABLED" = "true" ] && [ -n "$FIREWALL_RULES" ] && W_FW=1
-    _fw_net="n/a"
-    if [ "$W_FW" -eq 1 ] && ip link show dev "$WG_IF" >/dev/null 2>&1; then
-        _fw_net="$(get_active_net_type)"
-    fi
 
     # WebUI / API gate: whenever the daemon runs (also with protection paused), unless opted out.
     W_API=0
