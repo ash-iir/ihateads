@@ -77,6 +77,8 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     check('release selects Logs directly', one('#tab-logs.active') && !nav.querySelector('.nav-preview'));
     check('Logs remains on fourth slot after release', offset() === '300%');
     check('nav switch skips the card fade-in (no black flash)', one('#tab-logs.seen.active') && one('#tab-logs.from-right'));
+    one('.nav-btn[data-tab="logs"]').click();
+    check('tapping the current tab again keeps its classes (no replayed fade)', one('#tab-logs.seen.active.from-right'));
     drag('start', 245);
     drag('move', 35);
     drag('cancel', 35);

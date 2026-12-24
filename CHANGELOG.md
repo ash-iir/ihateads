@@ -1,6 +1,6 @@
 ## [1.0.144]
 
-- **Smoother tab changes**: switching tabs from the bottom bar no longer makes the screen flash or blink. Each page now slides in once, quickly, instead of fading every card in again.
+- **Smoother tab changes**: switching tabs from the bottom bar no longer makes the screen flash or blink. Each page now slides in once, quickly, instead of fading every card in again. Tapping the tab you are already on no longer replays the animation.
 
 ## [1.0.143]
 

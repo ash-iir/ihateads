@@ -3349,7 +3349,10 @@
     const fromIdx = order.indexOf(prevTab === 'applog' ? state.appReturnTab : prevTab);
     const toIdx = order.indexOf(tab);
     const dir = tab === prevTab || fromIdx < 0 || toIdx < 0 ? '' : toIdx > fromIdx ? 'from-right' : 'from-left';
-    document.querySelectorAll('.tab').forEach((s) => {
+    // Tapping the current tab again only refreshes its data. Touching the
+    // tab's classes would swap its animation and replay the fade (a blink).
+    const reselect = tab === prevTab && !!document.querySelector(`#tab-${tab}.active`);
+    if (!reselect) document.querySelectorAll('.tab').forEach((s) => {
       const on = s.id === `tab-${tab}`;
       s.classList.toggle('active', on);
       s.classList.remove('from-right', 'from-left');
