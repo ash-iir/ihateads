@@ -1246,6 +1246,17 @@
  "Show dislike counts on YouTube.": "اعرض عدد مرات عدم الإعجاب على YouTube.",
  "Auto-load next pages seamlessly while scrolling.": "حمّل الصفحات التالية تلقائيًا أثناء التمرير.",
  "Speed & playback controls for web videos.": "أدوات التحكم في السرعة والتشغيل لمقاطع الفيديو على الويب.",
- "Hide unwanted domains from search results.": "أخفِ النطاقات غير المرغوب فيها من نتائج البحث."
+ "Hide unwanted domains from search results.": "أخفِ النطاقات غير المرغوب فيها من نتائج البحث.",
+ "Block Wi-Fi for {app}": "حظر Wi-Fi لـ {app}",
+ "Block mobile data (5G) for {app}": "حظر بيانات الجوال (5G) لـ {app}",
+ "Focus mode for {app}": "وضع التركيز لـ {app}",
+ "Game bypass for {app}": "تجاوز الألعاب لـ {app}",
+ "Direct DNS for {app}": "DNS المباشر لـ {app}",
+ "VPN for {app}": "VPN لـ {app}",
+ "No VPN for {app}": "بدون VPN لـ {app}",
+ "Undo the rule for {domain}": "التراجع عن القاعدة لـ {domain}",
+ "Allow {domain}": "السماح بـ {domain}",
+ "Block {domain}": "حظر {domain}",
+ "Pin {page} to Home": "تثبيت {page} في الرئيسية"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

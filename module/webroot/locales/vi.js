@@ -1127,6 +1127,17 @@
  "Show dislike counts on YouTube.": "Hiển thị số lượt không thích trên YouTube.",
  "Auto-load next pages seamlessly while scrolling.": "Tự tải trang tiếp theo liền mạch khi cuộn.",
  "Speed & playback controls for web videos.": "Điều khiển tốc độ và phát lại cho video trên web.",
- "Hide unwanted domains from search results.": "Ẩn các tên miền không mong muốn khỏi kết quả tìm kiếm."
+ "Hide unwanted domains from search results.": "Ẩn các tên miền không mong muốn khỏi kết quả tìm kiếm.",
+ "Block Wi-Fi for {app}": "Chặn Wi-Fi cho {app}",
+ "Block mobile data (5G) for {app}": "Chặn dữ liệu di động (5G) cho {app}",
+ "Focus mode for {app}": "Chế độ tập trung cho {app}",
+ "Game bypass for {app}": "Bỏ qua cho game với {app}",
+ "Direct DNS for {app}": "DNS trực tiếp cho {app}",
+ "VPN for {app}": "VPN cho {app}",
+ "No VPN for {app}": "Không VPN cho {app}",
+ "Undo the rule for {domain}": "Hoàn tác quy tắc cho {domain}",
+ "Allow {domain}": "Cho phép {domain}",
+ "Block {domain}": "Chặn {domain}",
+ "Pin {page} to Home": "Ghim {page} vào Trang chủ"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

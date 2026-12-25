@@ -1127,6 +1127,17 @@
  "Show dislike counts on YouTube.": "YouTube에서 싫어요 수를 표시합니다.",
  "Auto-load next pages seamlessly while scrolling.": "스크롤할 때 다음 페이지를 끊김 없이 불러옵니다.",
  "Speed & playback controls for web videos.": "웹 동영상 속도 및 재생 컨트롤.",
- "Hide unwanted domains from search results.": "검색 결과에서 원치 않는 도메인을 숨깁니다."
+ "Hide unwanted domains from search results.": "검색 결과에서 원치 않는 도메인을 숨깁니다.",
+ "Block Wi-Fi for {app}": "{app}의 Wi-Fi 차단",
+ "Block mobile data (5G) for {app}": "{app}의 모바일 데이터(5G) 차단",
+ "Focus mode for {app}": "{app}의 집중 모드",
+ "Game bypass for {app}": "{app}의 게임 우회",
+ "Direct DNS for {app}": "{app}의 직접 DNS",
+ "VPN for {app}": "{app}의 VPN",
+ "No VPN for {app}": "{app}은(는) VPN 제외",
+ "Undo the rule for {domain}": "{domain} 규칙 실행 취소",
+ "Allow {domain}": "{domain} 허용",
+ "Block {domain}": "{domain} 차단",
+ "Pin {page} to Home": "{page}을(를) 홈에 고정"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

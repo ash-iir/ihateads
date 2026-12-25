@@ -577,6 +577,9 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 0.
 }
 
 .app-list { max-height: 440px; overflow-y: auto; }
+/* Rows of a scrolling list keep their full height: a row with a min-height must never be
+   squeezed by the list's max-height (that made rows overlap at narrow widths / larger text). */
+:is(.item-list, .filter-group-list, .app-list, .log-list, .diag-list, .profile-list) > * { flex-shrink: 0; }
 
 .app-row, .log-row {
   display: flex;
@@ -646,6 +649,10 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 0.
 .app-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
 .app-label { font-size: 0.96428571rem; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-sub { font-family: ui-monospace, monospace; font-size: 0.78571429rem; color: var(--muted-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* App rows: the name may take two lines and the package wraps at its dots, so nothing is cut. */
+.app-row .app-label { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; }
+.app-row .app-sub { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.app-uid { white-space: nowrap; }
 
 /* Chips & Toolbars */
 .ca-status-row {
@@ -1371,6 +1378,8 @@ input[type="range"]::-webkit-slider-thumb {
 .sni-dot.on { background: var(--accent); box-shadow: 0 0 8px var(--accent-glow); }
 /* Off is a hollow ring, so the state does not rest on colour alone. */
 .sni-dot:not(.on) { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted-2); }
+/* A rule that is off also reads dimmed, not only as a hollow dot. */
+.sni-rule-card.off .list-info { opacity: 0.55; }
 .sni-rule-flow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.96428571rem; font-weight: 600; }
 .sni-arrow { color: var(--muted-2); font-size: 0.85714286rem; }
 .sni-spoof-pill {
@@ -1678,6 +1687,13 @@ body.on-dashboard #status-pill { display: none; }
   border-radius: 0; margin: 0; padding: 10px 2px; gap: 12px;
 }
 #tab-https .app-row:last-child { border-bottom: none; }
+/* Narrow screens: the chips get their own line under the name, so name, package and UID
+   keep their width at any text size (the editorial theme does this with its own grid). */
+@media (max-width: 560px) {
+  html:not([data-ui-theme="editorial"]) :is(#fw-list,#excl-list) .app-row { flex-wrap: wrap; row-gap: 8px; }
+  html:not([data-ui-theme="editorial"]) :is(#fw-list,#excl-list) .app-row .app-info { flex: 1 1 0; }
+  html:not([data-ui-theme="editorial"]) :is(#fw-list,#excl-list) .app-row .fw-toggles { order: 4; flex: 1 0 100%; flex-wrap: wrap; padding-inline-start: 52px; }
+}
 #tab-https .app-row .app-ico-wrap, #tab-https .app-row .app-ico, #tab-https .app-row .app-avatar { width: 40px; height: 40px; border-radius: 12px; }
 #tab-https .app-row input[type="checkbox"] {
   order: 3; margin-left: auto; appearance: none; -webkit-appearance: none;

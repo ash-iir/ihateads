@@ -2785,7 +2785,7 @@
       </span>
       <span class="app-info">
         <span class="app-label">${esc(label)}</span>
-        <span class="app-sub">${esc(a.package)} · UID ${Number(a.uid)}</span>
+        <span class="app-sub">${pkgWrapHtml(a.package)} <span class="app-uid">· UID ${Number(a.uid)}</span></span>
       </span>
     </label>`;
   }
@@ -2843,6 +2843,10 @@
     el.innerHTML = filtered.map((a) => renderAppRowHTML(a, 'mitm')).join('');
   }
 
+  // Package name that may wrap after its dots (never cut off).
+  function pkgWrapHtml(pkg) {
+    return esc(pkg).replace(/\./g, '.<wbr>');
+  }
   function renderAppIconHTML(a) {
     const label = a.label || a.package;
     const initial = (label.trim()[0] || '?').toUpperCase();
@@ -2854,7 +2858,7 @@
     </span>
     <span class="app-info">
       <span class="app-label">${esc(label)}</span>
-      <span class="app-sub">${esc(a.package)} · UID ${Number(a.uid)}</span>
+      <span class="app-sub">${pkgWrapHtml(a.package)} <span class="app-uid">· UID ${Number(a.uid)}</span></span>
     </span>`;
   }
 
@@ -3027,12 +3031,13 @@
           r.block_lan ? `<span class="fw-tag">${esc(t('LAN'))}</span>` : '',
           r.sched_days ? `<span class="fw-tag fw-tag-time">${esc(fwScheduleLabel(r))}</span>` : '',
         ].join('');
+        const name = a.label || a.package || `UID ${Number(a.uid)}`;
         return `<div class="fw-item${open ? ' open' : ''}"><div class="app-row${fwBlocksAny(r) ? ' excluded-checked' : ''}">
           ${renderAppIconHTML(a)}
-          <div class="fw-toggles" role="group" aria-label="${esc(a.label || a.package || `UID ${Number(a.uid)}`)}">
-            <button type="button" class="fw-chip${wifiOn ? ' fw-on' : ''}" data-fw-wifi="${Number(a.uid)}" aria-pressed="${!!wifiOn}">${esc(t('Wi-Fi'))}</button>
-            <button type="button" class="fw-chip${mobOn ? ' fw-on' : ''}" data-fw-mobile="${Number(a.uid)}" aria-pressed="${!!mobOn}">5G</button>
-            <button type="button" class="fw-chip${focusHas(a.uid) ? ' focus-on' : ''}" data-fw-focus="${Number(a.uid)}" aria-pressed="${focusHas(a.uid)}">${esc(t('Focus'))}</button>
+          <div class="fw-toggles" role="group" aria-label="${esc(name)}">
+            <button type="button" class="fw-chip${wifiOn ? ' fw-on' : ''}" data-fw-wifi="${Number(a.uid)}" aria-pressed="${!!wifiOn}" aria-label="${esc(t('Block Wi-Fi for {app}', { app: name }))}">${esc(t('Wi-Fi'))}</button>
+            <button type="button" class="fw-chip${mobOn ? ' fw-on' : ''}" data-fw-mobile="${Number(a.uid)}" aria-pressed="${!!mobOn}" aria-label="${esc(t('Block mobile data (5G) for {app}', { app: name }))}">5G</button>
+            <button type="button" class="fw-chip${focusHas(a.uid) ? ' focus-on' : ''}" data-fw-focus="${Number(a.uid)}" aria-pressed="${focusHas(a.uid)}" aria-label="${esc(t('Focus mode for {app}', { app: name }))}">${esc(t('Focus'))}</button>
             <button type="button" class="fw-more" data-fw-more="${Number(a.uid)}" aria-expanded="${open}" aria-label="${esc(t('More firewall options'))}">${open ? '▴' : '▾'}</button>
           </div>
         </div>${tags ? `<div class="fw-tags">${tags}</div>` : ''}${open ? renderFwDetail(a, r) : ''}</div>`;
@@ -3079,14 +3084,15 @@
         const isGame = state.gamingUids.has(a.uid);
         const isDns = state.dnsDirectUids.has(a.uid);
         const isVpn = state.vpnIncludeUids.has(a.uid);
+        const name = a.label || a.package || `UID ${Number(a.uid)}`;
         return `<div class="app-row${isExcl ? ' excluded-checked' : ''}">
-          <input type="checkbox" data-excl-uid="${Number(a.uid)}" ${isExcl ? 'checked' : ''} aria-label="${esc(t('Bypass {app}', { app: a.label || a.package }))}">
+          <input type="checkbox" data-excl-uid="${Number(a.uid)}" ${isExcl ? 'checked' : ''} aria-label="${esc(t('Bypass {app}', { app: name }))}">
           ${renderAppIconHTML(a)}
-          <div class="fw-toggles" role="group" aria-label="${esc(a.label || a.package || `UID ${Number(a.uid)}`)}">
-            <button type="button" class="fw-chip${isGame ? ' game-on' : ''}" data-game-uid="${Number(a.uid)}" aria-pressed="${!!isGame}">${esc(t('Game'))}</button>
-            <button type="button" class="fw-chip${isDns ? ' game-on' : ''}" data-dnsdirect-uid="${Number(a.uid)}" aria-pressed="${!!isDns}" title="${esc(t('Its own DNS goes straight to the network'))}">DNS</button>
-            ${showVpn ? `<button type="button" class="fw-chip${isVpn ? ' vpn-on' : ''}" data-vpn-uid="${Number(a.uid)}" aria-pressed="${!!isVpn}">VPN</button>` : ''}
-            ${showNoVpn && !isExcl ? `<button type="button" class="fw-chip${state.vpnExcludeUids.has(a.uid) ? ' vpn-on' : ''}" data-novpn-uid="${Number(a.uid)}" aria-pressed="${state.vpnExcludeUids.has(a.uid)}">${esc(t('No VPN'))}</button>` : ''}
+          <div class="fw-toggles" role="group" aria-label="${esc(name)}">
+            <button type="button" class="fw-chip${isGame ? ' game-on' : ''}" data-game-uid="${Number(a.uid)}" aria-pressed="${!!isGame}" aria-label="${esc(t('Game bypass for {app}', { app: name }))}">${esc(t('Game'))}</button>
+            <button type="button" class="fw-chip${isDns ? ' game-on' : ''}" data-dnsdirect-uid="${Number(a.uid)}" aria-pressed="${!!isDns}" aria-label="${esc(t('Direct DNS for {app}', { app: name }))}" title="${esc(t('Its own DNS goes straight to the network'))}">DNS</button>
+            ${showVpn ? `<button type="button" class="fw-chip${isVpn ? ' vpn-on' : ''}" data-vpn-uid="${Number(a.uid)}" aria-pressed="${!!isVpn}" aria-label="${esc(t('VPN for {app}', { app: name }))}">VPN</button>` : ''}
+            ${showNoVpn && !isExcl ? `<button type="button" class="fw-chip${state.vpnExcludeUids.has(a.uid) ? ' vpn-on' : ''}" data-novpn-uid="${Number(a.uid)}" aria-pressed="${state.vpnExcludeUids.has(a.uid)}" aria-label="${esc(t('No VPN for {app}', { app: name }))}">${esc(t('No VPN'))}</button>` : ''}
           </div>
         </div>`;
       })
@@ -3429,18 +3435,22 @@
         const ICO_UNDO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>';
         let act;
         let actTxt;
+        let actAria;
         let actIco;
         if (ruled) {
           act = ruled === 'block' ? 'unblock' : 'unallow';
           actTxt = esc(t('Undo'));
+          actAria = esc(t('Undo the rule for {domain}', { domain: l.domain }));
           actIco = ICO_UNDO;
         } else if (l.blocked) {
           act = 'allow';
           actTxt = esc(t('Allow'));
+          actAria = esc(t('Allow {domain}', { domain: l.domain }));
           actIco = ICO_CHECK;
         } else {
           act = 'block';
           actTxt = esc(t('Block'));
+          actAria = esc(t('Block {domain}', { domain: l.domain }));
           actIco = ICO_BLOCK;
         }
         const reason = !ruled && l.blocked && l.reason ? `<span class="lg-reason">${esc(reasonLabel(l.reason))}</span>` : '';
@@ -3469,7 +3479,7 @@
           </div>
           ${selOn
             ? `<span class="lg-check${picked ? ' on' : ''}" aria-hidden="true">${picked ? ICO_CHECK : ''}</span>`
-            : `<button type="button" class="lg-act lg-act-${act}" data-quick="${act}" data-domain="${esc(l.domain)}"${pendingRules.has(l.domain) ? ' disabled aria-busy="true"' : ''} aria-label="${actTxt} ${esc(l.domain)}" title="${actTxt}">${actIco}</button>`}
+            : `<button type="button" class="lg-act lg-act-${act}" data-quick="${act}" data-domain="${esc(l.domain)}"${pendingRules.has(l.domain) ? ' disabled aria-busy="true"' : ''} aria-label="${actAria}" title="${actTxt}">${actIco}</button>`}
         </div>`;
       })
       .join('');
@@ -6889,7 +6899,8 @@
     btn.classList.toggle('hidden', !pageRows.has(id));
     btn.dataset.page = id;
     btn.setAttribute('aria-pressed', String(pins.has(id)));
-    btn.setAttribute('aria-label', [pins.has(id) ? t('Remove') : t('Add'), t('Home'), $('category-sheet-title').textContent].join(' · '));
+    // A fixed name; aria-pressed tells whether the page is pinned.
+    btn.setAttribute('aria-label', t('Pin {page} to Home', { page: $('category-sheet-title').textContent }));
   }
   $('btn-pin-sheet').addEventListener('click', () => {
     const id = $('btn-pin-sheet').dataset.page;
@@ -7573,7 +7584,7 @@
         const doms = Array.isArray(r.domains) ? r.domains : [];
         const domChips = doms.slice(0, 3).map((d) => `<span class="badge">${esc(d)}</span>`).join('') +
           (doms.length > 3 ? `<span class="badge">+${doms.length - 3}</span>` : '');
-        return `<div class="sni-rule-card">
+        return `<div class="sni-rule-card${on ? '' : ' off'}">
           <div class="sni-rule-left">
             <span class="sni-dot${on ? ' on' : ''}" aria-hidden="true"></span>
             <div class="list-info">
@@ -7978,7 +7989,7 @@
             scopeTxt = t('{n} apps', { n: r.uids.length });
           }
         }
-        return `<div class="sni-rule-card">
+        return `<div class="sni-rule-card${on ? '' : ' off'}">
           <div class="sni-rule-left">
             <span class="sni-dot${on ? ' on' : ''}" aria-hidden="true"></span>
             <div class="list-info">
@@ -8210,24 +8221,26 @@
   async function openDomainMenu(domain, ctx = {}) {
     domain = String(domain || '').trim().toLowerCase().replace(/\.$/, '');
     if (!domain) return;
-    // Repeat taps while the lookup runs would open several menus in a row.
+    // Repeat taps before the menu is on screen would open several menus in a row.
     if (state.domainMenuBusy) return;
     state.domainMenuBusy = true;
+    let shown;
     try {
-      if (!state.config) await loadConfig().catch(() => {});
-      // The menu opens at once from the saved rules and is filled in when the lookup answers.
+      // Saved rules are read once; a slow first config load does not hold the menu back long.
+      if (!state.config) await Promise.race([loadConfig().catch(() => {}), new Promise((r) => setTimeout(r, 800))]);
+      // The menu opens at once ("Checking…") from the saved rules and is filled in when the lookup answers.
       const first = domainMenuModel(domain, ctx, null, true);
       openActionMenu({ title: domain, sub: first.sub, items: first.items });
-      const shown = amItems;
-      let info = null;
-      try { info = await api(`/api/domain_info?domain=${encodeURIComponent(domain)}`); } catch {}
-      // Only while this same menu is still open.
-      if (amItems !== shown || $('action-menu').classList.contains('hidden')) return;
-      const next = domainMenuModel(domain, ctx, info, false);
-      refreshActionMenu({ sub: next.sub, items: next.items });
+      shown = amItems;
     } finally {
       state.domainMenuBusy = false;
     }
+    let info = null;
+    try { info = await api(`/api/domain_info?domain=${encodeURIComponent(domain)}`); } catch {}
+    // Only while this same menu is still open (closing it or opening another drops the late answer).
+    if (amItems !== shown || $('action-menu').classList.contains('hidden')) return;
+    const next = domainMenuModel(domain, ctx, info, false);
+    refreshActionMenu({ sub: next.sub, items: next.items });
   }
   function domainMenuModel(domain, ctx, info, checking) {
     const app = ctx.uid ? appInfo(ctx.uid) : null;

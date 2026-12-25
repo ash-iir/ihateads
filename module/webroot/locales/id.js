@@ -1127,6 +1127,17 @@
  "Show dislike counts on YouTube.": "Tampilkan jumlah tidak suka di YouTube.",
  "Auto-load next pages seamlessly while scrolling.": "Muat halaman berikutnya dengan mulus saat menggulir.",
  "Speed & playback controls for web videos.": "Kontrol kecepatan dan pemutaran untuk video web.",
- "Hide unwanted domains from search results.": "Sembunyikan domain yang tidak diinginkan dari hasil pencarian."
+ "Hide unwanted domains from search results.": "Sembunyikan domain yang tidak diinginkan dari hasil pencarian.",
+ "Block Wi-Fi for {app}": "Blokir Wi-Fi untuk {app}",
+ "Block mobile data (5G) for {app}": "Blokir data seluler (5G) untuk {app}",
+ "Focus mode for {app}": "Mode fokus untuk {app}",
+ "Game bypass for {app}": "Bypass gaming untuk {app}",
+ "Direct DNS for {app}": "DNS langsung untuk {app}",
+ "VPN for {app}": "VPN untuk {app}",
+ "No VPN for {app}": "Tanpa VPN untuk {app}",
+ "Undo the rule for {domain}": "Urungkan aturan untuk {domain}",
+ "Allow {domain}": "Izinkan {domain}",
+ "Block {domain}": "Blokir {domain}",
+ "Pin {page} to Home": "Sematkan {page} ke Beranda"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

@@ -1130,6 +1130,17 @@
  "Show dislike counts on YouTube.": "YouTube'da beğenmeme sayılarını göster.",
  "Auto-load next pages seamlessly while scrolling.": "Kaydırırken sonraki sayfaları kesintisiz yükle.",
  "Speed & playback controls for web videos.": "Web videoları için hız ve oynatma kontrolleri.",
- "Hide unwanted domains from search results.": "İstenmeyen alan adlarını arama sonuçlarından gizle."
+ "Hide unwanted domains from search results.": "İstenmeyen alan adlarını arama sonuçlarından gizle.",
+ "Block Wi-Fi for {app}": "{app} için Wi-Fi'yi engelle",
+ "Block mobile data (5G) for {app}": "{app} için mobil veriyi (5G) engelle",
+ "Focus mode for {app}": "{app} için odak modu",
+ "Game bypass for {app}": "{app} için oyun atlatma",
+ "Direct DNS for {app}": "{app} için doğrudan DNS",
+ "VPN for {app}": "{app} için VPN",
+ "No VPN for {app}": "{app} için VPN yok",
+ "Undo the rule for {domain}": "{domain} kuralını geri al",
+ "Allow {domain}": "{domain} alanına izin ver",
+ "Block {domain}": "{domain} alanını engelle",
+ "Pin {page} to Home": "{page} sayfasını ana sayfaya sabitle"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

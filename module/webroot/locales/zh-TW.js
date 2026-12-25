@@ -1127,6 +1127,17 @@
  "Show dislike counts on YouTube.": "在 YouTube 上顯示倒讚數。",
  "Auto-load next pages seamlessly while scrolling.": "捲動時無縫載入後續頁面。",
  "Speed & playback controls for web videos.": "網頁影片的速度與播放控制。",
- "Hide unwanted domains from search results.": "從搜尋結果中隱藏不想要的網域。"
+ "Hide unwanted domains from search results.": "從搜尋結果中隱藏不想要的網域。",
+ "Block Wi-Fi for {app}": "禁止 {app} 使用 Wi-Fi",
+ "Block mobile data (5G) for {app}": "禁止 {app} 使用行動數據 (5G)",
+ "Focus mode for {app}": "{app} 的專注模式",
+ "Game bypass for {app}": "{app} 的遊戲繞過",
+ "Direct DNS for {app}": "{app} 的 DNS 直連",
+ "VPN for {app}": "{app} 走 VPN",
+ "No VPN for {app}": "{app} 不走 VPN",
+ "Undo the rule for {domain}": "撤銷 {domain} 的規則",
+ "Allow {domain}": "放行 {domain}",
+ "Block {domain}": "攔截 {domain}",
+ "Pin {page} to Home": "將 {page} 釘選到首頁"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

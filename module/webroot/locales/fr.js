@@ -1187,6 +1187,17 @@
  "Show dislike counts on YouTube.": "Affiche le nombre de « je n’aime pas » sur YouTube.",
  "Auto-load next pages seamlessly while scrolling.": "Charge les pages suivantes en continu pendant le défilement.",
  "Speed & playback controls for web videos.": "Contrôles de vitesse et de lecture pour les vidéos web.",
- "Hide unwanted domains from search results.": "Masque les domaines indésirables des résultats de recherche."
+ "Hide unwanted domains from search results.": "Masque les domaines indésirables des résultats de recherche.",
+ "Block Wi-Fi for {app}": "Bloquer le Wi-Fi pour {app}",
+ "Block mobile data (5G) for {app}": "Bloquer les données mobiles (5G) pour {app}",
+ "Focus mode for {app}": "Mode concentration pour {app}",
+ "Game bypass for {app}": "Contournement jeux pour {app}",
+ "Direct DNS for {app}": "DNS direct pour {app}",
+ "VPN for {app}": "VPN pour {app}",
+ "No VPN for {app}": "Sans VPN pour {app}",
+ "Undo the rule for {domain}": "Annuler la règle pour {domain}",
+ "Allow {domain}": "Autoriser {domain}",
+ "Block {domain}": "Bloquer {domain}",
+ "Pin {page} to Home": "Épingler {page} à l'accueil"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('fr');

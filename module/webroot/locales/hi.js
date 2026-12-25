@@ -1187,6 +1187,17 @@
  "Show dislike counts on YouTube.": "YouTube पर नापसंद की संख्या दिखाएँ।",
  "Auto-load next pages seamlessly while scrolling.": "स्क्रॉल करते समय अगले पेज अपने आप लोड करें।",
  "Speed & playback controls for web videos.": "वेब वीडियो के लिए गति और प्लेबैक नियंत्रण।",
- "Hide unwanted domains from search results.": "खोज परिणामों से अनचाहे डोमेन छिपाएँ।"
+ "Hide unwanted domains from search results.": "खोज परिणामों से अनचाहे डोमेन छिपाएँ।",
+ "Block Wi-Fi for {app}": "{app} के लिए Wi-Fi ब्लॉक करें",
+ "Block mobile data (5G) for {app}": "{app} के लिए मोबाइल डेटा (5G) ब्लॉक करें",
+ "Focus mode for {app}": "{app} के लिए फ़ोकस मोड",
+ "Game bypass for {app}": "{app} के लिए गेमिंग बायपास",
+ "Direct DNS for {app}": "{app} के लिए डायरेक्ट DNS",
+ "VPN for {app}": "{app} के लिए VPN",
+ "No VPN for {app}": "{app} के लिए VPN नहीं",
+ "Undo the rule for {domain}": "{domain} का नियम पूर्ववत करें",
+ "Allow {domain}": "{domain} को अनुमति दें",
+ "Block {domain}": "{domain} ब्लॉक करें",
+ "Pin {page} to Home": "{page} को होम पर पिन करें"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

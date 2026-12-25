@@ -1016,8 +1016,18 @@
  "The backup has none of the chosen parts": "В резервной копии нет выбранных частей",
  "No setting matches “{q}”": "Нет настроек по запросу «{q}»",
  "{n} selected": "Выбрано: {n}",
- "Blocked {n} domains": "Заблокировано доменов: {n}",
- "Allowed {n} domains": "Разрешено доменов: {n}",
+ "Blocked {n} domains": {
+  "one": "Заблокирован {n} домен",
+  "few": "Заблокировано {n} домена",
+  "many": "Заблокировано {n} доменов",
+  "other": "Заблокировано {n} домена"
+ },
+ "Allowed {n} domains": {
+  "one": "Разрешён {n} домен",
+  "few": "Разрешено {n} домена",
+  "many": "Разрешено {n} доменов",
+  "other": "Разрешено {n} домена"
+ },
  "Advanced settings": "Расширенные настройки",
  "Expert options for DNS answers, local names and filtering": "Экспертные параметры ответов DNS, локальных имён и фильтрации",
  "Defaults suit almost everyone. Change these only when you know what they do.": "Значения по умолчанию подходят почти всем. Меняйте их, только если понимаете, что они делают.",
@@ -1084,13 +1094,28 @@
  "Recording stopped": "Запись выключена",
  "Recording": "Идёт запись",
  "Save HAR file": "Сохранить HAR-файл",
- "Saved {n} requests to {path}": "Сохранено запросов: {n} в {path}",
+ "Saved {n} requests to {path}": {
+  "one": "Сохранён {n} запрос в {path}",
+  "few": "Сохранено {n} запроса в {path}",
+  "many": "Сохранено {n} запросов в {path}",
+  "other": "Сохранено {n} запроса в {path}"
+ },
  "Scriptlets": "Скриптлеты",
  "turns off in {n} min": "выкл. через {n} мин",
  "{n} failed": "Ошибок: {n}",
  "{n} hidden": "Скрыто: {n}",
- "{n} pages logged": "Страниц в журнале: {n}",
- "{n} requests recorded": "Записано запросов: {n}",
+ "{n} pages logged": {
+  "one": "В журнале {n} страница",
+  "few": "В журнале {n} страницы",
+  "many": "В журнале {n} страниц",
+  "other": "В журнале {n} страницы"
+ },
+ "{n} requests recorded": {
+  "one": "Записан {n} запрос",
+  "few": "Записано {n} запроса",
+  "many": "Записано {n} запросов",
+  "other": "Записано {n} запроса"
+ },
  "Trusted Wi-Fi": "Доверенный Wi-Fi",
  "Pause chosen protections on your own networks": "Приостанавливать выбранную защиту в ваших сетях",
  "This network": "Эта сеть",
@@ -1202,6 +1227,17 @@
  "Show dislike counts on YouTube.": "Показывать число дизлайков на YouTube.",
  "Auto-load next pages seamlessly while scrolling.": "Плавно подгружать следующие страницы при прокрутке.",
  "Speed & playback controls for web videos.": "Управление скоростью и воспроизведением веб-видео.",
- "Hide unwanted domains from search results.": "Скрывать нежелательные домены в результатах поиска."
+ "Hide unwanted domains from search results.": "Скрывать нежелательные домены в результатах поиска.",
+ "Block Wi-Fi for {app}": "Блокировать Wi-Fi для {app}",
+ "Block mobile data (5G) for {app}": "Блокировать мобильные данные (5G) для {app}",
+ "Focus mode for {app}": "Режим фокуса для {app}",
+ "Game bypass for {app}": "Игровой обход для {app}",
+ "Direct DNS for {app}": "Прямой DNS для {app}",
+ "VPN for {app}": "VPN для {app}",
+ "No VPN for {app}": "Без VPN для {app}",
+ "Undo the rule for {domain}": "Отменить правило для {domain}",
+ "Allow {domain}": "Разрешить {domain}",
+ "Block {domain}": "Блокировать {domain}",
+ "Pin {page} to Home": "Закрепить «{page}» на главной"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

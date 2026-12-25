@@ -1127,6 +1127,17 @@
  "Show dislike counts on YouTube.": "YouTube の低評価数を表示します。",
  "Auto-load next pages seamlessly while scrolling.": "スクロールに合わせて次のページを自動で読み込みます。",
  "Speed & playback controls for web videos.": "ウェブ動画の速度と再生のコントロール。",
- "Hide unwanted domains from search results.": "検索結果から不要なドメインを非表示にします。"
+ "Hide unwanted domains from search results.": "検索結果から不要なドメインを非表示にします。",
+ "Block Wi-Fi for {app}": "{app} の Wi-Fi をブロック",
+ "Block mobile data (5G) for {app}": "{app} のモバイルデータ (5G) をブロック",
+ "Focus mode for {app}": "{app} の集中モード",
+ "Game bypass for {app}": "{app} のゲーム バイパス",
+ "Direct DNS for {app}": "{app} の DNS 直接接続",
+ "VPN for {app}": "{app} の VPN",
+ "No VPN for {app}": "{app} は VPN なし",
+ "Undo the rule for {domain}": "{domain} のルールを元に戻す",
+ "Allow {domain}": "{domain} を許可",
+ "Block {domain}": "{domain} をブロック",
+ "Pin {page} to Home": "{page} をホームに固定"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');
