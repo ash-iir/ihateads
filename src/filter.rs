@@ -2051,9 +2051,13 @@ fn scam_decision(guard: &FilterState, norm: &str) -> bool {
 /// rules; `||host/path` rules anchored on that host still apply (review filter #5).
 fn url_decision(guard: &FilterState, norm: &str, url: &str, req_type: u16) -> BlockDecision {
     let mut essential = false;
+    // "Continue anyway" lets the host itself through, but URL / path rules still apply
+    // (rust-bugs #4).
+    let mut temp_allow = false;
     if !norm.is_empty() {
         match domain_decision(guard, norm) {
             Some(d) if d.reason == Some("essential_allow") => essential = true,
+            Some(d) if d.reason == Some("temp_allow") => temp_allow = true,
             Some(d) => return d,
             None => {}
         }
@@ -2078,7 +2082,13 @@ fn url_decision(guard: &FilterState, norm: &str, url: &str, req_type: u16) -> Bl
     }
     BlockDecision {
         blocked: false,
-        reason: if essential { Some("essential_allow") } else { None },
+        reason: if temp_allow {
+            Some("temp_allow")
+        } else if essential {
+            Some("essential_allow")
+        } else {
+            None
+        },
     }
 }
 
@@ -6293,6 +6303,41 @@ nyteknik.se##html:style(overflow: visible !important)
         // Siblings and the parent stay blocked.
         assert!(e.check_domain("evil-parent.example").blocked);
         assert!(e.check_domain("other.evil-parent.example").blocked);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn temp_allow_keeps_url_rules() {
+        let dir = std::env::temp_dir().join(format!(
+            "iha-tmpurl-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cfg = crate::config::Config::default();
+        std::fs::write(
+            list_cache_path(&dir, "Main"),
+            "||kit-host.example^\n||kit-host.example/kit.js\n",
+        )
+        .unwrap();
+        cfg.filter_lists = vec![crate::config::FilterList {
+            name: "Main".to_string(),
+            url: "https://lists.example/main.txt".to_string(),
+            enabled: true,
+            category: "dns".to_string(),
+            last_updated: 1,
+            rule_count: 0,
+        }];
+        let e = FilterEngine::new();
+        e.load_dns_from_dir(&cfg, &dir);
+        assert!(e.check_url("kit-host.example", "https://kit-host.example/").blocked);
+        crate::scam::allow_temporarily("kit-host.example");
+        let page = e.check_url("kit-host.example", "https://kit-host.example/");
+        assert!(!page.blocked);
+        assert_eq!(page.reason, Some("temp_allow"));
+        let kit = e.check_url("kit-host.example", "https://kit-host.example/kit.js");
+        assert!(kit.blocked, "path rules still apply while the host is allowed for now");
+        assert_eq!(kit.reason, Some("url_rule"));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

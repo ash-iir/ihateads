@@ -1036,6 +1036,23 @@ fn build_truncated_response(query: &[u8], parsed: &DnsQuestion) -> Vec<u8> {
 
 /// Set every TTL in a DNS response to 0 (OPT pseudo-RR left alone) so resolvers do not cache it.
 pub fn zero_response_ttls(resp: &mut [u8]) {
+    cap_response_ttls(resp, 0);
+}
+
+fn cap_temp_allow_ttl(mut resp: Vec<u8>, temp_allow: bool) -> Vec<u8> {
+    if temp_allow {
+        cap_response_ttls(&mut resp, TEMP_ALLOW_MAX_TTL);
+    }
+    resp
+}
+
+/// Longest TTL handed out for a host allowed for now with "Continue anyway", so apps and
+/// netd stop using the answer soon after the allow ends (rust-bugs #4).
+pub const TEMP_ALLOW_MAX_TTL: u32 = 60;
+
+/// Lower every TTL in a DNS response (and the SOA MINIMUM) to at most `max` (OPT pseudo-RR
+/// left alone).
+pub fn cap_response_ttls(resp: &mut [u8], max: u32) {
     if resp.len() < DNS_HEADER_LEN {
         return;
     }
@@ -1061,11 +1078,17 @@ pub fn zero_response_ttls(resp: &mut [u8]) {
         let rtype = u16::from_be_bytes([resp[pos], resp[pos + 1]]);
         let rdlen = u16::from_be_bytes([resp[pos + 8], resp[pos + 9]]) as usize;
         if rtype != QTYPE_OPT {
-            resp[pos + 4..pos + 8].copy_from_slice(&[0, 0, 0, 0]);
+            let cap = |b: &mut [u8]| {
+                let v = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+                if v > max {
+                    b.copy_from_slice(&max.to_be_bytes());
+                }
+            };
+            cap(&mut resp[pos + 4..pos + 8]);
             if rtype == QTYPE_SOA && pos + 10 + rdlen <= resp.len() && rdlen >= 4 {
                 // SOA MINIMUM is the last 4 bytes of RDATA (negative-caching TTL).
                 let m = pos + 10 + rdlen - 4;
-                resp[m..m + 4].copy_from_slice(&[0, 0, 0, 0]);
+                cap(&mut resp[m..m + 4]);
             }
         }
         pos += 10 + rdlen;
@@ -2191,6 +2214,8 @@ impl DnsContext {
 
         // 1. Check filter rules first (so newly blocked domains take effect immediately).
         let mut decision_reason: Option<&'static str> = None;
+        // Allowed only for now ("Continue anyway"): short TTLs, see TEMP_ALLOW_MAX_TTL.
+        let mut temp_allow = false;
         if enabled && !parsed.qname.is_empty() {
             // 0. Firefox DoH canary (review module #6): NXDOMAIN tells Firefox not to switch
             // on its own DNS-over-HTTPS by default, so its lookups keep coming through here.
@@ -2235,6 +2260,7 @@ impl DnsContext {
                 return Some(resp);
             }
             decision_reason = decision.reason;
+            temp_allow = decision.reason == Some("temp_allow");
 
             // 1b. SafeSearch enforcement (Google, YouTube, Bing, DuckDuckGo)
             if safe_search_enabled {
@@ -2336,7 +2362,7 @@ impl DnsContext {
                             .await;
                     });
                 }
-                let resp = finalize_for_client(hit.response, query, &parsed, is_tcp);
+                let resp = cap_temp_allow_ttl(finalize_for_client(hit.response, query, &parsed, is_tcp), temp_allow);
                 let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
                 self.record(&parsed.qname, false, true, reason, started, client_uid);
                 return Some(resp);
@@ -2377,7 +2403,7 @@ impl DnsContext {
                         }
                         let patched =
                             patch_cached_response(raw_resp, parsed.id, parsed.flags, 0, None);
-                        finalize_for_client(patched, query, &parsed, is_tcp)
+                        cap_temp_allow_ttl(finalize_for_client(patched, query, &parsed, is_tcp), temp_allow)
                     }
                     Err(_) => build_servfail_response(query, &parsed),
                 };
@@ -2478,7 +2504,7 @@ impl DnsContext {
                     self.record(&parsed.qname, true, false, Some(reason), started, client_uid);
                     return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
                 }
-                finalize_for_client(raw_resp, query, &parsed, is_tcp)
+                cap_temp_allow_ttl(finalize_for_client(raw_resp, query, &parsed, is_tcp), temp_allow)
             }
             Err(e) => {
                 eprintln!("[dns] upstream error for {}: {}", parsed.qname, e);

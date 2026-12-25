@@ -620,3 +620,42 @@ fn netd_uid_cache_keeps_only_netd_and_expires() {
     assert_eq!(netd_uid_cache_get(v6, now), None, "family is part of the key");
     assert_eq!(netd_uid_cache_get(netd, now + NETD_UID_CACHE_TTL), None, "expired");
 }
+
+// ---- rust-bugs #4: answers for a "Continue anyway" host carry short TTLs ----
+
+#[test]
+fn cap_response_ttls_lowers_only_long_ttls() {
+    let qq = q(9, "short.example", QTYPE_A, None);
+    let mut r = resp(&qq, None, [1, 2, 3, 4], 0);
+    let ttl_at = r.len() - 10;
+    r[ttl_at..ttl_at + 4].copy_from_slice(&3600u32.to_be_bytes());
+    cap_response_ttls(&mut r, TEMP_ALLOW_MAX_TTL);
+    assert_eq!(extract_response_ttl(&r), Some(TEMP_ALLOW_MAX_TTL));
+    r[ttl_at..ttl_at + 4].copy_from_slice(&20u32.to_be_bytes());
+    cap_response_ttls(&mut r, TEMP_ALLOW_MAX_TTL);
+    assert_eq!(extract_response_ttl(&r), Some(20));
+    zero_response_ttls(&mut r);
+    assert_eq!(extract_response_ttl(&r), Some(0));
+}
+
+#[tokio::test]
+async fn temp_allowed_host_gets_capped_ttl() {
+    let (port, _) = udp_server(Arc::new(|qq: &[u8]| {
+        let mut r = resp(qq, None, [93, 184, 216, 34], 0);
+        let at = r.len() - 10;
+        r[at..at + 4].copy_from_slice(&3600u32.to_be_bytes());
+        Some(r)
+    }))
+    .await;
+    let c = ctx(plain_cfg(port, "127.0.0.1:9"));
+    // Not temp allowed: the upstream TTL is kept.
+    let r = c.handle_query(&q(1, "plain-ttl.example", QTYPE_A, None), false).await.unwrap();
+    assert_eq!(extract_response_ttl(&r), Some(3600));
+    crate::scam::allow_temporarily("ttl-scam.example");
+    let r = c.handle_query(&q(2, "ttl-scam.example", QTYPE_A, None), false).await.unwrap();
+    assert_eq!(first_a(&r), Some(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))));
+    assert_eq!(extract_response_ttl(&r), Some(TEMP_ALLOW_MAX_TTL));
+    // From the cache too.
+    let r = c.handle_query(&q(3, "ttl-scam.example", QTYPE_A, None), false).await.unwrap();
+    assert!(extract_response_ttl(&r).unwrap() <= TEMP_ALLOW_MAX_TTL);
+}
