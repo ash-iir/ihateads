@@ -26,6 +26,12 @@ HTTP_CHAIN="IHATEADS_HTTP"
 LAN_V4="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10"
 LAN_V6="fc00::/7 fe80::/10"
 DOT_CHAIN="IHATEADS_DOT"
+# DoH3 providers Android's DnsResolver upgrades to in Automatic Private DNS mode when the
+# network hands out one of these IPs (copy of DnsResolver mAvailableDoHProviders). netd then
+# sends every system DNS query as HTTP/3 over UDP 443, past the port-53 redirect. Rejecting
+# UDP 443 to them (all uids, Off/Automatic mode only) makes it fall back to port 53.
+DOH3_PROVIDERS_V4="8.8.8.8 8.8.4.4 104.16.248.249 104.16.249.249"
+DOH3_PROVIDERS_V6="2001:4860:4860::8888 2001:4860:4860::8844 2001:4860:4860::64 2001:4860:4860::6464 2606:4700::6810:f8f9 2606:4700::6810:f9f9"
 # Opt-in "Block DoH bypass" (review module #6b): QUIC / DoH3 (UDP 443) from apps rejected so
 # browsers and apps fall back to TCP; never applied to root/netd (Android Private DNS).
 QUIC_CHAIN="IHATEADS_QUIC"
@@ -1132,7 +1138,7 @@ compute_desired() {
         "$NEVER_RANGES" "$FIREWALL_RULES" "$SNI_FW_UIDS" "$SNI_BLOCK" "$PROXY_ROUTE_HTTPS" \
         "$PROXY_VPN_MODE" "$BLOCK_DOH_BYPASS" | cksum)"
     _cfgv="${_cfgv%% *}"
-    DESIRED_SIG="e=${ENABLED} tw=${TW_DNS}${TW_HTTPS}${TW_FW} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} cfgv=${_cfgv} ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
+    DESIRED_SIG="e=${ENABLED} tw=${TW_DNS}${TW_HTTPS}${TW_FW} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} doh3=v1 quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} cfgv=${_cfgv} ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
 }
 
 start_input_guard_v6() {
@@ -1308,8 +1314,8 @@ start_quic_block() {
     done
 }
 
-# Block TCP & UDP port 853 (DoT / DoQ) so Android opportunistic Private DNS
-# falls back cleanly to port 53 -> ihateadsd DoH/DoT upstream.
+# Block TCP & UDP port 853 (DoT / DoQ) and UDP 443 to the DoH3 providers so Android
+# opportunistic Private DNS falls back cleanly to port 53 -> ihateadsd DoH/DoT upstream.
 # NEVER applied in strict (hostname) mode: there Android has no fallback, and a reject
 # means "Private DNS server cannot be accessed" = no DNS for the whole phone.
 start_dot_block() {
@@ -1326,6 +1332,9 @@ start_dot_block() {
     ipt4 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_excluded_returns ipt4 filter "$DOT_CHAIN"
     add_dns_direct_returns ipt4 filter "$DOT_CHAIN"
+    for _ip in $DOH3_PROVIDERS_V4; do
+        ipt4 -t filter -A "$DOT_CHAIN" -p udp --dport 443 -d "$_ip" -j REJECT
+    done
     for _ip in $PDNS_IPS4; do
         ipt4 -t filter -A "$DOT_CHAIN" -d "$_ip" -j RETURN
     done
@@ -1342,6 +1351,9 @@ start_dot_block() {
         ipt6 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 filter "$DOT_CHAIN"
         add_dns_direct_returns ipt6 filter "$DOT_CHAIN"
+        for _ip in $DOH3_PROVIDERS_V6; do
+            ipt6 -t filter -A "$DOT_CHAIN" -p udp --dport 443 -d "$_ip" -j REJECT
+        done
         for _ip in $PDNS_IPS6; do
             ipt6 -t filter -A "$DOT_CHAIN" -d "$_ip" -j RETURN
         done
