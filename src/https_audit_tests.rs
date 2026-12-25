@@ -21,6 +21,15 @@ async fn spawn_proxy_with(
     cfg: Config,
     filter: Arc<FilterEngine>,
 ) -> (DuplexStream, DuplexStream, ProxyHandle) {
+    spawn_proxy_for(cfg, filter, "news.example").await
+}
+
+/// As `spawn_proxy_with`, for a TLS connection whose SNI is `sni`.
+async fn spawn_proxy_for(
+    cfg: Config,
+    filter: Arc<FilterEngine>,
+    sni: &'static str,
+) -> (DuplexStream, DuplexStream, ProxyHandle) {
     let (browser, proxy_c) = duplex(1 << 20);
     let (proxy_u, server) = duplex(1 << 20);
     let config: SharedConfig = Arc::new(tokio::sync::RwLock::new(cfg));
@@ -28,8 +37,7 @@ async fn spawn_proxy_with(
     let h = tokio::spawn(async move {
         let mut c = ConnBuf::new(proxy_c);
         let mut u = ConnBuf::new(proxy_u);
-        proxy_http1(&mut c, &mut u, "https", Some("news.example"), None, &config, &filter, &stats)
-            .await
+        proxy_http1(&mut c, &mut u, "https", Some(sni), None, &config, &filter, &stats).await
     });
     (browser, server, h)
 }
@@ -742,7 +750,7 @@ async fn v131_web_network_rules_block_and_redirect() {
         ("cdn.example", "/lib.js", "(function(){})();"),
         ("ads.example", "/x.png", ""),
     ] {
-        let (mut browser, _server, _h) = spawn_proxy_with(cfg.clone(), filter.clone()).await;
+        let (mut browser, _server, _h) = spawn_proxy_for(cfg.clone(), filter.clone(), host).await;
         browser
             .write_all(
                 format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nReferer: https://news.example/a\r\nSec-Fetch-Dest: script\r\n\r\n")

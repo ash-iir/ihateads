@@ -19,6 +19,20 @@ async fn spawn(
     tokio::task::JoinHandle<std::io::Result<()>>,
     SharedConfig,
 ) {
+    spawn_for(c, "news.example").await
+}
+
+/// As `spawn`, for a TLS connection whose SNI is `sni`.
+async fn spawn_for(
+    c: Config,
+    sni: &str,
+) -> (
+    DuplexStream,
+    DuplexStream,
+    tokio::task::JoinHandle<std::io::Result<()>>,
+    SharedConfig,
+) {
+    let sni = sni.to_string();
     let (browser, pc) = duplex(1 << 20);
     let (pu, server) = duplex(1 << 20);
     let config: SharedConfig = Arc::new(tokio::sync::RwLock::new(c));
@@ -28,7 +42,7 @@ async fn spawn(
     let h = tokio::spawn(async move {
         let mut c = ConnBuf::new(pc);
         let mut u = ConnBuf::new(pu);
-        proxy_http1(&mut c, &mut u, "https", Some("news.example"), None, &cfg2, &filter, &stats).await
+        proxy_http1(&mut c, &mut u, "https", Some(&sni), None, &cfg2, &filter, &stats).await
     });
     (browser, server, h, config)
 }
@@ -199,7 +213,7 @@ fn picker_cfg() -> Config {
 }
 
 async fn picker_post(extra_headers: &str, host: &str, body: &str) -> (String, SharedConfig) {
-    let (mut b, _s, _h, config) = spawn(picker_cfg()).await;
+    let (mut b, _s, _h, config) = spawn_for(picker_cfg(), host).await;
     let req = format!(
         "POST /__ihateads_picker__/add HTTP/1.1\r\nHost: {}\r\n{}Content-Length: {}\r\n\r\n{}",
         host,
@@ -468,4 +482,159 @@ async fn f12_injected_page_drops_validators() {
     let nonce_attr = got.split("<script nonce=\"").nth(1).unwrap().split('"').next().unwrap();
     assert!(head.contains(&format!("script-src 'self' 'strict-dynamic' 'nonce-{}'", nonce_attr.to_ascii_lowercase())));
     assert!(!head.contains("unsafe-inline"));
+}
+
+// ---------------------------------------------------------------------------------------
+// Userscript page keys, Host/SNI match, accept admission (2026-12 audit fixes)
+// ---------------------------------------------------------------------------------------
+
+fn kv_cfg(id: &str) -> Config {
+    crate::userscripts::insert_cached_for_test(
+        id,
+        "// ==UserScript==\n// @match *://news.example/*\n// @grant GM_setValue\n// ==/UserScript==\n1;\n",
+    );
+    let mut c = cfg();
+    c.userscripts = vec![crate::config::UserScript {
+        id: id.to_string(),
+        enabled: true,
+        source_url: "https://scripts.example/a.user.js".into(),
+        domains: vec!["news.example".into()],
+        ..Default::default()
+    }];
+    c
+}
+
+async fn one_request(c: Config, req: String) -> String {
+    let (mut b, _s, _h, _) = spawn(c).await;
+    b.write_all(req.as_bytes()).await.unwrap();
+    String::from_utf8_lossy(&read_some(&mut b, 600).await).to_string()
+}
+
+#[tokio::test]
+async fn us_kv_rejects_page_code_without_the_script_key() {
+    let id = "kv-nokey";
+    let got = one_request(
+        kv_cfg(id),
+        format!("GET /__ihateads_us__/kv?id={id} HTTP/1.1\r\nHost: news.example\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Dest: empty\r\n\r\n"),
+    )
+    .await;
+    assert!(got.starts_with("HTTP/1.1 403"), "{}", got);
+    // A made-up key is no better.
+    let got = one_request(
+        kv_cfg(id),
+        format!("GET /__ihateads_us__/kv?id={id} HTTP/1.1\r\nHost: news.example\r\nX-Iha-Us: 0123456789abcdef0123456789abcdef\r\n\r\n"),
+    )
+    .await;
+    assert!(got.starts_with("HTTP/1.1 403"), "{}", got);
+}
+
+#[tokio::test]
+async fn us_script_load_carries_a_key_that_unlocks_kv_for_that_script_and_host_only() {
+    let id = "kv-key";
+    let js = one_request(
+        kv_cfg(id),
+        format!("GET /__ihateads_us__/{id}.js?v=1 HTTP/1.1\r\nHost: news.example\r\nSec-Fetch-Dest: script\r\n\r\n"),
+    )
+    .await;
+    assert!(js.starts_with("HTTP/1.1 200"), "{}", &js[..js.len().min(300)]);
+    assert!(js.contains("Cache-Control: no-store"), "{}", &js[..300]);
+    assert!(!js.contains(crate::userscripts::KEY_PLACEHOLDER));
+    let key: String = js.split("__K=\"").nth(1).unwrap().chars().take(32).collect();
+    assert!(key.chars().all(|c| c.is_ascii_hexdigit()), "{}", key);
+
+    let kv = |k: &str, sid: &str| {
+        format!("GET /__ihateads_us__/kv?id={sid} HTTP/1.1\r\nHost: news.example\r\nSec-Fetch-Site: same-origin\r\nX-Iha-Us: {k}\r\n\r\n")
+    };
+    let got = one_request(kv_cfg(id), kv(&key, id)).await;
+    assert!(got.starts_with("HTTP/1.1 200"), "{}", got);
+    // The key belongs to that script: another script's values stay closed.
+    let other = "kv-other";
+    let got = one_request(kv_cfg(other), kv(&key, other)).await;
+    assert!(got.starts_with("HTTP/1.1 403"), "{}", got);
+    // And to that host.
+    assert!(!crate::userscripts::check_page_key(Some(&key), id, "evil.example"));
+    assert!(crate::userscripts::check_page_key(Some(&key), id, "NEWS.example."));
+}
+
+#[tokio::test]
+async fn us_script_body_fetched_by_page_code_has_no_key() {
+    let id = "kv-fetch";
+    let js = one_request(
+        kv_cfg(id),
+        format!("GET /__ihateads_us__/{id}.js HTTP/1.1\r\nHost: news.example\r\nSec-Fetch-Dest: empty\r\n\r\n"),
+    )
+    .await;
+    assert!(js.starts_with("HTTP/1.1 200"), "{}", &js[..js.len().min(300)]);
+    assert!(js.contains(crate::userscripts::KEY_PLACEHOLDER));
+    assert!(js.contains("Cache-Control: no-store"));
+}
+
+#[tokio::test]
+async fn us_xhr_and_dl_need_the_key_too() {
+    let id = "xhr-nokey";
+    for path in ["/__ihateads_us__/xhr", "/__ihateads_us__/dl"] {
+        let body = format!(r#"{{"id":"{id}","url":"https://news.example/x","method":"GET","name":"x.html","headers":[]}}"#);
+        let got = one_request(
+            kv_cfg(id),
+            format!(
+                "POST {path} HTTP/1.1\r\nHost: news.example\r\nOrigin: https://news.example\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Dest: empty\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                body.len(),
+                body
+            ),
+        )
+        .await;
+        assert!(got.starts_with("HTTP/1.1 403"), "{path}: {got}");
+    }
+}
+
+#[tokio::test]
+async fn host_header_must_match_sni_on_tls() {
+    let (mut b, mut s, _h, _) = spawn(cfg()).await;
+    b.write_all(b"GET / HTTP/1.1\r\nHost: blocked.example\r\n\r\n").await.unwrap();
+    let got = String::from_utf8_lossy(&read_some(&mut b, 400).await).to_string();
+    assert!(got.starts_with("HTTP/1.1 421"), "{}", got);
+    assert!(read_some(&mut s, 100).await.is_empty(), "nothing may reach upstream");
+    // Port, case and a trailing dot do not matter.
+    let (mut b, mut s, _h, _) = spawn(cfg()).await;
+    b.write_all(b"GET / HTTP/1.1\r\nHost: NEWS.example.:443\r\n\r\n").await.unwrap();
+    assert!(String::from_utf8_lossy(&read_some(&mut s, 400).await).starts_with("GET / HTTP/1.1"));
+}
+
+#[test]
+fn request_host_vs_sni_rules() {
+    assert!(request_host_matches_sni("/", Some("a.example"), Some("A.example")));
+    assert!(!request_host_matches_sni("/", Some("b.example"), Some("a.example")));
+    // Absolute-form target wins over Host.
+    assert!(!request_host_matches_sni("https://b.example/x", Some("a.example"), Some("a.example")));
+    assert!(request_host_matches_sni("https://u@a.example:8443/x", Some("b.example"), Some("a.example")));
+    // No SNI (connection made to an IP): nothing to compare.
+    assert!(request_host_matches_sni("/", Some("b.example"), Some("192.0.2.1")));
+    assert!(request_host_matches_sni("/", Some("b.example"), None));
+    assert!(request_host_matches_sni("/", None, Some("a.example")));
+}
+
+#[test]
+fn accept_admission_never_waits() {
+    let sem = Arc::new(tokio::sync::Semaphore::new(1));
+    let over = Arc::new(tokio::sync::Semaphore::new(1));
+    let a = admit(&sem, &over);
+    assert!(matches!(a, Admission::Filter(_)));
+    let b = admit(&sem, &over);
+    assert!(matches!(b, Admission::Passthrough(_)));
+    assert!(matches!(admit(&sem, &over), Admission::Reset));
+    drop(a);
+    assert!(matches!(admit(&sem, &over), Admission::Filter(_)));
+}
+
+#[tokio::test]
+async fn overflow_without_original_destination_is_reset_not_hung() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let (accepted, _) = listener.accept().await.unwrap();
+    let config: SharedConfig = Arc::new(tokio::sync::RwLock::new(cfg()));
+    overflow_passthrough(accepted, config).await;
+    let mut buf = [0u8; 8];
+    let r = tokio::time::timeout(Duration::from_secs(2), client.read(&mut buf)).await.unwrap();
+    assert!(matches!(r, Err(_) | Ok(0)), "{:?}", r);
 }

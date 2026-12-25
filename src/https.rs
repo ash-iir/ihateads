@@ -189,6 +189,44 @@ pub async fn run_https_proxy(
 }
 
 const MAX_CONCURRENT_CONNS: usize = 512;
+/// Connections accepted past `MAX_CONCURRENT_CONNS` are tunnelled to their original
+/// destination without filtering (the page keeps working) up to this many; past both
+/// limits a new connection is reset so the browser retries instead of hanging.
+const MAX_OVERFLOW_CONNS: usize = 1024;
+
+/// What a freshly accepted connection gets, decided without ever waiting.
+enum Admission {
+    Filter(tokio::sync::OwnedSemaphorePermit),
+    Passthrough(tokio::sync::OwnedSemaphorePermit),
+    Reset,
+}
+
+fn admit(sem: &Arc<tokio::sync::Semaphore>, overflow: &Arc<tokio::sync::Semaphore>) -> Admission {
+    if let Ok(p) = sem.clone().try_acquire_owned() {
+        return Admission::Filter(p);
+    }
+    match overflow.clone().try_acquire_owned() {
+        Ok(p) => Admission::Passthrough(p),
+        Err(_) => Admission::Reset,
+    }
+}
+
+/// Over the filtering limit: splice the connection to where the app meant to go, untouched.
+/// No uid lookup or inspection (that is the work being shed); sinkhole and loopback
+/// destinations, and connections without an original destination, are reset.
+async fn overflow_passthrough(client: TcpStream, config: SharedConfig) {
+    let Some(dst) = get_original_dst(&client) else {
+        crate::sniblock::reset_now(client);
+        return;
+    };
+    if crate::scam::is_sinkhole(dst.ip()) || dst.ip().is_loopback() || dst.ip().is_unspecified() {
+        crate::sniblock::reset_now(client);
+        return;
+    }
+    let _ = client.set_nodelay(true);
+    set_tcp_keepalive(&client);
+    let _ = passthrough_tcp(client, &config, Some(dst), None, dst.port(), None).await;
+}
 
 async fn accept_loop(
     listener: TcpListener,
@@ -199,7 +237,9 @@ async fn accept_loop(
     client_tls: Arc<ClientConfig>,
 ) {
     let sem = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_CONNS));
+    let overflow = Arc::new(tokio::sync::Semaphore::new(MAX_OVERFLOW_CONNS));
     let mut accept_errors: u32 = 0;
+    let mut over_cap: u64 = 0;
     loop {
         let (stream, _peer) = match listener.accept().await {
             Ok(pair) => {
@@ -216,8 +256,29 @@ async fn accept_loop(
                 continue;
             }
         };
-        let Ok(permit) = sem.clone().acquire_owned().await else {
-            break;
+        // Never wait for a slot here: a blocked accept loop hangs every filtered browser.
+        let permit = match admit(&sem, &overflow) {
+            Admission::Filter(p) => p,
+            other => {
+                over_cap += 1;
+                if over_cap == 1 || over_cap.is_multiple_of(1000) {
+                    eprintln!(
+                        "[https] {} connections open; new ones pass through unfiltered (x{})",
+                        MAX_CONCURRENT_CONNS, over_cap
+                    );
+                }
+                match other {
+                    Admission::Passthrough(p) => {
+                        let cfg = config.clone();
+                        tokio::spawn(async move {
+                            let _permit = p;
+                            overflow_passthrough(stream, cfg).await;
+                        });
+                    }
+                    _ => crate::sniblock::reset_now(stream),
+                }
+                continue;
+            }
         };
         let _ = stream.set_nodelay(true);
         let cfg = config.clone();
@@ -437,17 +498,32 @@ async fn handle_client(
     let _ = client.set_nodelay(true);
     set_tcp_keepalive(&client);
     let orig_dst = get_original_dst(&client);
+    // Looked up once, off the runtime and with no lock held, then passed down.
+    let client_uid = connection_uid(&client, orig_dst).await;
     // Scam warning page: a browser sent here by the DNS sinkhole answer. Never dialed upstream.
-    if orig_dst.is_some_and(|d| crate::scam::is_sinkhole(d.ip())) {
-        return handle_scam_sinkhole(client, config, filter, stats, ca, client_tls).await;
+    if let Some(d) = orig_dst.filter(|d| crate::scam::is_sinkhole(d.ip())) {
+        return handle_scam_sinkhole(client, d.port(), client_uid, config, filter, stats, ca, client_tls).await;
     }
-    handle_client_to(client, orig_dst, config, filter, stats, ca, client_tls).await
+    handle_client_to(client, orig_dst, None, client_uid, config, filter, stats, ca, client_tls).await
 }
 
-/// `handle_client` once the original destination is known (`None` = dial the host by name).
+/// UID of the app socket on the other end of an accepted (redirected) connection: the
+/// socket whose local address is our peer and whose remote address is the original
+/// destination (our own address for a direct connection).
+pub(crate) async fn connection_uid(client: &TcpStream, orig_dst: Option<SocketAddr>) -> Option<u32> {
+    let peer = client.peer_addr().ok()?;
+    let remote = orig_dst.or_else(|| client.local_addr().ok())?;
+    crate::sockdiag::tcp_uid_async(peer, remote).await
+}
+
+/// `handle_client` once the original destination is known (`None` = dial the host by name,
+/// on `name_port` when given, else the scheme's default port).
+#[allow(clippy::too_many_arguments)]
 async fn handle_client_to(
     client: TcpStream,
     orig_dst: Option<SocketAddr>,
+    name_port: Option<u16>,
+    client_uid: Option<u32>,
     config: SharedConfig,
     filter: Arc<FilterEngine>,
     stats: Arc<Stats>,
@@ -474,15 +550,9 @@ async fn handle_client_to(
 
     if is_tls_client_hello(head) {
         let sni = parse_tls_sni(head);
-        let (mut client_uid, proxy_target, skip_mitm) = {
+        let (proxy_target, skip_mitm) = {
             let cfg = config.read().await;
             let has_proxy_rules = !cfg.sni_proxy_rules.is_empty();
-            let need_uid = has_proxy_rules || !cfg.https_uids.is_empty();
-            let client_uid = if need_uid {
-                client.peer_addr().ok().and_then(lookup_local_tcp_uid)
-            } else {
-                None
-            };
             let proxy_target = if has_proxy_rules {
                 match_sni_proxy(sni.as_deref(), client_uid, &cfg.sni_proxy_rules)
             } else {
@@ -514,12 +584,8 @@ async fn handle_client_to(
             } else {
                 false
             };
-            (client_uid, proxy_target, skip)
+            (proxy_target, skip)
         };
-
-        if (proxy_target.is_some() || skip_mitm) && client_uid.is_none() {
-            client_uid = client.peer_addr().ok().and_then(lookup_local_tcp_uid);
-        }
 
         if let Some(proxy_addr) = proxy_target {
             if let Some(uid) = client_uid.filter(|&u| u >= 10000) {
@@ -546,11 +612,21 @@ async fn handle_client_to(
             if let Some(ref host) = sni {
                 stats.record_country(orig_dst.map(|d| d.ip()), host);
             }
-            return passthrough_tcp(client, &config, orig_dst, sni.as_deref(), 443, client_uid).await;
+            return passthrough_tcp(
+                client,
+                &config,
+                orig_dst,
+                sni.as_deref(),
+                name_port.unwrap_or(443),
+                client_uid,
+            )
+            .await;
         }
         handle_https_mitm(
             client,
             orig_dst,
+            name_port.unwrap_or(443),
+            client_uid,
             sni,
             config,
             filter,
@@ -560,13 +636,12 @@ async fn handle_client_to(
         )
         .await
     } else if is_http_request(head) && enabled {
-        handle_plain_http(client, orig_dst, config, filter, stats).await
+        handle_plain_http(client, orig_dst, name_port.unwrap_or(80), client_uid, config, filter, stats).await
     } else {
-        let raw_uid = client.peer_addr().ok().and_then(lookup_local_tcp_uid);
-        if let Some(uid) = raw_uid.filter(|&u| u >= 10000) {
+        if let Some(uid) = client_uid.filter(|&u| u >= 10000) {
             stats.record_app_hit(uid, false);
         }
-        passthrough_tcp(client, &config, orig_dst, None, 80, raw_uid).await
+        passthrough_tcp(client, &config, orig_dst, None, name_port.unwrap_or(80), client_uid).await
     }
 }
 
@@ -603,8 +678,11 @@ fn sinkhole_route(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_scam_sinkhole(
     client: TcpStream,
+    orig_port: u16,
+    client_uid: Option<u32>,
     config: SharedConfig,
     filter: Arc<FilterEngine>,
     stats: Arc<Stats>,
@@ -625,7 +703,6 @@ async fn handle_scam_sinkhole(
     let host = host
         .map(|h| h.trim().trim_end_matches('.').to_ascii_lowercase())
         .unwrap_or_default();
-    let client_uid = client.peer_addr().ok().and_then(lookup_local_tcp_uid);
     let route = {
         let cfg = config.read().await;
         let uid_filtered = client_uid.is_some_and(|u| cfg.https_uids.contains(&u));
@@ -640,7 +717,9 @@ async fn handle_scam_sinkhole(
     };
     match route {
         SinkholeRoute::Normal => {
-            handle_client_to(client, None, config, filter, stats, ca, client_tls).await
+            // Dial the host by name, on the port the browser asked for.
+            handle_client_to(client, None, Some(orig_port), client_uid, config, filter, stats, ca, client_tls)
+                .await
         }
         SinkholeRoute::Close => Ok(()),
         SinkholeRoute::Page => {
@@ -1178,6 +1257,8 @@ async fn connect_with_happy_eyeballs(
 async fn handle_https_mitm(
     client: TcpStream,
     orig_dst: Option<SocketAddr>,
+    default_port: u16,
+    client_uid: Option<u32>,
     sni: Option<String>,
     config: SharedConfig,
     filter: Arc<FilterEngine>,
@@ -1185,7 +1266,6 @@ async fn handle_https_mitm(
     ca: Arc<CaAuthority>,
     client_tls: Arc<ClientConfig>,
 ) -> std::io::Result<()> {
-    let client_uid = client.peer_addr().ok().and_then(lookup_local_tcp_uid);
     let target_host = match sni {
         Some(ref s) if !s.is_empty() => s.clone(),
         _ => match orig_dst {
@@ -1199,7 +1279,7 @@ async fn handle_https_mitm(
         Ok(c) => c,
         Err(_) => {
             // Cannot sign cert for this host; fall back to raw TCP passthrough.
-            return passthrough_tcp(client, &config, orig_dst, Some(&target_host), 443, client_uid).await;
+            return passthrough_tcp(client, &config, orig_dst, Some(&target_host), default_port, client_uid).await;
         }
     };
 
@@ -1234,7 +1314,7 @@ async fn handle_https_mitm(
             .map_err(|e| (false, e))
     };
     let upstream_fut = async {
-        let upstream_tcp = connect_upstream_tcp(&config, orig_dst, Some(&target_host), 443, client_uid)
+        let upstream_tcp = connect_upstream_tcp(&config, orig_dst, Some(&target_host), default_port, client_uid)
             .await
             .map_err(|e| (true, e))?;
         tokio::time::timeout(
@@ -1294,21 +1374,23 @@ async fn handle_https_mitm(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_plain_http(
     client: TcpStream,
     orig_dst: Option<SocketAddr>,
+    default_port: u16,
+    client_uid: Option<u32>,
     config: SharedConfig,
     filter: Arc<FilterEngine>,
     stats: Arc<Stats>,
 ) -> std::io::Result<()> {
-    let client_uid = client.peer_addr().ok().and_then(lookup_local_tcp_uid);
     let mut cbuf = ConnBuf::new(client);
     if cbuf.fill_more().await? == 0 {
         return Ok(());
     }
     let fallback_host = extract_host_from_raw_http(&cbuf.buf);
     let upstream =
-        connect_upstream_tcp(&config, orig_dst, fallback_host.as_deref(), 80, client_uid).await?;
+        connect_upstream_tcp(&config, orig_dst, fallback_host.as_deref(), default_port, client_uid).await?;
     let mut ubuf = ConnBuf::new(upstream);
 
     proxy_http1(
@@ -1931,9 +2013,10 @@ where
         Ok(xr) => {
             let connects = {
                 let cfg = config.read().await;
-                let runs_here = matching_userscripts(&cfg.userscripts, domain)
-                    .iter()
-                    .any(|s| s.id == xr.id);
+                let runs_here = us_key_ok(req, &xr.id, domain)
+                    && matching_userscripts(&cfg.userscripts, domain)
+                        .iter()
+                        .any(|s| s.id == xr.id);
                 if runs_here {
                     crate::userscripts::cached_connects(&xr.id)
                 } else {
@@ -1971,8 +2054,11 @@ where
     Ok(closes)
 }
 
-/// `GET|POST /__ihateads_us__/kv`: a remote UserScript's shared values (see `gm_values`).
-/// Returns whether the connection must close.
+/// The request carries the page key issued to script `id` on this host.
+fn us_key_ok(req: &ParsedHeaders, id: &str, domain: &str) -> bool {
+    crate::userscripts::check_page_key(req.get(crate::userscripts::KEY_HEADER), id, domain)
+}
+
 /// A userscript endpoint request comes from the page itself (same origin, fetch/XHR).
 fn us_endpoint_same_origin(req: &ParsedHeaders, domain: &str, method: &str) -> bool {
     let page_origin = format!("https://{}", domain.to_ascii_lowercase());
@@ -2019,7 +2105,8 @@ where
             Ok(dr) => {
                 let connects = {
                     let cfg = config.read().await;
-                    let runs_here = matching_userscripts(&cfg.userscripts, domain).iter().any(|s| s.id == dr.id);
+                    let runs_here = us_key_ok(req, &dr.id, domain)
+                        && matching_userscripts(&cfg.userscripts, domain).iter().any(|s| s.id == dr.id);
                     if runs_here && crate::userscripts::cached_can_download(&dr.id) {
                         crate::userscripts::cached_connects(&dr.id)
                     } else {
@@ -2164,6 +2251,8 @@ where
     Ok(closes)
 }
 
+/// `GET|POST /__ihateads_us__/kv`: a remote UserScript's shared values (see `gm_values`).
+/// Returns whether the connection must close.
 async fn us_kv_endpoint<C>(
     client: &mut ConnBuf<C>,
     req: &ParsedHeaders,
@@ -2182,6 +2271,8 @@ where
         crate::userscripts::safe_id(id).is_some()
             && matching_userscripts(&cfg.userscripts, domain).iter().any(|s| s.id == id)
     };
+    // Only the script's own wrapper holds the page key (see `userscripts::issue_page_key`).
+    let key_ok = |id: &str| us_key_ok(req, id, domain);
     let (status, body): (&str, String) = if !same_site {
         ("403 Forbidden", "{\"ok\":false,\"error\":\"forbidden\"}".into())
     } else if is_get {
@@ -2193,7 +2284,7 @@ where
             .find_map(|kv| kv.strip_prefix("id="))
             .map(|v| v.replace("%2D", "-").replace("%5F", "_"))
             .unwrap_or_default();
-        let ok = { let cfg = config.read().await; runs_here(&cfg, &id) };
+        let ok = key_ok(&id) && { let cfg = config.read().await; runs_here(&cfg, &id) };
         if ok {
             ("200 OK", crate::gm_values::get_json(&id))
         } else {
@@ -2208,7 +2299,7 @@ where
             match serde_json::from_slice::<crate::gm_values::Update>(&bytes) {
                 Err(_) => ("400 Bad Request", "{\"ok\":false,\"error\":\"invalid JSON body\"}".into()),
                 Ok(up) => {
-                    let ok = { let cfg = config.read().await; runs_here(&cfg, &up.id) };
+                    let ok = key_ok(&up.id) && { let cfg = config.read().await; runs_here(&cfg, &up.id) };
                     if !ok {
                         ("403 Forbidden", "{\"ok\":false,\"error\":\"script does not run on this site\"}".into())
                     } else {
@@ -2312,6 +2403,19 @@ where
 
         let host_hdr = req.get("host").map(|s| s.to_string());
         let (domain, _) = parse_host_header(host_hdr.as_deref().or(default_host).unwrap_or(""));
+
+        // Over TLS the request must name the host the connection was opened (and the
+        // certificate minted) for; otherwise rules and same-origin endpoints would judge
+        // one name while the bytes go to another (HTTP/1.1 is forced, so browsers never
+        // coalesce hosts on one connection).
+        if scheme == "https" && !request_host_matches_sni(&target, host_hdr.as_deref(), default_host) {
+            client
+                .inner
+                .write_all(b"HTTP/1.1 421 Misdirected Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await?;
+            let _ = client.inner.flush().await;
+            return Ok(());
+        }
 
         let full_url = if target.starts_with("http://") || target.starts_with("https://") {
             target.clone()
@@ -2450,17 +2554,38 @@ where
             let rest = &target[crate::userscripts::VIRTUAL_PREFIX.len()..];
             let name = rest.split(['?', '#']).next().unwrap_or("");
             let id = name.strip_suffix(".js").unwrap_or(name);
-            let body = crate::userscripts::safe_id(id).and_then(|i| crate::userscripts::cached_body(&i));
+            let safe = crate::userscripts::safe_id(id);
+            let body = safe.as_deref().and_then(crate::userscripts::cached_body);
+            // A script load gets a fresh page key in place of the placeholder; the body is
+            // then never cached, or a page could read the key back from the HTTP cache.
+            let key = match (&safe, &body) {
+                (Some(i), Some(b))
+                    if !domain.is_empty()
+                        && crate::userscripts::split_at_key(b).is_some()
+                        && crate::userscripts::loads_as_script(req.get("sec-fetch-dest")) =>
+                {
+                    crate::userscripts::issue_page_key(i, &domain)
+                }
+                _ => None,
+            };
             let resp_head = match &body {
                 Some(b) => format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: public, max-age=86400\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
-                    b.len()
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: {}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+                    b.len(),
+                    if crate::userscripts::split_at_key(b).is_some() { "no-store" } else { "public, max-age=86400" }
                 ),
                 None => "HTTP/1.1 404 Not Found\r\nContent-Type: application/javascript\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".to_string(),
             };
             client.inner.write_all(resp_head.as_bytes()).await?;
             if let (Some(b), false) = (&body, is_head) {
-                client.inner.write_all(b.as_bytes()).await?;
+                match (key.as_deref(), crate::userscripts::split_at_key(b)) {
+                    (Some(k), Some((head, tail))) => {
+                        client.inner.write_all(head.as_bytes()).await?;
+                        client.inner.write_all(k.as_bytes()).await?;
+                        client.inner.write_all(tail.as_bytes()).await?;
+                    }
+                    _ => client.inner.write_all(b.as_bytes()).await?,
+                }
             }
             client.inner.flush().await?;
             return Ok(());
@@ -4377,54 +4502,6 @@ fn userscript_domain_matches(domain: &str, pattern: &str) -> bool {
     domain.ends_with(&format!(".{}", pat))
 }
 
-/// Best-effort lookup of client app UID for an accepted local redirected TCP socket
-/// by matching the peer's source port in `/proc/net/tcp` (or `/proc/net/tcp6`).
-pub fn lookup_local_tcp_uid(peer: SocketAddr) -> Option<u32> {
-    let port_hex = format!("{:04X}", peer.port());
-    match peer.ip() {
-        IpAddr::V4(_) => parse_proc_net_uid("/proc/net/tcp", &port_hex),
-        IpAddr::V6(v6) => {
-            if v6.to_ipv4_mapped().is_some() {
-                parse_proc_net_uid("/proc/net/tcp", &port_hex)
-                    .or_else(|| parse_proc_net_uid("/proc/net/tcp6", &port_hex))
-            } else {
-                parse_proc_net_uid("/proc/net/tcp6", &port_hex)
-            }
-        }
-    }
-}
-
-fn parse_proc_net_uid(path: &str, port_hex: &str) -> Option<u32> {
-    let content = std::fs::read_to_string(path).ok()?;
-    parse_proc_net_uid_from_str(&content, port_hex)
-}
-
-fn parse_proc_net_uid_from_str(content: &str, port_hex: &str) -> Option<u32> {
-    for line in content.lines().skip(1) {
-        let mut cols = line.split_whitespace();
-        let _sl = cols.next()?;
-        let local = cols.next()?;
-        let _rem = cols.next()?;
-        let st = cols.next()?;
-        let _q = cols.next()?;
-        let _tr = cols.next()?;
-        let _retr = cols.next()?;
-        let uid_str = cols.next()?;
-        // Require TCP_ESTABLISHED ("01") so TIME_WAIT ("06") or LISTEN ("0A") sockets never misattribute.
-        if st != "01" {
-            continue;
-        }
-        if let Some((_, p)) = local.rsplit_once(':') {
-            if p.eq_ignore_ascii_case(port_hex) {
-                if let Ok(uid) = uid_str.parse::<u32>() {
-                    return Some(uid);
-                }
-            }
-        }
-    }
-    None
-}
-
 fn escape_userscript_code(code: &str) -> String {
     // Prevent `</script>` inside user JS from closing the outer `<script>` tag.
     let mut out = String::with_capacity(code.len());
@@ -6034,6 +6111,28 @@ fn find_crlf(buf: &[u8]) -> Option<usize> {
 
 /// Parses an HTTP `Host` header value (`example.com:8080`, `[2001:db8::1]:8443`, `[::1]`)
 /// into `(normalized_host, optional_port)`, preserving bracketed IPv6 literals.
+/// For a TLS connection with SNI `sni` (`default_host`; an IP when the client sent no SNI),
+/// the request's host (absolute-form target, else `Host`) must equal the SNI, port and
+/// trailing dot ignored, case-insensitive. No SNI or no host named: nothing to compare.
+pub(crate) fn request_host_matches_sni(target: &str, host_hdr: Option<&str>, sni: Option<&str>) -> bool {
+    let Some(sni) = sni.map(|s| s.trim().trim_end_matches('.')).filter(|s| !s.is_empty()) else {
+        return true;
+    };
+    if sni.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().is_ok() {
+        return true;
+    }
+    let authority = target
+        .strip_prefix("https://")
+        .or_else(|| target.strip_prefix("http://"))
+        .map(|rest| rest.split(['/', '?', '#']).next().unwrap_or(""))
+        .map(|a| a.rsplit_once('@').map(|(_, h)| h).unwrap_or(a));
+    let Some(named) = authority.or(host_hdr) else {
+        return true;
+    };
+    let (host, _) = parse_host_header(named);
+    host.trim_end_matches('.').eq_ignore_ascii_case(sni)
+}
+
 pub fn parse_host_header(raw: &str) -> (String, Option<u16>) {
     let t = raw.trim();
     if t.starts_with('[') {
@@ -6696,7 +6795,7 @@ mod tests {
         let html = b"<html><head></head><body></body></html>";
         let refs = vec![&us];
         let out = String::from_utf8(inject_html_payload(html, None, false, false, &refs, None, false)).unwrap();
-        assert!(out.contains("v137-spot.js?v=2.w11&amp;m=1\""), "{}", out);
+        assert!(out.contains("v137-spot.js?v=2.w12&amp;m=1\""), "{}", out);
         // desktop mode: off by default, then only for hosts the script names
         let mut list = vec![us.clone()];
         assert!(!userscript_desktop_site(&list, "open.spotify.com"));
@@ -6769,8 +6868,14 @@ mod tests {
    1: 0100007F:9A10 0100007F:3BF2 06 00000000:00000000 00:00000000 00000000  9999        0 101
    2: 0100007F:9A10 0100007F:3BF2 01 00000000:00000000 00:00000000 00000000 10189        0 102
 ";
-        assert_eq!(parse_proc_net_uid_from_str(proc_tcp, "9A10"), Some(10189));
-        assert_eq!(parse_proc_net_uid_from_str(proc_tcp, "FFFF"), None);
+        // Exact tuple: local 127.0.0.1:39440, remote 127.0.0.1:15346; LISTEN/TIME_WAIT skipped.
+        assert_eq!(
+            crate::sockdiag::proc_tcp_uid_in(proc_tcp, "0100007F:9A10", "0100007F:3BF2"),
+            Some(10189)
+        );
+        assert_eq!(crate::sockdiag::proc_tcp_uid_in(proc_tcp, "0100007F:FFFF", "0100007F:3BF2"), None);
+        // Same local port, other remote: not this socket.
+        assert_eq!(crate::sockdiag::proc_tcp_uid_in(proc_tcp, "0100007F:9A10", "0100007F:3BF3"), None);
     }
 
     #[test]

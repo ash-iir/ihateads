@@ -18,6 +18,99 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Virtual same-origin path prefix served by the HTTPS MITM.
 pub const VIRTUAL_PREFIX: &str = "/__ihateads_us__/";
 
+/// Request header carrying the per-page key of a script's privileged calls (values,
+/// cross-origin requests, downloads). Lower case, as `ParsedHeaders::get` expects.
+pub const KEY_HEADER: &str = "x-iha-us";
+/// Stands in for the key in the cached wrapper; same length as a key (32 hex digits).
+pub const KEY_PLACEHOLDER: &str = "@@IHATEADS-USERSCRIPT-PAGE-KEY@@";
+/// A page key stays valid this long after it was issued or last used.
+const KEY_TTL: std::time::Duration = std::time::Duration::from_secs(12 * 3600);
+/// At most this many live page keys; the least recently used goes first.
+const MAX_PAGE_KEYS: usize = 4096;
+
+struct PageKey {
+    id: String,
+    host: String,
+    until: std::time::Instant,
+}
+
+fn page_keys() -> &'static std::sync::Mutex<HashMap<String, PageKey>> {
+    static K: OnceLock<std::sync::Mutex<HashMap<String, PageKey>>> = OnceLock::new();
+    K.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+fn random_key() -> Option<String> {
+    use ring::rand::SecureRandom;
+    let mut buf = [0u8; 16];
+    ring::rand::SystemRandom::new().fill(&mut buf).ok()?;
+    Some(buf.iter().map(|b| format!("{:02x}", b)).collect())
+}
+
+/// Mints the key for one load of script `id` on `host`. Page code never sees it: it is
+/// written into the script body the browser executes (served `no-store`) and kept in the
+/// wrapper's closure.
+pub fn issue_page_key(id: &str, host: &str) -> Option<String> {
+    let key = random_key()?;
+    let now = std::time::Instant::now();
+    let mut m = page_keys().lock().ok()?;
+    if m.len() >= MAX_PAGE_KEYS {
+        m.retain(|_, k| k.until > now);
+        if m.len() >= MAX_PAGE_KEYS {
+            if let Some(oldest) = m.iter().min_by_key(|(_, k)| k.until).map(|(k, _)| k.clone()) {
+                m.remove(&oldest);
+            }
+        }
+    }
+    m.insert(
+        key.clone(),
+        PageKey {
+            id: id.to_string(),
+            host: host.trim_end_matches('.').to_ascii_lowercase(),
+            until: now + KEY_TTL,
+        },
+    );
+    Some(key)
+}
+
+/// True when `key` was issued for script `id` on `host` and has not expired (each use
+/// extends it, so a long-lived page keeps working).
+pub fn check_page_key(key: Option<&str>, id: &str, host: &str) -> bool {
+    let Some(key) = key.map(str::trim).filter(|k| k.len() == KEY_PLACEHOLDER.len()) else {
+        return false;
+    };
+    let now = std::time::Instant::now();
+    let Ok(mut m) = page_keys().lock() else {
+        return false;
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    match m.get_mut(key) {
+        Some(k) if k.until > now && k.id == id && k.host == host => {
+            k.until = now + KEY_TTL;
+            true
+        }
+        Some(k) if k.until <= now => {
+            m.remove(key);
+            false
+        }
+        _ => false,
+    }
+}
+
+/// Splits a cached script body around its key placeholder, so the server can send
+/// `head`, a fresh key, then `tail` without copying the script. `None` for a body wrapped
+/// by an older build (no placeholder).
+pub fn split_at_key(body: &str) -> Option<(&str, &str)> {
+    let pos = body.find(KEY_PLACEHOLDER)?;
+    Some((&body[..pos], &body[pos + KEY_PLACEHOLDER.len()..]))
+}
+
+/// Whether a request for a script body comes from the browser loading it as a script
+/// (`Sec-Fetch-Dest: script`). Browsers that predate Fetch Metadata send no header. A page's
+/// own `fetch()` says `empty` and gets the body without a key.
+pub fn loads_as_script(sec_fetch_dest: Option<&str>) -> bool {
+    sec_fetch_dest.is_none_or(|d| d.trim().eq_ignore_ascii_case("script"))
+}
+
 /// Hard cap on a downloaded script (AdGuard Extra is ~0.9 MB).
 const MAX_SCRIPT_BYTES: usize = 4 * 1024 * 1024;
 /// At most this many `@require` / `@resource` entries per script.
@@ -244,7 +337,7 @@ pub fn cached_run_at_start(id: &str) -> bool {
 
 /// Load every cached remote script from disk (called once at startup).
 /// Bumped whenever `wrap_script` output changes, so browsers fetch the new copy.
-pub const WRAP_REV: &str = "w11";
+pub const WRAP_REV: &str = "w12";
 
 fn wrap_marker() -> String {
     format!("({})", WRAP_REV)
@@ -583,6 +676,11 @@ pub fn wrap_script_with(id: &str, src: &str, meta: &Meta, extras: &Extras) -> St
     out.push_str(&js_string(&prefix));
     out.push_str(",__ID=");
     out.push_str(&js_string(id));
+    // Replaced by a fresh per-page key each time the browser loads the script (see
+    // `page_key_body`); only this closure ever sees it.
+    out.push_str(",__K=\"");
+    out.push_str(KEY_PLACEHOLDER);
+    out.push('"');
     out.push_str(",__RES={");
     for (i, (name, text)) in extras.resources.iter().enumerate() {
         if i > 0 {
@@ -672,16 +770,17 @@ fn push_requires(out: &mut String, extras: &Extras) {
 }
 
 const GM_SHIM: &str = r#"var unsafeWindow=window;
+var __KH=(typeof __K==='string')?__K:'';function __kh(h){if(__KH)h['X-Iha-Us']=__KH;return h}
 var __ERRN=0;function __ihaReport(e){try{if(++__ERRN>10)return;var m=String((e&&(e.stack||e.message))||e).split('\n').slice(0,4).join(' | ').replace(/\?[^\s)|]*/g,'');fetch('/__ihateads_us__/err',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',keepalive:true,body:JSON.stringify({id:__ID,message:m})}).catch(function(){})}catch(_){}}
 try{window.addEventListener('error',function(ev){try{if(ev&&ev.filename&&ev.filename.indexOf('/__ihateads_us__/'+__ID+'.js')!==-1)__ihaReport(ev.error||ev.message)}catch(_){}})}catch(_){}
 var __TT=(function(){try{var u=window.__ihateadsUS;if(u&&u.__tt!==undefined)return u.__tt;var p=null;if(window.trustedTypes&&trustedTypes.createPolicy){var f=function(x){return x};p=trustedTypes.createPolicy('ihateads-us',{createHTML:f,createScript:f,createScriptURL:f})}if(u)Object.defineProperty(u,'__tt',{value:p});return p}catch(e){return null}})();
 var __V=null,__VLS=false,__VQ=null,__VL={},__VLn=0;
 function __vclone(v){if(v===undefined)return undefined;try{return JSON.parse(JSON.stringify(v))}catch(e){return v}}
-function __vload(){if(__V)return __V;__V={};var ok=false;try{var x=new XMLHttpRequest();x.open('GET','/__ihateads_us__/kv?id='+encodeURIComponent(__ID),false);x.send(null);if(x.status===200){var o=JSON.parse(x.responseText);if(o&&typeof o==='object'&&!Array.isArray(o)){__V=o;ok=true}}}catch(e){}
+function __vload(){if(__V)return __V;__V={};var ok=false;try{var x=new XMLHttpRequest();x.open('GET','/__ihateads_us__/kv?id='+encodeURIComponent(__ID),false);if(__KH&&x.setRequestHeader)x.setRequestHeader('X-Iha-Us',__KH);x.send(null);if(x.status===200){var o=JSON.parse(x.responseText);if(o&&typeof o==='object'&&!Array.isArray(o)){__V=o;ok=true}}}catch(e){}
 var mig={},n=0;try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf(__P)===0){var nm=k.slice(__P.length);if(!Object.prototype.hasOwnProperty.call(__V,nm)){try{__V[nm]=JSON.parse(localStorage.getItem(k));mig[nm]=__V[nm];n++}catch(e){}}}}}catch(e){}
 if(!ok){__VLS=true}else if(n){__vpush(mig,[])}return __V}
 function __vpush(set,del){if(__VLS){try{for(var k in set)localStorage.setItem(__P+k,JSON.stringify(set[k]));del.forEach(function(k){localStorage.removeItem(__P+k)})}catch(e){}return}
-if(!__VQ){__VQ={set:{},del:{}};setTimeout(function(){var q=__VQ;__VQ=null;var d=Object.keys(q.del);try{fetch('/__ihateads_us__/kv',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',keepalive:true,body:JSON.stringify({id:__ID,set:q.set,del:d})}).catch(function(){})}catch(e){}},0)}
+if(!__VQ){__VQ={set:{},del:{}};setTimeout(function(){var q=__VQ;__VQ=null;var d=Object.keys(q.del);try{fetch('/__ihateads_us__/kv',{method:'POST',headers:__kh({'Content-Type':'application/json'}),credentials:'omit',cache:'no-store',keepalive:true,body:JSON.stringify({id:__ID,set:q.set,del:d})}).catch(function(){})}catch(e){}},0)}
 for(var k in set){__VQ.set[k]=set[k];delete __VQ.del[k]}del.forEach(function(k){delete __VQ.set[k];__VQ.del[k]=1})}
 function __vfire(k,o,n){for(var id in __VL){var l=__VL[id];if(l.k===k){try{l.cb(k,o,n,false)}catch(e){}}}}
 function GM_getValue(k,d){var v=__vload();return Object.prototype.hasOwnProperty.call(v,k)?__vclone(v[k]):d}
@@ -732,7 +831,7 @@ p=fetch(url.href,{method:o.method||'GET',headers:h,body:o.data,credentials:o.ano
 else{var b64=false,d=o.data,pre;
 if(d==null){pre=Promise.resolve(null)}else if(typeof d==='string'){pre=Promise.resolve(d)}else{var rq=new Response(d),ct=rq.headers.get('content-type');if(ct&&!hdrs.some(function(a){return a[0].toLowerCase()==='content-type'}))hdrs.push(['Content-Type',ct]);
 pre=rq.arrayBuffer().then(function(ab){var u=new Uint8Array(ab),s='';for(var i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));b64=true;return btoa(s)})}
-p=pre.then(function(dd){return fetch('/__ihateads_us__/xhr',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',signal:sig,body:JSON.stringify({id:__ID,url:url.href,method:o.method||'GET',headers:hdrs,data:dd,data_b64:b64,big:rt==='blob'||rt==='arraybuffer'})})}).then(function(r){var st=r.headers.get('X-Iha-Status');
+p=pre.then(function(dd){return fetch('/__ihateads_us__/xhr',{method:'POST',headers:__kh({'Content-Type':'application/json'}),credentials:'omit',cache:'no-store',signal:sig,body:JSON.stringify({id:__ID,url:url.href,method:o.method||'GET',headers:hdrs,data:dd,data_b64:b64,big:rt==='blob'||rt==='arraybuffer'})})}).then(function(r){var st=r.headers.get('X-Iha-Status');
 if(st===null){return r.text().then(function(t){var m='';try{m=JSON.parse(t).error}catch(e){m=t}throw new Error(m||('HTTP '+r.status))})}
 var rh='';try{rh=decodeURIComponent(escape(atob(r.headers.get('X-Iha-Headers')||'')))}catch(e){}
 return {r:r,status:Number(st),statusText:r.headers.get('X-Iha-Status-Text')||'',finalUrl:r.headers.get('X-Iha-Final-Url')||url.href,rh:rh}})}
@@ -750,7 +849,7 @@ if(same){try{viaLink(o.url,o.name);if(o.onload)try{o.onload({})}catch(_){}}catch
 return GM_xmlhttpRequest({url:o.url,method:'GET',headers:o.headers,responseType:'blob',timeout:o.timeout,onload:function(x){if(x.status>=200&&x.status<300&&x.response){var b=URL.createObjectURL(x.response);viaLink(b,o.name);setTimeout(function(){try{URL.revokeObjectURL(b)}catch(_){}},60000);if(o.onload)try{o.onload(x)}catch(_){}}else{try{viaLink(o.url,o.name)}catch(_){}if(o.onerror)try{o.onerror({error:'HTTP '+x.status})}catch(_){}}},onerror:function(x){try{viaLink(o.url,o.name)}catch(_){}if(o.onerror)try{o.onerror(x)}catch(_){}},ontimeout:function(x){if(o.ontimeout)try{o.ontimeout(x)}catch(_){}}})}
 var abs=null;try{abs=new URL(o.url,location.href).href}catch(e){}
 if(abs&&/^https:/i.test(abs)){var ab=false,hd=[];if(o.headers&&typeof o.headers==='object'){for(var k in o.headers)hd.push([String(k),String(o.headers[k])])}
-var inner=null;fetch('/__ihateads_us__/dl',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',body:JSON.stringify({id:__ID,url:abs,name:o.name||'',headers:hd})}).then(function(r){return r.json()}).then(function(j){if(ab)return;if(j&&j.ok){if(o.onload)try{o.onload({name:j.name,bytes:j.bytes,finalUrl:abs})}catch(_){}}else{inner=__old()}}).catch(function(){if(!ab)inner=__old()});
+var inner=null;fetch('/__ihateads_us__/dl',{method:'POST',headers:__kh({'Content-Type':'application/json'}),credentials:'omit',cache:'no-store',body:JSON.stringify({id:__ID,url:abs,name:o.name||'',headers:hd})}).then(function(r){return r.json()}).then(function(j){if(ab)return;if(j&&j.ok){if(o.onload)try{o.onload({name:j.name,bytes:j.bytes,finalUrl:abs})}catch(_){}}else{inner=__old()}}).catch(function(){if(!ab)inner=__old()});
 return {abort:function(){ab=true;try{inner&&inner.abort()}catch(_){}}}}
 return __old()}
 var GM={getValue:function(k,d){return Promise.resolve(GM_getValue(k,d))},setValue:function(k,v){return Promise.resolve(GM_setValue(k,v))},deleteValue:function(k){return Promise.resolve(GM_deleteValue(k))},listValues:function(){return Promise.resolve(GM_listValues())},xmlHttpRequest:function(o){o=o||{};var h;var pr=new Promise(function(res,rej){var c={};for(var k in o)c[k]=o[k];c.onload=function(x){if(o.onload)o.onload(x);res(x)};c.onerror=function(x){if(o.onerror)o.onerror(x);rej(x)};c.ontimeout=function(x){if(o.ontimeout)o.ontimeout(x);rej(x)};c.onabort=function(x){if(o.onabort)o.onabort(x);rej(x)};h=GM_xmlhttpRequest(c)});pr.abort=function(){h&&h.abort()};return pr},addStyle:GM_addStyle,openInTab:GM_openInTab,download:function(u,n){var o=(typeof u==='object'&&u)?u:{url:u,name:n};return new Promise(function(res,rej){var c={};for(var k in o)c[k]=o[k];c.onload=function(x){if(o.onload)o.onload(x);res(x)};c.onerror=function(x){if(o.onerror)o.onerror(x);rej(x)};GM_download(c)})},getResourceUrl:function(n){return Promise.resolve(GM_getResourceURL(n))},getResourceText:function(n){return Promise.resolve(GM_getResourceText(n))},setClipboard:function(d){return Promise.resolve(GM_setClipboard(d))},notification:function(d,t){return Promise.resolve(GM_notification(d,t))},registerMenuCommand:GM_registerMenuCommand,unregisterMenuCommand:GM_unregisterMenuCommand,getValues:function(k){return Promise.resolve(GM_getValues(k))},setValues:function(o){return Promise.resolve(GM_setValues(o))},deleteValues:function(k){return Promise.resolve(GM_deleteValues(k))},addValueChangeListener:function(k,c){return Promise.resolve(GM_addValueChangeListener(k,c))},removeValueChangeListener:function(i){return Promise.resolve(GM_removeValueChangeListener(i))},addElement:function(p,t,a){return Promise.resolve(GM_addElement(p,t,a))},log:function(){return Promise.resolve(GM_log.apply(null,arguments))},getTab:function(){return Promise.resolve(GM_getTab())},saveTab:function(t){return Promise.resolve(GM_saveTab(t))},getTabs:function(){return Promise.resolve(GM_getTabs())},cookie:{list:function(d){return Promise.reject(new Error('not supported'))},set:function(d){return Promise.reject(new Error('not supported'))},delete:function(d){return Promise.reject(new Error('not supported'))}}};
@@ -979,6 +1078,36 @@ mod tests {
     }
 
     #[test]
+    fn wrapper_holds_a_key_placeholder_and_privileged_calls_send_it() {
+        let w = wrap_script("demo", SAMPLE, &parse_meta(SAMPLE));
+        let (head, tail) = split_at_key(&w).expect("placeholder");
+        assert!(head.ends_with("__K=\""), "{}", &head[head.len() - 40..]);
+        assert!(tail.starts_with('"'));
+        assert_eq!(KEY_PLACEHOLDER.len(), 32);
+        for path in ["kv", "xhr", "dl"] {
+            let call = format!("fetch('/__ihateads_us__/{}',{{method:'POST',headers:__kh(", path);
+            assert!(GM_SHIM.contains(&call), "{}", path);
+        }
+        assert!(GM_SHIM.contains("x.setRequestHeader('X-Iha-Us',__KH)"));
+        // The key never lands on a page global.
+        assert!(!GM_SHIM.contains("window.__K") && !GM_SHIM.contains("window.__KH"));
+    }
+
+    #[test]
+    fn page_keys_are_bound_to_script_and_host() {
+        let k = issue_page_key("pk-a", "Site.Example").unwrap();
+        assert_eq!(k.len(), 32);
+        assert!(check_page_key(Some(&k), "pk-a", "site.example"));
+        assert!(!check_page_key(Some(&k), "pk-b", "site.example"));
+        assert!(!check_page_key(Some(&k), "pk-a", "other.example"));
+        assert!(!check_page_key(None, "pk-a", "site.example"));
+        assert!(!check_page_key(Some(KEY_PLACEHOLDER), "pk-a", "site.example"));
+        assert_ne!(k, issue_page_key("pk-a", "site.example").unwrap());
+        assert!(loads_as_script(Some("script")) && loads_as_script(None));
+        assert!(!loads_as_script(Some("empty")) && !loads_as_script(Some("document")));
+    }
+
+    #[test]
     fn all_sites_has_empty_include() {
         let src = "// ==UserScript==\n// @match *://*/*\n// ==/UserScript==\nx();";
         let w = wrap_script("a", src, &parse_meta(src));
@@ -1025,7 +1154,7 @@ mod tests {
         let body = w.find("window.__r=LIB;").unwrap();
         assert!(lib < body);
         assert!(w.contains("__RES={\"css\":\"a{}\"}"));
-        assert!(w.lines().next().unwrap().contains("(w11)"));
+        assert!(w.lines().next().unwrap().contains(&format!("({})", WRAP_REV)));
         // The header stays near the top, so the cached copy still parses.
         assert_eq!(parse_meta(&w).connects, vec!["api.example.com"]);
     }

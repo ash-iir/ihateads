@@ -253,7 +253,7 @@ async fn accept_loop(
 }
 
 /// Closes `stream` with a TCP RST (`SO_LINGER` on, 0 s) instead of a FIN.
-fn reset_now(stream: TcpStream) {
+pub(crate) fn reset_now(stream: TcpStream) {
     set_zero_linger(stream.as_raw_fd());
     drop(stream);
 }
@@ -383,17 +383,6 @@ async fn connect_as_app(dst: SocketAddr, uid: Option<u32>) -> std::io::Result<Tc
     Ok(stream)
 }
 
-/// UID of the app socket on the other end of an accepted connection. Android apps often use
-/// dual-stack (`AF_INET6`) sockets for IPv4 connections, listed in `/proc/net/tcp6` with a
-/// v4-mapped address, so an IPv4 peer is looked up in both tables.
-fn app_uid(peer: SocketAddr) -> Option<u32> {
-    let peer = match peer.ip() {
-        IpAddr::V4(v4) => SocketAddr::new(IpAddr::V6(v4.to_ipv6_mapped()), peer.port()),
-        IpAddr::V6(_) => peer,
-    };
-    crate::https::lookup_local_tcp_uid(peer)
-}
-
 async fn handle_conn(
     client: TcpStream,
     peer: SocketAddr,
@@ -417,7 +406,8 @@ async fn handle_conn(
         FirstBytes::Silent => Vec::new(),
         FirstBytes::Data(b) => b,
     };
-    let uid = app_uid(peer);
+    // Exact 4-tuple: the app socket is `peer` -> `dst` (dual-stack sockets included).
+    let uid = crate::sockdiag::tcp_uid_async(peer, dst).await;
     if let Some(host) = requested_name(&head) {
         let v = {
             let cfg = config.read().await;
