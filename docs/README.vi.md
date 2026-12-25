@@ -155,7 +155,7 @@ Bốn thiết kế khác biệt thực sự, không chỉ là màu nhấn, chuy�
 <summary><b>4 chủ đề và 16 ngôn ngữ</b></summary>
 
 - **Spatial Glass** (mặc định): thẻ hero chia đôi, bề mặt kính mờ trong suốt, thanh dock hình viên thuốc nổi.
-- **Swiss OLED**: nền `#000` thuần với vòng bảo vệ chuyển động, biểu đồ theo giờ có thể tương tác, lối tắt trên Trang chủ tới các cài đặt yêu thích và các cài đặt mở dưới dạng cửa sổ nổi.
+- **Swiss OLED**: sáng hoặc tối với nền `#000` thuần (mặc định theo điện thoại của bạn, hoặc chọn **Sáng** / **Tối**), cùng vòng bảo vệ chuyển động, biểu đồ theo giờ có thể tương tác, lối tắt trên Trang chủ tới các cài đặt yêu thích và các cài đặt mở dưới dạng cửa sổ nổi.
 - **Material Expressive**: các vùng chứa tông màu Material 3 với nút nguồn biến đổi hình dạng.
 - **Aurora Alive**: phần hero nền chuyển động với các chip trạng thái dạng quỹ đạo.
 

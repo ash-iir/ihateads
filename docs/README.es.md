@@ -155,7 +155,7 @@ Cuatro diseños realmente distintos, no solo colores de acento, que se cambian c
 <summary><b>Los 4 temas y los 16 idiomas</b></summary>
 
 - **Spatial Glass** (predeterminado): tarjeta principal dividida, superficies de cristal translúcido y un dock flotante en forma de píldora.
-- **Swiss OLED**: `#000` puro con un indicador de protección animado, gráficos por horas interactivos, accesos directos en Inicio a tus ajustes favoritos y ajustes que se abren como ventanas flotantes.
+- **Swiss OLED**: claro u oscuro en `#000` puro (sigue a tu teléfono por defecto, o elige **Claro** / **Oscuro**), con un indicador de protección animado, gráficos por horas interactivos, accesos directos en Inicio a tus ajustes favoritos y ajustes que se abren como ventanas flotantes.
 - **Material Expressive**: contenedores tonales de Material 3 con un botón de encendido que cambia de forma.
 - **Aurora Alive**: cabecera ambiental animada con indicadores de estado en órbita.
 

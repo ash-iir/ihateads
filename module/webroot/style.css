@@ -3831,6 +3831,7 @@ html[data-ui-theme="editorial"][data-swiss-mode="light"] #sheet-finder[open] { b
 html[data-ui-theme="editorial"][data-swiss-mode="light"] #sheet-finder::backdrop { background: #1a1a1e66; }
 html[data-ui-theme="editorial"][data-swiss-mode="light"] .toast { background: #111113; color: #fafaf7; border-color: transparent; box-shadow: 0 10px 30px #00000033; }
 html[data-ui-theme="editorial"][data-swiss-mode="light"] .report-overlay { background: #1a1a1e80; }
+html[data-ui-theme="editorial"][data-swiss-mode="light"] .report-img { background: #f3f3f0; box-shadow: 0 0 0 1px #00000014; }
 
 /* Home: protection dial and status */
 html[data-ui-theme="editorial"][data-swiss-mode="light"] .hero-orbital,

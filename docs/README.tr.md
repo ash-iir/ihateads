@@ -155,7 +155,7 @@ Yalnızca vurgu renkleri değil, birbirinden tamamen farklı dört tasarım; **S
 <summary><b>4 tema ve 16 dil</b></summary>
 
 - **Spatial Glass** (varsayılan): bölünmüş hero kartı, yarı saydam cam yüzeyler, yüzen hap biçimli dock.
-- **Swiss OLED**: animasyonlu koruma göstergesi, etkileşimli saatlik grafikler, sık kullandığınız ayarlar için Ana sayfa kısayolları ve kayan pencerelerde açılan ayarlarla saf `#000`.
+- **Swiss OLED**: animasyonlu koruma göstergesi, etkileşimli saatlik grafikler, sık kullandığınız ayarlar için Ana sayfa kısayolları ve kayan pencerelerde açılan ayarlarla açık ya da saf `#000` koyu (varsayılan olarak telefonunuzu izler, isterseniz **Açık** / **Koyu** seçin).
 - **Material Expressive**: biçim değiştiren güç düğmesiyle Material 3 tonal kapsayıcılar.
 - **Aurora Alive**: yörüngesel durum çipleriyle animasyonlu ambiyans hero alanı.
 

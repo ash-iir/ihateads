@@ -259,7 +259,15 @@
       btn.setAttribute('aria-checked', on ? 'true' : 'false');
     });
     syncThemeColor();
-    if (prev !== document.documentElement.dataset.swissMode && accentKey) applyAccent(accentKey);
+    if (prev !== document.documentElement.dataset.swissMode) {
+      if (accentKey) applyAccent(accentKey);
+      refreshOpenReport();
+    }
+  }
+  // The privacy report picture is drawn in the current look; draw it again when the look changes while it is open.
+  function refreshOpenReport() {
+    const ov = document.getElementById('report-overlay');
+    if (ov && !ov.classList.contains('hidden') && typeof renderReport === 'function') renderReport();
   }
   if (swissMq) {
     const follow = () => { if (swissModePref() === 'system') applySwissMode('system', false); };
@@ -278,7 +286,10 @@
     );
     const row = $('swiss-mode-row');
     if (row) row.hidden = k !== 'editorial';
-    if (prevLight !== swissLight() && accentKey) applyAccent(accentKey);
+    if (prevLight !== swissLight()) {
+      if (accentKey) applyAccent(accentKey);
+      refreshOpenReport();
+    }
   }
 
   // Swiss OLED light: deeper shades of the same accents, so accent text and fills stay readable on white.
@@ -1423,7 +1434,25 @@
     const since = Number(st.stats_since || 0) * 1000;
     return { blocked, dnsB, httpsB, total, rate, apps, countries, since };
   }
-  function drawReport(canvas, d) {
+  // Report colours. Dark is the original look; Light follows Swiss OLED when it resolves to light
+  // (deeper accent shades from ACCENT_LIGHT so text and bars stay readable on white).
+  const REPORT_DARK = {
+    bg0: '#070b16', bg1: '#151033', glowA: 'rgba(99,102,241,0.35)', glowB: 'rgba(16,185,129,0.18)', glowEnd: 'rgba(0,0,0,0)',
+    brand: '#a5b4fc', title: '#ffffff', muted: '#94a3b8', card: 'rgba(255,255,255,0.06)', cardLine: 'rgba(255,255,255,0.10)',
+    track: 'rgba(255,255,255,0.10)', ring0: '#34d399', ring1: '#818cf8', rate: '#ffffff', big: '#34d399', sub: '#e2e8f0',
+    dns: '#818cf8', https: '#f472b6', bar0: 'rgba(52,211,153,0.35)', bar1: 'rgba(129,140,248,0.35)', row: '#f8fafc',
+    rowVal: '#34d399', foot: '#64748b',
+  };
+  const REPORT_LIGHT = {
+    bg0: '#fbfbf8', bg1: '#eeedf6', glowA: 'rgba(79,70,229,0.12)', glowB: 'rgba(4,120,87,0.08)', glowEnd: 'rgba(255,255,255,0)',
+    brand: ACCENT_LIGHT.indigo[0], title: '#111113', muted: '#52525b', card: '#ffffff', cardLine: 'rgba(0,0,0,0.09)',
+    track: 'rgba(0,0,0,0.08)', ring0: ACCENT_LIGHT.emerald[0], ring1: ACCENT_LIGHT.indigo[0], rate: '#111113',
+    big: ACCENT_LIGHT.emerald[0], sub: '#27272a', dns: ACCENT_LIGHT.indigo[0], https: ACCENT_LIGHT.rose[0],
+    bar0: 'rgba(4,120,87,0.18)', bar1: 'rgba(79,70,229,0.18)', row: '#18181b', rowVal: ACCENT_LIGHT.emerald[0], foot: '#5f5f68',
+  };
+  const reportPalette = () => (swissLight() ? REPORT_LIGHT : REPORT_DARK);
+  function drawReport(canvas, d, pal) {
+    const P = pal || reportPalette();
     const W = 1080;
     const rowsH = (d.apps.length ? 110 + d.apps.length * 92 : 0) + (d.countries.length ? 110 + d.countries.length * 92 : 0);
     const H = Math.max(1350, 900 + rowsH + 170);
@@ -1442,68 +1471,70 @@
     c.direction = rtl ? 'rtl' : 'ltr';
     // Background with soft glows.
     const g = c.createLinearGradient(0, 0, W, H);
-    g.addColorStop(0, '#070b16'); g.addColorStop(1, '#151033');
+    g.addColorStop(0, P.bg0); g.addColorStop(1, P.bg1);
     c.fillStyle = g; c.fillRect(0, 0, W, H);
-    const glow = (x, y, r, col) => { const rg = c.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, col); rg.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = rg; c.fillRect(0, 0, W, H); };
-    glow(W * 0.85, 180, 520, 'rgba(99,102,241,0.35)');
-    glow(W * 0.1, H * 0.55, 560, 'rgba(16,185,129,0.18)');
+    const glow = (x, y, r, col) => { const rg = c.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, col); rg.addColorStop(1, P.glowEnd); c.fillStyle = rg; c.fillRect(0, 0, W, H); };
+    glow(W * 0.85, 180, 520, P.glowA);
+    glow(W * 0.1, H * 0.55, 560, P.glowB);
     // Header.
     align('start');
-    c.fillStyle = '#a5b4fc'; c.font = font(800, 38); c.fillText('🛡️ IHateAds', S, 118);
-    c.fillStyle = '#ffffff'; c.font = font(800, 66); c.fillText(t('Privacy report'), S, 204);
+    c.fillStyle = P.brand; c.font = font(800, 38); c.fillText('🛡️ IHateAds', S, 118);
+    c.fillStyle = P.title; c.font = font(800, 66); c.fillText(t('Privacy report'), S, 204);
     const sinceTxt = d.since ? t('Since {date}', { date: new Date(d.since).toLocaleDateString(document.documentElement.lang || undefined, { day: 'numeric', month: 'long', year: 'numeric' }) }) : '';
-    c.fillStyle = '#94a3b8'; c.font = font(500, 34); c.fillText(sinceTxt, S, 258);
+    c.fillStyle = P.muted; c.font = font(500, 34); c.fillText(sinceTxt, S, 258);
     // Hero card with a ring.
     const cardY = 310, cardH = 400;
-    c.fillStyle = 'rgba(255,255,255,0.06)'; rr(L, cardY, R - L, cardH, 44); c.fill();
-    c.strokeStyle = 'rgba(255,255,255,0.10)'; c.lineWidth = 2; c.stroke();
+    c.fillStyle = P.card; rr(L, cardY, R - L, cardH, 44); c.fill();
+    c.strokeStyle = P.cardLine; c.lineWidth = 2; c.stroke();
     const cx = rtl ? L + 180 : R - 180, cy = cardY + cardH / 2, rad = 125;
     c.lineCap = 'round'; c.lineWidth = 30;
-    c.strokeStyle = 'rgba(255,255,255,0.10)'; c.beginPath(); c.arc(cx, cy, rad, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = P.track; c.beginPath(); c.arc(cx, cy, rad, 0, Math.PI * 2); c.stroke();
     const ring = c.createLinearGradient(cx - rad, cy - rad, cx + rad, cy + rad);
-    ring.addColorStop(0, '#34d399'); ring.addColorStop(1, '#818cf8');
+    ring.addColorStop(0, P.ring0); ring.addColorStop(1, P.ring1);
     c.strokeStyle = ring; c.beginPath(); c.arc(cx, cy, rad, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, d.rate / 100)); c.stroke();
-    c.textAlign = 'center'; c.fillStyle = '#ffffff'; c.font = font(800, 58); c.fillText(`${d.rate.toFixed(1)}%`, cx, cy + 12);
-    c.fillStyle = '#94a3b8'; c.font = font(500, 26); c.fillText(t('blocked'), cx, cy + 52);
+    c.textAlign = 'center'; c.fillStyle = P.rate; c.font = font(800, 58); c.fillText(`${d.rate.toFixed(1)}%`, cx, cy + 12);
+    c.fillStyle = P.muted; c.font = font(500, 26); c.fillText(t('blocked'), cx, cy + 52);
     const hx = rtl ? R - 50 : L + 50;
     align('start');
-    c.fillStyle = '#34d399'; c.font = font(900, d.blocked >= 1e7 ? 96 : 120); c.fillText(fmt(d.blocked), hx, cardY + 190);
-    c.fillStyle = '#e2e8f0'; c.font = font(600, 38); c.fillText(t('ads & trackers blocked'), hx, cardY + 250);
-    c.fillStyle = '#94a3b8'; c.font = font(500, 30);
+    c.fillStyle = P.big; c.font = font(900, d.blocked >= 1e7 ? 96 : 120); c.fillText(fmt(d.blocked), hx, cardY + 190);
+    c.fillStyle = P.sub; c.font = font(600, 38); c.fillText(t('ads & trackers blocked'), hx, cardY + 250);
+    c.fillStyle = P.muted; c.font = font(500, 30);
     c.fillText(t('{rate}% of all requests', { rate: d.rate.toFixed(1) }), hx, cardY + 300);
     // Two stat tiles.
     const tileY = cardY + cardH + 30, tileW = (R - L - 30) / 2, tileH = 170;
-    [[t('DNS blocked'), d.dnsB, '#818cf8'], [t('HTTPS blocked'), d.httpsB, '#f472b6']].forEach(([lab, val, col], i) => {
+    [[t('DNS blocked'), d.dnsB, P.dns], [t('HTTPS blocked'), d.httpsB, P.https]].forEach(([lab, val, col], i) => {
       const x = rtl ? R - tileW - i * (tileW + 30) : L + i * (tileW + 30);
-      c.fillStyle = 'rgba(255,255,255,0.06)'; rr(x, tileY, tileW, tileH, 36); c.fill();
+      c.fillStyle = P.card; rr(x, tileY, tileW, tileH, 36); c.fill();
+      if (P === REPORT_LIGHT) { c.strokeStyle = P.cardLine; c.lineWidth = 2; c.stroke(); }
       const tx = rtl ? x + tileW - 40 : x + 40;
       align('start');
       c.fillStyle = col; c.font = font(800, 60); c.fillText(fmt(val), tx, tileY + 90);
-      c.fillStyle = '#94a3b8'; c.font = font(500, 28); c.fillText(lab, tx, tileY + 135);
+      c.fillStyle = P.muted; c.font = font(500, 28); c.fillText(lab, tx, tileY + 135);
     });
     // Bar sections.
     let y = tileY + tileH + 90;
     const section = (title, rows) => {
       if (!rows.length) return;
-      align('start'); c.fillStyle = '#a5b4fc'; c.font = font(700, 34); c.fillText(title, S, y); y += 40;
+      align('start'); c.fillStyle = P.brand; c.font = font(700, 34); c.fillText(title, S, y); y += 40;
       const max = Math.max(1, ...rows.map((r) => r.v));
       rows.forEach((r) => {
-        c.fillStyle = 'rgba(255,255,255,0.06)'; rr(L, y, R - L, 76, 26); c.fill();
+        c.fillStyle = P.card; rr(L, y, R - L, 76, 26); c.fill();
+        if (P === REPORT_LIGHT) { c.strokeStyle = P.cardLine; c.lineWidth = 2; c.stroke(); }
         const w = Math.max(60, ((R - L) * r.v) / max);
         const bg = c.createLinearGradient(L, 0, R, 0);
-        bg.addColorStop(0, 'rgba(52,211,153,0.35)'); bg.addColorStop(1, 'rgba(129,140,248,0.35)');
+        bg.addColorStop(0, P.bar0); bg.addColorStop(1, P.bar1);
         c.fillStyle = bg; rr(rtl ? R - w : L, y, w, 76, 26); c.fill();
-        align('start'); c.fillStyle = '#f8fafc'; c.font = font(600, 34);
+        align('start'); c.fillStyle = P.row; c.font = font(600, 34);
         const name = r.label.length > 24 ? r.label.slice(0, 23) + '…' : r.label;
         c.fillText(name, rtl ? R - 28 : L + 28, y + 50);
-        align('end'); c.fillStyle = '#34d399'; c.font = font(700, 34); c.fillText(r.text, rtl ? L + 28 : R - 28, y + 50);
+        align('end'); c.fillStyle = P.rowVal; c.font = font(700, 34); c.fillText(r.text, rtl ? L + 28 : R - 28, y + 50);
         y += 92;
       });
       y += 50;
     };
     section(t('Most protected apps'), d.apps.map((a) => ({ label: a.name, v: a.n, text: fmt(a.n) })));
     section(t('Blocked servers by country'), d.countries.map((k) => ({ label: `${k.flag}  ${k.name}`, v: k.pct, text: `${k.pct}%` })));
-    align('start'); c.fillStyle = '#64748b'; c.font = font(500, 28);
+    align('start'); c.fillStyle = P.foot; c.font = font(500, 28);
     c.fillText(t('Blocked on my phone with IHateAds'), S, H - 96);
     c.fillText('github.com/ash-iir/ihateads', S, H - 56);
     return true;

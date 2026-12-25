@@ -155,7 +155,7 @@ Quatre designs véritablement distincts, et pas seulement des couleurs d'accentu
 <summary><b>Les 4 thèmes et les 16 langues</b></summary>
 
 - **Spatial Glass** (par défaut) : carte d'en-tête scindée, surfaces en verre translucide, dock flottant en forme de pilule.
-- **Swiss OLED** : `#000` pur avec un cadran de protection animé, des graphiques horaires interactifs, des raccourcis sur l'accueil vers vos réglages favoris et des réglages qui s'ouvrent en fenêtres flottantes.
+- **Swiss OLED** : clair ou sombre en `#000` pur (suit votre téléphone par défaut, ou choisissez **Clair** / **Sombre**), avec un cadran de protection animé, des graphiques horaires interactifs, des raccourcis sur l'accueil vers vos réglages favoris et des réglages qui s'ouvrent en fenêtres flottantes.
 - **Material Expressive** : conteneurs tonaux Material 3 avec un bouton d'alimentation qui change de forme.
 - **Aurora Alive** : en-tête d'ambiance animé avec des puces d'état en orbite.
 

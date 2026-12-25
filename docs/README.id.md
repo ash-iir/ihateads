@@ -155,7 +155,7 @@ Empat desain yang benar-benar berbeda, bukan sekadar warna aksen, diganti sekali
 <summary><b>4 tema dan 16 bahasa</b></summary>
 
 - **Spatial Glass** (default): kartu utama terbelah, permukaan kaca transparan, dock berbentuk pil yang melayang.
-- **Swiss OLED**: `#000` murni dengan indikator perlindungan beranimasi, grafik per jam yang interaktif, pintasan di Beranda ke pengaturan favorit Anda, dan pengaturan yang terbuka sebagai popup mengambang.
+- **Swiss OLED**: terang atau gelap `#000` murni (mengikuti ponsel Anda secara bawaan, atau pilih **Terang** / **Gelap**), dengan indikator perlindungan beranimasi, grafik per jam yang interaktif, pintasan di Beranda ke pengaturan favorit Anda, dan pengaturan yang terbuka sebagai popup mengambang.
 - **Material Expressive**: wadah tonal Material 3 dengan tombol daya yang berubah bentuk.
 - **Aurora Alive**: latar utama beranimasi dengan chip status yang mengorbit.
 

@@ -155,7 +155,7 @@ Vier eigenständige Designs, nicht bloß andere Akzentfarben, umschaltbar mit ei
 <summary><b>Die 4 Themes und 16 Sprachen</b></summary>
 
 - **Spatial Glass** (Standard): geteilte Hero-Karte, durchscheinende Glasflächen, schwebendes Pill-Dock.
-- **Swiss OLED**: reines `#000` mit animierter Schutzanzeige, interaktiven Stundendiagrammen, Verknüpfungen zu Ihren Lieblingseinstellungen auf der Startseite und Einstellungen, die sich als schwebende Pop-ups öffnen.
+- **Swiss OLED**: hell oder dunkel in reinem `#000` (folgt standardmäßig Ihrem Telefon, oder wählen Sie **Hell** / **Dunkel**), mit animierter Schutzanzeige, interaktiven Stundendiagrammen, Verknüpfungen zu Ihren Lieblingseinstellungen auf der Startseite und Einstellungen, die sich als schwebende Pop-ups öffnen.
 - **Material Expressive**: tonale Material-3-Container mit einem formwandelnden Power-Button.
 - **Aurora Alive**: animierter Ambient-Hero-Bereich mit kreisenden Status-Chips.
 

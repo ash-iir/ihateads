@@ -1,3 +1,7 @@
+## [1.0.149]
+
+- **Privacy report in light mode**: with Swiss OLED in Light (or System while your phone is light), the privacy report and the saved image are light too. Dark looks as before.
+
 ## [1.0.148]
 
 - **Swiss OLED light and dark** (Settings → Appearance): Swiss OLED now also comes in a light version. Choose **System**, **Light** or **Dark**. **System** is the default and follows your phone's light or dark mode, also when it changes while the WebUI is open. **Dark** is the pure black look as before.

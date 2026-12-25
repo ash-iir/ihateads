@@ -16,6 +16,8 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const check = (name, ok) => { console.log(ok ? 'ok' : 'FAIL', name); if (!ok) issues.push(name); };
   const posts = [];
   let texts = [];
+  let fills = [];
+  let stops = [];
   const stats = { dns_total: 1000, dns_blocked: 200, https_total: 0, https_blocked: 50, stats_since: 1766534400,
     top_apps: [{ uid: 10101, label: 'Secret Chat', blocked: 90, total: 300 }, { uid: 10102, label: 'Game X', blocked: 10, total: 50 }],
     top_countries: [{ code: 'US', name: 'United States', count: 75 }, { code: 'CN', name: 'China', count: 25 }], hourly: [] };
@@ -23,10 +25,10 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     w.scrollTo = () => {};
     w.__WEBUI_TOKEN = 'fixture';
     w.ResizeObserver = class { observe() {} };
-    const grad = { addColorStop() {} };
+    const grad = { addColorStop: (_, col) => stops.push(String(col)) };
     w.HTMLCanvasElement.prototype.getContext = function () {
       const noop = () => {};
-      return { fillRect: noop, beginPath: noop, moveTo: noop, lineTo: noop, quadraticCurveTo: noop, closePath: noop, fill: noop,
+      return { set fillStyle(v) { if (typeof v === 'string') fills.push(v); }, get fillStyle() { return ''; }, fillRect: noop, beginPath: noop, moveTo: noop, lineTo: noop, quadraticCurveTo: noop, closePath: noop, fill: noop,
         stroke: noop, arc: noop, createLinearGradient: () => grad, createRadialGradient: () => grad, fillText: (s) => texts.push(String(s)) };
     };
     w.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,iVBORw0KGgo=';
@@ -57,6 +59,28 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     one('#report-apps').dispatchEvent(new w.Event('change', { bubbles: true }));
     await wait(30);
     check('app names when switched on, most blocked first', texts.indexOf('Secret Chat') >= 0 && texts.indexOf('Secret Chat') < texts.indexOf('Game X'));
+    // Look follows the resolved Swiss OLED mode (re-drawn while open); other themes stay dark.
+    const look = () => ({ light: stops.includes('#fbfbf8') && fills.includes('#047857') && fills.includes('#111113') && !fills.includes('#34d399'),
+      dark: stops.includes('#070b16') && fills.includes('#34d399') && fills.includes('#ffffff') && !fills.includes('#047857') });
+    const redraw = async (fn) => { texts = []; fills = []; stops = []; fn(); await wait(30); return look(); };
+    let lk = await redraw(() => renderAgain());
+    function renderAgain() { one('#report-apps').dispatchEvent(new w.Event('change', { bubbles: true })); }
+    check('Spatial Glass: report is dark', lk.dark && !lk.light);
+    one('[data-ui-theme-pick="editorial"]').click();
+    lk = await redraw(() => renderAgain());
+    check('Swiss OLED dark (System, phone dark): report stays dark', d.documentElement.dataset.swissMode === 'dark' && lk.dark);
+    lk = await redraw(() => one('[data-swiss-mode-pick="light"]').click());
+    check('Swiss OLED Light: open report is re-drawn light', lk.light && texts.includes('250'));
+    check('light report uses the deeper light accents', fills.includes('#4f46e5') && fills.includes('#e11d48') && !fills.includes('#818cf8'));
+    lk = await redraw(() => renderAgain());
+    check('Swiss OLED Light: saved image is the light one', lk.light);
+    lk = await redraw(() => one('[data-swiss-mode-pick="dark"]').click());
+    check('Swiss OLED Dark: report back to dark', lk.dark);
+    one('[data-swiss-mode-pick="light"]').click();
+    lk = await redraw(() => one('[data-ui-theme-pick="material"]').click());
+    check('other theme with a saved Light choice: report dark', lk.dark);
+    one('[data-ui-theme-pick="editorial"]').click();
+    await wait(30);
     one('#report-save').click();
     await wait(60);
     const p = posts.find((x) => x.path === '/api/report/save');
