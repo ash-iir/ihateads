@@ -1,3 +1,12 @@
+## [1.0.151]
+
+- **More reliable**: the internet keeps working in more rare cases, for example when an update is cut short, when storage is full, or when the network changes while the VPN is on and the blocker is not running.
+- **Faster and lighter on battery**: settings save without pausing DNS, fewer background checks and wakeups, and less work per DNS query and per HTTPS connection. Busy browsing no longer makes filtered pages hang.
+- **Safer updates**: in-app updates are checked against a signature and the version before they are installed, and an install that hangs now stops with an error.
+- **Scam warning page**: after **Continue anyway**, the site's DNS answers expire quickly, so the warning comes back soon after the hour ends. Prefetches no longer use up the page's buttons, and URL filters still apply to an allowed site.
+- **Userscripts**: downloads never replace an existing file. Fixed: **Close tab** did not work for browsers in a work profile or a second user.
+- Fixed: the WebUI could show the blocker as online when another page answered instead of it.
+
 ## [1.0.150]
 
 - **Scam warning page** (Filters → Shields, on by default): when a filtered browser opens a blocked site that a security list marks as scam or phishing, it now shows a clear warning page instead of a connection error. Choose **Close tab** (a large button at the bottom, in Chrome), **Go back**, **Continue anyway** (the site is allowed for 1 hour) or **Add to allow list**. The site itself is never contacted. Works with HTTPS filtering on; other apps and DNS-only mode block these sites as before.
