@@ -91,6 +91,24 @@ if [ -f "$ROOT/update.json" ]; then
             esac
             ;;
     esac
+    # The zip URL is edited by hand: it must be the release asset of the version it names.
+    UJ_ZIP="$(json_val "$ROOT/update.json" zipUrl)"
+    if [ -n "$UJ_VER" ]; then
+        _want_zip="https://github.com/ash-iir/ihateads/releases/download/${UJ_VER}/ihateads-${UJ_VER}-universal.zip"
+        [ "$UJ_ZIP" = "$_want_zip" ] || fail "update.json zipUrl is not the ${UJ_VER} release zip: $UJ_ZIP"
+    fi
+fi
+
+# Managers show update.json's changelog: a short file with the newest entry only.
+if [ -f "$ROOT/changelog-latest.md" ]; then
+    _cl_head="$(head -n 1 "$ROOT/changelog-latest.md")"
+    _cl_want="## [${BASE#v}]"
+    if [ "$_cl_head" != "$_cl_want" ]; then
+        case "$TAG" in
+            *-*) warn "changelog-latest.md starts with '$_cl_head', not '$_cl_want'" ;;
+            *) fail "changelog-latest.md starts with '$_cl_head', not '$_cl_want'" ;;
+        esac
+    fi
 fi
 
 [ "$FAILED" -eq 0 ] && echo "release checks passed for $TAG (versionCode $MOD_CODE${PREV:+, previous stable $PREV})"
