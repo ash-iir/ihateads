@@ -1428,7 +1428,10 @@ impl Config {
     pub fn load_or_recover(path: &Path) -> Self {
         let (mut cfg, mut persist) = match read_config_with_retry(path) {
             Ok(raw) => match serde_json::from_str::<Config>(&raw) {
-                Ok(c) => (c, false),
+                Ok(c) => {
+                    mark_known_good(path);
+                    (c, false)
+                }
                 Err(e) => {
                     eprintln!(
                         "[config] !!! {} is not a valid config ({}); NOT overwriting it with defaults",
@@ -1673,8 +1676,25 @@ impl Config {
         serde_json::from_str(&raw).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     }
 
+    /// Persist the config. Inside the daemon (a tokio runtime is running) this only takes a
+    /// snapshot and returns: the write, fsync and `.bak` rotation run on a background saver
+    /// thread, so a caller holding the config write lock never stalls DNS / HTTPS lookups on
+    /// disk I/O. Saves are coalesced and the newest snapshot always wins. Outside a runtime
+    /// (CLI, tests) the save is synchronous. A path whose saves are refused for this run
+    /// still returns the error at once.
     pub fn save(&self) -> io::Result<()> {
-        self.save_to(&config_path())
+        let path = config_path();
+        if tokio::runtime::Handle::try_current().is_ok() {
+            if let Some(reason) = config_save_blocked(&path) {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("saving {} is disabled for this run: {}", path.display(), reason),
+                ));
+            }
+            queue_background_save(path, self.clone());
+            return Ok(());
+        }
+        self.save_to(&path)
     }
 
     pub fn save_to(&self, path: &Path) -> io::Result<()> {
@@ -1720,6 +1740,7 @@ impl Config {
             return Err(e);
         }
         fsync_parent_dir(path);
+        mark_known_good(path);
         Ok(())
     }
 
@@ -2453,33 +2474,164 @@ pub fn lenient_config_from_value(value: &serde_json::Value) -> Option<(Config, V
     Some((cfg, dropped))
 }
 
-/// Copy the current config (if it is a valid config) to `<path>.bak` before it is replaced.
+/// Identity of a file on disk: (device, inode, size, mtime seconds, mtime nanoseconds).
+type FileIdentity = (u64, u64, u64, i64, i64);
+
+fn file_identity(path: &Path) -> Option<FileIdentity> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.dev(), m.ino(), m.size(), m.mtime(), m.mtime_nsec()))
+}
+
+/// Config files this run knows to be valid as they are on disk (it parsed or wrote them),
+/// so the `.bak` rotation can skip re-reading and re-parsing them.
+static KNOWN_GOOD: std::sync::Mutex<Vec<(PathBuf, FileIdentity)>> = std::sync::Mutex::new(Vec::new());
+
+fn mark_known_good(path: &Path) {
+    let Some(id) = file_identity(path) else { return };
+    if let Ok(mut v) = KNOWN_GOOD.lock() {
+        v.retain(|(p, _)| p != path);
+        v.push((path.to_path_buf(), id));
+    }
+}
+
+fn is_known_good(path: &Path) -> bool {
+    let Some(id) = file_identity(path) else { return false };
+    KNOWN_GOOD
+        .lock()
+        .map(|v| v.iter().any(|(p, i)| p == path && *i == id))
+        .unwrap_or(false)
+}
+
+/// Keep the current config (if it is a valid config) as `<path>.bak` before it is replaced.
+///
+/// The current file is never modified in place (saves replace it by rename), so the backup
+/// is a hard link to it: no data is copied and nothing new needs an fsync. When the file
+/// system refuses hard links it falls back to a plain copy. A file this run did not parse
+/// or write itself (changed behind our back) is parsed once first, so a broken file never
+/// replaces a good backup.
 fn backup_current_config(path: &Path) {
-    let Ok(raw) = std::fs::read_to_string(path) else {
+    if !path.is_file() {
         return;
-    };
-    if serde_json::from_str::<Config>(&raw).is_err() {
-        return;
+    }
+    if !is_known_good(path) {
+        let Ok(raw) = std::fs::read_to_string(path) else {
+            return;
+        };
+        if serde_json::from_str::<Config>(&raw).is_err() {
+            return;
+        }
     }
     let bak = backup_path(path);
     let mut os = bak.as_os_str().to_os_string();
     os.push(format!(".tmp.{}", std::process::id()));
     let tmp = PathBuf::from(os);
+    let _ = std::fs::remove_file(&tmp);
     let res = (|| -> io::Result<()> {
-        use std::io::Write;
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)?;
-        f.write_all(raw.as_bytes())?;
-        f.sync_all()?;
+        if std::fs::hard_link(path, &tmp).is_err() {
+            std::fs::copy(path, &tmp)?;
+            std::fs::File::open(&tmp)?.sync_all()?;
+        }
         std::fs::rename(&tmp, &bak)
     })();
     if res.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
+}
+
+/// Pending background saves: the newest snapshot per path, and whether the saver runs.
+struct SaveQueue {
+    pending: Vec<(PathBuf, Box<Config>)>,
+    running: bool,
+    /// Bumped whenever a queued snapshot was written (or failed), for `flush_config_saves`.
+    done_seq: u64,
+    queued_seq: u64,
+}
+
+static SAVE_QUEUE: std::sync::Mutex<SaveQueue> = std::sync::Mutex::new(SaveQueue {
+    pending: Vec::new(),
+    running: false,
+    done_seq: 0,
+    queued_seq: 0,
+});
+static SAVE_DONE: std::sync::Condvar = std::sync::Condvar::new();
+
+/// Queue `cfg` to be written to `path` off the async runtime. A newer snapshot for the
+/// same path replaces one that is still waiting, so the last change always wins.
+pub fn queue_background_save(path: PathBuf, cfg: Config) {
+    let mut q = SAVE_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    q.queued_seq += 1;
+    q.pending.retain(|(p, _)| p != &path);
+    q.pending.push((path, Box::new(cfg)));
+    if q.running {
+        return;
+    }
+    q.running = true;
+    drop(q);
+    let spawned = std::thread::Builder::new()
+        .name("config-save".into())
+        .spawn(run_background_saves);
+    if spawned.is_err() {
+        // No thread available: write inline rather than lose the change.
+        run_background_saves();
+    }
+}
+
+fn run_background_saves() {
+    loop {
+        let (job, seq) = {
+            let mut q = SAVE_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+            if q.pending.is_empty() {
+                q.running = false;
+                q.done_seq = q.queued_seq;
+                SAVE_DONE.notify_all();
+                return;
+            }
+            let job = q.pending.remove(0);
+            (job, q.queued_seq)
+        };
+        if let Err(e) = job.1.save_to(&job.0) {
+            eprintln!("[config] could not save {}: {}", job.0.display(), e);
+        }
+        let mut q = SAVE_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+        if q.pending.is_empty() {
+            q.done_seq = q.done_seq.max(seq);
+        }
+        SAVE_DONE.notify_all();
+    }
+}
+
+/// True while a queued config save has not reached the disk yet.
+pub fn saves_pending() -> bool {
+    let q = SAVE_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    q.running || q.done_seq < q.queued_seq
+}
+
+/// Async wait until the saves queued so far are on disk (at most 10 s). Helper scripts read
+/// `config.json`, so they run only after this.
+pub async fn wait_saves() {
+    if !saves_pending() {
+        return;
+    }
+    let _ = tokio::task::spawn_blocking(|| flush_config_saves(std::time::Duration::from_secs(10))).await;
+}
+
+/// Wait (up to `timeout`) until every queued config save is on disk. Used on shutdown.
+pub fn flush_config_saves(timeout: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    let mut q = SAVE_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    let target = q.queued_seq;
+    while q.running || q.done_seq < target {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        q = match SAVE_DONE.wait_timeout(q, left) {
+            Ok((g, _)) => g,
+            Err(e) => e.into_inner().0,
+        };
+    }
+    true
 }
 
 /// fsync the directory holding `path` so a completed rename survives a power loss.
@@ -2621,6 +2773,81 @@ mod tests {
         block_config_saves(&other, "test");
         assert!(Config::default().save_to(&other).is_err());
         assert!(!other.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn background_save_is_flushed_and_rotates_backup() {
+        let dir = tmp_cfg_dir("bgsave");
+        let path = dir.join("config.json");
+        let first = Config {
+            custom_block: vec!["one.example".to_string()],
+            ..Config::default()
+        };
+        queue_background_save(path.clone(), first);
+        assert!(flush_config_saves(std::time::Duration::from_secs(10)));
+        assert!(!saves_pending());
+        let mut cfg = Config::load_from(&path).unwrap();
+        assert_eq!(cfg.custom_block, vec!["one.example".to_string()]);
+        // Several quick saves coalesce; the newest snapshot wins.
+        for i in 0..5 {
+            cfg.custom_block = vec![format!("n{}.example", i)];
+            queue_background_save(path.clone(), cfg.clone());
+        }
+        assert!(flush_config_saves(std::time::Duration::from_secs(10)));
+        assert_eq!(Config::load_from(&path).unwrap().custom_block, vec!["n4.example".to_string()]);
+        // The backup is a valid earlier config.
+        assert!(Config::load_from(&backup_path(&path)).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backup_never_takes_a_file_changed_behind_our_back() {
+        let dir = tmp_cfg_dir("bakguard");
+        let path = dir.join("config.json");
+        let mut cfg = Config {
+            custom_allow: vec!["first.example".to_string()],
+            ..Config::default()
+        };
+        cfg.save_to(&path).unwrap();
+        cfg.custom_allow = vec!["second.example".to_string()];
+        cfg.save_to(&path).unwrap();
+        assert_eq!(
+            Config::load_from(&backup_path(&path)).unwrap().custom_allow,
+            vec!["first.example".to_string()]
+        );
+        // Broken in place by something else: the next save must not back it up.
+        std::fs::write(&path, b"{ broken").unwrap();
+        cfg.custom_allow = vec!["third.example".to_string()];
+        cfg.save_to(&path).unwrap();
+        assert_eq!(
+            Config::load_from(&backup_path(&path)).unwrap().custom_allow,
+            vec!["first.example".to_string()]
+        );
+        // A good file written by this run is backed up without re-reading it, and the
+        // backup is not affected by later saves.
+        cfg.custom_allow = vec!["fourth.example".to_string()];
+        cfg.save_to(&path).unwrap();
+        assert_eq!(
+            Config::load_from(&backup_path(&path)).unwrap().custom_allow,
+            vec!["third.example".to_string()]
+        );
+        assert_eq!(Config::load_from(&path).unwrap().custom_allow, vec!["fourth.example".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn save_inside_runtime_does_not_block_and_wait_saves_flushes() {
+        let dir = tmp_cfg_dir("asyncsave");
+        let path = dir.join("config.json");
+        let cfg = Config {
+            custom_block: vec!["async.example".to_string()],
+            ..Config::default()
+        };
+        queue_background_save(path.clone(), cfg);
+        wait_saves().await;
+        assert!(!saves_pending());
+        assert_eq!(Config::load_from(&path).unwrap().custom_block, vec!["async.example".to_string()]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -31,6 +31,20 @@ where
     c
 }
 
+/// Helper scripts (`sh ...`) read `config.json`; they must see the latest saved settings.
+fn is_script_runner(prog: &std::ffi::OsStr) -> bool {
+    let p = prog.to_string_lossy();
+    p == "sh" || p.ends_with("/sh")
+}
+
+/// Config saves run in the background; a script started right after a change waits for
+/// them so it never reads the previous settings.
+async fn wait_config_for(prog: &std::ffi::OsStr) {
+    if is_script_runner(prog) {
+        crate::config::wait_saves().await;
+    }
+}
+
 fn kill_group(pid: Option<u32>) {
     if let Some(pid) = pid {
         if pid > 1 && pid <= i32::MAX as u32 {
@@ -63,6 +77,7 @@ fn describe(cmd: &tokio::process::Command) -> String {
 /// on the daemon's stdin). On timeout the child's process group is killed and `TimedOut` is
 /// returned.
 pub async fn output(mut cmd: tokio::process::Command, limit: Duration) -> io::Result<Output> {
+    wait_config_for(cmd.as_std().get_program()).await;
     cmd.stdin(Stdio::null());
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
@@ -83,6 +98,7 @@ pub async fn output(mut cmd: tokio::process::Command, limit: Duration) -> io::Re
 
 /// Exit status only (stdout/stderr discarded), with a deadline.
 pub async fn status(mut cmd: tokio::process::Command, limit: Duration) -> io::Result<std::process::ExitStatus> {
+    wait_config_for(cmd.as_std().get_program()).await;
     cmd.stdout(Stdio::null());
     cmd.stderr(Stdio::null());
     cmd.stdin(Stdio::null());
@@ -107,6 +123,9 @@ pub async fn status(mut cmd: tokio::process::Command, limit: Duration) -> io::Re
 pub fn blocking_output(mut cmd: std::process::Command, limit: Duration, capture: bool) -> io::Result<Output> {
     use std::io::Read;
     use std::os::unix::process::CommandExt;
+    if is_script_runner(cmd.get_program()) {
+        crate::config::flush_config_saves(Duration::from_secs(10));
+    }
     cmd.stdin(Stdio::null());
     cmd.stderr(Stdio::null());
     cmd.stdout(if capture { Stdio::piped() } else { Stdio::null() });
