@@ -22,7 +22,7 @@
 #
 # IHATEADS_REPO_ROOT overrides the repository root (tests).
 
-ROOT="${IHATEADS_REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+ROOT="${IHATEADS_REPO_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 TAG="$1"
 FAILED=0
 
