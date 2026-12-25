@@ -281,9 +281,10 @@
     document.documentElement.setAttribute('data-ui-theme', k);
     syncThemeColor();
     try { localStorage.setItem('ihateads_ui_theme', k); } catch {}
-    document.querySelectorAll('#ui-theme-grid [data-ui-theme-pick]').forEach((btn) =>
-      btn.classList.toggle('active', btn.dataset.uiThemePick === k)
-    );
+    document.querySelectorAll('#ui-theme-grid [data-ui-theme-pick]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.uiThemePick === k);
+      btn.setAttribute('aria-checked', String(btn.dataset.uiThemePick === k));
+    });
     const row = $('swiss-mode-row');
     if (row) row.hidden = k !== 'editorial';
     if (prevLight !== swissLight()) {
@@ -528,6 +529,48 @@
     return window.I18N ? window.I18N.time(d) : d.toTimeString().slice(0, 8);
   }
 
+  // "12.3 MB" in the UI language (МБ, Mo, ...). unitLabelMB() is the unit word alone.
+  // "12 ms", "40 kB/s" in the UI language; non-numbers show as a dash.
+  function fmtUnit(v, unit) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return '—';
+    const lang = (window.I18N && window.I18N.lang) || LOCALE || undefined;
+    try { return new Intl.NumberFormat(lang, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 1 }).format(n); } catch { return `${n} ${unit}`; }
+  }
+  function fmtMB(v, digits = 1) {
+    const lang = (window.I18N && window.I18N.lang) || LOCALE || undefined;
+    try {
+      return new Intl.NumberFormat(lang, { style: 'unit', unit: 'megabyte', unitDisplay: 'short', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v);
+    } catch { return `${Number(v).toFixed(digits)} MB`; }
+  }
+  function unitLabelMB() {
+    const lang = (window.I18N && window.I18N.lang) || LOCALE || undefined;
+    try {
+      return new Intl.NumberFormat(lang, { style: 'unit', unit: 'megabyte', unitDisplay: 'short' }).formatToParts(1).filter((p) => p.type === 'unit').map((p) => p.value).join('').trim() || 'MB';
+    } catch { return 'MB'; }
+  }
+
+  // Daemon block reason codes -> short translated labels (unknown codes fall back to plain words).
+  function reasonLabel(code) {
+    const c = String(code || '');
+    switch (c) {
+      case 'domain_rule': return t('Filter list');
+      case 'custom_block': return t('Blocked by you');
+      case 'url_rule': return t('URL rule');
+      case 'third_party_url':
+      case 'third_party_rule': return t('Third-party rule');
+      case 'app_rule': return t('App rule');
+      case 'cname': return t('Hidden behind CNAME');
+      case 'rebinding': return t('DNS rebinding');
+      case 'web_filter': return t('Page filter');
+      case 'doh_bypass': return t('Encrypted DNS bypass');
+      default: return c.replace(/_/g, ' ');
+    }
+  }
+  const smoothOrAuto = () => {
+    try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'; } catch { return 'smooth'; }
+  };
+
   function fmtRelative(ts) {
     if (!ts) return t('Never updated');
     const ms = ts > 1e12 ? ts : ts * 1000;
@@ -535,7 +578,7 @@
     if (diff < 60) return t('Just now');
     if (window.I18N) return window.I18N.ago(diff);
     if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    if (diff < 86400) return t('{n}h ago', { n: Math.floor(diff / 3600) });
     return `${Math.floor(diff / 86400)}d ago`;
   }
 
@@ -732,7 +775,7 @@
     const vpnOn = $('proxy-toggle').checked;
     if (typeof updateNordCard === 'function') updateNordCard();
     if (!profiles.length) {
-      el.innerHTML = '';
+      el.innerHTML = state.nordSignedIn ? '' : `<p class="empty">${esc(t('No VPN profiles yet. Add one to get started.'))}</p>`;
       return;
     }
     el.innerHTML = profiles
@@ -1045,8 +1088,11 @@
     const unreachable = !msg || msg === t('Cannot reach ihateadsd API.') || msg === t('Request timed out.');
     state.starting = !ok && unreachable
       && ((!everOnline && Date.now() - PAGE_T0 < STARTUP_GRACE_MS) || updateRestartWindow());
+    const wasDown = !state.online;
     state.online = ok;
     $('offline-banner').classList.toggle('hidden', ok || state.starting);
+    // Back online: the pill and hero leave "Offline"/"Starting…" right away.
+    if (ok && wasDown && state.statusKnown) setProtectionUI(state.enabled);
     if (state.starting) {
       const st = t('Starting…');
       $('status-pill').textContent = st;
@@ -1170,7 +1216,7 @@
     const modeLabel = mode === 'DOH' ? 'DoH' : mode === 'DOT' ? 'DoT' : mode;
     $('hero-mode-line').textContent = `${modeLabel} · ${mitm}`;
     // Orbit chips show live state instead of static labels
-    if ($('orbit-dns-label')) $('orbit-dns-label').textContent = `DNS · ${modeLabel}`;
+    if ($('orbit-dns-label')) $('orbit-dns-label').textContent = `DNS · \u2068${modeLabel}\u2069`;
     if ($('orbit-fw-label')) {
       const fw = Number(s.firewall_count || 0);
       $('orbit-fw-label').textContent = fw ? `${t('Firewall')} · ${fmt(fw)}` : t('Firewall');
@@ -1230,7 +1276,7 @@
     updateHttpsSummaryPill();
     $('meta-version').textContent = `v${s.version || '1.0.13'}`;
     $('meta-api').textContent = API_BASE || location.origin;
-    $('meta-ports').textContent = `DNS ${s.dns_port}/${s.dns6_port} · HTTPS ${s.http_port}`;
+    $('meta-ports').textContent = `\u2068DNS ${s.dns_port ?? '—'}${s.dns6_port ? '/' + s.dns6_port : ''}\u2069 · \u2068HTTPS ${s.http_port ?? '—'}\u2069`;
   }
 
   let lastTopSig = null;
@@ -1300,6 +1346,8 @@
     $('act-sub').textContent = sumT
       ? `${t('{n} blocked', { n: Math.round(sumB) })} · ${fmtPct((sumB / sumT) * 100)}`
       : t('No activity yet');
+    chart.setAttribute('role', 'img');
+    chart.setAttribute('aria-label', `${t('Last 24 hours')}: ${t('{n} queries', { n: Math.round(sumT) })}, ${t('{n} blocked', { n: Math.round(sumB) })}`);
     const sig = t('this hour') + buckets.map((b) => `${b.hour}:${b.total}:${b.blocked}`).join('|');
     if (sig === lastActSig) return;
     lastActSig = sig;
@@ -1316,6 +1364,7 @@
     chart.parentElement.classList.toggle('empty-plot', !sumT);
     $('act-detail').classList.toggle('hidden', !sumT);
     const max = Math.max(1, ...buckets.map((b) => b.total || 0));
+    if ($('act-axis-mid')) $('act-axis-mid').textContent = t('{n}h ago', { n: 12 });
     chart.innerHTML = buckets
       .map((b, i) => {
         const tot = b.total || 0;
@@ -1354,10 +1403,10 @@
     animateNum($('stat-blocked'), blocked, fmtInt);
     $('stat-blocked-pct').textContent = t('{pct} of queries', { pct: fmtPct(rate) });
     animateNum($('stat-total'), total, fmtInt);
-    $('stat-breakdown').textContent = `${fmt(st.dns_total)} DNS · ${fmt(st.https_total)} HTTPS`;
+    $('stat-breakdown').textContent = `\u2068${fmt(st.dns_total)} DNS\u2069 · \u2068${fmt(st.https_total)} HTTPS\u2069`;
     animateNum($('stat-cache'), cachePctNum, fmtPct);
     $('stat-cache-sub').textContent = t('{n} cached', { n: Number(st.dns_cached || 0) });
-    $('stat-ram').textContent = `${(window.I18N ? window.I18N.num((st.rss_kb || 0) / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : ((st.rss_kb || 0) / 1024).toFixed(1))} MB`;
+    $('stat-ram').textContent = fmtMB((st.rss_kb || 0) / 1024);
     $('stat-uptime').textContent = t('Up {time}', { time: fmtUptime(st.uptime_secs) });
     if ($('stats-since-label') && st.stats_since) {
       $('stats-since-label').textContent = t('Counting since {date}', { date: (window.I18N && window.I18N.date) ? window.I18N.date(new Date(st.stats_since * 1000)) : new Date(st.stats_since * 1000).toLocaleString(LOCALE || undefined, { dateStyle: 'medium', timeStyle: 'short' }) });
@@ -1476,6 +1525,13 @@
       c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h); c.lineTo(x + r, y + h);
       c.quadraticCurveTo(x, y + h, x, y + h - r); c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath(); };
     c.direction = rtl ? 'rtl' : 'ltr';
+    // Draw text no wider than maxW: shrink the font first (to 70 %), then let the canvas squeeze the rest.
+    const fitText = (txt, x, y, maxW, w, px) => {
+      let size = px;
+      c.font = font(w, size);
+      while (typeof c.measureText === 'function' && size > px * 0.7 && c.measureText(txt).width > maxW) { size -= 1; c.font = font(w, size); }
+      c.fillText(txt, x, y, maxW);
+    };
     // Background with soft glows.
     const g = c.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, P.bg0); g.addColorStop(1, P.bg1);
@@ -1486,9 +1542,9 @@
     // Header.
     align('start');
     c.fillStyle = P.brand; c.font = font(800, 38); c.fillText('🛡️ IHateAds', S, 118);
-    c.fillStyle = P.title; c.font = font(800, 66); c.fillText(t('Privacy report'), S, 204);
+    c.fillStyle = P.title; fitText(t('Privacy report'), S, 204, R - L, 800, 66);
     const sinceTxt = d.since ? t('Since {date}', { date: new Date(d.since).toLocaleDateString(document.documentElement.lang || undefined, { day: 'numeric', month: 'long', year: 'numeric' }) }) : '';
-    c.fillStyle = P.muted; c.font = font(500, 34); c.fillText(sinceTxt, S, 258);
+    c.fillStyle = P.muted; fitText(sinceTxt, S, 258, R - L, 500, 34);
     // Hero card with a ring.
     const cardY = 310, cardH = 400;
     c.fillStyle = P.card; rr(L, cardY, R - L, cardH, 44); c.fill();
@@ -1499,14 +1555,15 @@
     const ring = c.createLinearGradient(cx - rad, cy - rad, cx + rad, cy + rad);
     ring.addColorStop(0, P.ring0); ring.addColorStop(1, P.ring1);
     c.strokeStyle = ring; c.beginPath(); c.arc(cx, cy, rad, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, d.rate / 100)); c.stroke();
-    c.textAlign = 'center'; c.fillStyle = P.rate; c.font = font(800, 58); c.fillText(`${d.rate.toFixed(1)}%`, cx, cy + 12);
-    c.fillStyle = P.muted; c.font = font(500, 26); c.fillText(t('blocked'), cx, cy + 52);
+    c.textAlign = 'center'; c.fillStyle = P.rate; c.font = font(800, 58); c.fillText(fmtPct(d.rate), cx, cy + 12, rad * 2 - 40);
+    c.fillStyle = P.muted; fitText(t('blocked'), cx, cy + 52, rad * 2 - 50, 500, 26);
     const hx = rtl ? R - 50 : L + 50;
+    const heroW = R - L - 50 - (rad * 2 + 30 + 55 + 30); // room left of (or right of, in RTL) the ring
     align('start');
-    c.fillStyle = P.big; c.font = font(900, d.blocked >= 1e7 ? 96 : 120); c.fillText(fmt(d.blocked), hx, cardY + 190);
-    c.fillStyle = P.sub; c.font = font(600, 38); c.fillText(t('ads & trackers blocked'), hx, cardY + 250);
-    c.fillStyle = P.muted; c.font = font(500, 30);
-    c.fillText(t('{rate}% of all requests', { rate: d.rate.toFixed(1) }), hx, cardY + 300);
+    c.fillStyle = P.big; fitText(fmt(d.blocked), hx, cardY + 190, heroW, 900, d.blocked >= 1e7 ? 96 : 120);
+    c.fillStyle = P.sub; fitText(t('ads & trackers blocked'), hx, cardY + 250, heroW, 600, 38);
+    c.fillStyle = P.muted;
+    fitText(t('{rate}% of all requests', { rate: Math.round(d.rate * 10) / 10 }), hx, cardY + 300, heroW, 500, 30);
     // Two stat tiles.
     const tileY = cardY + cardH + 30, tileW = (R - L - 30) / 2, tileH = 170;
     [[t('DNS blocked'), d.dnsB, P.dns], [t('HTTPS blocked'), d.httpsB, P.https]].forEach(([lab, val, col], i) => {
@@ -1515,14 +1572,14 @@
       if (P === REPORT_LIGHT) { c.strokeStyle = P.cardLine; c.lineWidth = 2; c.stroke(); }
       const tx = rtl ? x + tileW - 40 : x + 40;
       align('start');
-      c.fillStyle = col; c.font = font(800, 60); c.fillText(fmt(val), tx, tileY + 90);
-      c.fillStyle = P.muted; c.font = font(500, 28); c.fillText(lab, tx, tileY + 135);
+      c.fillStyle = col; fitText(fmt(val), tx, tileY + 90, tileW - 80, 800, 60);
+      c.fillStyle = P.muted; fitText(lab, tx, tileY + 135, tileW - 80, 500, 28);
     });
     // Bar sections.
     let y = tileY + tileH + 90;
     const section = (title, rows) => {
       if (!rows.length) return;
-      align('start'); c.fillStyle = P.brand; c.font = font(700, 34); c.fillText(title, S, y); y += 40;
+      align('start'); c.fillStyle = P.brand; fitText(title, S, y, R - L, 700, 34); y += 40;
       const max = Math.max(1, ...rows.map((r) => r.v));
       rows.forEach((r) => {
         c.fillStyle = P.card; rr(L, y, R - L, 76, 26); c.fill();
@@ -1533,16 +1590,17 @@
         c.fillStyle = bg; rr(rtl ? R - w : L, y, w, 76, 26); c.fill();
         align('start'); c.fillStyle = P.row; c.font = font(600, 34);
         const name = r.label.length > 24 ? r.label.slice(0, 23) + '…' : r.label;
-        c.fillText(name, rtl ? R - 28 : L + 28, y + 50);
+        c.fillText(name, rtl ? R - 28 : L + 28, y + 50, (R - L) * 0.7);
         align('end'); c.fillStyle = P.rowVal; c.font = font(700, 34); c.fillText(r.text, rtl ? L + 28 : R - 28, y + 50);
         y += 92;
       });
       y += 50;
     };
     section(t('Most protected apps'), d.apps.map((a) => ({ label: a.name, v: a.n, text: fmt(a.n) })));
-    section(t('Blocked servers by country'), d.countries.map((k) => ({ label: `${k.flag}  ${k.name}`, v: k.pct, text: `${k.pct}%` })));
+    section(t('Blocked servers by country'), d.countries.map((k) => ({ label: `${k.flag}  ${k.name}`, v: k.pct, text: window.I18N ? window.I18N.pct(k.pct, 0) : `${k.pct}%` })));
     align('start'); c.fillStyle = P.foot; c.font = font(500, 28);
-    c.fillText(t('Blocked on my phone with IHateAds'), S, H - 96);
+    fitText(t('Blocked on my phone with IHateAds'), S, H - 96, R - L, 500, 28);
+    c.font = font(500, 28);
     c.fillText('github.com/ash-iir/ihateads', S, H - 56);
     return true;
   }
@@ -1557,14 +1615,20 @@
     $('report-img').classList.toggle('hidden', !url);
     $('report-save').disabled = !url;
   }
+  function closeReport(fromPop = false) {
+    if ($('report-overlay').classList.contains('hidden')) return;
+    $('report-overlay').classList.add('hidden');
+    if (!fromPop) overlayPop('report');
+  }
   $('btn-privacy-report')?.addEventListener('click', () => {
     $('report-overlay').classList.remove('hidden');
+    overlayPush('report');
     renderReport();
     $('report-close').focus();
   });
   $('report-apps')?.addEventListener('change', renderReport);
-  $('report-close')?.addEventListener('click', () => $('report-overlay').classList.add('hidden'));
-  $('report-overlay')?.addEventListener('click', (e) => { if (e.target === $('report-overlay')) $('report-overlay').classList.add('hidden'); });
+  $('report-close')?.addEventListener('click', () => closeReport());
+  $('report-overlay')?.addEventListener('click', (e) => { if (e.target === $('report-overlay')) closeReport(); });
   $('report-save')?.addEventListener('click', async () => {
     const png = String(state.reportPng || '').replace(/^data:image\/png;base64,/, '');
     if (!png) return;
@@ -1609,8 +1673,8 @@
           ? appIconUrl(a.package)
           : '';
         const icoHtml = iconUrl
-          ? `<img class="top-app-ico" loading="lazy" src="${iconUrl}" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="top-app-ico letter hidden" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>`
-          : `<span class="top-app-ico letter" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>`;
+          ? `<img class="top-app-ico" loading="lazy" src="${iconUrl}" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="top-app-ico letter hidden" style="background:hsl(${hue},58%,32%)">${esc(initial)}</span>`
+          : `<span class="top-app-ico letter" style="background:hsl(${hue},58%,32%)">${esc(initial)}</span>`;
         const blkChip = val > 0 ? `<span class="bar-blocked-chip">${esc(t('{n} blocked', { n: val }))}</span>` : '';
         if (a.package || a.label) state.logApps[String(a.uid)] = { package: a.package, label: a.label };
         return `<div class="bar-row bar-tap" data-app-page="${Number(a.uid)}" data-app-label="${esc(label)}">
@@ -1649,9 +1713,9 @@
           <div class="bar-meta">
             <div class="bar-left">
               <span class="bar-flag">${esc(c.flag || '🌐')}</span>
-              <span class="bar-domain">${esc((c.code && regionName(String(c.code).toUpperCase(), '')) || c.name || c.code || t('Unknown'))}</span>
+              <span class="bar-domain bar-label">${esc((c.code && regionName(String(c.code).toUpperCase(), '')) || c.name || c.code || t('Unknown'))}</span>
             </div>
-            <span class="bar-count">${fmt(cnt)}<span class="bar-pct">${window.I18N ? window.I18N.pct(pct, 0) : `${pct}%`}</span></span>
+            <span class="bar-count"><bdi>${fmt(cnt)}</bdi><bdi class="bar-pct">${window.I18N ? window.I18N.pct(pct, 0) : `${pct}%`}</bdi></span>
           </div>
           <div class="bar-track"><div class="bar-fill" style="width:${Math.max(5, pct)}%"></div></div>
         </div>`;
@@ -1772,7 +1836,7 @@
         if (!c || !items.length) return;
         const on = items.filter((x) => x.list.enabled).length;
         pills.push(
-          `<button type="button" class="chip${state.filterCat === id ? ' active' : ''}" data-fcat="${id}">${c.pill} (${on}/${items.length})</button>`
+          `<button type="button" class="chip${state.filterCat === id ? ' active' : ''}" data-fcat="${id}">${esc(c.pill)} (${on}/${items.length})</button>`
         );
       });
       const shieldsOn =
@@ -1796,6 +1860,7 @@
         `<button type="button" class="chip${state.filterCat === 'custom' ? ' active' : ''}" data-fcat="custom">${esc(t('Custom'))}${customItems.length ? ` (${customOn}/${customItems.length})` : ''}</button>`
       );
       bar.innerHTML = pills.join('');
+      bar.querySelectorAll('[data-fcat]').forEach((b) => b.setAttribute('aria-pressed', String(b.classList.contains('active'))));
     }
 
     if (!lists.length) {
@@ -1830,7 +1895,7 @@
             </div>
             <div class="list-actions">
               <label class="switch switch-sm">
-                <input type="checkbox" data-list-toggle="${idx}" ${l.enabled ? 'checked' : ''}>
+                <input type="checkbox" role="switch" aria-label="${esc(l.name)}" data-list-toggle="${idx}" ${l.enabled ? 'checked' : ''}>
                 <span class="slider"></span>
               </label>
               ${delBtn}
@@ -1895,7 +1960,7 @@
       case 24: return t('Every 24 hours');
       case 72: return t('Every 3 days');
       case 168: return t('Every 7 days');
-      default: return `${h} h`;
+      default: return Number.isFinite(Number(h)) && h !== null && h !== '' ? (window.I18N ? window.I18N.unit(Number(h), 'hour') : `${h} h`) : '—';
     }
   }
   function fmtWhen(ts) {
@@ -2047,7 +2112,7 @@
       else if (iv === 0 || st.next_reason === 'off') sum.textContent = t('Off (manual only)');
       else if (st.next_reason === 'scheduled' || st.next_reason === 'retry' || st.next_reason === 'missing')
         sum.textContent = t('{interval} · next {when}', { interval: intervalLabel(iv), when: nextTxt });
-      else sum.textContent = `${intervalLabel(iv)} · ${nextTxt}`;
+      else sum.textContent = Number.isFinite(iv) ? `${intervalLabel(iv)} · ${nextTxt}` : nextTxt;
     }
     const pill = $('list-sched-pill');
     if (pill) {
@@ -2488,20 +2553,56 @@
   $('certs-user-toggle')?.addEventListener('change', (e) => setUserCertTrust(e.target.checked));
   $('btn-certs-apply')?.addEventListener('click', () => applyCertsNow());
 
+  // Forms the user is editing keep their text when the config reloads (another save,
+  // a list update finishing, a tab switch); a successful save of that form clears it.
+  const FORM_FIELDS = {
+    rules: ['custom-block', 'custom-allow'],
+    dns: ['upstream-dns', 'fallback-dns'],
+    proxy: ['wg-config', 'proxy-host', 'proxy-port', 'proxy-user', 'proxy-pass'],
+    tuning: ['tuning-wg-mtu', 'tuning-tcp-bbr', 'tuning-tcp-fastopen', 'tuning-tcp-low-latency', 'tuning-block-ipv6', 'tuning-dns-timeout'],
+    https: ['app-list'],
+  };
+  const FORM_KEYS = {
+    rules: /^custom_(block|allow)/,
+    dns: /^(upstream_dns|fallback_dns|upstream_mode)$/,
+    tuning: /^tuning$/,
+    https: /^https_uids$/,
+  };
+  const dirtyForms = new Set();
+  const fieldForm = new Map();
+  Object.entries(FORM_FIELDS).forEach(([form, ids]) => ids.forEach((id) => fieldForm.set(id, form)));
+  const markFormDirty = (e) => {
+    const el = e.target;
+    const form = el && (fieldForm.get(el.id) || (el.closest && el.closest('#app-list') && el.dataset.uid !== undefined ? 'https' : null));
+    if (form && e.isTrusted) dirtyForms.add(form);
+  };
+  document.addEventListener('input', markFormDirty, true);
+  document.addEventListener('change', markFormDirty, true);
+  const formHeld = (form) => dirtyForms.has(form);
+  function clearDirtyForPatch(patch) {
+    if (!patch) return;
+    const keys = Object.keys(patch);
+    Object.entries(FORM_KEYS).forEach(([form, re]) => {
+      if (keys.some((k) => re.test(k))) dirtyForms.delete(form);
+    });
+  }
+
   function applyConfigUI(cfg) {
     if (cfg) renderUpdateChannel(cfg.update_channel);
     if (cfg) renderListScheduleControls(cfg);
     state.config = cfg;
     renderFilterLists();
-    $('custom-block').value = (cfg.custom_block || []).join('\n');
-    $('custom-allow').value = (cfg.custom_allow || []).join('\n');
+    if (!formHeld('rules')) {
+      $('custom-block').value = (cfg.custom_block || []).join('\n');
+      $('custom-allow').value = (cfg.custom_allow || []).join('\n');
+    }
     renderCaTrust(cfg.system_ca_trust !== false, !!(state.status && state.status.ca_disable_flag), !!cfg.https_mitm_enabled);
     $('settings-anti-adblock-toggle').checked = cfg.anti_adblock_enabled !== false;
     $('settings-collapse-ads-toggle').checked = cfg.collapse_empty_ads !== false;
     if ($('settings-cookie-reject-toggle')) $('settings-cookie-reject-toggle').checked = cfg.cookie_auto_reject !== false;
     if ($('settings-scam-page-toggle')) $('settings-scam-page-toggle').checked = cfg.scam_warning_page !== false;
     $('settings-privacy-shield-toggle').checked = cfg.privacy_shield_enabled !== false;
-    state.selectedUids = new Set((cfg.https_uids || []).map(Number));
+    if (!formHeld('https')) state.selectedUids = new Set((cfg.https_uids || []).map(Number));
     state.excludedUids = new Set((cfg.excluded_uids || []).map(Number));
     state.gamingUids = new Set((cfg.gaming_uids || []).map(Number));
     state.dnsDirectUids = new Set((cfg.dns_direct_uids || []).map(Number));
@@ -2573,8 +2674,10 @@
     const mode = cfg.upstream_mode || 'doh';
     const radio = document.querySelector(`input[name="upstream_mode"][value="${mode}"]`);
     if (radio) radio.checked = true;
-    $('upstream-dns').value = cfg.upstream_dns || '';
-    $('fallback-dns').value = cfg.fallback_dns || '';
+    if (!formHeld('dns')) {
+      $('upstream-dns').value = cfg.upstream_dns || '';
+      $('fallback-dns').value = cfg.fallback_dns || '';
+    }
     updateCacheDisplay(cfg.cache_size ?? 4096);
     state.selectedProvider = detectProvider(cfg.upstream_dns);
     renderProviders();
@@ -2608,11 +2711,13 @@
 
       const pRadio = document.querySelector(`input[name="proxy_protocol"][value="${p.protocol || 'wireguard'}"]`);
       if (pRadio) pRadio.checked = true;
-      $('wg-config').value = p.wg_config || '';
-      $('proxy-host').value = p.host || '';
-      $('proxy-port').value = p.port || '';
-      $('proxy-user').value = p.username || '';
-      $('proxy-pass').value = p.password || '';
+      if (!formHeld('proxy')) {
+        $('wg-config').value = p.wg_config || '';
+        $('proxy-host').value = p.host || '';
+        $('proxy-port').value = p.port || '';
+        $('proxy-user').value = p.username || '';
+        $('proxy-pass').value = p.password || '';
+      }
       $('proxy-route-https').checked = p.route_https !== false;
       syncProxyPanels();
       renderWgPreview();
@@ -2643,7 +2748,7 @@
     renderProxyProfiles();
     if (cfg.proxy && (!state.status || !state.status.proxy)) updateProxyStatusUI(cfg.proxy);
 
-    if (cfg.tuning) {
+    if (cfg.tuning && !formHeld('tuning')) {
       const tun = cfg.tuning;
       updateMtuDisplay(tun.wg_mtu ?? 1420);
       $('tuning-tcp-bbr').checked = tun.tcp_bbr !== false;
@@ -2673,7 +2778,7 @@
       <input type="checkbox" ${dataAttr} ${checked ? 'checked' : ''}>
       <span class="app-ico-wrap">
         <img class="app-ico" src="${iconUrl}" loading="lazy" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')">
-        <span class="app-avatar hidden" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>
+        <span class="app-avatar hidden" style="background:hsl(${hue},58%,32%)">${esc(initial)}</span>
       </span>
       <span class="app-info">
         <span class="app-label">${esc(label)}</span>
@@ -2742,7 +2847,7 @@
     const iconUrl = appIconUrl(a.package);
     return `<span class="app-ico-wrap">
       <img class="app-ico" src="${iconUrl}" loading="lazy" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')">
-      <span class="app-avatar hidden" style="background:hsl(${hue},58%,42%)">${esc(initial)}</span>
+      <span class="app-avatar hidden" style="background:hsl(${hue},58%,32%)">${esc(initial)}</span>
     </span>
     <span class="app-info">
       <span class="app-label">${esc(label)}</span>
@@ -2781,8 +2886,13 @@
     const win = r.sched_start === r.sched_end ? t('All day') : `${fwHHMM(r.sched_start)}–${fwHHMM(r.sched_end)}`;
     return `${days} · ${win}`;
   }
+  // Firewall edits go out as per-app `firewall_set` ops, so rules the daemon added since
+  // the last load (new apps blocked automatically) are never overwritten. uid -> rule
+  // before the first unsaved edit (null: none), used to roll back a failed save.
+  let fwPending = new Map();
   function fwSetRule(uid, patch) {
     const cur = state.firewallMap.get(uid) || fwNormalize({ uid });
+    if (!fwPending.has(uid)) fwPending.set(uid, state.firewallMap.get(uid) || null);
     const next = fwNormalize({ ...cur, ...patch, uid });
     if (!fwBlocksAny(next)) state.firewallMap.delete(uid);
     else state.firewallMap.set(uid, next);
@@ -2856,7 +2966,7 @@
     const sched = !!r.sched_days;
     const opt = (key, label, hint) => `<label class="fw-opt">
         <span class="fw-opt-text"><strong>${esc(label)}</strong><span class="muted small">${esc(hint)}</span></span>
-        <span class="switch switch-sm"><input type="checkbox" data-fw-opt="${key}" data-uid="${a.uid}"${r[key] ? ' checked' : ''}><span class="slider"></span></span>
+        <span class="switch switch-sm"><input type="checkbox" role="switch" data-fw-opt="${key}" data-uid="${a.uid}"${r[key] ? ' checked' : ''}><span class="slider"></span></span>
       </label>`;
     return `<div class="fw-detail" data-fw-detail="${a.uid}">
       <div class="fw-group-title">${esc(t('Block'))}</div>
@@ -2867,7 +2977,7 @@
       <div class="fw-group-title">${esc(t('Schedule'))}</div>
       <label class="fw-opt">
         <span class="fw-opt-text"><strong>${esc(t('Only at set times'))}</strong><span class="muted small">${esc(t('Outside these times the app is not blocked'))}</span></span>
-        <span class="switch switch-sm"><input type="checkbox" data-fw-sched-on="${a.uid}"${sched ? ' checked' : ''}><span class="slider"></span></span>
+        <span class="switch switch-sm"><input type="checkbox" role="switch" data-fw-sched-on="${a.uid}"${sched ? ' checked' : ''}><span class="slider"></span></span>
       </label>
       <div class="fw-sched${sched ? '' : ' hidden'}">
         <div class="fw-days">${names.map((n, i) => `<button type="button" class="fw-day${r.sched_days & (1 << i) ? ' on' : ''}" data-fw-day="${i}" data-uid="${a.uid}" aria-pressed="${!!(r.sched_days & (1 << i))}">${esc(n)}</button>`).join('')}</div>
@@ -2917,8 +3027,8 @@
         return `<div class="fw-item${open ? ' open' : ''}"><div class="app-row${fwBlocksAny(r) ? ' excluded-checked' : ''}">
           ${renderAppIconHTML(a)}
           <div class="fw-toggles">
-            <button type="button" class="fw-chip${wifiOn ? ' fw-on' : ''}" data-fw-wifi="${a.uid}">${esc(t('Wi-Fi'))}</button>
-            <button type="button" class="fw-chip${mobOn ? ' fw-on' : ''}" data-fw-mobile="${a.uid}">5G</button>
+            <button type="button" class="fw-chip${wifiOn ? ' fw-on' : ''}" data-fw-wifi="${a.uid}" aria-pressed="${!!wifiOn}">${esc(t('Wi-Fi'))}</button>
+            <button type="button" class="fw-chip${mobOn ? ' fw-on' : ''}" data-fw-mobile="${a.uid}" aria-pressed="${!!mobOn}">5G</button>
             <button type="button" class="fw-chip${focusHas(a.uid) ? ' focus-on' : ''}" data-fw-focus="${a.uid}" aria-pressed="${focusHas(a.uid)}">${esc(t('Focus'))}</button>
             <button type="button" class="fw-more" data-fw-more="${a.uid}" aria-expanded="${open}" aria-label="${esc(t('More firewall options'))}">${open ? '▴' : '▾'}</button>
           </div>
@@ -2970,9 +3080,9 @@
           <input type="checkbox" data-excl-uid="${a.uid}" ${isExcl ? 'checked' : ''} aria-label="${esc(t('Bypass {app}', { app: a.label || a.package }))}">
           ${renderAppIconHTML(a)}
           <div class="fw-toggles">
-            <button type="button" class="fw-chip${isGame ? ' game-on' : ''}" data-game-uid="${a.uid}">${esc(t('Game'))}</button>
-            <button type="button" class="fw-chip${isDns ? ' game-on' : ''}" data-dnsdirect-uid="${a.uid}" title="${esc(t('Its own DNS goes straight to the network'))}">DNS</button>
-            ${showVpn ? `<button type="button" class="fw-chip${isVpn ? ' vpn-on' : ''}" data-vpn-uid="${a.uid}">VPN</button>` : ''}
+            <button type="button" class="fw-chip${isGame ? ' game-on' : ''}" data-game-uid="${a.uid}" aria-pressed="${!!isGame}">${esc(t('Game'))}</button>
+            <button type="button" class="fw-chip${isDns ? ' game-on' : ''}" data-dnsdirect-uid="${a.uid}" aria-pressed="${!!isDns}" title="${esc(t('Its own DNS goes straight to the network'))}">DNS</button>
+            ${showVpn ? `<button type="button" class="fw-chip${isVpn ? ' vpn-on' : ''}" data-vpn-uid="${a.uid}" aria-pressed="${!!isVpn}">VPN</button>` : ''}
             ${showNoVpn && !isExcl ? `<button type="button" class="fw-chip${state.vpnExcludeUids.has(a.uid) ? ' vpn-on' : ''}" data-novpn-uid="${a.uid}" aria-pressed="${state.vpnExcludeUids.has(a.uid)}">${esc(t('No VPN'))}</button>` : ''}
           </div>
         </div>`;
@@ -3032,6 +3142,35 @@
     'adguard-popup-blocker',
     'adguard-disable-amp',
   ]);
+  // Text typed in a script's editor or "off on site" field survives re-renders (another
+  // save, a reload, the background sync); key `${script id}:${field}`.
+  const usDrafts = new Map();
+  const US_DRAFT_FIELDS = [['dom', 'data-us-editdom'], ['code', 'data-us-editcode'], ['off', 'data-us-offin']];
+  function usDraftKey(input) {
+    const box = input.closest('[data-us-opts-for]');
+    const f = box && US_DRAFT_FIELDS.find(([, attr]) => input.hasAttribute(attr));
+    return f ? `${box.dataset.usOptsFor}:${f[0]}` : null;
+  }
+  function usRestoreDrafts(el, focusKey, caret) {
+    el.querySelectorAll('[data-us-opts-for]').forEach((box) => {
+      US_DRAFT_FIELDS.forEach(([field, attr]) => {
+        const input = box.querySelector(`[${attr}]`);
+        const key = `${box.dataset.usOptsFor}:${field}`;
+        if (!input || !usDrafts.has(key)) return;
+        input.value = usDrafts.get(key);
+        if (field !== 'off') { const d = input.closest('details'); if (d) d.open = true; }
+        if (key === focusKey) {
+          input.focus();
+          try { input.setSelectionRange(caret, caret); } catch {}
+        }
+      });
+    });
+  }
+  $('userscripts-list')?.addEventListener('input', (e) => {
+    const key = usDraftKey(e.target);
+    if (key) usDrafts.set(key, e.target.value);
+  });
+
   function renderUserScripts() {
     const el = $('userscripts-list');
     const pill = $('userscripts-count-pill');
@@ -3045,6 +3184,9 @@
       renderDiscoverUserScripts();
       return;
     }
+    const focused = document.activeElement && el.contains(document.activeElement) ? document.activeElement : null;
+    const focusKey = focused ? usDraftKey(focused) : null;
+    const caret = focused && typeof focused.selectionStart === 'number' ? focused.selectionStart : 0;
     el.innerHTML = list
       .map((u, idx) => {
         const isBuiltin = !!u.builtin || BUILTIN_US_IDS.has(u.id);
@@ -3069,7 +3211,7 @@
           <div class="list-actions">
             <button type="button" class="btn btn-icon us-opts-btn${usOptsOpen.has(u.id) ? ' active' : ''}" data-us-opts="${idx}" aria-expanded="${usOptsOpen.has(u.id)}" aria-label="${esc(t('Script options'))}">${TUNE_SVG}</button>
             <label class="switch switch-sm">
-              <input type="checkbox" data-us-toggle="${idx}" ${u.enabled ? 'checked' : ''}>
+              <input type="checkbox" role="switch" aria-label="${esc(u.name || u.id)}" data-us-toggle="${idx}" ${u.enabled ? 'checked' : ''}>
               <span class="slider"></span>
             </label>
             ${
@@ -3081,6 +3223,7 @@
         </div>${usOptsOpen.has(u.id) ? renderUsOpts(u, idx) : ''}`;
       })
       .join('');
+    usRestoreDrafts(el, focusKey, caret);
     renderDiscoverUserScripts();
   }
 
@@ -3088,7 +3231,7 @@
   function renderUsOpts(u, idx) {
     const opt = (key, title, desc) => `<label class="us-opt">
         <span class="us-opt-text"><span class="us-opt-title">${esc(title)}</span><span class="setting-desc">${esc(desc)}</span></span>
-        <span class="switch switch-sm"><input type="checkbox" data-us-opt="${key}" data-us-idx="${idx}" ${u[key] ? 'checked' : ''}><span class="slider"></span></span>
+        <span class="switch switch-sm"><input type="checkbox" role="switch" data-us-opt="${key}" data-us-idx="${idx}" ${u[key] ? 'checked' : ''}><span class="slider"></span></span>
       </label>`;
     const errs = usErrors[u.id] || [];
     const errRows = errs
@@ -3139,42 +3282,42 @@
       name: 'Bypass All Shortlinks',
       source: 'GreasyFork',
       url: 'https://update.greasyfork.org/scripts/431691/Bypass%20All%20Shortlinks.user.js',
-      desc: 'Skip link shorteners & countdowns automatically.',
+      desc: () => t('Skip link shorteners & countdowns automatically.'),
     },
     {
       id: 'pop-enable-copy',
       name: 'Enable Right-Click & Copy',
       source: 'GreasyFork',
       url: 'https://update.greasyfork.org/scripts/23772/Absolute%20Enable%20Right%20Click%20%26%20Copy.user.js',
-      desc: 'Restore copy, paste & text selection on locked sites.',
+      desc: () => t('Restore copy, paste & text selection on locked sites.'),
     },
     {
       id: 'pop-return-yt-dislike',
       name: 'Return YouTube Dislike',
       source: 'GitHub',
       url: 'https://raw.githubusercontent.com/Anarios/return-youtube-dislike/main/Extensions/UserScript/Return%20Youtube%20Dislike.user.js',
-      desc: 'Show dislike counts on YouTube.',
+      desc: () => t('Show dislike counts on YouTube.'),
     },
     {
       id: 'pop-pagetual',
       name: 'Pagetual (Auto Pager)',
       source: 'GreasyFork',
       url: 'https://update.greasyfork.org/scripts/438684/Pagetual.user.js',
-      desc: 'Auto-load next pages seamlessly while scrolling.',
+      desc: () => t('Auto-load next pages seamlessly while scrolling.'),
     },
     {
       id: 'pop-html5-speed',
       name: 'HTML5 Video Speed Controller',
       source: 'GreasyFork',
       url: 'https://update.greasyfork.org/scripts/381682/HTML5%E8%A7%86%E9%A2%91%E6%92%AD%E6%94%BE%E5%99%A8%E5%A2%9E%E5%BC%BA%E8%84%9A%E6%9C%AC.user.js',
-      desc: 'Speed & playback controls for web videos.',
+      desc: () => t('Speed & playback controls for web videos.'),
     },
     {
       id: 'pop-google-hit-hider',
       name: 'Google Hit Hider',
       source: 'GreasyFork',
       url: 'https://update.greasyfork.org/scripts/1682/Google%20Hit%20Hider%20by%20Domain%20%28Search%20Filter%20Block%20Sites%29.user.js',
-      desc: 'Hide unwanted domains from search results.',
+      desc: () => t('Hide unwanted domains from search results.'),
     },
   ];
 
@@ -3187,7 +3330,7 @@
       return `<div class="list-item us-discover-row">
         <div class="list-info">
           <div class="list-name">${esc(s.name)}</div>
-          <div class="us-discover-desc">${esc(t(s.desc))}</div>
+          <div class="us-discover-desc">${esc(typeof s.desc === 'function' ? s.desc() : t(s.desc))}</div>
           <div class="log-meta"><span class="badge badge-verified">✓ ${esc(s.source)}</span></div>
         </div>
         <div class="list-actions">
@@ -3205,6 +3348,9 @@
   let logsScrollPaused = false;
   let logsPendingRender = false;
 
+  // Domains whose Block/Allow is still saving: their row button stays disabled across
+  // re-renders, so a second tap cannot undo the rule straight away.
+  const pendingRules = new Set();
   function renderLogs() {
     renderLogSummary();
     const el = $('log-list');
@@ -3294,14 +3440,14 @@
           actTxt = esc(t('Block'));
           actIco = ICO_BLOCK;
         }
-        const reason = !ruled && l.blocked && l.reason ? `<span class="lg-reason">${esc(String(l.reason).replace(/_/g, ' '))}</span>` : '';
+        const reason = !ruled && l.blocked && l.reason ? `<span class="lg-reason">${esc(reasonLabel(l.reason))}</span>` : '';
         const uids = [...(l._uids || [])];
         const appChip = uids.length === 1
           ? `<span class="lg-app" data-app-page="${uids[0]}">${esc(appInfo(uids[0]).label)}</span>`
           : uids.length > 1 ? `<span class="lg-app">${esc(t('{n} apps', { n: uids.length }))}</span>` : `<span class="lg-app lg-app-none">${esc(t('Unknown app'))}</span>`;
         const mixed = state.logGroup && l._b > 0 && l._b < l._n ? `<span>${esc(t('{n} blocked', { n: l._b }))}</span>` : '';
         const picked = selOn && sel.has(l.domain);
-        return `<div class="lg-row lg-tap lgr-${st}${ruled ? ' lgr-ruled' : ''}${picked ? ' lg-picked' : ''}" data-domain-menu="${esc(l.domain)}" data-uid="${uids.length === 1 ? uids[0] : ''}">
+        return `<div class="lg-row lg-tap lgr-${st}${ruled ? ' lgr-ruled' : ''}${picked ? ' lg-picked' : ''}" data-domain-menu="${esc(l.domain)}" data-uid="${uids.length === 1 ? uids[0] : ''}"${selOn ? ` role="checkbox" aria-checked="${picked}"` : ''}>
           <span class="lg-dot" aria-hidden="true"></span>
           <div class="lg-main">
             <div class="lg-top">
@@ -3312,7 +3458,7 @@
               <span class="lg-st">${stTxt}</span>
               <span>${esc((l.kind || 'dns').toUpperCase())}</span>
               <span>${fmtTime(l.timestamp)}</span>
-              ${l.blocked || l.cached ? '' : `<span>${l.latency_ms ?? 0} ms</span>`}
+              ${l.blocked || l.cached ? '' : `<span>${fmtUnit(l.latency_ms ?? 0, 'millisecond')}</span>`}
               ${reason}
               ${mixed}
               ${appChip}
@@ -3320,7 +3466,7 @@
           </div>
           ${selOn
             ? `<span class="lg-check${picked ? ' on' : ''}" aria-hidden="true">${picked ? ICO_CHECK : ''}</span>`
-            : `<button type="button" class="lg-act lg-act-${act}" data-quick="${act}" data-domain="${esc(l.domain)}" aria-label="${actTxt} ${esc(l.domain)}" title="${actTxt}">${actIco}</button>`}
+            : `<button type="button" class="lg-act lg-act-${act}" data-quick="${act}" data-domain="${esc(l.domain)}"${pendingRules.has(l.domain) ? ' disabled aria-busy="true"' : ''} aria-label="${actTxt} ${esc(l.domain)}" title="${actTxt}">${actIco}</button>`}
         </div>`;
       })
       .join('');
@@ -3365,8 +3511,18 @@
       .join('')}`;
   }
 
+  // A status asked for before the last protection toggle finished can carry the old
+  // on/off state; the toggle's own answer wins.
+  async function fetchStatus() {
+    const asked = Date.now();
+    const st = await api('/api/status');
+    if (st && (state.toggleBusy || asked < (state.toggleDoneAt || 0))) st.enabled = state.enabled;
+    state.statusKnown = true;
+    return st;
+  }
+
   async function refreshDashboard() {
-    const [status, stats] = await Promise.all([api('/api/status'), api('/api/stats')]);
+    const [status, stats] = await Promise.all([fetchStatus(), api('/api/stats')]);
     updateStatusUI(status);
     updateStatsUI(stats);
   }
@@ -3443,7 +3599,7 @@
     }
   }
 
-  async function checkForUpdates(force = false, onOpen = false) {
+  async function checkForUpdates(force = false, onOpen = false, quiet = false) {
     const btn = $('btn-check-update');
     const lbl = $('check-update-label');
     const pill = $('update-status-pill');
@@ -3475,17 +3631,17 @@
         if (force || dismissedUpdateVer !== res.latest_version) {
           openUpdateModal(res);
         }
-        if (force) toast(res.channel_switch ? t('Release build {v} available', { v: res.latest_version }) : t('Update available: {v}', { v: res.latest_version }), 3200);
+        if (force && !quiet) toast(res.channel_switch ? t('Release build {v} available', { v: res.latest_version }) : t('Update available: {v}', { v: res.latest_version }), 3200);
       } else {
         banner.classList.add('hidden');
         closeUpdateModal(false);
         pill.textContent = t('Up to date');
         pill.className = 'badge badge-allowed';
         pill.classList.remove('hidden');
-        if (force) toast(t('Up to date ({v})', { v: res.current_version || t('latest') }));
+        if (force && !quiet) toast(t('Up to date ({v})', { v: res.current_version || t('latest') }));
       }
     } catch (err) {
-      if (force) toast(t('Update check failed: {msg}', { msg: err.message }));
+      if (force && !quiet) toast(t('Update check failed: {msg}', { msg: err.message }));
       else if (onOpen) setTimeout(() => checkForUpdates(false, false).catch(() => {}), 15000);
     } finally {
       if (force && btn) {
@@ -3525,6 +3681,7 @@
 
   async function savePartialConfig(patch, okMsg) {
     const res = await api('/api/config', { method: 'POST', body: patch });
+    clearDirtyForPatch(patch);
     if (res.config) applyConfigUI(res.config);
     if (okMsg) toast(okMsg);
     refreshDashboard().catch(() => {});
@@ -3541,6 +3698,7 @@
   }
 
   async function quickRule(domain, action) {
+    if (pendingRules.has(domain)) return;
     if (!state.config) await loadConfig();
     const block = new Set(state.config.custom_block || []);
     const allow = new Set(state.config.custom_allow || []);
@@ -3566,6 +3724,7 @@
     const prevAllow = state.config.custom_allow;
     state.config.custom_block = [...block];
     state.config.custom_allow = [...allow];
+    pendingRules.add(domain);
     lastLogsSig = '';
     renderLogs();
     try {
@@ -3573,15 +3732,39 @@
     } catch (err) {
       state.config.custom_block = prevBlock;
       state.config.custom_allow = prevAllow;
+      throw err;
+    } finally {
+      pendingRules.delete(domain);
       lastLogsSig = '';
       renderLogs();
-      throw err;
     }
-    lastLogsSig = '';
-    renderLogs();
   }
 
   let suppressPopCount = 0;
+  // Overlays (privacy report, action menu) get their own history entry, so Android Back
+  // closes the top-most one instead of the screen under it.
+  let popWaiters = [];
+  function overlayPush(key) {
+    try {
+      if (!(history.state && history.state.ihOverlay === key)) history.pushState({ ihOverlay: key, ihTab: state.tab }, '');
+    } catch {}
+  }
+  // Resolves once the overlay's entry is gone, so a follow-up that pushes its own entry
+  // (opening a sheet from the menu) lands in the right place.
+  function overlayPop(key) {
+    return new Promise((resolve) => {
+      try {
+        if (history.state && history.state.ihOverlay === key) {
+          suppressPopCount++;
+          popWaiters.push(resolve);
+          history.back();
+          setTimeout(resolve, 400);
+          return;
+        }
+      } catch {}
+      resolve();
+    });
+  }
 
   const bottomNav = document.querySelector('.bottom-nav');
   const navButtons = [...bottomNav.querySelectorAll('.nav-btn[data-tab]')];
@@ -3684,18 +3867,28 @@
         try {
           // Opened from a sheet: reuse the sheet's history entry instead of stacking a new one.
           if (state.appReplaceHistory) history.replaceState({ ihTab: 'applog' }, '');
-          else history.pushState({ ihTab: 'applog' }, '');
+          else {
+            // Remember whether a tab entry sits below, so leaving through the nav drops both.
+            const below = !!(history.state && history.state.ihTab);
+            history.pushState({ ihTab: 'applog', ihBelow: below }, '');
+          }
         } catch {}
       }
       state.appReplaceHistory = false;
     }
     if (tab !== 'applog' && !fromPop && tab !== prevTab) {
       try {
+        const twoDeep = prevTab === 'applog' && history.state && history.state.ihTab === 'applog' && history.state.ihBelow;
         if (tab === 'dashboard') {
           if (history.state && (history.state.ihTab || history.state.ihSheet || history.state.ihModal)) {
             suppressPopCount++;
-            history.back();
+            history.go(twoDeep ? -2 : -1);
           }
+        } else if (twoDeep) {
+          // Leave the app page's entry and reuse the tab entry below it.
+          suppressPopCount++;
+          popWaiters.push(() => { try { history.replaceState({ ihTab: tab }, ''); } catch {} });
+          history.back();
         } else if (prevTab === 'dashboard' && !(history.state && (history.state.ihTab || history.state.ihSheet || history.state.ihModal))) {
           history.pushState({ ihTab: tab }, '');
         } else {
@@ -3729,7 +3922,11 @@
     });
     moveNavIndicator();
     document.body.classList.toggle('on-dashboard', tab === 'dashboard');
-    if (tab === 'applog') window.scrollTo(0, 0);
+    // A new tab opens at its top, not at the scroll position of the tab it replaces.
+    if (tab !== prevTab) {
+      window.scrollTo(0, 0);
+      updateLogsScrollPause();
+    }
     if (tab === 'dashboard') refreshDashboard().catch(() => {});
     if (tab === 'filters' || tab === 'settings') loadConfig().catch(() => {});
     if (tab === 'settings') { loadListSchedule(); loadCerts(); }
@@ -3759,9 +3956,17 @@
   }
 
   $('master-power').addEventListener('click', async () => {
+    // Before the real state is known a tap could send the opposite of what the user means.
+    if (!state.statusKnown) return;
+    if (!state.online && !state.starting) {
+      toast(t('Cannot reach ihateadsd API.'));
+      return;
+    }
     const want = !state.enabled;
     const btn = $('master-power');
     btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    state.toggleBusy = true;
     try {
       const res = await api('/api/toggle', { method: 'POST', body: { enabled: want } });
       if (state.status) state.status.enabled = res.enabled;
@@ -3771,6 +3976,9 @@
     } catch (err) {
       toast(t('Toggle failed: {msg}', { msg: err.message }));
     } finally {
+      state.toggleBusy = false;
+      state.toggleDoneAt = Date.now();
+      btn.removeAttribute('aria-busy');
       btn.disabled = false;
     }
   });
@@ -3831,11 +4039,13 @@
     const idx = Number(btn.dataset.listDel);
     const list = state.config.filter_lists[idx];
     if (!list) return;
-    try {
-      await savePartialConfig({ filter_list_remove: list.url }, t('Filter list removed'));
-    } catch (err) {
-      toast(t('Remove failed: {msg}', { msg: err.message }));
-    }
+    confirmDanger(list.name || list.url, t('Remove'), async () => {
+      try {
+        await savePartialConfig({ filter_list_remove: list.url }, t('Filter list removed'));
+      } catch (err) {
+        toast(t('Remove failed: {msg}', { msg: err.message }));
+      }
+    });
   });
 
   $('filter-cat-bar').addEventListener('click', (e) => {
@@ -3933,12 +4143,19 @@
     const url = $('new-list-url').value.trim();
     if (!name || !url) return;
     const list = { name, url, category: 'custom', enabled: true, last_updated: 0, rule_count: 0 };
+    // A URL already in the lists is not added twice: an enabled one is reported, an
+    // off one is switched on.
+    const same = (state.config.filter_lists || []).find((l) => String(l.url || '').trim().toLowerCase() === url.toLowerCase());
+    if (same && same.enabled) {
+      toast(t('Already added'));
+      return;
+    }
     try {
-      await savePartialConfig({ filter_list_add: list }, t('Filter list enabled — downloading…'));
+      await savePartialConfig(same ? { filter_list_set: { url: same.url, enabled: true } } : { filter_list_add: list }, t('Filter list enabled — downloading…'));
       $('new-list-name').value = '';
       $('new-list-url').value = '';
       clearListPreview();
-      pollFilterListDownload(url);
+      pollFilterListDownload(same ? same.url : url);
     } catch (err) {
       toast(t('Add failed: {msg}', { msg: err.message }));
     }
@@ -4090,6 +4307,19 @@
   $('log-list').addEventListener('scroll', updateLogsScrollPause, { passive: true });
   $('logs-autorefresh').addEventListener('change', async (e) => {
     const live = !!e.target.checked;
+    // Live also switches the daemon's query logging: ask before it stops recording.
+    if (!live && e.isTrusted) {
+      e.target.checked = true;
+      openActionMenu({
+        title: t('Live'),
+        sub: t('Turning Live off stops recording queries: nothing new is logged, here or on the app pages.'),
+        items: [{ icon: AM_ICO.reset, danger: true, label: t('Stop'), run: () => {
+          e.target.checked = false;
+          e.target.dispatchEvent(new Event('change'));
+        } }],
+      });
+      return;
+    }
     try { localStorage.setItem('ihateads_logs_live', live ? '1' : '0'); } catch {}
     updateLogsScrollPause();
     try {
@@ -4109,7 +4339,7 @@
   if ($('logs-paused-pill')) {
     $('logs-paused-pill').addEventListener('click', () => {
       $('log-list').scrollTop = 0;
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: smoothOrAuto() });
       logsScrollPaused = false;
       $('logs-paused-pill').classList.add('hidden');
       refreshLogs().catch(() => {});
@@ -4124,14 +4354,14 @@
       return;
     }
     const btn = e.target.closest('[data-quick]');
-    if (!btn) return;
+    if (!btn || btn.disabled) return;
     btn.disabled = true;
     try {
       await quickRule(btn.dataset.domain, btn.dataset.quick);
     } catch (err) {
       toast(t('Rule failed: {msg}', { msg: err.message }));
     } finally {
-      btn.disabled = false;
+      if (btn.isConnected) btn.disabled = false;
     }
   });
 
@@ -4174,7 +4404,7 @@
     if (id === 'custom') {
       setDnsSubTab('server');
       renderProviders();
-      ($('dns-custom-card') || $('upstream-dns')).scrollIntoView({ behavior: 'smooth', block: 'center' });
+      ($('dns-custom-card') || $('upstream-dns')).scrollIntoView({ behavior: smoothOrAuto(), block: 'center' });
       return;
     }
     let mode = getSelectedMode();
@@ -4222,7 +4452,7 @@
 
   ['upstream-dns', 'fallback-dns'].forEach((id) => {
     const el = $(id);
-    if (el) el.addEventListener('focus', () => setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250));
+    if (el) el.addEventListener('focus', () => setTimeout(() => el.scrollIntoView({ behavior: smoothOrAuto(), block: 'center' }), 250));
   });
 
   $('upstream-dns').addEventListener('input', (e) => {
@@ -4628,8 +4858,10 @@
     const saveUs = async (next, msg) => {
       try {
         await savePartialConfig({ userscripts: next }, msg);
+        return true;
       } catch (err) {
         toast(t('Save failed: {msg}', { msg: err.message }));
+        return false;
       }
     };
     const offAdd = e.target.closest('[data-us-offadd]');
@@ -4644,7 +4876,13 @@
         return;
       }
       const next = state.userscripts.map((u, j) => (j === i ? { ...u, disabled_sites: [...new Set([...(u.disabled_sites || []), host])] } : u));
-      await saveUs(next, t('UserScript updated'));
+      const offKey = `${state.userscripts[i]?.id}:off`;
+      const offDraft = usDrafts.get(offKey);
+      usDrafts.delete(offKey);
+      if (!(await saveUs(next, t('UserScript updated'))) && offDraft !== undefined) {
+        usDrafts.set(offKey, offDraft);
+        if (inp && inp.isConnected) inp.value = offDraft;
+      }
       return;
     }
     const offDel = e.target.closest('[data-us-offdel]');
@@ -4664,7 +4902,11 @@
         return;
       }
       const next = state.userscripts.map((u, j) => (j === i ? { ...u, code, domains } : u));
-      await saveUs(next, t('UserScript updated'));
+      const sid = state.userscripts[i]?.id;
+      if (await saveUs(next, t('UserScript updated'))) {
+        usDrafts.delete(`${sid}:dom`);
+        usDrafts.delete(`${sid}:code`);
+      }
       return;
     }
     const ec = e.target.closest('[data-us-errclear]');
@@ -4682,12 +4924,17 @@
     const btn = e.target.closest('[data-us-del]');
     if (!btn) return;
     const idx = Number(btn.dataset.usDel);
-    const next = state.userscripts.filter((_, i) => i !== idx);
-    try {
-      await savePartialConfig({ userscripts: next }, t('UserScript removed'));
-    } catch (err) {
-      toast(t('Remove failed: {msg}', { msg: err.message }));
-    }
+    const script = state.userscripts[idx];
+    if (!script) return;
+    confirmDanger(script.name || script.url || '', t('Delete UserScript'), async () => {
+      // By identity: the list may have been re-read while the sheet was open.
+      const next = state.userscripts.filter((s) => s !== script && !(script.id && s.id === script.id));
+      try {
+        await savePartialConfig({ userscripts: next }, t('UserScript removed'));
+      } catch (err) {
+        toast(t('Remove failed: {msg}', { msg: err.message }));
+      }
+    });
   });
 
   $('us-add-form').addEventListener('submit', async (e) => {
@@ -4774,14 +5021,34 @@
     $('fw-blocked-chip').textContent = state.firewallMap.size;
     clearTimeout(fwSaveTimer);
     fwSaveTimer = setTimeout(async () => {
-      try {
-        await savePartialConfig(
-          { firewall_rules: [...state.firewallMap.values()] },
-          t('Firewall updated ({n} apps)', { n: state.firewallMap.size })
-        );
-      } catch (err) {
-        toast(t('Firewall save failed: {msg}', { msg: err.message }));
+      const batch = fwPending;
+      fwPending = new Map();
+      let res = null;
+      let error = null;
+      for (const [uid, prev] of batch) {
+        const rule = state.firewallMap.get(uid) || fwNormalize({ uid });
+        try {
+          res = await api('/api/config', { method: 'POST', body: { firewall_set: { ...rule, uid } } });
+        } catch (err) {
+          error = err;
+          // Roll back unless the app was changed again while this save ran.
+          if (!fwPending.has(uid)) {
+            if (prev) state.firewallMap.set(uid, prev);
+            else state.firewallMap.delete(uid);
+          }
+        }
       }
+      // Edits made while saving stay on screen until their own save runs.
+      const local = new Map([...fwPending.keys()].map((uid) => [uid, state.firewallMap.get(uid)]));
+      if (res && res.config) applyConfigUI(res.config);
+      local.forEach((rule, uid) => (rule ? state.firewallMap.set(uid, rule) : state.firewallMap.delete(uid)));
+      if (state.apps) renderFirewallApps();
+      $('fw-tab-count').textContent = state.firewallMap.size;
+      $('fw-count-badge').textContent = state.firewallMap.size;
+      $('fw-blocked-chip').textContent = state.firewallMap.size;
+      if (error) toast(t('Firewall save failed: {msg}', { msg: error.message }));
+      else toast(t('Firewall updated ({n} apps)', { n: state.firewallMap.size }));
+      refreshDashboard().catch(() => {});
     }, 350);
   }
 
@@ -4833,7 +5100,11 @@
         ? { sched_days: cur.sched_days || 31, sched_start: cur.sched_days ? cur.sched_start : 540, sched_end: cur.sched_days ? cur.sched_end : 1020 }
         : { sched_days: 0, sched_start: 0, sched_end: 0 });
       if (el.checked && !fwBlocksAny(state.firewallMap.get(uid))) toast(t('Choose what to block first'));
-    } else if (el.dataset.fwTime) fwSetRule(uid, { [el.dataset.fwTime]: fwMin(el.value) });
+    } else if (el.dataset.fwTime) {
+      // A cleared time is ignored (00:00 could turn the schedule into an all-day rule).
+      if (!el.value) { renderFirewallApps(); return; }
+      fwSetRule(uid, { [el.dataset.fwTime]: fwMin(el.value) });
+    }
     else return;
     renderFirewallApps();
     scheduleFirewallSave();
@@ -5050,7 +5321,7 @@
                 ${r.recommended ? `<span class="badge ms-fast">${esc(t('Fastest'))}</span>` : ''}
               </div>
               <div class="bench-right">
-                <span class="badge ms-${tier}">${r.ok ? `${avg} ms` : esc(t('Failed'))}</span>
+                <span class="badge ms-${tier}">${r.ok ? fmtUnit(avg, 'millisecond') : esc(t('Failed'))}</span>
                 ${
                   r.ok
                     ? `<button type="button" class="btn btn-xs btn-allow" data-bench-mode="${esc(resMode)}" data-bench-endpoint="${esc(r.endpoint)}" data-bench-id="${esc(r.id)}">${esc(t('Apply'))}</button>`
@@ -5143,7 +5414,7 @@
     }
   });
 
-  $('btn-settings-clear-logs').addEventListener('click', async () => {
+  $('btn-settings-clear-logs').addEventListener('click', () => confirmDanger(t('Clear Logs'), t('Clear Logs'), async () => {
     try {
       await api('/api/logs', { method: 'DELETE' });
       resetClearedLogs();
@@ -5151,7 +5422,7 @@
     } catch (err) {
       toast(t('Clear failed: {msg}', { msg: err.message }));
     }
-  });
+  }));
 
   $('settings-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -5197,9 +5468,10 @@
       pollInFlight = true;
       try {
         if (state.tab === 'dashboard') await refreshDashboard();
-        else if (state.tab === 'filters' || state.tab === 'settings') {
-          // Keep the top badge and the Filter Lists row live while a list download runs.
-          const st = await api('/api/status');
+        else if (!(state.tab === 'logs' && $('logs-autorefresh').checked)) {
+          // Keep the top badge, the offline banner and the Filter Lists row live on every
+          // tab (a daemon restart is noticed on the HTTPS and app pages too).
+          const st = await fetchStatus();
           state.status = st;
           setProtectionUI(st.enabled);
           renderListsUpdate(st);
@@ -5521,6 +5793,7 @@
   }
 
   function clearProfileForm() {
+    dirtyForms.delete('proxy');
     $('prof-name').value = '';
     $('wg-config').value = '';
     $('proxy-host').value = '';
@@ -5626,6 +5899,12 @@
     const delBtn = e.target.closest('[data-prof-del]');
     if (delBtn) {
       const id = delBtn.dataset.profDel;
+      const prof = state.proxyProfiles.find((p) => p.id === id);
+      if (!prof) return;
+      confirmDanger(`${prof.flag || '🌐'} ${prof.name || ''}`.trim(), t('Delete profile'), () => deleteProfile(id));
+      return;
+    }
+    async function deleteProfile(id) {
       const target = state.proxyProfiles.find((p) => p.id === id);
       const next = state.proxyProfiles.filter((p) => p.id !== id);
       const wasActive = state.activeProxyId === id;
@@ -5644,7 +5923,6 @@
       } catch (err) {
         toast(t('Delete failed: {msg}', { msg: err.message }));
       }
-      return;
     }
 
     const connEl = e.target.closest('[data-prof-connect]');
@@ -5752,7 +6030,7 @@
         const flag = cc ? countryCodeToFlag(cc) : '🌐';
         const geoTxt = cc ? `${flag} ${esc(cc)} · ` : `${flag} `;
         bar.className = 'proxy-test-bar proxy-test-ok';
-        bar.innerHTML = `<span><strong>${esc(t('Connected'))}</strong> (${esc((res.protocol || testBody.protocol || 'VPN').toUpperCase())})</span><span class="ip-chip">${geoTxt}${esc(res.egress_ip || 'OK')} · ${res.latency_ms ?? 0} ms</span>`;
+        bar.innerHTML = `<span><strong>${esc(t('Connected'))}</strong> (${esc((res.protocol || testBody.protocol || 'VPN').toUpperCase())})</span><span class="ip-chip">${geoTxt}${esc(res.egress_ip || 'OK')} · ${fmtUnit(res.latency_ms ?? 0, 'millisecond')}</span>`;
       } else {
         bar.className = 'proxy-test-bar proxy-test-err';
         bar.textContent = res.error || t('Connection test failed');
@@ -5783,13 +6061,16 @@
     });
   });
 
-  async function applyUpdate() {
+  // resume: an install is already running (started before the WebUI was reopened); show
+  // its progress instead of starting another one.
+  async function applyUpdate(resume = false) {
+    if (resume !== true) resume = false;
     const btns = [$('btn-apply-update'), $('btn-modal-apply-update')];
     const lbls = [$('apply-update-label'), $('modal-apply-update-label')];
     const bars = [$('update-progress-bar'), $('modal-update-progress-bar')];
     const wraps = [$('update-progress'), $('modal-update-progress')];
     const sts = [$('update-status-text'), $('modal-update-status-text')];
-    if (!updateInfo || !updateInfo.update_available) { toast(t('No update available')); return; }
+    if (!resume && (!updateInfo || !updateInfo.update_available)) { toast(t('No update available')); return; }
     const setBusy = (busy) => {
       btns.forEach((b) => { if (b) { b.disabled = busy; b.classList.toggle('spinning', busy); } });
       lbls.forEach((l) => { if (l) l.textContent = busy ? t('Updating…') : t('Update Now'); });
@@ -5805,9 +6086,10 @@
     setBusy(true);
     showProgress(true);
     setProgress(0, t('Starting download...'));
-    try {
-      const res = await api('/api/update/apply', { method: 'POST', timeout: 10000 });
-      if (!res.ok) throw new Error(res.error || t('failed to start update'));
+    if (!resume) try {
+      const res = await api('/api/update/apply', { method: 'POST', timeout: 10000, allowError: true });
+      // 409: an install is already running (started from another WebUI window).
+      if (!res.ok && res._status !== 409) throw new Error(res.error || t('failed to start update'));
       markUpdateRestart();
     } catch (err) {
       toast(t('Update failed: {msg}', { msg: err.message }), 3500);
@@ -5823,7 +6105,8 @@
       setBusy(false);
       if (ok) {
         closeUpdateModal(false);
-        await checkForUpdates(true).catch(() => {});
+        // Quiet: the "Updated to" toast above stays on screen.
+        await checkForUpdates(true, false, true).catch(() => {});
         refreshDashboard().catch(() => {});
       }
     };
@@ -5886,11 +6169,13 @@
 
   // Performance & Network Tuning + Reset Defaults
   $('tuning-wg-mtu').addEventListener('input', (e) => updateMtuDisplay(e.target.value));
-  $('btn-mtu-dec').addEventListener('click', () => updateMtuDisplay(Number($('tuning-wg-mtu').value) - 10));
-  $('btn-mtu-inc').addEventListener('click', () => updateMtuDisplay(Number($('tuning-wg-mtu').value) + 10));
+  $('btn-mtu-dec').addEventListener('click', () => { dirtyForms.add('tuning'); updateMtuDisplay(Number($('tuning-wg-mtu').value) - 10); });
+  $('btn-mtu-inc').addEventListener('click', () => { dirtyForms.add('tuning'); updateMtuDisplay(Number($('tuning-wg-mtu').value) + 10); });
 
   $('btn-save-tuning').addEventListener('click', async () => {
     const btn = $('btn-save-tuning');
+    const dnsTimeout = readNumberField('tuning-dns-timeout', 1000, 8000);
+    if (dnsTimeout === null) return;
     btn.disabled = true;
     const tuning = {
       wg_mtu: Math.min(1500, Math.max(1280, parseInt($('tuning-wg-mtu').value, 10) || 1420)),
@@ -5898,7 +6183,7 @@
       tcp_fastopen: $('tuning-tcp-fastopen').checked,
       tcp_low_latency: $('tuning-tcp-low-latency').checked,
       block_ipv6_on_v4_vpn: $('tuning-block-ipv6').checked,
-      dns_timeout_ms: Math.min(8000, Math.max(1000, parseInt($('tuning-dns-timeout').value, 10) || 2500)),
+      dns_timeout_ms: dnsTimeout,
     };
     try {
       await savePartialConfig({ tuning }, t('Performance tuning applied'));
@@ -5909,8 +6194,12 @@
     }
   });
 
-  $('btn-reset-defaults').addEventListener('click', async () => {
-    if (!window.confirm(t('Reset all settings to optimal defaults? Your saved VPN profiles will be kept.'))) return;
+  $('btn-reset-defaults').addEventListener('click', () => openActionMenu({
+    title: t('Reset Defaults'),
+    sub: t('Reset all options to optimal defaults? Your rules, filter lists, userscripts, firewall, Focus, Trusted Wi-Fi and saved VPN profiles are kept.'),
+    items: [{ icon: AM_ICO.reset, danger: true, label: t('Reset Defaults'), run: resetDefaults }],
+  }));
+  async function resetDefaults() {
     const btn = $('btn-reset-defaults');
     btn.disabled = true;
     try {
@@ -5928,7 +6217,7 @@
     } finally {
       btn.disabled = false;
     }
-  });
+  }
 
   $('dns-block-mode-list').addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-bmode]');
@@ -5963,15 +6252,25 @@
 
   async function addSkipDomain() {
     const inp = $('https-skip-input');
-    const raw = (inp.value || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
-    if (!raw || !raw.includes('.')) {
+    // Several domains may be entered at once, separated by commas or spaces.
+    const items = (inp.value || '').toLowerCase().split(/[\s,;]+/)
+      .map((d) => d.replace(/^https?:\/\//, '').split('/')[0].replace(/^\*?\./, '').replace(/\.$/, ''))
+      .filter(Boolean);
+    const valid = (d) => d.length <= 253 && /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/.test(d);
+    if (!items.length || !items.every(valid)) {
       toast(t('Enter a valid domain (e.g. mybank.com)'));
+      inp.focus();
       return;
     }
-    const next = Array.from(new Set([...(state.httpsSkipDomains || []), raw]));
-    inp.value = '';
+    const added = items.filter((d) => !(state.httpsSkipDomains || []).includes(d));
+    if (!added.length) {
+      toast(t('Already added'));
+      return;
+    }
+    const next = Array.from(new Set([...(state.httpsSkipDomains || []), ...added]));
     try {
-      await savePartialConfig({ https_skip_domains: next }, t('Bypassed {domain}', { domain: raw }));
+      await savePartialConfig({ https_skip_domains: next }, t('Bypassed {domain}', { domain: added.join(', ') }));
+      inp.value = '';
     } catch (err) {
       toast(t('Save failed: {msg}', { msg: err.message }));
     }
@@ -6085,6 +6384,7 @@
       + `<button type="button" class="adv-tag-x" data-adv-remove="${esc(id)}" data-v="${esc(String(v))}" aria-label="${esc(t('Remove'))}">✕</button></span>`).join('');
   }
   function renderAdvanced() {
+    if ($('adv-html-mb-unit')) $('adv-html-mb-unit').textContent = unitLabelMB();
     const cfg = state.config;
     if (!cfg || !$('sheet-advanced')) return;
     const g = (k) => (cfg[k] === undefined ? ADV_DEFAULTS[k] : cfg[k]);
@@ -6105,7 +6405,7 @@
     const dl = $('adv-quic-apps');
     if (dl && state.apps && dl.childElementCount !== state.apps.length) {
       dl.innerHTML = state.apps.filter((a) => !a.system).concat(state.apps.filter((a) => a.system))
-        .map((a) => `<option value="${esc(a.label || a.package)}">${esc(a.package)}</option>`).join('');
+        .map((a) => `<option value="${esc(a.package)}">${esc(a.label || a.package)}</option>`).join('');
     }
     const pill = $('adv-pill');
     if (pill) {
@@ -6126,6 +6426,18 @@
   }
   function advList(k) { return [...((state.config && state.config[k]) || [])]; }
 
+  // A number field's value, or null after telling the user the allowed range (an empty or
+  // out-of-range value is never silently replaced).
+  function readNumberField(id, lo, hi) {
+    const raw = String($(id).value).trim();
+    const n = Math.round(Number(raw));
+    if (!raw || !Number.isFinite(n) || n < lo || n > hi) {
+      toast(t('Enter a number from {lo} to {hi}', { lo, hi }));
+      $(id).focus();
+      return null;
+    }
+    return n;
+  }
   $('adv-perf-save') && $('adv-perf-save').addEventListener('click', () => {
     const patch = {};
     for (const [id, key, lo, hi] of ADV_PERF) {
@@ -6140,7 +6452,8 @@
     advSave(patch);
   });
   $('adv-save-blocked') && $('adv-save-blocked').addEventListener('click', () => {
-    const ttl = Math.max(0, Math.min(86400, parseInt($('adv-blocked-ttl').value, 10) || 0));
+    const ttl = readNumberField('adv-blocked-ttl', 0, 86400);
+    if (ttl === null) return;
     advSave({ blocked_ttl: ttl, block_ip4: $('adv-block-ip4').value.trim(), block_ip6: $('adv-block-ip6').value.trim() });
   });
   document.querySelectorAll('#sheet-advanced [data-adv-ttl]').forEach((b) => b.addEventListener('click', () => {
@@ -6160,7 +6473,7 @@
     const v = parse(raw);
     if (v === null || v === undefined) { toast(t('“{v}” is not valid here', { v: raw })); return; }
     const list = advList(key);
-    if (list.map(String).includes(String(v))) { input.value = ''; return; }
+    if (list.map(String).includes(String(v))) { input.value = ''; toast(t('Already added')); return; }
     list.push(v);
     if (await advSave({ [key]: list }, t('Added'))) input.value = '';
   }
@@ -6169,8 +6482,12 @@
     'adv-port-add': ['adv-port-input', 'https_extra_ports', (r) => { const n = Number(r); return Number.isInteger(n) && n > 0 && n < 65536 && ![53, 80, 443, 853].includes(n) ? n : null; }],
     'adv-range-add': ['adv-range-input', 'never_filter_ranges', (r) => (/^[0-9a-f:.]+(\/\d{1,3})?$/i.test(r) && /[.:]/.test(r) ? r : null)],
     'adv-quic-add': ['adv-quic-input', 'quic_allowed_uids', (r) => {
-      const a = (state.apps || []).find((x) => (x.label || x.package) === r || x.package === r);
-      return a ? Number(a.uid) : (/^\d{4,}$/.test(r) ? Number(r) : null);
+      // Package names are unique; a label only counts when one app has it.
+      const apps = state.apps || [];
+      const byLabel = apps.filter((x) => (x.label || x.package) === r);
+      const a = apps.find((x) => x.package === r) || (byLabel.length === 1 ? byLabel[0] : null);
+      if (a) return Number(a.uid);
+      return /^\d{4,}$/.test(r) && (apps.some((x) => Number(x.uid) === Number(r)) || Number(r) >= 10000) ? Number(r) : null;
     }],
   };
   for (const [btnId, [inputId, key, parse]] of Object.entries(advAddMap)) {
@@ -6311,25 +6628,41 @@
     renderTrustedWifi();
   }
   async function twSave(patch, okMsg) {
+    let ok = false;
     try {
       await savePartialConfig({ trusted_wifi: patch }, okMsg || t('Saved'));
+      ok = true;
       // The daemon applies the change within a few seconds.
       setTimeout(() => refreshDashboard().then(renderTrustedWifi).catch(() => {}), 3000);
     } catch (err) {
       toast(t('Save failed: {msg}', { msg: err.message }));
     }
     renderTrustedWifi();
+    return ok;
   }
-  function twAddName(name) {
+  async function twAddName(name) {
     const n = String(name || '');
-    if (!n.trim()) return;
+    if (!n.trim()) return false;
+    // The limit is 32 bytes: fewer characters in non-Latin scripts.
+    let bytes = 33;
+    try { bytes = encodeURIComponent(n).replace(/%[0-9A-F]{2}/gi, 'x').length; } catch {}
+    if (bytes > 32) {
+      toast(t('A Wi-Fi name can have at most 32 bytes'));
+      return false;
+    }
     const ssids = twCfg().ssids;
-    if (ssids.includes(n)) return;
-    twSave({ ssids: ssids.concat([n]) });
+    if (ssids.includes(n)) {
+      toast(t('Already added'));
+      return false;
+    }
+    return twSave({ ssids: ssids.concat([n]) });
   }
   if ($('sheet-trusted-wifi')) {
     TW_SWITCHES.forEach(([id, key]) => $(id).addEventListener('change', (e) => twSave({ [key]: e.target.checked })));
-    $('tw-add').addEventListener('click', () => { twAddName($('tw-input').value); $('tw-input').value = ''; });
+    $('tw-add').addEventListener('click', async () => {
+      // Cleared only once saved, so a rejected name can be corrected.
+      if (await twAddName($('tw-input').value)) $('tw-input').value = '';
+    });
     $('tw-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('tw-add').click(); } });
     $('tw-add-current').addEventListener('click', () => {
       const cur = state.twCurrent;
@@ -6593,7 +6926,7 @@
 
   const swipePanel = () => document.querySelector('#category-sheet:not(.hidden) .sheet-panel.active');
   let swipeStart = null;
-  const swipeBlocked = () => document.querySelector('dialog[open], .modal-backdrop:not(.hidden), .am-backdrop:not(.hidden)');
+  const swipeBlocked = () => document.querySelector('dialog[open], .modal-backdrop:not(.hidden), .am-backdrop:not(.hidden), .report-overlay:not(.hidden)');
   document.addEventListener('touchstart', event => {
     swipeStart = null;
     if (event.touches.length !== 1 || swipeBlocked() ||
@@ -6657,6 +6990,12 @@
     const sheet = $('category-sheet');
     if (!sheet || sheet.classList.contains('hidden')) return;
     sheet.classList.add('hidden');
+    // Closing a sheet drops its unsaved edits, so it reopens showing the saved values.
+    const sheetForms = ['rules', 'dns', 'proxy', 'tuning'].filter((f) => dirtyForms.has(f));
+    if (sheetForms.length && state.config) {
+      sheetForms.forEach((f) => dirtyForms.delete(f));
+      applyConfigUI(state.config);
+    } else if (state.config && typeof renderAdvanced === 'function') renderAdvanced();
     if (!fromPop) {
       try {
         if (history.state && history.state.ihSheet) {
@@ -6735,7 +7074,7 @@
     const hits = settingsIndex.filter((e) => words.every((w) => e.key.includes(w))).slice(0, 30);
     state.settingsHits = hits;
     box.innerHTML = hits.length
-      ? hits.map((h, i) => `<button type="button" class="cat-row settings-hit" data-settings-hit="${i}" role="listitem">
+      ? hits.map((h, i) => `<button type="button" class="cat-row settings-hit" data-settings-hit="${i}">
           <span class="cat-row-text">
             <strong>${esc(h.label)}</strong>
             <span class="muted">${esc(h.el ? `${h.sheetTitle}${h.hint ? ` · ${h.hint}` : ''}` : h.hint)}</span>
@@ -6852,26 +7191,39 @@
   $('category-sheet')?.addEventListener('click', (e) => {
     if (e.target === $('category-sheet')) closeSheet();
   });
+  // Escape closes only the top-most overlay.
   document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!$('report-overlay').classList.contains('hidden')) return closeReport();
+    if (!$('action-menu').classList.contains('hidden')) return closeActionMenu();
+    if (!$('update-modal').classList.contains('hidden')) return closeUpdateModal();
     if (finder.open) return;
-    if (e.key === 'Escape' && $('category-sheet') && !$('category-sheet').classList.contains('hidden')) {
-      closeSheet();
-    }
+    if ($('category-sheet') && !$('category-sheet').classList.contains('hidden')) closeSheet();
   });
   window.addEventListener('popstate', () => {
     if (suppressPopCount > 0) {
       suppressPopCount--;
+      popWaiters.splice(0).forEach((resolve) => resolve());
+      return;
+    }
+    // Top-most overlay first: report, action menu, update popup, then the sheet.
+    if (!$('report-overlay').classList.contains('hidden')) {
+      closeReport(true);
+      return;
+    }
+    if (!$('action-menu').classList.contains('hidden')) {
+      closeActionMenu(true);
+      return;
+    }
+    const modal = $('update-modal');
+    if (modal && !modal.classList.contains('hidden')) {
+      closeUpdateModal(false, true);
       return;
     }
     const sheet = $('category-sheet');
     if (sheet && !sheet.classList.contains('hidden')) {
       if (finder.open) finder.close();
       closeSheet(true);
-      return;
-    }
-    const modal = $('update-modal');
-    if (modal && !modal.classList.contains('hidden')) {
-      closeUpdateModal(false, true);
       return;
     }
     if (state.tab === 'applog') {
@@ -7117,7 +7469,7 @@
     const activeCnt =
       proxyRules.filter((r) => r.enabled !== false).length +
       spoofRules.filter((r) => r.enabled !== false).length;
-    pill.textContent = total ? `${activeCnt}/${total} active` : '0 rules';
+    pill.textContent = total ? t('{on}/{total} active', { on: activeCnt, total }) : t('{n} rules', { n: 0 });
     pill.className = activeCnt ? 'badge badge-glow' : 'badge';
   }
 
@@ -7163,8 +7515,8 @@
             </div>
           </div>
           <div class="list-controls">
-            <label class="switch switch-sm" aria-label="${esc(t('Toggle SNI proxy rule'))}">
-              <input type="checkbox" data-sni-proxy-toggle="${idx}" ${on ? 'checked' : ''}>
+            <label class="switch switch-sm">
+              <input type="checkbox" role="switch" aria-label="${esc(t('Toggle SNI proxy rule'))}" data-sni-proxy-toggle="${idx}" ${on ? 'checked' : ''}>
               <span class="slider"></span>
             </label>
             <button type="button" class="btn-trash" data-sni-proxy-del="${idx}" aria-label="${esc(t('Delete SNI proxy rule'))}">${TRASH_SVG}</button>
@@ -7275,13 +7627,13 @@
       .map((p, idx) => {
         const flag = countryFlag(p.country);
         const loc = [p.city, p.country].filter(Boolean).join(', ') || t('Public');
-        const spd = p.speed_kbps ? `${p.speed_kbps} KB/s` : '';
+        const spd = p.speed_kbps ? fmtUnit(p.speed_kbps, 'kilobyte-per-second') : '';
         return `<div class="discover-row">
             <div class="discover-info">
               <div class="discover-addr">${flag} ${esc(p.ip)}:${p.port || 443}</div>
               <div class="discover-meta">
                 <span>${esc(loc)}</span>
-                <span class="badge ${pingBadgeClass(p.ping_ms)}">${p.ping_ms} ms</span>
+                <span class="badge ${pingBadgeClass(p.ping_ms)}">${fmtUnit(p.ping_ms, 'millisecond')}</span>
                 ${spd ? `<span>${esc(spd)}</span>` : ''}
               </div>
             </div>
@@ -7295,12 +7647,12 @@
     return items
       .map((p, idx) => {
         const flag = countryFlag(p.country);
-        const spd = p.speed_kbps ? `${p.speed_kbps} KB/s` : '';
+        const spd = p.speed_kbps ? fmtUnit(p.speed_kbps, 'kilobyte-per-second') : '';
         return `<div class="discover-row">
             <div class="discover-info">
               <div class="discover-addr">${flag} ${esc(p.ip)}:${p.port}</div>
               <div class="discover-meta">
-                <span class="badge ${pingBadgeClass(p.ping_ms)}">${p.ping_ms} ms</span>
+                <span class="badge ${pingBadgeClass(p.ping_ms)}">${fmtUnit(p.ping_ms, 'millisecond')}</span>
                 ${spd ? `<span>${esc(spd)}</span>` : ''}
                 ${p.source ? `<span class="badge">${esc(p.source)}</span>` : ''}
               </div>
@@ -7568,8 +7920,8 @@
             </div>
           </div>
           <div class="list-controls">
-            <label class="switch switch-sm" aria-label="${esc(t('Toggle SNI rule'))}">
-              <input type="checkbox" data-sni-toggle="${idx}" ${on ? 'checked' : ''}>
+            <label class="switch switch-sm">
+              <input type="checkbox" role="switch" aria-label="${esc(t('Toggle SNI rule'))}" data-sni-toggle="${idx}" ${on ? 'checked' : ''}>
               <span class="slider"></span>
             </label>
             <button type="button" class="btn-trash" data-sni-del="${idx}" aria-label="${esc(t('Delete SNI rule'))}">${TRASH_SVG}</button>
@@ -7714,9 +8066,9 @@
   function appIconHtml(info, cls = 'top-app-ico') {
     const hue = appAvatarHue(info.package || String(info.uid));
     const initial = esc((info.label.trim()[0] || '?').toUpperCase());
-    if (!info.package) return `<span class="${cls} letter" style="background:hsl(${hue},58%,42%)">${initial}</span>`;
+    if (!info.package) return `<span class="${cls} letter" style="background:hsl(${hue},58%,32%)">${initial}</span>`;
     const url = appIconUrl(info.package);
-    return `<img class="${cls}" loading="lazy" src="${url}" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="${cls} letter hidden" style="background:hsl(${hue},58%,42%)">${initial}</span>`;
+    return `<img class="${cls}" loading="lazy" src="${url}" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="${cls} letter hidden" style="background:hsl(${hue},58%,32%)">${initial}</span>`;
   }
 
   // ---- generic action menu -------------------------------------------------
@@ -7734,17 +8086,20 @@
         </button>`)
       .join('');
     $('action-menu').classList.remove('hidden');
+    overlayPush('am');
   }
-  function closeActionMenu() {
+  function closeActionMenu(fromPop = false) {
+    const wasOpen = !$('action-menu').classList.contains('hidden');
     $('action-menu').classList.add('hidden');
     amItems = [];
+    return wasOpen && fromPop !== true ? overlayPop('am') : Promise.resolve();
   }
   $('action-menu').addEventListener('click', async (e) => {
-    if (e.target === $('action-menu')) return closeActionMenu();
+    if (e.target === $('action-menu')) return void closeActionMenu();
     const b = e.target.closest('[data-am]');
     if (!b) return;
     const it = amItems[Number(b.dataset.am)];
-    closeActionMenu();
+    await closeActionMenu();
     if (!it || !it.run) return;
     try {
       await it.run();
@@ -7752,10 +8107,11 @@
       toast(t('Action failed: {msg}', { msg: err.message }));
     }
   });
-  $('am-cancel').addEventListener('click', closeActionMenu);
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('action-menu').classList.contains('hidden')) closeActionMenu();
-  });
+  $('am-cancel').addEventListener('click', () => closeActionMenu());
+  // One-tap deletes ask first in the in-app sheet (title names the item; Cancel closes).
+  function confirmDanger(title, label, run) {
+    openActionMenu({ title, items: [{ icon: AM_ICO.reset, danger: true, label, run }] });
+  }
 
   async function configOps(ops, okMsg) {
     await savePartialConfig(ops, okMsg);
@@ -7765,19 +8121,29 @@
   async function openDomainMenu(domain, ctx = {}) {
     domain = String(domain || '').trim().toLowerCase().replace(/\.$/, '');
     if (!domain) return;
-    if (!state.config) await loadConfig().catch(() => {});
+    // Repeat taps while the lookup runs would open several menus in a row.
+    if (state.domainMenuBusy) return;
+    state.domainMenuBusy = true;
     let info = null;
-    try { info = await api(`/api/domain_info?domain=${encodeURIComponent(domain)}`); } catch {}
+    try {
+      if (!state.config) await loadConfig().catch(() => {});
+      try { info = await api(`/api/domain_info?domain=${encodeURIComponent(domain)}`); } catch {}
+    } finally {
+      state.domainMenuBusy = false;
+    }
     const app = ctx.uid ? appInfo(ctx.uid) : null;
     const appRules = (info && info.app_rules) || [];
     const myRule = app ? appRules.find((r) => Number(r.uid) === app.uid) : null;
-    const inBlock = !!(info && info.custom_block);
-    const inAllow = !!(info && info.custom_allow);
+    // Without an answer, the saved rules decide which actions make sense.
+    const normRule = (r) => String(r).trim().replace(/^@@/, '').replace(/^\|\|/, '').replace(/\^$/, '').replace(/\.$/, '').toLowerCase();
+    const hasLocal = (k) => ((state.config && state.config[k]) || []).some((r) => normRule(r) === domain);
+    const inBlock = info ? !!info.custom_block : hasLocal('custom_block');
+    const inAllow = info ? !!info.custom_allow : hasLocal('custom_allow');
     const parts = [];
     if (info) {
       parts.push(info.blocked_now ? t('Blocked now') : t('Allowed now'));
       if (info.apps && info.apps.length) parts.push(t('{n} apps', { n: info.apps.length }));
-    }
+    } else if (!state.online) parts.push(t('Offline'));
     const items = [];
     if (inAllow) items.push({ icon: AM_ICO.undo, label: t('Remove from allowlist'), run: () => quickRule(domain, 'unallow') });
     else items.push({ icon: AM_ICO.allow, tone: 'good', label: t('Allow (add to allowlist)'), hint: t('For all apps'), run: () => quickRule(domain, 'allow') });
@@ -7868,7 +8234,7 @@
     state.appLogUid = uid;
     state.appLog = null;
     state.alFilter = 'all';
-    document.querySelectorAll('[data-al-filter]').forEach((b) => b.classList.toggle('active', b.dataset.alFilter === 'all'));
+    document.querySelectorAll('[data-al-filter]').forEach((b) => { b.classList.toggle('active', b.dataset.alFilter === 'all'); b.setAttribute('aria-pressed', String(b.dataset.alFilter === 'all')); });
     $('app-log-search').value = '';
     $('app-log-head').innerHTML = '';
     $('app-log-list').innerHTML = `<p class="empty">${esc(t('Loading…'))}</p>`;
@@ -7910,7 +8276,7 @@
         <div><b>${fmt(data.total || 0)}</b><span>${esc(t('Requests'))}</span></div>
         <div class="al-bad"><b>${fmt(data.blocked || 0)}</b><span>${esc(t('Blocked'))}</span></div>
         <div><b>${fmt((data.domains || []).length)}</b><span>${esc(t('Domains'))}</span></div>
-        <div><b>${pct}%</b><span>${esc(t('Block rate'))}</span></div>
+        <div><b>${window.I18N ? window.I18N.pct(pct, 0) : `${pct}%`}</b><span>${esc(t('Block rate'))}</span></div>
       </div>
       ${chips.length ? `<div class="al-chips">${chips.join('')}</div>` : ''}`;
     renderAppLog();
@@ -7937,7 +8303,7 @@
     el.innerHTML = list.slice(0, 300).map((r) => {
       const st = r.last_blocked ? 'blocked' : 'allowed';
       const mixed = r.blocked > 0 && r.blocked < r.total;
-      const reason = r.last_blocked && r.reason ? `<span class="lg-reason">${esc(String(r.reason).replace(/_/g, ' '))}</span>` : '';
+      const reason = r.last_blocked && r.reason ? `<span class="lg-reason">${esc(reasonLabel(r.reason))}</span>` : '';
       return `<div class="lg-row lgr-${st} lg-tap" data-domain-menu="${esc(r.domain)}" data-uid="${data.uid}">
           <span class="lg-dot" aria-hidden="true"></span>
           <div class="lg-main">
@@ -7956,7 +8322,7 @@
 
   document.querySelectorAll('[data-al-filter]').forEach((b) => b.addEventListener('click', () => {
     state.alFilter = b.dataset.alFilter;
-    document.querySelectorAll('[data-al-filter]').forEach((x) => x.classList.toggle('active', x === b));
+    document.querySelectorAll('[data-al-filter]').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-pressed', String(x === b)); });
     renderAppLog();
   }));
   $('app-log-search').addEventListener('input', renderAppLog);
@@ -8011,7 +8377,7 @@
     }).join('');
     $('domain-log-body').innerHTML = `<div class="al-head">
         <div class="al-top"><div class="al-id"><strong class="mono">${esc(d.domain)}</strong>
-          <span class="${d.blocked_now ? 'lg-bad' : 'lg-good'}">${esc(d.blocked_now ? t('Blocked now') : t('Allowed now'))}${d.blocked_now && d.reason ? ` · ${esc(String(d.reason).replace(/_/g, ' '))}` : ''}</span></div>
+          <span class="${d.blocked_now ? 'lg-bad' : 'lg-good'}">${esc(d.blocked_now ? t('Blocked now') : t('Allowed now'))}${d.blocked_now && d.reason ? ` · ${esc(reasonLabel(d.reason))}` : ''}</span></div>
           <button type="button" class="btn btn-xs" id="dl-more" aria-label="${esc(t('Actions'))}">⋯</button></div>
         ${rules.length ? `<div class="al-chips">${rules.join('')}</div>` : ''}
       </div>
@@ -8131,8 +8497,12 @@
   syncGroupBtn();
 
   // ---- stats card: reset + retention -----------------------------------------
-  $('btn-reset-stats').addEventListener('click', async () => {
-    if (!window.confirm(t('Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.'))) return;
+  $('btn-reset-stats').addEventListener('click', () => openActionMenu({
+    title: t('Reset stats'),
+    sub: t('Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.'),
+    items: [{ icon: AM_ICO.reset, danger: true, label: t('Reset stats'), run: resetStats }],
+  }));
+  async function resetStats() {
     try {
       await api('/api/stats/reset', { method: 'POST', body: {} });
       lastTopSig = '';
@@ -8142,7 +8512,7 @@
     } catch (err) {
       toast(t('Reset failed: {msg}', { msg: err.message }));
     }
-  });
+  }
   $('set-webui-idle')?.addEventListener('change', async (e) => {
     const min = Number(e.target.value);
     try {
@@ -8175,4 +8545,92 @@
   Promise.all([refreshDashboard(), loadConfig()]).catch(() => {});
   // Every WebUI open: one fresh update check (daemon cache <= 2 min); popup if one is available.
   checkForUpdates(false, true);
+  // An update that was still downloading or installing when the WebUI closed: follow it.
+  api('/api/update/status', { timeout: 5000 })
+    .then((job) => { if (job && ['checking', 'downloading', 'installing'].includes(job.state)) applyUpdate(true); })
+    .catch(() => {});
+})();
+
+// Modal focus handling for the custom (non-<dialog>) overlays: move focus in on open,
+// keep the page behind out of reach (inert), and give focus back to the opener on close.
+(() => {
+  const modals = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].filter((m) => m.tagName !== 'DIALOG');
+  if (!modals.length || typeof MutationObserver === 'undefined') return;
+  const isOpen = (m) => !m.classList.contains('hidden');
+  const stack = [];
+  const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  function syncInert() {
+    const top = stack[stack.length - 1]?.modal;
+    for (const el of document.body.children) {
+      if (el.tagName === 'SCRIPT' || el.id === 'toast') continue;
+      if (top && el !== top) el.setAttribute('inert', '');
+      else el.removeAttribute('inert');
+    }
+  }
+  function focusInto(m) {
+    if (m.contains(document.activeElement)) return;
+    const titleId = m.getAttribute('aria-labelledby');
+    const title = titleId && document.getElementById(titleId);
+    if (title && visible(title)) {
+      if (!title.hasAttribute('tabindex')) title.setAttribute('tabindex', '-1');
+      title.focus({ preventScroll: true });
+      return;
+    }
+    const first = [...m.querySelectorAll(FOCUSABLE)].find(visible);
+    if (first) first.focus({ preventScroll: true });
+  }
+  function onChange(m) {
+    const idx = stack.findIndex((s) => s.modal === m);
+    if (isOpen(m) && idx < 0) {
+      stack.push({ modal: m, opener: document.activeElement });
+      syncInert();
+      focusInto(m);
+    } else if (!isOpen(m) && idx >= 0) {
+      const [{ opener }] = stack.splice(idx, 1);
+      syncInert();
+      const next = stack[stack.length - 1];
+      if (opener && opener.isConnected && !opener.closest('[inert]') && visible(opener)) opener.focus({ preventScroll: true });
+      else if (next) focusInto(next.modal);
+    }
+  }
+  const mo = new MutationObserver((recs) => recs.forEach((r) => onChange(r.target)));
+  modals.forEach((m) => mo.observe(m, { attributes: true, attributeFilter: ['class'] }));
+  // Keep Tab inside the top-most modal even where inert is not supported.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || !stack.length) return;
+    const m = stack[stack.length - 1].modal;
+    const items = [...m.querySelectorAll(FOCUSABLE)].filter(visible);
+    if (!items.length) { e.preventDefault(); return; }
+    const first = items[0], last = items[items.length - 1];
+    if (!m.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+})();
+
+// Tappable rows rendered as <div>/<span> (domain and app rows): make them reachable and
+// usable from the keyboard, switch access and screen readers.
+(() => {
+  const SEL = '[data-domain-menu]:not(button):not(a), [data-app-page]:not(button):not(a)';
+  const enhance = (root) => {
+    const els = root.matches?.(SEL) ? [root] : [];
+    root.querySelectorAll?.(SEL).forEach((el) => els.push(el));
+    els.forEach((el) => {
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+      if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
+    });
+  };
+  enhance(document.body);
+  if (typeof MutationObserver !== 'undefined') {
+    new MutationObserver((recs) => recs.forEach((r) => r.addedNodes.forEach((n) => n.nodeType === 1 && enhance(n))))
+      .observe(document.body, { childList: true, subtree: true });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const el = e.target;
+    if (!(el instanceof Element) || !el.matches(SEL)) return;
+    e.preventDefault();
+    el.click();
+  });
 })();

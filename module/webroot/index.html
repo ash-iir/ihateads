@@ -7,8 +7,8 @@
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
   <script>(function(){var h=document.documentElement,t='spatial',m='dark';try{t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';var p=localStorage.getItem('ihateads_swiss_mode');m=(p==='light'||p==='dark')?p:(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');}catch(e){}h.setAttribute('data-ui-theme',t);h.setAttribute('data-swiss-mode',m);if(t==='editorial'){var c=document.querySelector('meta[name="theme-color"]');if(c)c.setAttribute('content',m==='light'?'#f3f3f0':'#000000');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1155">
-  <link rel="stylesheet" href="i18n.css?v=7">
+  <link rel="stylesheet" href="style.css?v=1160">
+  <link rel="stylesheet" href="i18n.css?v=8">
 </head>
 <body class="state-on on-dashboard">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -168,7 +168,7 @@
           </div>
           <input id="act-hour" type="range" min="0" max="23" value="23" disabled aria-label="Queries per hour over the last 24 hours" data-i18n-aria>
         </div>
-        <div class="act-axis"><span data-i18n>24h ago</span><span>12h</span><span data-i18n>Now</span></div>
+        <div class="act-axis"><span data-i18n>24h ago</span><span id="act-axis-mid">12h</span><span data-i18n>Now</span></div>
         <div id="act-detail" class="hidden"></div>
       </div>
 
@@ -366,8 +366,8 @@
               </div>
               <p class="muted" data-i18n>Inspect URL paths &amp; inject cosmetic CSS inside HTTPS traffic for selected apps.</p>
             </div>
-            <label class="switch" aria-label="Toggle HTTPS MITM" data-i18n-aria>
-              <input type="checkbox" id="https-toggle">
+            <label class="switch">
+              <input type="checkbox" id="https-toggle" role="switch" aria-label="Toggle HTTPS MITM" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -389,7 +389,7 @@
           <div class="toolbar">
             <div class="search-wrap">
               <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-              <input type="search" id="app-search" placeholder="Search package or UID…" data-i18n-placeholder>
+              <input type="search" id="app-search" placeholder="Search package or UID…" data-i18n-placeholder aria-label="Search package or UID…" data-i18n-aria>
             </div>
             <div class="chips">
               <button type="button" class="chip active" data-app-filter="all"><span data-i18n>All</span> (<span id="total-app-count">0</span>)</button>
@@ -420,9 +420,9 @@
             </div>
             <div class="fw-newapps-opts">
               <label class="fw-newapps-opt"><span data-i18n>Wi-Fi</span>
-                <span class="switch switch-sm"><input type="checkbox" id="fw-new-wifi"><span class="slider"></span></span></label>
+                <span class="switch switch-sm"><input type="checkbox" id="fw-new-wifi" role="switch"><span class="slider"></span></span></label>
               <label class="fw-newapps-opt"><span>5G</span>
-                <span class="switch switch-sm"><input type="checkbox" id="fw-new-mobile"><span class="slider"></span></span></label>
+                <span class="switch switch-sm"><input type="checkbox" id="fw-new-mobile" role="switch"><span class="slider"></span></span></label>
             </div>
           </div>
           <div class="fw-focus" id="fw-focus">
@@ -439,7 +439,7 @@
             </div>
             <label class="fw-opt">
               <span class="fw-opt-text"><strong data-i18n>Only at set times</strong><span class="muted small" data-i18n>Focus turns on and off by itself</span></span>
-              <span class="switch switch-sm"><input type="checkbox" id="focus-sched-on" aria-label="Focus schedule" data-i18n-aria><span class="slider"></span></span>
+              <span class="switch switch-sm"><input type="checkbox" id="focus-sched-on" aria-label="Focus schedule" data-i18n-aria role="switch"><span class="slider"></span></span>
             </label>
             <div class="fw-sched hidden" id="focus-sched">
               <div class="fw-days" id="focus-days"></div>
@@ -452,7 +452,7 @@
           <div class="toolbar">
             <div class="search-wrap">
               <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-              <input type="search" id="fw-search" placeholder="Search app to block Wi-Fi / 5G…" data-i18n-placeholder>
+              <input type="search" id="fw-search" placeholder="Search app to block Wi-Fi / 5G…" data-i18n-placeholder aria-label="Search app to block Wi-Fi / 5G…" data-i18n-aria>
             </div>
             <div class="chips">
               <button type="button" class="chip active" data-fw-filter="all"><span data-i18n>All</span> (<span id="fw-total-count">0</span>)</button>
@@ -479,7 +479,7 @@
           <div class="toolbar">
             <div class="search-wrap">
               <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-              <input type="search" id="excl-search" placeholder="Search app (e.g. banking, game)…" data-i18n-placeholder>
+              <input type="search" id="excl-search" placeholder="Search app (e.g. banking, game)…" data-i18n-placeholder aria-label="Search app (e.g. banking, game)…" data-i18n-aria>
             </div>
             <div class="chips">
               <button type="button" class="chip active" data-excl-filter="all"><span data-i18n>All</span> (<span id="excl-total-count">0</span>)</button>
@@ -508,21 +508,21 @@
             <button type="button" id="logs-paused-pill" class="badge badge-warn hidden" title="Auto-refresh paused while scrolling — tap to resume" data-i18n-title data-i18n>Paused</button>
             <label class="inline-toggle">
               <span data-i18n>Live</span>
-              <label class="switch switch-sm">
-                <input type="checkbox" id="logs-autorefresh" checked>
+              <span class="switch switch-sm">
+                <input type="checkbox" id="logs-autorefresh" checked role="switch">
                 <span class="slider"></span>
-              </label>
+              </span>
             </label>
             <button id="btn-clear-logs" class="btn btn-xs" title="Clear Logs" data-i18n-title>
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
-              Clear
+              <span data-i18n>Clear</span>
             </button>
           </div>
         </div>
         <div class="toolbar">
           <div class="search-wrap">
             <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-            <input type="search" id="log-search" placeholder="Search domain, URL, or protocol…" data-i18n-placeholder>
+            <input type="search" id="log-search" placeholder="Search domain, URL, or protocol…" data-i18n-placeholder aria-label="Search domain, URL, or protocol…" data-i18n-aria>
           </div>
           <div class="log-filters" role="group" aria-label="Log filter" data-i18n-aria>
             <button type="button" class="lf-btn active" data-log-filter="all" aria-pressed="true"><span class="lf-n" id="lc-all">0</span><span class="lf-l" data-i18n>All</span></button>
@@ -574,12 +574,12 @@
         <div class="toolbar">
           <div class="search-wrap">
             <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-            <input type="search" id="app-log-search" placeholder="Search domain…" data-i18n-placeholder>
+            <input type="search" id="app-log-search" placeholder="Search domain…" data-i18n-placeholder aria-label="Search domain…" data-i18n-aria>
           </div>
-          <div class="log-filters" role="tablist" aria-label="App log filter" data-i18n-aria>
-            <button type="button" class="lf-btn active" data-al-filter="all"><span class="lf-n" id="al-all">0</span><span class="lf-l" data-i18n>All</span></button>
-            <button type="button" class="lf-btn lf-blocked" data-al-filter="blocked"><span class="lf-n" id="al-blocked">0</span><span class="lf-l" data-i18n>Blocked</span></button>
-            <button type="button" class="lf-btn lf-allowed" data-al-filter="allowed"><span class="lf-n" id="al-allowed">0</span><span class="lf-l" data-i18n>Allowed</span></button>
+          <div class="log-filters" role="group" aria-label="App log filter" data-i18n-aria>
+            <button type="button" class="lf-btn active" data-al-filter="all" aria-pressed="true"><span class="lf-n" id="al-all">0</span><span class="lf-l" data-i18n>All</span></button>
+            <button type="button" class="lf-btn lf-blocked" data-al-filter="blocked" aria-pressed="false"><span class="lf-n" id="al-blocked">0</span><span class="lf-l" data-i18n>Blocked</span></button>
+            <button type="button" class="lf-btn lf-allowed" data-al-filter="allowed" aria-pressed="false"><span class="lf-n" id="al-allowed">0</span><span class="lf-l" data-i18n>Allowed</span></button>
           </div>
         </div>
         <div id="app-log-list" class="log-list"></div>
@@ -591,10 +591,10 @@
       <h2 class="page-heading" data-i18n>Settings</h2>
       <div class="settings-search search-wrap">
         <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-        <input type="search" id="settings-search" placeholder="Search settings…" autocomplete="off" data-i18n-placeholder>
+        <input type="search" id="settings-search" placeholder="Search settings…" autocomplete="off" data-i18n-placeholder aria-label="Search settings…" data-i18n-aria>
       </div>
       <div id="settings-filters" role="group" aria-label="Settings" data-i18n-aria></div>
-      <div id="settings-search-results" class="card cat-group-card settings-results hidden" role="list"></div>
+      <div id="settings-search-results" class="card cat-group-card settings-results hidden" role="region" aria-live="polite" aria-label="Search results" data-i18n-aria></div>
       <div class="cat-section-label" data-i18n>Protection</div>
       <div class="card cat-group-card">
         <button type="button" class="cat-row" data-open-sheet="dns" data-sheet-title="DNS Server &amp; Mode" data-i18n-sheet-title>
@@ -721,7 +721,7 @@
           <span class="cat-row-left">
             <span class="cat-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
             <span class="cat-row-text">
-              <strong>5G &amp; Network Tuning</strong>
+              <strong data-i18n>5G &amp; Network Tuning</strong>
               <span class="muted" data-i18n>BBR, TFO, WireGuard MTU &amp; custom DNS cache</span>
             </span>
           </span>
@@ -900,7 +900,7 @@
             <span id="list-next-update-mini" class="muted small list-sched-mini-text">—</span>
             <button type="button" id="btn-open-list-schedule" class="btn btn-subtle btn-xs nowrap" data-i18n>Change schedule</button>
           </div>
-          <div id="filter-cat-bar" class="chips" role="tablist" aria-label="Filter Categories" data-i18n-aria></div>
+          <div id="filter-cat-bar" class="chips" role="group" aria-label="Filter Categories" data-i18n-aria></div>
           <div id="filter-lists" class="filter-groups">
             <p class="empty" data-i18n>Loading filter lists…</p>
           </div>
@@ -913,8 +913,8 @@
               <span class="subrow-title" data-i18n>Anti-Adblock Bypass</span>
               <p class="muted" data-i18n>Defuses 'AdBlock / DNS Blocking detected' popups on websites.</p>
             </div>
-            <label class="switch" aria-label="Toggle Anti-Adblock Bypass" data-i18n-aria>
-              <input type="checkbox" id="settings-anti-adblock-toggle" checked>
+            <label class="switch">
+              <input type="checkbox" id="settings-anti-adblock-toggle" checked role="switch" aria-label="Toggle Anti-Adblock Bypass" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -923,8 +923,8 @@
               <span class="subrow-title" data-i18n>Collapse Empty Ad Space</span>
               <p class="muted" data-i18n>Hides the blank boxes &amp; gaps that blocked ads leave behind on web pages.</p>
             </div>
-            <label class="switch" aria-label="Toggle Collapse Empty Ad Space" data-i18n-aria>
-              <input type="checkbox" id="settings-collapse-ads-toggle" checked>
+            <label class="switch">
+              <input type="checkbox" id="settings-collapse-ads-toggle" checked role="switch" aria-label="Toggle Collapse Empty Ad Space" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -933,8 +933,8 @@
               <span class="subrow-title" data-i18n>Auto-reject cookie banners</span>
               <p class="muted" data-i18n>Taps "Reject all" on cookie popups, so sites remember your no.</p>
             </div>
-            <label class="switch" aria-label="Toggle Auto-reject cookie banners" data-i18n-aria>
-              <input type="checkbox" id="settings-cookie-reject-toggle" checked>
+            <label class="switch">
+              <input type="checkbox" id="settings-cookie-reject-toggle" checked role="switch" aria-label="Toggle Auto-reject cookie banners" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -943,8 +943,8 @@
               <span class="subrow-title" data-i18n>Scam warning page</span>
               <p class="muted" data-i18n>Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.</p>
             </div>
-            <label class="switch" aria-label="Toggle Scam warning page" data-i18n-aria>
-              <input type="checkbox" id="settings-scam-page-toggle" checked>
+            <label class="switch">
+              <input type="checkbox" id="settings-scam-page-toggle" checked role="switch" aria-label="Toggle Scam warning page" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -953,8 +953,8 @@
               <span class="subrow-title" data-i18n>URL Tracking Stripper</span>
               <p class="muted" data-i18n>Removes utm_*, fbclid, gclid, igshid &amp; tracking params from links.</p>
             </div>
-            <label class="switch" aria-label="Toggle URL Tracking Stripper" data-i18n-aria>
-              <input type="checkbox" id="settings-tracking-toggle" checked>
+            <label class="switch">
+              <input type="checkbox" id="settings-tracking-toggle" checked role="switch" aria-label="Toggle URL Tracking Stripper" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -963,8 +963,8 @@
               <span class="subrow-title" data-i18n>Element Picker</span>
               <p class="muted" data-i18n>Shows a floating 🎯 button in Chrome to tap &amp; block any popup forever</p>
             </div>
-            <label class="switch" aria-label="Toggle Element Picker" data-i18n-aria>
-              <input type="checkbox" id="settings-element-picker-toggle">
+            <label class="switch">
+              <input type="checkbox" id="settings-element-picker-toggle" role="switch" aria-label="Toggle Element Picker" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -982,10 +982,10 @@
             <details class="sheet-subcard us-add-details">
               <summary class="us-add-summary" data-i18n>+ Add Custom Script</summary>
               <form id="us-add-form" class="proxy-panel us-add-form">
-                <input type="text" id="us-name" placeholder="Script name (e.g. Clean Reader)" required data-i18n-placeholder>
-                <input type="url" id="us-url" placeholder="Script URL (https://…/script.user.js) — optional" data-i18n-placeholder>
-                <input type="text" id="us-domains" placeholder="Domains (comma-separated, or *)" data-i18n-placeholder>
-                <textarea id="us-code" rows="4" spellcheck="false" placeholder="// Or paste JS code to inject before &lt;/body&gt;" data-i18n-placeholder></textarea>
+                <input type="text" id="us-name" placeholder="Script name (e.g. Clean Reader)" required data-i18n-placeholder aria-label="Script name (e.g. Clean Reader)" data-i18n-aria>
+                <input type="url" id="us-url" placeholder="Script URL (https://…/script.user.js) — optional" data-i18n-placeholder aria-label="Script URL (https://…/script.user.js) — optional" data-i18n-aria>
+                <input type="text" id="us-domains" placeholder="Domains (comma-separated, or *)" data-i18n-placeholder aria-label="Domains (comma-separated, or *)" data-i18n-aria>
+                <textarea id="us-code" rows="4" spellcheck="false" placeholder="// Or paste JS code to inject before &lt;/body&gt;" data-i18n-placeholder aria-label="// Or paste JS code to inject before &lt;/body&gt;" data-i18n-aria></textarea>
                 <p class="setting-desc us-hint" data-i18n>A URL script is downloaded by the daemon and refreshed with filter updates. Only add scripts from sources you trust.</p>
                 <button type="submit" class="btn btn-primary btn-sm" data-i18n>+ Add UserScript</button>
               </form>
@@ -1008,6 +1008,7 @@
 
         <!-- Sheet: Custom Rules & URLs -->
         <div id="sheet-custom-rules" class="sheet-panel" data-sheet-panel="custom-rules">
+          <div class="sheet-subcard">
           <div class="field">
             <label for="custom-block" data-i18n>Custom Block (one domain, AdGuard rule, or cosmetic rule per line)</label>
             <textarea id="custom-block" rows="4" spellcheck="false" placeholder="ads.example.com&#10;||tracker.net^&#10;example.com##.ad-banner"></textarea>
@@ -1017,10 +1018,11 @@
             <textarea id="custom-allow" rows="3" spellcheck="false" placeholder="safe.example.com"></textarea>
           </div>
           <button type="button" id="btn-save-rules" class="btn btn-primary btn-block btn-sm" data-i18n>Save Custom Rules</button>
+          </div>
           <div class="sheet-subcard">
             <h3 data-i18n>Add Custom Filter URL</h3>
             <form id="add-list-form" class="add-form add-form-clean">
-              <input type="text" id="new-list-name" placeholder="List name (e.g. My Custom Hosts)" required data-i18n-placeholder>
+              <input type="text" id="new-list-name" placeholder="List name (e.g. My Custom Hosts)" required data-i18n-placeholder aria-label="List name (e.g. My Custom Hosts)" data-i18n-aria>
               <input type="url" id="new-list-url" placeholder="https://example.com/filter.txt" required>
               <div class="add-form-actions">
                 <button type="button" id="btn-test-list" class="btn btn-subtle btn-sm" data-i18n>Test</button>
@@ -1108,8 +1110,8 @@
                     <span class="subrow-title" data-i18n>Strict Encrypted DNS</span>
                     <p class="muted" data-i18n>With DoH/DoT, never fall back to plain DNS. If the encrypted server is unreachable, lookups fail instead of leaking. Off = safer for connectivity.</p>
                   </div>
-                  <label class="switch switch-sm" aria-label="Toggle Strict Encrypted DNS" data-i18n-aria>
-                    <input type="checkbox" id="settings-strictdns-toggle">
+                  <label class="switch switch-sm">
+                    <input type="checkbox" id="settings-strictdns-toggle" role="switch" aria-label="Toggle Strict Encrypted DNS" data-i18n-aria>
                     <span class="slider"></span>
                   </label>
                 </div>
@@ -1158,8 +1160,8 @@
               <span class="subrow-title" data-i18n>HTTPS Filtering</span>
               <p class="muted" data-i18n>Cosmetic element hiding &amp; URL-path ad blocking in browsers.</p>
             </div>
-            <label class="switch" aria-label="Quick Toggle HTTPS Filtering" data-i18n-aria>
-              <input type="checkbox" id="settings-https-toggle">
+            <label class="switch">
+              <input type="checkbox" id="settings-https-toggle" role="switch" aria-label="Quick Toggle HTTPS Filtering" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -1175,8 +1177,8 @@
                 <span class="subrow-title" data-i18n>Install Root CA in System</span>
                 <p class="muted" data-i18n>Adds the IHateAds Root CA to the system trust store and turns off Certificate Transparency checks. Required for HTTPS filtering. Turn it off if you only want DNS filtering.</p>
               </div>
-              <label class="switch" aria-label="Toggle Install Root CA in System" data-i18n-aria>
-                <input type="checkbox" id="settings-ca-trust-toggle" checked>
+              <label class="switch">
+                <input type="checkbox" id="settings-ca-trust-toggle" checked role="switch" aria-label="Toggle Install Root CA in System" data-i18n-aria>
                 <span class="slider"></span>
               </label>
             </div>
@@ -1185,7 +1187,7 @@
           </div>
           <div class="dual-actions">
             <button type="button" id="btn-goto-apps" class="btn btn-subtle btn-sm" data-i18n>HTTPS Apps</button>
-            <button type="button" id="btn-goto-excluded" class="btn btn-subtle btn-sm"><span data-i18n>Excluded</span> (<span id="settings-excluded-pill">0</span>)</button>
+            <button type="button" id="btn-goto-excluded" class="btn btn-subtle btn-sm"><span><span data-i18n>Bypass / VPN</span> (<span id="settings-excluded-pill">0</span>)</span></button>
           </div>
           <div class="setting-subrow skip-domains-box">
             <div class="card-title-block">
@@ -1193,7 +1195,7 @@
               <p class="muted" data-i18n>Domains routed directly without TLS decryption (video/banking CDNs are already bypassed).</p>
             </div>
             <div class="add-row">
-              <input type="text" id="https-skip-input" placeholder="e.g. mybank.com, cdn.example.net">
+              <input type="text" id="https-skip-input" placeholder="e.g. mybank.com, cdn.example.net" data-i18n-placeholder aria-label="Bypassed Domains" data-i18n-aria>
               <button type="button" id="btn-add-skip-domain" class="btn btn-subtle btn-sm nowrap" data-i18n>Add</button>
             </div>
             <div id="https-skip-list" class="skip-chips"></div>
@@ -1252,7 +1254,7 @@
               <div id="sni-proxy-app-picker" class="sni-app-picker hidden">
                 <div class="search-wrap">
                   <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-                  <input type="search" id="sni-proxy-app-search" placeholder="Search apps by name or package…" data-i18n-placeholder>
+                  <input type="search" id="sni-proxy-app-search" placeholder="Search apps by name or package…" data-i18n-placeholder aria-label="Search apps by name or package…" data-i18n-aria>
                 </div>
                 <div id="sni-proxy-app-list" class="sni-app-list">
                   <p class="empty" data-i18n>Loading apps…</p>
@@ -1291,7 +1293,7 @@
               <div id="sni-app-picker" class="sni-app-picker hidden">
                 <div class="search-wrap">
                   <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-                  <input type="search" id="sni-app-search" placeholder="Search apps by name or package…" data-i18n-placeholder>
+                  <input type="search" id="sni-app-search" placeholder="Search apps by name or package…" data-i18n-placeholder aria-label="Search apps by name or package…" data-i18n-aria>
                 </div>
                 <div id="sni-app-list" class="sni-app-list">
                   <p class="empty" data-i18n>Loading apps…</p>
@@ -1359,8 +1361,8 @@
               <span class="subrow-title" data-i18n>WebRTC &amp; Privacy Shield</span>
               <p class="muted" data-i18n>Blocks WebRTC IP leaks, X-Client-Data, Battery fingerprinting &amp; link pings.</p>
             </div>
-            <label class="switch" aria-label="Toggle WebRTC & Privacy Shield" data-i18n-aria>
-              <input type="checkbox" id="settings-privacy-shield-toggle" checked>
+            <label class="switch">
+              <input type="checkbox" id="settings-privacy-shield-toggle" checked role="switch" aria-label="Toggle WebRTC & Privacy Shield" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -1369,8 +1371,8 @@
               <span class="subrow-title" data-i18n>DNS Rebinding Protection</span>
               <p class="muted" data-i18n>Blocks public domains resolving to private/LAN IP addresses.</p>
             </div>
-            <label class="switch switch-sm" aria-label="Toggle DNS Rebinding Protection" data-i18n-aria>
-              <input type="checkbox" id="settings-rebinding-toggle" checked>
+            <label class="switch">
+              <input type="checkbox" id="settings-rebinding-toggle" checked role="switch" aria-label="Toggle DNS Rebinding Protection" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -1379,8 +1381,8 @@
               <span class="subrow-title" data-i18n>Block DoH Bypass</span>
               <p class="muted" data-i18n>Stops apps from using their own encrypted DNS (public DoH/DoT servers and QUIC / HTTP/3, which falls back to normal HTTPS) so filtering still applies. Your Android Private DNS server is never blocked.</p>
             </div>
-            <label class="switch switch-sm" aria-label="Toggle Block DoH Bypass" data-i18n-aria>
-              <input type="checkbox" id="settings-dohblock-toggle">
+            <label class="switch">
+              <input type="checkbox" id="settings-dohblock-toggle" role="switch" aria-label="Toggle Block DoH Bypass" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -1389,8 +1391,8 @@
               <span class="subrow-title" data-i18n>Block ads in apps that skip DNS</span>
               <p class="muted" data-i18n>Some apps use their own DNS or fixed server addresses, so DNS filtering never sees them. This reads the server name of each new connection and cuts it off at once when it is on your block lists. Nothing is decrypted, and apps you filter over HTTPS or put on the Bypass list are not touched.</p>
             </div>
-            <label class="switch switch-sm" aria-label="Block ads in apps that skip DNS" data-i18n-aria>
-              <input type="checkbox" id="settings-sniblock-toggle">
+            <label class="switch">
+              <input type="checkbox" id="settings-sniblock-toggle" role="switch" aria-label="Block ads in apps that skip DNS" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -1399,8 +1401,8 @@
               <span class="subrow-title" data-i18n>SafeSearch Enforcement</span>
               <p class="muted" data-i18n>Forces SafeSearch on Google, Bing, YouTube &amp; DuckDuckGo.</p>
             </div>
-            <label class="switch switch-sm" aria-label="Toggle SafeSearch" data-i18n-aria>
-              <input type="checkbox" id="settings-safesearch-toggle">
+            <label class="switch">
+              <input type="checkbox" id="settings-safesearch-toggle" role="switch" aria-label="Toggle SafeSearch" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -1410,8 +1412,8 @@
         <div id="sheet-vpn" class="sheet-panel" data-sheet-panel="vpn">
           <div class="row-between vpn-top-row">
             <span id="proxy-status-pill" class="pill pill-off" data-i18n>Off</span>
-            <label class="switch" aria-label="Master VPN/Proxy Toggle" data-i18n-aria>
-              <input type="checkbox" id="proxy-toggle">
+            <label class="switch">
+              <input type="checkbox" id="proxy-toggle" role="switch" aria-label="Master VPN/Proxy Toggle" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -1517,8 +1519,8 @@
                 </div>
                 <div class="setting-subrow">
                   <span class="subrow-title" data-i18n>Route HTTPS Traffic</span>
-                  <label class="switch switch-sm" aria-label="Route HTTPS Traffic through Proxy" data-i18n-aria>
-                    <input type="checkbox" id="proxy-route-https" checked>
+                  <label class="switch switch-sm">
+                    <input type="checkbox" id="proxy-route-https" checked role="switch" aria-label="Route HTTPS Traffic through Proxy" data-i18n-aria>
                     <span class="slider"></span>
                   </label>
                 </div>
@@ -1575,8 +1577,8 @@
                 <span class="subrow-title" data-i18n>Kill Switch</span>
                 <p class="muted" data-i18n>Block internet if tunnel drops.</p>
               </div>
-              <label class="switch switch-sm" aria-label="Toggle VPN Kill Switch" data-i18n-aria>
-                <input type="checkbox" id="proxy-killswitch-toggle">
+              <label class="switch switch-sm">
+                <input type="checkbox" id="proxy-killswitch-toggle" role="switch" aria-label="Toggle VPN Kill Switch" data-i18n-aria>
                 <span class="slider"></span>
               </label>
             </div>
@@ -1621,8 +1623,8 @@
               <span class="subrow-title" data-i18n>TCP BBR Congestion Control</span>
               <p class="muted" data-i18n>Higher download speeds &amp; lower latency on 5G/VPN.</p>
             </div>
-            <label class="switch switch-sm" aria-label="Toggle TCP BBR" data-i18n-aria>
-              <input type="checkbox" id="tuning-tcp-bbr" checked>
+            <label class="switch switch-sm">
+              <input type="checkbox" id="tuning-tcp-bbr" checked role="switch" aria-label="Toggle TCP BBR" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -1631,8 +1633,8 @@
               <span class="subrow-title" data-i18n>TCP Fast Open (TFO)</span>
               <p class="muted" data-i18n>Cuts 1 RTT off HTTPS handshakes.</p>
             </div>
-            <label class="switch switch-sm" aria-label="Toggle TCP Fast Open" data-i18n-aria>
-              <input type="checkbox" id="tuning-tcp-fastopen" checked>
+            <label class="switch switch-sm">
+              <input type="checkbox" id="tuning-tcp-fastopen" checked role="switch" aria-label="Toggle TCP Fast Open" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -1641,8 +1643,8 @@
               <span class="subrow-title" data-i18n>Low-Latency &amp; Zero Slow-Start</span>
               <p class="muted" data-i18n>Preserves Android native 5G buffers + zero idle window reset.</p>
             </div>
-            <label class="switch switch-sm" aria-label="Toggle Low-Latency TCP" data-i18n-aria>
-              <input type="checkbox" id="tuning-tcp-low-latency" checked>
+            <label class="switch switch-sm">
+              <input type="checkbox" id="tuning-tcp-low-latency" checked role="switch" aria-label="Toggle Low-Latency TCP" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -1651,8 +1653,8 @@
               <span class="subrow-title" data-i18n>Block IPv6 Leak on IPv4 VPN</span>
               <p class="muted" data-i18n>Prevents carrier IPv6 bypassing IPv4 WireGuard.</p>
             </div>
-            <label class="switch switch-sm" aria-label="Toggle Block IPv6 Leak" data-i18n-aria>
-              <input type="checkbox" id="tuning-block-ipv6" checked>
+            <label class="switch switch-sm">
+              <input type="checkbox" id="tuning-block-ipv6" checked role="switch" aria-label="Toggle Block IPv6 Leak" data-i18n-aria>
               <span class="slider"></span>
             </label>
           </div>
@@ -1665,9 +1667,9 @@
 
         <!-- Sheet: Appearance -->
         <div id="sheet-appearance" class="sheet-panel" data-sheet-panel="appearance">
-          <div class="sub-label">Theme</div>
-          <div id="ui-theme-grid" class="theme-grid" role="radiogroup" aria-label="UI Theme">
-            <button type="button" class="theme-card active" data-ui-theme-pick="spatial">
+          <div class="sub-label" data-i18n>Theme</div>
+          <div id="ui-theme-grid" class="theme-grid" role="radiogroup" aria-label="UI Theme" data-i18n-aria>
+            <button type="button" class="theme-card active" data-ui-theme-pick="spatial" role="radio" aria-checked="true">
               <span class="theme-preview tp-spatial" aria-hidden="true">
                 <span class="tp-bar"></span>
                 <span class="tp-row"><span class="tp-box"></span><span class="tp-box"></span></span>
@@ -1678,7 +1680,7 @@
                 <span class="muted">Liquid Glass</span>
               </span>
             </button>
-            <button type="button" class="theme-card" data-ui-theme-pick="editorial">
+            <button type="button" class="theme-card" data-ui-theme-pick="editorial" role="radio" aria-checked="false">
               <span class="theme-preview tp-editorial" aria-hidden="true">
                 <span class="tp-bar"></span>
                 <span class="tp-row"><span class="tp-box"></span><span class="tp-box"></span></span>
@@ -1689,7 +1691,7 @@
                 <span class="muted">Pulse Dial</span>
               </span>
             </button>
-            <button type="button" class="theme-card" data-ui-theme-pick="material">
+            <button type="button" class="theme-card" data-ui-theme-pick="material" role="radio" aria-checked="false">
               <span class="theme-preview tp-material" aria-hidden="true">
                 <span class="tp-bar"></span>
                 <span class="tp-row"><span class="tp-box"></span><span class="tp-box"></span></span>
@@ -1700,7 +1702,7 @@
                 <span class="muted">Tonal Android</span>
               </span>
             </button>
-            <button type="button" class="theme-card" data-ui-theme-pick="aurora">
+            <button type="button" class="theme-card" data-ui-theme-pick="aurora" role="radio" aria-checked="false">
               <span class="theme-preview tp-aurora" aria-hidden="true">
                 <span class="tp-bar"></span>
                 <span class="tp-row"><span class="tp-box"></span><span class="tp-box"></span></span>
@@ -1771,8 +1773,8 @@
                 <span class="subrow-title" data-i18n>DNS blocking</span>
                 <p class="muted small" data-i18n>Ads and trackers are no longer blocked by name.</p>
               </div>
-              <label class="switch switch-sm" aria-label="DNS blocking" data-i18n-aria>
-                <input type="checkbox" id="tw-pause-dns"><span class="slider"></span>
+              <label class="switch switch-sm">
+                <input type="checkbox" id="tw-pause-dns" role="switch" aria-label="DNS blocking" data-i18n-aria><span class="slider"></span>
               </label>
             </div>
             <div class="setting-subrow">
@@ -1780,8 +1782,8 @@
                 <span class="subrow-title" data-i18n>HTTPS filtering</span>
                 <p class="muted small" data-i18n>Also pauses the SNI check for the chosen apps.</p>
               </div>
-              <label class="switch switch-sm" aria-label="HTTPS filtering" data-i18n-aria>
-                <input type="checkbox" id="tw-pause-https"><span class="slider"></span>
+              <label class="switch switch-sm">
+                <input type="checkbox" id="tw-pause-https" role="switch" aria-label="HTTPS filtering" data-i18n-aria><span class="slider"></span>
               </label>
             </div>
             <div class="setting-subrow">
@@ -1789,8 +1791,8 @@
                 <span class="subrow-title" data-i18n>Firewall</span>
                 <p class="muted small" data-i18n>Apps blocked on Wi-Fi can connect again.</p>
               </div>
-              <label class="switch switch-sm" aria-label="Firewall" data-i18n-aria>
-                <input type="checkbox" id="tw-pause-fw"><span class="slider"></span>
+              <label class="switch switch-sm">
+                <input type="checkbox" id="tw-pause-fw" role="switch" aria-label="Firewall" data-i18n-aria><span class="slider"></span>
               </label>
             </div>
             <div class="setting-subrow">
@@ -1798,8 +1800,8 @@
                 <span class="subrow-title" data-i18n>VPN</span>
                 <p class="muted small" data-i18n>The WireGuard tunnel goes down and comes back when you leave.</p>
               </div>
-              <label class="switch switch-sm" aria-label="VPN" data-i18n-aria>
-                <input type="checkbox" id="tw-pause-vpn"><span class="slider"></span>
+              <label class="switch switch-sm">
+                <input type="checkbox" id="tw-pause-vpn" role="switch" aria-label="VPN" data-i18n-aria><span class="slider"></span>
               </label>
             </div>
             <p class="muted small" data-i18n>Everything comes back on its own when the phone leaves the network.</p>
@@ -1819,11 +1821,11 @@
               <h3 data-i18n>Blocked answers</h3>
               <div class="adv-field">
                 <div class="adv-label">
-                  <span class="subrow-title" data-i18n>Remember blocks for</span>
+                  <span class="subrow-title" id="adv-blocked-ttl-label" data-i18n>Remember blocks for</span>
                   <p class="muted small" data-i18n>How long apps keep a blocked answer before they ask again.</p>
                 </div>
                 <div class="adv-num">
-                  <input type="number" id="adv-blocked-ttl" min="0" max="86400" step="1" inputmode="numeric">
+                  <input type="number" id="adv-blocked-ttl" aria-labelledby="adv-blocked-ttl-label" min="0" max="86400" step="1" inputmode="numeric">
                   <span class="muted small" data-i18n>seconds</span>
                 </div>
               </div>
@@ -1853,8 +1855,8 @@
                   <span class="subrow-title" data-i18n>Ask the network for local names</span>
                   <p class="muted small" data-i18n>Router, printer and NAS names (.lan, .home, single words) go to the DNS server of your Wi-Fi.</p>
                 </div>
-                <label class="switch switch-sm" aria-label="Ask the network for local names" data-i18n-aria>
-                  <input type="checkbox" id="adv-local-names"><span class="slider"></span>
+                <label class="switch switch-sm">
+                  <input type="checkbox" id="adv-local-names" role="switch" aria-label="Ask the network for local names" data-i18n-aria><span class="slider"></span>
                 </label>
               </div>
               <div class="adv-label">
@@ -1885,8 +1887,8 @@
                   <span class="subrow-title" data-i18n>Test new DNS servers first</span>
                   <p class="muted small" data-i18n>A custom server is only saved after it answers a test lookup.</p>
                 </div>
-                <label class="switch switch-sm" aria-label="Test new DNS servers first" data-i18n-aria>
-                  <input type="checkbox" id="adv-validate"><span class="slider"></span>
+                <label class="switch switch-sm">
+                  <input type="checkbox" id="adv-validate" role="switch" aria-label="Test new DNS servers first" data-i18n-aria><span class="slider"></span>
                 </label>
               </div>
               <div class="setting-subrow">
@@ -1894,8 +1896,8 @@
                   <span class="subrow-title" data-i18n>Hide Encrypted Client Hello</span>
                   <p class="muted small" data-i18n>Browsers then send the site name openly, so Block ads in apps that skip DNS sees it on every site. Apps with HTTPS filtering already get this.</p>
                 </div>
-                <label class="switch switch-sm" aria-label="Hide Encrypted Client Hello" data-i18n-aria>
-                  <input type="checkbox" id="adv-block-ech"><span class="slider"></span>
+                <label class="switch switch-sm">
+                  <input type="checkbox" id="adv-block-ech" role="switch" aria-label="Hide Encrypted Client Hello" data-i18n-aria><span class="slider"></span>
                 </label>
               </div>
             </section>
@@ -1943,7 +1945,7 @@
                 </div>
                 <div class="adv-num">
                   <input type="number" id="adv-html-mb" min="8" max="256" step="1" inputmode="numeric" aria-label="Page filtering memory" data-i18n-aria>
-                  <span class="muted small">MB</span>
+                  <span class="muted small adv-unit" id="adv-html-mb-unit">MB</span>
                 </div>
               </div>
               <div class="adv-field">
@@ -1984,8 +1986,8 @@
                   <span class="subrow-title" data-i18n>Record HTTPS-filtered requests</span>
                   <p class="muted small" data-i18n>Addresses, status and headers of each request, blocked ones included. Cookies and passwords are hidden, page contents are not saved. Turns off by itself after 30 minutes.</p>
                 </div>
-                <label class="switch switch-sm" aria-label="Record HTTPS-filtered requests" data-i18n-aria>
-                  <input type="checkbox" id="dbg-har"><span class="slider"></span>
+                <label class="switch switch-sm">
+                  <input type="checkbox" id="dbg-har" role="switch" aria-label="Record HTTPS-filtered requests" data-i18n-aria><span class="slider"></span>
                 </label>
               </div>
               <p id="dbg-har-status" class="dbg-status muted small">—</p>
@@ -2002,8 +2004,8 @@
                   <span class="subrow-title" data-i18n>Log filtered pages</span>
                   <p class="muted small" data-i18n>For each page: the scriptlets that ran or failed, how many hiding rules applied and how many elements they hid. Turns off by itself after 30 minutes.</p>
                 </div>
-                <label class="switch switch-sm" aria-label="Log filtered pages" data-i18n-aria>
-                  <input type="checkbox" id="dbg-pages"><span class="slider"></span>
+                <label class="switch switch-sm">
+                  <input type="checkbox" id="dbg-pages" role="switch" aria-label="Log filtered pages" data-i18n-aria><span class="slider"></span>
                 </label>
               </div>
               <p id="dbg-pages-status" class="dbg-status muted small">—</p>
@@ -2140,8 +2142,8 @@
                 <span class="subrow-title" data-i18n>Trust user certificates</span>
                 <p class="muted small" data-i18n>Also trust, in every app, the CA certificates installed in Android Settings (Security → Encryption &amp; credentials).</p>
               </div>
-              <label class="switch" aria-label="Trust user certificates" data-i18n-aria>
-                <input type="checkbox" id="certs-user-toggle">
+              <label class="switch">
+                <input type="checkbox" id="certs-user-toggle" role="switch" aria-label="Trust user certificates" data-i18n-aria>
                 <span class="slider"></span>
               </label>
             </div>
@@ -2298,10 +2300,10 @@
     <div class="report-box">
       <h2 id="report-title" data-i18n>Privacy report</h2>
       <p class="muted small" data-i18n>Made on your phone. Only numbers are shown unless you add app names.</p>
-      <img id="report-img" class="report-img" alt="Privacy report" data-i18n-aria>
+      <img id="report-img" class="report-img" alt="Privacy report" aria-label="Privacy report" data-i18n-aria>
       <label class="fw-opt">
         <span class="fw-opt-text"><strong data-i18n>Show app names</strong></span>
-        <span class="switch switch-sm"><input type="checkbox" id="report-apps"><span class="slider"></span></span>
+        <span class="switch switch-sm"><input type="checkbox" id="report-apps" role="switch"><span class="slider"></span></span>
       </label>
       <div class="report-actions">
         <button type="button" id="report-save" class="btn btn-primary" data-i18n>Save image</button>
@@ -2309,8 +2311,8 @@
       </div>
     </div>
   </div>
-  <script src="i18n.js?v=16"></script>
+  <script src="i18n.js?v=17"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1158"></script>
+  <script src="app.js?v=1160"></script>
 </body>
 </html>

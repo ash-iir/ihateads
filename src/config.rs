@@ -2091,8 +2091,11 @@ impl Config {
         Ok(())
     }
 
-    /// Reset DNS, cache, protection toggles, privacy shield, anti-adblock, and tuning
-    /// to optimal defaults while optionally preserving saved VPN profiles and filter metadata.
+    /// Reset every option (DNS, cache, protection toggles, privacy shield, anti-adblock,
+    /// tuning, list schedule, ...) to optimal defaults. The user's own data is kept: custom
+    /// rules, added filter lists, userscripts, firewall rules, Focus, Trusted Wi-Fi, the
+    /// HTTPS bypass and SNI lists and excluded apps. Saved VPN profiles are kept when
+    /// `keep_profiles` is set.
     pub fn reset_to_defaults(&mut self, keep_profiles: bool) {
         let old_lists = self.filter_lists.clone();
         let old_profiles = self.proxy_profiles.clone();
@@ -2118,6 +2121,29 @@ impl Config {
                 item.rule_count = prev.rule_count;
             }
         }
+        // Lists the user added stay (with their on/off state); built-in lists go back to
+        // their default state.
+        let added: Vec<FilterList> = old_lists
+            .iter()
+            .filter(|l| {
+                !fresh
+                    .filter_lists
+                    .iter()
+                    .any(|d| d.url.trim().eq_ignore_ascii_case(l.url.trim()))
+            })
+            .cloned()
+            .collect();
+        fresh.filter_lists.extend(added);
+        fresh.custom_block = std::mem::take(&mut self.custom_block);
+        fresh.custom_allow = std::mem::take(&mut self.custom_allow);
+        fresh.userscripts = std::mem::take(&mut self.userscripts);
+        fresh.firewall_rules = std::mem::take(&mut self.firewall_rules);
+        fresh.focus_mode = std::mem::take(&mut self.focus_mode);
+        fresh.trusted_wifi = self.trusted_wifi.clone();
+        fresh.https_skip_domains = std::mem::take(&mut self.https_skip_domains);
+        fresh.sni_spoof_rules = std::mem::take(&mut self.sni_spoof_rules);
+        fresh.sni_proxy_rules = std::mem::take(&mut self.sni_proxy_rules);
+        fresh.excluded_uids = std::mem::take(&mut self.excluded_uids);
         if keep_profiles {
             fresh.proxy_profiles = old_profiles;
             fresh.active_proxy_id = old_active_id;
@@ -4166,5 +4192,32 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         // A settings reset turns it off like the other opt-in protection switches.
         cfg.reset_to_defaults(true);
         assert!(!cfg.sni_block);
+    }
+
+    #[test]
+    fn test_reset_keeps_user_data() {
+        let mut cfg = Config::default();
+        let defaults = cfg.filter_lists.len();
+        cfg.custom_block.push("ads.example.com".to_string());
+        cfg.custom_allow.push("ok.example.com".to_string());
+        cfg.excluded_uids.push(10123);
+        cfg.https_skip_domains.push("bank.example".to_string());
+        cfg.filter_lists.push(FilterList {
+            name: "Mine".to_string(),
+            url: "https://example.com/mine.txt".to_string(),
+            enabled: false,
+            category: "custom".to_string(),
+            last_updated: 0,
+            rule_count: 0,
+        });
+        cfg.cache_size = 1024;
+        cfg.reset_to_defaults(true);
+        assert_eq!(cfg.cache_size, 4096);
+        assert_eq!(cfg.custom_block, vec!["ads.example.com".to_string()]);
+        assert_eq!(cfg.custom_allow, vec!["ok.example.com".to_string()]);
+        assert_eq!(cfg.excluded_uids, vec![10123]);
+        assert_eq!(cfg.https_skip_domains, vec!["bank.example".to_string()]);
+        assert_eq!(cfg.filter_lists.len(), defaults + 1);
+        assert!(!cfg.filter_lists.last().unwrap().enabled);
     }
 }

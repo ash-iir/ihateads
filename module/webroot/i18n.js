@@ -22,7 +22,7 @@
 (function () {
   'use strict';
 
-  var I18N_VERSION = '16';
+  var I18N_VERSION = '17';
   var DATA_DIR = '/data/adb/ihateads';
   var LS_USER = 'ihateads_lang';
   var LS_DEVICE = 'ihateads_lang_device';
@@ -139,7 +139,9 @@
       if (!Object.prototype.hasOwnProperty.call(vars, k)) return m;
       var val = vars[k];
       if (typeof val === 'number' && isFinite(val)) return num(val);
-      return val == null ? '' : String(val);
+      if (val == null) return '';
+      // In RTL, isolate inserted text (domains, paths, names) so punctuation stays in place.
+      return info && info.rtl && val !== '' ? '\u2068' + String(val) + '\u2069' : String(val);
     });
   }
 

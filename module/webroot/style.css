@@ -666,6 +666,7 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12
   padding: 5px 12px;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.18s, border-color 0.18s, color 0.18s;
 }
@@ -1559,6 +1560,8 @@ button.stat-tile { font: inherit; color: inherit; text-align: start; }
 }
 #act-hour::-webkit-slider-thumb { width: calc(100% / 24); height: 86px; }
 .act-plot:focus-within, :focus-visible { outline: 2px solid #8adfff; outline-offset: 3px; }
+.switch input:focus-visible + .slider { outline: 2px solid #8adfff; outline-offset: 3px; }
+[data-domain-menu][tabindex]:focus-visible, [data-app-page][tabindex]:focus-visible { outline-offset: -2px; border-radius: 10px; }
 .act-plot:not(.empty-plot) .act-col.selected { outline: 1px solid var(--text); outline-offset: 1px; }
 #act-detail {
   display: block; margin-top: 10px; padding: 9px; border-radius: 12px; text-align: center;
@@ -2702,7 +2705,9 @@ html[data-ui-theme="spatial"] .dns-card {
 [dir="rtl"] #sheet-dns .provider-card.selected::after { right: auto; left: 7px; }
 #sheet-dns .provider-ico { width: 20px; height: 20px; border-radius: 6px; }
 #sheet-dns .provider-ico svg { width: 11px; height: 11px; }
-#sheet-dns .provider-tag { font-size: 8.5px; padding: 1px 5px; }
+#sheet-dns .provider-tag { font-size: 10px; padding: 1px 5px; }
+html:not([data-ui-theme="editorial"]) #sheet-dns .provider-tag.cat-cosmetic { color: #c4a1ff; }
+html:not([data-ui-theme="editorial"]) #sheet-dns .provider-tag.cat-dns { color: #8ab4ff; }
 #sheet-dns .provider-name { font-size: 12px; }
 #sheet-dns .provider-sub { font-size: 10.5px; }
 
@@ -3143,6 +3148,12 @@ html[data-ui-theme] .tab.seen.active .act-trends { animation: none !important; }
 .adv-label p { margin: 2px 0 0; }
 .adv-num { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .adv-num input { width: 92px; text-align: end; }
+/* A unit (MB) sits inside its field as a suffix, so every number box lines up. */
+.adv-num { position: relative; }
+.adv-num .adv-unit { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.adv-num:has(.adv-unit) input { padding-right: 3em; }
+.adv-card > h3 + p.muted { margin: 0 0 12px; }
+.adv-card .adv-field + .adv-field { border-top: 1px solid var(--divider); padding-top: 12px; }
 .adv-pair { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
 .adv-pair input, .adv-add input { min-width: 0; }
 .adv-presets { margin: 0 0 12px; }
@@ -3976,3 +3987,50 @@ html[data-ui-theme="editorial"][data-swiss-mode="light"] .sni-info-banner { back
 html[data-ui-theme="editorial"][data-swiss-mode="light"] .sheet-panel > :is(.dns-subtabs,.us-subtabs,.segmented[role="tablist"]) { background: var(--dialog-face); }
 html[data-ui-theme="editorial"][data-swiss-mode="light"] .sheet-panel > :is(.dns-subtabs,.us-subtabs,.segmented[role="tablist"]) > button,
 html[data-ui-theme="editorial"][data-swiss-mode="light"] .sheet-panel > :is(.dns-subtabs,.us-subtabs,.segmented[role="tablist"]) > button.active { background: transparent; box-shadow: none; }
+
+/* Dialog titles receive focus on open so screen readers announce them; no ring needed. */
+[role="dialog"] [tabindex="-1"]:focus { outline: none; }
+
+/* A card with only a chevron keeps it at the end, like its neighbours. */
+#tab-filters .cat-row-right .cat-chev:only-child, #tab-filters .cat-row-right .cat-chev:first-child { margin-inline-start: auto; }
+
+/* Sticky sub-tabs in sheets: cover the body's top padding so content cannot peek out above. */
+html[data-ui-theme="editorial"] .sheet-panel > :is(.dns-subtabs,.us-subtabs,.segmented[role="tablist"]) { top: -3px; box-shadow: 0 -4px 0 var(--dialog-face); }
+
+.tw-now .row-between { margin-bottom: 10px; }
+
+/* Country names are words, not domains: use the UI font. */
+.bar-domain.bar-label { font-family: inherit; }
+[dir="rtl"] .bar-domain.bar-label { direction: inherit; unicode-bidi: normal; }
+
+/* Reduced motion, every theme: no entrance slides, loops or press scaling. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+  :is(.btn,.chip,.cat-row,.app-row,.lg-row,.seg-btn,.qa-btn,.lf-btn,.lg-act,.orbit-chip,.theme-card,.accent-swatch,.nav-btn,.power-btn):active { transform: none !important; }
+}
+
+/* Log filter labels: never split a word; long Russian labels get a slightly smaller size. */
+.lf-btn .lf-l { overflow-wrap: normal; word-break: normal; hyphens: auto; max-width: 100%; }
+html[lang="ru"] .lf-btn .lf-l { font-size: 10.5px; letter-spacing: -0.01em; }
+
+/* Small controls keep their look but get a hit area of at least 44 px. */
+:where(.btn-icon, .fw-chip, .fw-more, .adv-tag-x, .us-chip-x, .lg-act, .btn-xs, .cert-remove, .switch-sm) { position: relative; }
+:is(.btn-icon, .fw-chip, .fw-more, .adv-tag-x, .us-chip-x, .lg-act, .btn-xs, .cert-remove, .switch-sm)::after {
+  content: ''; position: absolute; left: 50%; top: 50%;
+  width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
+}
+
+/* Toasts stay above every overlay (privacy report, sheets) and may wrap to two lines. */
+.toast {
+  z-index: 10000;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  text-align: center;
+}
