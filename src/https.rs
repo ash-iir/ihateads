@@ -3471,18 +3471,13 @@ where
 
         // Request br/gzip-compressed HTML (20-35% smaller via Brotli, 5x-10x smaller than identity)
         // so we can decompress in Rust, inject CSS/scripts, and serve cleanly.
+        // Only encodings the client itself accepts are asked for, so a body that is forwarded
+        // unchanged (injection skipped, page too large, budget busy) is always one it can read.
         if should_inject_html {
-            let mut replaced = false;
-            for (k, v) in &mut req.headers {
-                if k.eq_ignore_ascii_case("accept-encoding") {
-                    *v = "br, gzip".to_string();
-                    replaced = true;
-                }
-            }
-            if !replaced {
-                req.headers
-                    .push(("Accept-Encoding".to_string(), "br, gzip".to_string()));
-            }
+            let wanted = inject_accept_encoding(req.get("accept-encoding"));
+            req.headers
+                .retain(|(k, _)| !k.eq_ignore_ascii_case("accept-encoding"));
+            req.headers.push(("Accept-Encoding".to_string(), wanted));
             // Bypass Chrome stale 304 cache when Element Picker is active so 🎯 appears immediately.
             if element_picker_enabled {
                 req.headers.retain(|(k, _)| {
@@ -5471,6 +5466,49 @@ fn format_script_tag_with_nonce(tag: &str, csp_nonce: Option<&str>) -> String {
 }
 
 const ELEMENT_PICKER_SCRIPTLET: &str = r#"<script data-ihateads="element-picker">(function(){try{if(window!==window.top||window.__ihaPickerInit)return;window.__ihaPickerInit=true;var host=document.createElement('div');host.setAttribute('data-ihateads','picker-host');host.style.cssText='all:initial;display:block;position:fixed;top:0;left:0;width:0;height:0;overflow:visible;z-index:2147483647;pointer-events:none;';var sr=host.attachShadow({mode:'closed'});var style=document.createElement('style');var nc=document.currentScript&&(document.currentScript.nonce||document.currentScript.getAttribute('nonce'));if(nc)style.setAttribute('nonce',nc);style.textContent='*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif}.fab{pointer-events:auto;position:fixed;right:16px;bottom:84px;width:48px;height:48px;border-radius:9999px;background:#131316;color:#fafafa;border:2px solid #f43f5e;display:flex;align-items:center;justify-content:center;font-size:21px;box-shadow:0 6px 20px rgba(0,0,0,0.55);cursor:pointer;user-select:none}.banner{pointer-events:none;position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.14);border-radius:9999px;padding:7px 14px;font-size:12px;font-weight:600;display:none;white-space:nowrap}.hl{pointer-events:none;position:fixed;border:2px solid #f43f5e;background:rgba(244,63,94,0.18);border-radius:4px;display:none}.bar{pointer-events:auto;position:fixed;left:10px;right:10px;bottom:14px;background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:10px 12px;display:none;flex-direction:column;gap:8px;box-shadow:0 8px 28px rgba(0,0,0,0.6)}.sel{font-family:monospace;font-size:11px;color:#a1a1aa;background:#09090b;padding:6px 8px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.btns{display:flex;gap:6px;flex-wrap:wrap}.btn{flex:1;min-width:74px;padding:8px 10px;border-radius:9999px;border:1px solid rgba(255,255,255,0.12);background:#1c1c21;color:#fafafa;font-size:12px;font-weight:600;cursor:pointer}.btn:disabled{opacity:.4}.btn-danger{background:#f43f5e;border-color:#f43f5e;color:#fff}.toast{pointer-events:none;position:fixed;bottom:72px;left:50%;transform:translateX(-50%);background:#10b981;color:#09090b;font-size:12px;font-weight:700;padding:6px 14px;border-radius:9999px;display:none}';var fab=document.createElement('button');fab.className='fab';fab.type='button';fab.textContent='🎯';fab.style.cssText='position:fixed;right:16px;bottom:84px;width:48px;height:48px;z-index:2147483647;display:flex;align-items:center;justify-content:center;border-radius:9999px;background:#131316;color:#fafafa;border:2px solid #f43f5e;font-size:21px;box-shadow:0 6px 20px rgba(0,0,0,0.55);pointer-events:auto;cursor:pointer;padding:0;margin:0;';var banner=document.createElement('div');banner.className='banner';banner.textContent='Tap any popup or ad to block';var hl=document.createElement('div');hl.className='hl';var bar=document.createElement('div');bar.className='bar';var selEl=document.createElement('div');selEl.className='sel';var btns=document.createElement('div');btns.className='btns';var bParent=document.createElement('button');bParent.className='btn';bParent.type='button';bParent.textContent='⬆️ Parent';var bChild=document.createElement('button');bChild.className='btn';bChild.type='button';bChild.textContent='⬇️ Child';bChild.disabled=true;var bBlock=document.createElement('button');bBlock.className='btn btn-danger';bBlock.type='button';bBlock.textContent='❌ Block Forever';var bCancel=document.createElement('button');bCancel.className='btn';bCancel.type='button';bCancel.textContent='Cancel';btns.appendChild(bParent);btns.appendChild(bChild);btns.appendChild(bBlock);btns.appendChild(bCancel);bar.appendChild(selEl);bar.appendChild(btns);var toast=document.createElement('div');toast.className='toast';sr.appendChild(style);sr.appendChild(fab);sr.appendChild(banner);sr.appendChild(hl);sr.appendChild(bar);sr.appendChild(toast);var picking=false,curEl=null,curSel='',down=[];function mount(){var root=document.documentElement||document.body;if(root&&!host.isConnected)root.appendChild(host);}if(document.documentElement)mount();document.addEventListener('DOMContentLoaded',mount,{once:true});window.addEventListener('load',mount,{once:true});setInterval(mount,1500);function esc(s){return typeof CSS!=='undefined'&&CSS.escape?CSS.escape(s):s.replace(/[^a-zA-Z0-9_-]/g,'\\$&');}function isHash(s){if(!s)return true;if(/^(css|sc|jsx|emotion)-[a-z0-9]+$/i.test(s))return true;if(/^[a-zA-Z0-9]{5,14}$/.test(s)&&((/[A-Z]/.test(s)&&/[a-z]/.test(s))||/\d/.test(s)))return true;return false;}function partSel(el){if(!el||el===document.body||el===document.documentElement)return'';if(el.id&&!isHash(el.id))return'#'+esc(el.id);var tn=(el.tagName||'div').toLowerCase();var attrs=['data-testid','data-ad-slot','data-ad','aria-label','role'];for(var i=0;i<attrs.length;i++){var v=el.getAttribute&&el.getAttribute(attrs[i]);if(v&&v.length<60)return tn+'['+attrs[i]+'="'+v.replace(/"/g,'')+'"]';}var cls=Array.prototype.slice.call(el.classList||[]).filter(function(c){return c&&c.length<40&&!/^[0-9]/.test(c)&&!isHash(c);}).slice(0,2);if(cls.length)return tn+'.'+cls.map(esc).join('.');var p=el.parentElement;if(p){var same=Array.prototype.filter.call(p.children,function(c){return c.tagName===el.tagName;});if(same.length>1){var idx=same.indexOf(el)+1;return tn+':nth-of-type('+idx+')';}}return tn;}function genSel(el){if(!el||el===document.body||el===document.documentElement)return'';var s=partSel(el);if(!s)return'';if(s.charAt(0)==='#'||s.indexOf('[')!==-1||s.indexOf('.')!==-1)return s;var cur=el.parentElement,parts=[s],depth=0;while(cur&&cur!==document.body&&cur!==document.documentElement&&depth<2){var ps=partSel(cur);if(ps){parts.unshift(ps);if(ps.charAt(0)==='#'||ps.indexOf('[')!==-1||ps.indexOf('.')!==-1)break;}cur=cur.parentElement;depth++;}return parts.join(' > ');}function selectEl(el){if(!el||el===host||el===document.body||el===document.documentElement)return;curEl=el;curSel=genSel(el);if(!curSel)return;var r=el.getBoundingClientRect();hl.style.display='block';hl.style.left=r.left+'px';hl.style.top=r.top+'px';hl.style.width=r.width+'px';hl.style.height=r.height+'px';selEl.textContent=curSel;bar.style.display='flex';}function exitPick(){picking=false;curEl=null;curSel='';down=[];bChild.disabled=true;banner.style.display='none';hl.style.display='none';bar.style.display='none';fab.style.display='flex';}fab.addEventListener('click',function(e){e.stopPropagation();picking=true;fab.style.display='none';banner.style.display='block';});bCancel.addEventListener('click',function(e){e.stopPropagation();exitPick();});bParent.addEventListener('click',function(e){e.stopPropagation();if(curEl&&curEl.parentElement&&curEl.parentElement!==document.body&&curEl.parentElement!==document.documentElement){down.push(curEl);selectEl(curEl.parentElement);bChild.disabled=false;}});bChild.addEventListener('click',function(e){e.stopPropagation();var c=down.pop();if(c&&c.isConnected){selectEl(c);}else if(!c&&curEl&&curEl.firstElementChild){selectEl(curEl.firstElementChild);}bChild.disabled=!down.length&&!(curEl&&curEl.firstElementChild);});bBlock.addEventListener('click',function(e){e.stopPropagation();if(!curEl||!curSel)return;var targetEl=curEl;var rule=location.hostname+'##'+curSel;targetEl.style.setProperty('display','none','important');exitPick();fetch('/__ihateads_picker__/add',{method:'POST',headers:{'Content-Type':'application/json','X-IHateAds-Picker':'__IHA_PICKER_TOKEN__'},body:JSON.stringify({rule:rule})}).then(function(r){if(r.ok){toast.textContent='Blocked forever!';toast.style.display='block';setTimeout(function(){toast.style.display='none';},2200);}}).catch(function(){});});document.addEventListener('click',function(e){if(!picking)return;if(e.target===host||host.contains(e.target))return;e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();down=[];selectEl(e.target);bChild.disabled=!(curEl&&curEl.firstElementChild);},true);}catch(e){}})();</script>"#;
+
+/// `Accept-Encoding` sent upstream for a page that may get injected: `br` and `gzip` (in that
+/// order) when the client accepts them, else `identity`. The proxy can decode both, but a body it
+/// ends up forwarding unchanged must still be in an encoding the client asked for. No header, or
+/// only unknown codings, means `identity`.
+fn inject_accept_encoding(client: Option<&str>) -> String {
+    let mut br = None;
+    let mut gzip = None;
+    let mut star = None;
+    for item in client.unwrap_or("").split(',') {
+        let mut parts = item.split(';');
+        let coding = parts.next().unwrap_or("").trim().to_ascii_lowercase();
+        if coding.is_empty() {
+            continue;
+        }
+        let mut q_ok = true;
+        for p in parts {
+            let p = p.trim();
+            if let Some(q) = p.strip_prefix("q=").or_else(|| p.strip_prefix("Q=")) {
+                q_ok = q.trim().parse::<f32>().map(|v| v > 0.0).unwrap_or(false);
+            }
+        }
+        match coding.as_str() {
+            "br" => br = Some(q_ok),
+            "gzip" | "x-gzip" => gzip = Some(q_ok || gzip == Some(true)),
+            "*" => star = Some(q_ok),
+            _ => {}
+        }
+    }
+    let star = star.unwrap_or(false);
+    let mut out: Vec<&str> = Vec::new();
+    if br.unwrap_or(star) {
+        out.push("br");
+    }
+    if gzip.unwrap_or(star) {
+        out.push("gzip");
+    }
+    if out.is_empty() {
+        "identity".to_string()
+    } else {
+        out.join(", ")
+    }
+}
 
 /// Decompresses a gzip-encoded HTML payload with a strict upper bound (`max_bytes`)
 /// so gzip bombs or oversized pages never OOM; returns `None` on error or overflow.
@@ -8189,6 +8227,28 @@ mod tests {
         assert!(on.contains(&format!("'X-IHateAds-Picker':'{}'", picker_token())));
     }
 
+    #[test]
+    fn inject_accept_encoding_only_asks_for_what_the_client_accepts() {
+        assert_eq!(
+            inject_accept_encoding(Some("gzip, deflate, br, zstd")),
+            "br, gzip"
+        );
+        assert_eq!(inject_accept_encoding(Some("gzip, deflate")), "gzip");
+        assert_eq!(inject_accept_encoding(Some("br")), "br");
+        assert_eq!(inject_accept_encoding(Some("deflate")), "identity");
+        assert_eq!(inject_accept_encoding(Some("identity")), "identity");
+        assert_eq!(inject_accept_encoding(None), "identity");
+        assert_eq!(inject_accept_encoding(Some("")), "identity");
+        assert_eq!(inject_accept_encoding(Some("*")), "br, gzip");
+        assert_eq!(inject_accept_encoding(Some("*, br;q=0")), "gzip");
+        assert_eq!(inject_accept_encoding(Some("br;q=0, gzip;q=0.5")), "gzip");
+        assert_eq!(
+            inject_accept_encoding(Some("GZIP ; Q=1.0, BR;q=0.9")),
+            "br, gzip"
+        );
+        assert_eq!(inject_accept_encoding(Some("x-gzip")), "gzip");
+        assert_eq!(inject_accept_encoding(Some("br;q=bogus")), "identity");
+    }
     #[tokio::test]
     async fn test_chunked_overflow_seamless_streaming() {
         // Simulate a chunked HTTP body whose total size exceeds max_bytes (64 bytes):
