@@ -1,4 +1,4 @@
-## [1.0.153]
+## [1.0.154]
 
 - **Trusted Wi-Fi on Android 10**: Trusted Wi-Fi now also works on Android 10.
 - **More robust at boot**: a clock correction right after boot no longer breaks a rule update that is still running, and no longer stops the background watchdog from restarting the blocker.

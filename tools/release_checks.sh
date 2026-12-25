@@ -99,16 +99,13 @@ if [ -f "$ROOT/update.json" ]; then
     fi
 fi
 
-# Managers show update.json's changelog: a short file with the newest entry only.
-if [ -f "$ROOT/changelog-latest.md" ]; then
+# Managers show update.json's changelog: a short file with the newest entry only. It is
+# bumped together with update.json after the release, so it must match update.json.
+if [ -f "$ROOT/changelog-latest.md" ] && [ -f "$ROOT/update.json" ]; then
     _cl_head="$(head -n 1 "$ROOT/changelog-latest.md")"
-    _cl_want="## [${BASE#v}]"
-    if [ "$_cl_head" != "$_cl_want" ]; then
-        case "$TAG" in
-            *-*) warn "changelog-latest.md starts with '$_cl_head', not '$_cl_want'" ;;
-            *) fail "changelog-latest.md starts with '$_cl_head', not '$_cl_want'" ;;
-        esac
-    fi
+    _uj="$(json_val "$ROOT/update.json" version)"
+    _cl_want="## [${_uj#v}]"
+    [ "$_cl_head" = "$_cl_want" ] || fail "changelog-latest.md starts with '$_cl_head', not '$_cl_want' (update.json $_uj)"
 fi
 
 [ "$FAILED" -eq 0 ] && echo "release checks passed for $TAG (versionCode $MOD_CODE${PREV:+, previous stable $PREV})"
