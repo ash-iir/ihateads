@@ -72,15 +72,19 @@ pub fn parse_ssid(out: &str) -> Option<String> {
     None
 }
 
-/// Reads the current Wi-Fi network name (root only).
-pub async fn current_ssid() -> Option<String> {
+/// Reads the current Wi-Fi network name (root only). `Err` when `cmd wifi status` could not
+/// be read (timeout, busy system_server): the caller keeps the state it has.
+pub async fn current_ssid() -> Result<Option<String>, ()> {
     let out = crate::proc_run::output(
         crate::proc_run::cmd("cmd", ["wifi", "status"]),
         std::time::Duration::from_secs(5),
     )
     .await
-    .ok()?;
-    parse_ssid(&String::from_utf8_lossy(&out.stdout))
+    .map_err(|_| ())?;
+    if !out.status.success() && out.stdout.is_empty() {
+        return Err(());
+    }
+    Ok(parse_ssid(&String::from_utf8_lossy(&out.stdout)))
 }
 
 /// What to pause for this network, in a fixed order.

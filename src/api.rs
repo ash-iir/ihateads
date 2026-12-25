@@ -790,7 +790,7 @@ async fn handle_connection(
         }
         ("GET", "/api/trusted_wifi/current") => {
             // The Wi-Fi network the phone is on now, for "Add this network".
-            let ssid = crate::trusted_wifi::current_ssid().await;
+            let ssid = crate::trusted_wifi::current_ssid().await.ok().flatten();
             write_json(&mut stream, 200, &json!({ "ssid": ssid })).await?;
         }
         ("GET", "/api/config") => {

@@ -2857,8 +2857,12 @@ fn run_background_saves() {
             let job = q.pending.remove(0);
             (job, q.queued_seq)
         };
-        if let Err(e) = job.1.save_to(&job.0) {
-            eprintln!("[config] could not save {}: {}", job.0.display(), e);
+        // A panic in one save must not leave `running` set forever (nothing would be saved
+        // again and every script start would wait 10 s).
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.1.save_to(&job.0))) {
+            Ok(Err(e)) => eprintln!("[config] could not save {}: {}", job.0.display(), e),
+            Err(_) => eprintln!("[config] save of {} panicked", job.0.display()),
+            Ok(Ok(())) => {}
         }
         let mut q = SAVE_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
         if q.pending.is_empty() {
