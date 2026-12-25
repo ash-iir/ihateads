@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use tokio::sync::Semaphore;
 
-pub const HTML_MB_DEFAULT: u32 = 32;
+pub const HTML_MB_DEFAULT: u32 = 64;
 pub const HTML_MB_RANGE: (u32, u32) = (8, 256);
 pub const US_PARALLEL_DEFAULT: u32 = 6;
 pub const US_PARALLEL_RANGE: (u32, u32) = (1, 16);

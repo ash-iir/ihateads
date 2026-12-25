@@ -159,6 +159,7 @@ fn pipeline_checks_cloudflare_once_on_the_original_page() {
         is_br: false,
         is_gzip: false,
         is_uncompressed: true,
+        decode_limit: MAX_INJECT_HTML_BYTES,
         domain: "news.example".into(),
         filter: FilterEngine::new(),
         strip_scripts: true,

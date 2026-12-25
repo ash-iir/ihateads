@@ -6046,7 +6046,7 @@
   var ADV_DEFAULTS = {
     blocked_ttl: 60, block_ip4: '', block_ip6: '', bootstrap_dns: '', fallback_domains: [], local_names_to_network: true,
     block_ech: false, validate_upstream: true, https_extra_ports: [], never_filter_ranges: [], quic_allowed_uids: [],
-    html_buffer_mb: 32, max_filtered_conns: 512, us_parallel_requests: 6, watchdog_checks: 2,
+    html_buffer_mb: 64, max_filtered_conns: 512, us_parallel_requests: 6, watchdog_checks: 2,
   };
   const ADV_PERF = [
     ['adv-html-mb', 'html_buffer_mb', 8, 256], ['adv-filter-conns', 'max_filtered_conns', 64, 2048],

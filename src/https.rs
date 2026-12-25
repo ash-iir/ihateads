@@ -17,7 +17,12 @@ use tokio_rustls::{TlsAcceptor, TlsConnector};
 const SO_ORIGINAL_DST: libc::c_int = 80;
 const IP6T_SO_ORIGINAL_DST: libc::c_int = 80;
 const MAX_HEADER_BYTES: usize = 64 * 1024;
-const MAX_COSMETIC_HTML_BYTES: usize = 4 * 1024 * 1024; // 4 MiB cap for HTML script/CSS injection
+const MAX_COSMETIC_HTML_BYTES: usize = 4 * 1024 * 1024; // 4 MiB: first read of a chunked page, decode floor
+/// Largest page (decoded, or by Content-Length) that gets in-page filtering.
+const MAX_INJECT_HTML_BYTES: usize = 40 * 1024 * 1024;
+/// A compressed page's decode allowance is reserved from the page budget as `raw * this`,
+/// between `MAX_COSMETIC_HTML_BYTES` and `MAX_INJECT_HTML_BYTES`.
+const DECODE_RESERVE_RATIO: usize = 32;
 /// How long a client connection may sit idle waiting for its (next) request (F3).
 const CLIENT_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long to wait for upstream response headers; long-polls legitimately take minutes (F3).
@@ -3681,7 +3686,7 @@ where
             && (is_uncompressed || is_gzip || is_br)
             && (resp_chunked
                 || resp_content_len
-                    .map(|l| l <= MAX_COSMETIC_HTML_BYTES)
+                    .map(|l| l <= MAX_INJECT_HTML_BYTES)
                     .unwrap_or(false));
 
         // Shared memory budget for all buffered pages (the daemon runs at oom_score_adj -1000,
@@ -3724,6 +3729,17 @@ where
 
             match buffered_result {
                 ChunkedReadResult::Complete(raw_body) => {
+                    // Room to decode a compressed page, from the shared budget; when the budget
+                    // is busy the old 4 MiB limit applies (unreserved, as before).
+                    let (decode_limit, _decode_budget) = if is_br || is_gzip {
+                        let want = decode_allowance(raw_body.len());
+                        match html_buffer_budget().try_acquire_many(want.div_ceil(1024) as u32) {
+                            Ok(p) => (want, Some(p)),
+                            Err(_) => (MAX_COSMETIC_HTML_BYTES, None),
+                        }
+                    } else {
+                        (MAX_INJECT_HTML_BYTES, None)
+                    };
                     if css_wanted && !css_computed {
                         cosmetic_css = filter.cosmetic_css_cached(&domain);
                     }
@@ -3759,6 +3775,7 @@ where
                         is_br,
                         is_gzip,
                         is_uncompressed,
+                        decode_limit,
                         domain: domain.clone(),
                         filter: filter.clone(),
                         strip_scripts: enabled,
@@ -5941,7 +5958,7 @@ pub fn is_cloudflare_challenge_html(html: &[u8]) -> bool {
 /// Bodies above this size run the HTML rewrite on the blocking pool instead of the async
 /// worker (net-mitm audit F4), so a big page never stalls DNS or other connections.
 const HTML_PIPELINE_INLINE_MAX: usize = 64 * 1024;
-/// At most this many big-page rewrites run at once (each holds a few copies of a <=4 MiB page).
+/// At most this many big-page rewrites run at once (each holds a few copies of a page).
 const HTML_PIPELINE_MAX_CONCURRENT: usize = 4;
 
 /// Total KiB of page bodies buffered for injection at once (Advanced setting, tuning.rs).
@@ -5959,12 +5976,21 @@ fn html_pipeline_slots() -> &'static tokio::sync::Semaphore {
     SLOTS.get_or_init(|| tokio::sync::Semaphore::new(HTML_PIPELINE_MAX_CONCURRENT))
 }
 
+/// Decode allowance for a compressed body of `raw_len` bytes.
+fn decode_allowance(raw_len: usize) -> usize {
+    raw_len
+        .saturating_mul(DECODE_RESERVE_RATIO)
+        .clamp(MAX_COSMETIC_HTML_BYTES, MAX_INJECT_HTML_BYTES)
+}
+
 /// Everything the HTML rewrite needs, owned so it can move to the blocking pool.
 struct HtmlPipelineInput {
     raw_body: Vec<u8>,
     is_br: bool,
     is_gzip: bool,
     is_uncompressed: bool,
+    /// Most bytes a compressed body may decode to.
+    decode_limit: usize,
     domain: String,
     filter: Arc<FilterEngine>,
     strip_scripts: bool,
@@ -6008,6 +6034,7 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         is_br,
         is_gzip,
         is_uncompressed,
+        decode_limit,
         domain,
         filter,
         strip_scripts,
@@ -6027,9 +6054,9 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         web_styles,
     } = inp;
     let plain = if is_br {
-        try_decompress_br_bounded(&raw_body, MAX_COSMETIC_HTML_BYTES)
+        try_decompress_br_bounded(&raw_body, decode_limit)
     } else if is_gzip {
-        try_decompress_gzip_bounded(&raw_body, MAX_COSMETIC_HTML_BYTES)
+        try_decompress_gzip_bounded(&raw_body, decode_limit)
     } else {
         None
     };
@@ -8228,6 +8255,17 @@ mod tests {
     }
 
     #[test]
+    fn decode_allowance_scales_with_the_body_within_limits() {
+        assert_eq!(decode_allowance(0), MAX_COSMETIC_HTML_BYTES);
+        assert_eq!(decode_allowance(50 * 1024), MAX_COSMETIC_HTML_BYTES);
+        assert_eq!(decode_allowance(690 * 1024), 690 * 1024 * 32);
+        assert_eq!(decode_allowance(4 * 1024 * 1024), MAX_INJECT_HTML_BYTES);
+        assert_eq!(decode_allowance(usize::MAX), MAX_INJECT_HTML_BYTES);
+        // A 6.5 MB page from a 690 KB brotli body fits.
+        assert!(decode_allowance(690 * 1024) > 6_600_000);
+    }
+
+    #[test]
     fn inject_accept_encoding_only_asks_for_what_the_client_accepts() {
         assert_eq!(
             inject_accept_encoding(Some("gzip, deflate, br, zstd")),
@@ -8991,6 +9029,7 @@ mod tests {
             is_br: false,
             is_gzip: false,
             is_uncompressed: true,
+            decode_limit: MAX_INJECT_HTML_BYTES,
             domain: "news.example.com".to_string(),
             filter: filter.clone(),
             strip_scripts: true,
@@ -9050,6 +9089,7 @@ mod tests {
             is_br: false,
             is_gzip: false,
             is_uncompressed: true,
+            decode_limit: MAX_INJECT_HTML_BYTES,
             domain: "news.example.com".to_string(),
             filter,
             strip_scripts: true,
@@ -9157,6 +9197,7 @@ mod tests {
             is_br: false,
             is_gzip: false,
             is_uncompressed: true,
+            decode_limit: MAX_INJECT_HTML_BYTES,
             domain: "m.youtube.com".to_string(),
             filter: filter.clone(),
             strip_scripts: true,
@@ -9190,6 +9231,7 @@ mod tests {
             is_br: false,
             is_gzip: false,
             is_uncompressed: true,
+            decode_limit: MAX_INJECT_HTML_BYTES,
             domain: "forbes.com".to_string(),
             filter,
             strip_scripts: true,
@@ -9259,6 +9301,7 @@ mod tests {
             is_br: false,
             is_gzip: false,
             is_uncompressed: true,
+            decode_limit: MAX_INJECT_HTML_BYTES,
             domain: "greasyfork.org".to_string(),
             filter: filter.clone(),
             strip_scripts: true,
@@ -9287,6 +9330,7 @@ mod tests {
             is_br: false,
             is_gzip: false,
             is_uncompressed: true,
+            decode_limit: MAX_INJECT_HTML_BYTES,
             domain: "example.com".to_string(),
             filter,
             strip_scripts: true,
@@ -9348,6 +9392,7 @@ mod tests {
             is_br: false,
             is_gzip: false,
             is_uncompressed: true,
+            decode_limit: MAX_INJECT_HTML_BYTES,
             domain: "www.reddit.com".to_string(),
             filter,
             strip_scripts: true,

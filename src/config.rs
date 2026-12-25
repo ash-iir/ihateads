@@ -3069,7 +3069,7 @@ mod tests {
                 c.us_parallel_requests,
                 c.watchdog_checks
             ),
-            (32, 512, 6, 2)
+            (64, 512, 6, 2)
         );
         c.merge_json(&serde_json::json!({
             "html_buffer_mb": 1, "max_filtered_conns": 99999, "us_parallel_requests": 4, "watchdog_checks": 50

@@ -178,6 +178,7 @@ fn bench_html_pipeline_as_shipped() {
                 is_br: false,
                 is_gzip: true,
                 is_uncompressed: false,
+                decode_limit: MAX_INJECT_HTML_BYTES,
                 domain: "www.example.com".into(),
                 filter: f.clone(),
                 strip_scripts: true,
