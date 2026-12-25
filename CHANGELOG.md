@@ -1,3 +1,8 @@
+## [1.0.158]
+
+- **Pages for every app**: in-page filtering now only asks websites for compressions the app itself understands, so a page that is passed on unchanged always opens correctly.
+- **DNS watchdog**: the background watchdog now also notices when DNS lookups to the internet get stuck and restarts the blocker, while a real network outage still never turns filtering off.
+
 ## [1.0.157]
 
 - **Performance settings**: Advanced settings → Filtering has a new Performance card. Set the memory for page filtering, how many connections are filtered at once, how many userscript requests run at once, and how many failed checks the watchdog waits for before it turns filtering off. Changes apply within a few seconds.
