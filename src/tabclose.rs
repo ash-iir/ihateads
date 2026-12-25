@@ -252,7 +252,7 @@ mod tests {
     #[test]
     fn v150_focus_retry_is_short() {
         // One press must be enough, but a refusal must still come quickly.
-        assert!(FOCUS_TRIES > 1);
+        const { assert!(FOCUS_TRIES > 1) };
         assert!(FOCUS_RETRY_GAP * (FOCUS_TRIES - 1) <= Duration::from_secs(1));
     }
 
