@@ -113,19 +113,39 @@ mod tests {
         let mut set = Map::new();
         set.insert("a".into(), Value::from(1));
         set.insert("b".into(), serde_json::json!({"x": [1, 2]}));
-        apply(&Update { id: id.clone(), set, del: vec![] }).unwrap();
+        apply(&Update {
+            id: id.clone(),
+            set,
+            del: vec![],
+        })
+        .unwrap();
         let v: Value = serde_json::from_str(&get_json(&id)).unwrap();
         assert_eq!(v["a"], 1);
         assert_eq!(v["b"]["x"][1], 2);
-        apply(&Update { id: id.clone(), set: Map::new(), del: vec!["a".into()] }).unwrap();
+        apply(&Update {
+            id: id.clone(),
+            set: Map::new(),
+            del: vec!["a".into()],
+        })
+        .unwrap();
         let v: Value = serde_json::from_str(&get_json(&id)).unwrap();
         assert!(v.get("a").is_none());
         let mut big = Map::new();
         big.insert("k".repeat(2000), Value::from(1));
-        assert!(apply(&Update { id: id.clone(), set: big, del: vec![] }).is_err());
+        assert!(apply(&Update {
+            id: id.clone(),
+            set: big,
+            del: vec![]
+        })
+        .is_err());
         let mut huge = Map::new();
         huge.insert("h".into(), Value::from("x".repeat(MAX_STORE_BYTES + 1)));
-        assert!(apply(&Update { id: id.clone(), set: huge, del: vec![] }).is_err());
+        assert!(apply(&Update {
+            id: id.clone(),
+            set: huge,
+            del: vec![]
+        })
+        .is_err());
         remove(&id);
     }
 }

@@ -56,7 +56,11 @@ pub fn issue_page_key(id: &str, host: &str) -> Option<String> {
     if m.len() >= MAX_PAGE_KEYS {
         m.retain(|_, k| k.until > now);
         if m.len() >= MAX_PAGE_KEYS {
-            if let Some(oldest) = m.iter().min_by_key(|(_, k)| k.until).map(|(k, _)| k.clone()) {
+            if let Some(oldest) = m
+                .iter()
+                .min_by_key(|(_, k)| k.until)
+                .map(|(k, _)| k.clone())
+            {
                 m.remove(&oldest);
             }
         }
@@ -75,7 +79,10 @@ pub fn issue_page_key(id: &str, host: &str) -> Option<String> {
 /// True when `key` was issued for script `id` on `host` and has not expired (each use
 /// extends it, so a long-lived page keeps working).
 pub fn check_page_key(key: Option<&str>, id: &str, host: &str) -> bool {
-    let Some(key) = key.map(str::trim).filter(|k| k.len() == KEY_PLACEHOLDER.len()) else {
+    let Some(key) = key
+        .map(str::trim)
+        .filter(|k| k.len() == KEY_PLACEHOLDER.len())
+    else {
         return false;
     };
     let now = std::time::Instant::now();
@@ -177,7 +184,11 @@ fn header_block(src: &str) -> String {
             break;
         }
     }
-    if inside { out } else { String::new() }
+    if inside {
+        out
+    } else {
+        String::new()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -210,12 +221,18 @@ pub fn cached_metas() -> Vec<(String, Arc<Meta>)> {
 }
 
 fn grants_download(meta: &Meta) -> bool {
-    meta.grants.iter().any(|g| g == "GM_download" || g == "GM.download")
+    meta.grants
+        .iter()
+        .any(|g| g == "GM_download" || g == "GM.download")
 }
 
 /// The script may save files with `GM_download` (cached copy declares the grant).
 pub fn cached_can_download(id: &str) -> bool {
-    cache().read().ok().and_then(|c| c.get(id).map(|s| s.can_download)).unwrap_or(false)
+    cache()
+        .read()
+        .ok()
+        .and_then(|c| c.get(id).map(|s| s.can_download))
+        .unwrap_or(false)
 }
 
 fn https_or_empty(u: &str) -> String {
@@ -240,7 +257,13 @@ pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
             (Ok(m), Ok(n)) => m.cmp(&n),
             _ => {
                 // "2a" vs "2": compare the leading number, then the rest as text
-                let lead = |s: &str| s.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse::<u64>().unwrap_or(0);
+                let lead = |s: &str| {
+                    s.chars()
+                        .take_while(|c| c.is_ascii_digit())
+                        .collect::<String>()
+                        .parse::<u64>()
+                        .unwrap_or(0)
+                };
                 lead(x).cmp(&lead(y)).then_with(|| x.cmp(y))
             }
         };
@@ -295,7 +318,10 @@ pub fn cached_body(id: &str) -> Option<Arc<String>> {
 /// (review filter #13; the injection itself lives in `https.rs`).
 #[allow(dead_code)]
 pub fn cached_connects(id: &str) -> Option<Vec<String>> {
-    cache().read().ok().and_then(|c| c.get(id).map(|s| s.connects.clone()))
+    cache()
+        .read()
+        .ok()
+        .and_then(|c| c.get(id).map(|s| s.connects.clone()))
 }
 
 /// Put a wrapped script into the cache (tests only).
@@ -307,7 +333,11 @@ pub fn insert_cached_for_test(id: &str, src: &str) {
         c.insert(
             id.to_string(),
             CachedScript {
-                version: if meta.version.is_empty() { "1".into() } else { meta.version.clone() },
+                version: if meta.version.is_empty() {
+                    "1".into()
+                } else {
+                    meta.version.clone()
+                },
                 body: Arc::new(body),
                 run_at_start: meta.run_at == "document-start",
                 connects: meta.connects.clone(),
@@ -315,8 +345,8 @@ pub fn insert_cached_for_test(id: &str, src: &str) {
                 rule: Arc::new(crate::us_match::UrlRule::from_meta(&meta)),
                 update_url: https_or_empty(&meta.update_url),
                 download_url: https_or_empty(&meta.download_url),
-can_download: grants_download(&meta),
-meta: Arc::new(meta.clone()),
+                can_download: grants_download(&meta),
+                meta: Arc::new(meta.clone()),
             },
         );
     }
@@ -324,7 +354,10 @@ meta: Arc::new(meta.clone()),
 
 /// URL patterns of a cached remote script (None = not downloaded yet).
 pub fn cached_rule(id: &str) -> Option<Arc<crate::us_match::UrlRule>> {
-    cache().read().ok().and_then(|c| c.get(id).map(|s| s.rule.clone()))
+    cache()
+        .read()
+        .ok()
+        .and_then(|c| c.get(id).map(|s| s.rule.clone()))
 }
 
 pub fn cached_run_at_start(id: &str) -> bool {
@@ -348,7 +381,11 @@ const NEW_MKRE: &str = "try{r.push(new RegExp(a[i],'i'))}catch(e){}";
 
 /// Bring a cached script wrapped by an older build up to the current wrapper.
 fn upgrade_wrapper(body: String) -> String {
-    let head_end = body.char_indices().nth(4096).map(|(i, _)| i).unwrap_or(body.len());
+    let head_end = body
+        .char_indices()
+        .nth(4096)
+        .map(|(i, _)| i)
+        .unwrap_or(body.len());
     match body[..head_end].find(OLD_MKRE) {
         Some(pos) => {
             let mut out = String::with_capacity(body.len() + 4);
@@ -386,8 +423,8 @@ pub fn load_from_disk(scripts: &[UserScript]) {
                     rule: Arc::new(crate::us_match::UrlRule::from_meta(&meta)),
                     update_url: https_or_empty(&meta.update_url),
                     download_url: https_or_empty(&meta.download_url),
-can_download: grants_download(&meta),
-meta: Arc::new(meta.clone()),
+                    can_download: grants_download(&meta),
+                    meta: Arc::new(meta.clone()),
                     connects: meta.connects,
                     stale,
                 },
@@ -403,7 +440,9 @@ meta: Arc::new(meta.clone()),
 /// those files are deleted.
 fn prune_dir(dir: &std::path::Path, keep: &std::collections::HashSet<String>) -> Vec<String> {
     let mut gone = Vec::new();
-    let Ok(rd) = std::fs::read_dir(dir) else { return gone };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return gone;
+    };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
         let id = name
@@ -495,9 +534,13 @@ pub fn parse_meta(src: &str) -> Meta {
         if !inside {
             continue;
         }
-        let Some(rest) = t.strip_prefix("//") else { continue };
+        let Some(rest) = t.strip_prefix("//") else {
+            continue;
+        };
         let rest = rest.trim();
-        let Some(rest) = rest.strip_prefix('@') else { continue };
+        let Some(rest) = rest.strip_prefix('@') else {
+            continue;
+        };
         let mut parts = rest.splitn(2, char::is_whitespace);
         let key = parts.next().unwrap_or("");
         let val = parts.next().unwrap_or("").trim().to_string();
@@ -570,7 +613,8 @@ pub(crate) fn match_pattern_to_regex(pat: &str) -> String {
         let mut o = String::new();
         for ch in t.chars() {
             match ch {
-                '.' | '+' | '?' | '^' | '$' | '{' | '}' | '(' | ')' | '|' | '[' | ']' | '\\' | '/' => {
+                '.' | '+' | '?' | '^' | '$' | '{' | '}' | '(' | ')' | '|' | '[' | ']' | '\\'
+                | '/' => {
                     o.push('\\');
                     o.push(ch);
                 }
@@ -627,14 +671,10 @@ pub fn wrap_script(id: &str, src: &str, meta: &Meta) -> String {
 /// `wrap_script` with the script's `@require` libraries and `@resource` texts.
 pub fn wrap_script_with(id: &str, src: &str, meta: &Meta, extras: &Extras) -> String {
     let all_sites = (meta.matches.is_empty() && meta.includes.is_empty())
-        || meta
-            .matches
-            .iter()
-            .chain(meta.includes.iter())
-            .any(|g| {
-                let t = g.trim();
-                t == "*" || t == "*://*/*" || t == "<all_urls>"
-            });
+        || meta.matches.iter().chain(meta.includes.iter()).any(|g| {
+            let t = g.trim();
+            t == "*" || t == "*://*/*" || t == "<all_urls>"
+        });
     let inc = if all_sites {
         "[]".to_string()
     } else {
@@ -726,12 +766,19 @@ pub fn wrap_script_with(id: &str, src: &str, meta: &Meta, extras: &Extras) -> St
 }
 
 fn js_str_array(v: &[String]) -> String {
-    format!("[{}]", v.iter().map(|s| js_string(s)).collect::<Vec<_>>().join(","))
+    format!(
+        "[{}]",
+        v.iter().map(|s| js_string(s)).collect::<Vec<_>>().join(",")
+    )
 }
 
 /// `GM_info` as script managers fill it (the fields scripts read).
 fn gm_info_js(id: &str, src: &str, meta: &Meta) -> String {
-    let run_at = if meta.run_at.is_empty() { "document-end" } else { meta.run_at.as_str() };
+    let run_at = if meta.run_at.is_empty() {
+        "document-end"
+    } else {
+        meta.run_at.as_str()
+    };
     let resources = format!(
         "[{}]",
         meta.resources
@@ -913,7 +960,9 @@ pub async fn update_remote(config: &SharedConfig) -> Vec<ScriptUpdateResult> {
         let mut url = url;
         if let Some(c) = cached.as_ref().filter(|c| !c.stale) {
             if !c.update_url.is_empty() {
-                if let Ok(m) = crate::filter::fetch_url_limited(&c.update_url, 5, MAX_META_BYTES).await {
+                if let Ok(m) =
+                    crate::filter::fetch_url_limited(&c.update_url, 5, MAX_META_BYTES).await
+                {
                     let remote = parse_meta(&m).version;
                     if !remote.is_empty()
                         && compare_versions(&remote, &c.version) != std::cmp::Ordering::Greater
@@ -978,7 +1027,11 @@ pub async fn update_remote(config: &SharedConfig) -> Vec<ScriptUpdateResult> {
                 let write_ok = tokio::fs::write(&tmp, body.as_bytes()).await.is_ok()
                     && tokio::fs::rename(&tmp, &path).await.is_ok();
                 if !write_ok {
-                    eprintln!("userscript {}: failed to write cache {}", id, path.display());
+                    eprintln!(
+                        "userscript {}: failed to write cache {}",
+                        id,
+                        path.display()
+                    );
                 }
                 let bytes = body.len();
                 if let Ok(mut c) = cache().write() {
@@ -993,8 +1046,8 @@ pub async fn update_remote(config: &SharedConfig) -> Vec<ScriptUpdateResult> {
                             rule: Arc::new(crate::us_match::UrlRule::from_meta(&meta)),
                             update_url: https_or_empty(&meta.update_url),
                             download_url: https_or_empty(&meta.download_url),
-can_download: grants_download(&meta),
-meta: Arc::new(meta.clone()),
+                            can_download: grants_download(&meta),
+                            meta: Arc::new(meta.clone()),
                         },
                     );
                 }
@@ -1053,7 +1106,10 @@ mod tests {
         assert_eq!(m.update_url, "https://u.example/x.meta.js");
         assert_eq!(m.download_url, "https://u.example/x.user.js");
         assert_eq!(https_or_empty("http://u.example/x"), "");
-        assert_eq!(https_or_empty(" https://u.example/x "), "https://u.example/x");
+        assert_eq!(
+            https_or_empty(" https://u.example/x "),
+            "https://u.example/x"
+        );
     }
 
     #[test]
@@ -1085,7 +1141,10 @@ mod tests {
         assert!(tail.starts_with('"'));
         assert_eq!(KEY_PLACEHOLDER.len(), 32);
         for path in ["kv", "xhr", "dl"] {
-            let call = format!("fetch('/__ihateads_us__/{}',{{method:'POST',headers:__kh(", path);
+            let call = format!(
+                "fetch('/__ihateads_us__/{}',{{method:'POST',headers:__kh(",
+                path
+            );
             assert!(GM_SHIM.contains(&call), "{}", path);
         }
         assert!(GM_SHIM.contains("x.setRequestHeader('X-Iha-Us',__KH)"));
@@ -1101,7 +1160,11 @@ mod tests {
         assert!(!check_page_key(Some(&k), "pk-b", "site.example"));
         assert!(!check_page_key(Some(&k), "pk-a", "other.example"));
         assert!(!check_page_key(None, "pk-a", "site.example"));
-        assert!(!check_page_key(Some(KEY_PLACEHOLDER), "pk-a", "site.example"));
+        assert!(!check_page_key(
+            Some(KEY_PLACEHOLDER),
+            "pk-a",
+            "site.example"
+        ));
         assert_ne!(k, issue_page_key("pk-a", "site.example").unwrap());
         assert!(loads_as_script(Some("script")) && loads_as_script(None));
         assert!(!loads_as_script(Some("empty")) && !loads_as_script(Some("document")));
@@ -1126,7 +1189,10 @@ mod tests {
     fn match_pattern_host_semantics() {
         // Review #13: `*.host` covers the apex and never matches across into the path/query.
         let re = match_pattern_to_regex("*://*.example.com/*");
-        assert_eq!(re, "^https?:\\/\\/(?:[^/?#.]+\\.)*example\\.com(?::\\d+)?\\/.*$");
+        assert_eq!(
+            re,
+            "^https?:\\/\\/(?:[^/?#.]+\\.)*example\\.com(?::\\d+)?\\/.*$"
+        );
         let re2 = match_pattern_to_regex("https://*.facebook.com/*");
         assert!(re2.starts_with("^https:"));
         // @include globs keep Greasemonkey semantics.
@@ -1146,15 +1212,25 @@ mod tests {
         let src = "// ==UserScript==\n// @name R\n// @require https://example.com/lib.js\n// @resource css https://example.com/a.css\n// @connect api.example.com\n// ==/UserScript==\nwindow.__r=LIB;";
         let meta = parse_meta(src);
         assert_eq!(meta.requires, vec!["https://example.com/lib.js"]);
-        assert_eq!(meta.resources, vec![("css".to_string(), "https://example.com/a.css".to_string())]);
+        assert_eq!(
+            meta.resources,
+            vec![("css".to_string(), "https://example.com/a.css".to_string())]
+        );
         assert_eq!(meta.connects, vec!["api.example.com"]);
-        let ex = Extras { requires: vec!["var LIB=1;".into()], resources: vec![("css".into(), "a{}".into())] };
+        let ex = Extras {
+            requires: vec!["var LIB=1;".into()],
+            resources: vec![("css".into(), "a{}".into())],
+        };
         let w = wrap_script_with("r", src, &meta, &ex);
         let lib = w.find("var LIB=1;").unwrap();
         let body = w.find("window.__r=LIB;").unwrap();
         assert!(lib < body);
         assert!(w.contains("__RES={\"css\":\"a{}\"}"));
-        assert!(w.lines().next().unwrap().contains(&format!("({})", WRAP_REV)));
+        assert!(w
+            .lines()
+            .next()
+            .unwrap()
+            .contains(&format!("({})", WRAP_REV)));
         // The header stays near the top, so the cached copy still parses.
         assert_eq!(parse_meta(&w).connects, vec!["api.example.com"]);
     }
@@ -1217,11 +1293,19 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("iha-prune-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        for f in ["keep.js", "keep.values.json", "gone.js", "gone.values.json", "notes.txt", "a.values.js"] {
+        for f in [
+            "keep.js",
+            "keep.values.json",
+            "gone.js",
+            "gone.values.json",
+            "notes.txt",
+            "a.values.js",
+        ] {
             std::fs::write(dir.join(f), "x").unwrap();
         }
-        let keep: std::collections::HashSet<String> =
-            ["keep".to_string(), "a.values".to_string()].into_iter().collect();
+        let keep: std::collections::HashSet<String> = ["keep".to_string(), "a.values".to_string()]
+            .into_iter()
+            .collect();
         let mut gone = prune_dir(&dir, &keep);
         gone.sort();
         assert_eq!(gone, vec!["gone".to_string()]);
@@ -1231,5 +1315,4 @@ mod tests {
         assert!(!dir.join("gone.js").exists() && !dir.join("gone.values.json").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
-
 }

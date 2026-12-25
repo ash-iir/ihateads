@@ -344,7 +344,8 @@ impl Stats {
                 }
             }
         }
-        s.counters_saved_key.store(s.counters_key(), Ordering::Relaxed);
+        s.counters_saved_key
+            .store(s.counters_key(), Ordering::Relaxed);
         s
     }
 
@@ -446,11 +447,7 @@ impl Stats {
                 .lock()
                 .map(|m| m.clone())
                 .unwrap_or_default(),
-            app_stats: self
-                .app_stats
-                .lock()
-                .map(|m| m.clone())
-                .unwrap_or_default(),
+            app_stats: self.app_stats.lock().map(|m| m.clone()).unwrap_or_default(),
             country_stats: self
                 .country_stats
                 .lock()
@@ -480,7 +477,8 @@ impl Stats {
         // Keep the counters file in step, so an older one never overrides this save.
         if let Ok(bytes) = serde_json::to_vec(&self.counters_snapshot(saved_at)) {
             write_atomic(&counters_file_for(path), &bytes);
-            self.counters_saved_key.store(counters_key, Ordering::Relaxed);
+            self.counters_saved_key
+                .store(counters_key, Ordering::Relaxed);
         }
     }
 
@@ -663,7 +661,11 @@ impl Stats {
                     }
                 }
                 _ => {
-                    h.push_back(HourBucket { hour, total: 1, blocked: blocked as u64 });
+                    h.push_back(HourBucket {
+                        hour,
+                        total: 1,
+                        blocked: blocked as u64,
+                    });
                     while h.len() > HOURLY_BUCKETS {
                         h.pop_front();
                     }
@@ -677,7 +679,11 @@ impl Stats {
         let now_h = unix_now() / 3600;
         let start = now_h + 1 - HOURLY_BUCKETS as u64;
         let mut out: Vec<HourBucket> = (start..=now_h)
-            .map(|hour| HourBucket { hour, total: 0, blocked: 0 })
+            .map(|hour| HourBucket {
+                hour,
+                total: 0,
+                blocked: 0,
+            })
             .collect();
         if let Ok(h) = self.hourly.lock() {
             for b in h.iter() {
@@ -763,7 +769,9 @@ impl Stats {
             return;
         }
         let now = unix_now();
-        let Ok(mut all) = self.app_domains.lock() else { return };
+        let Ok(mut all) = self.app_domains.lock() else {
+            return;
+        };
         if !all.contains_key(&uid) && all.len() >= MAX_APPS_WITH_DOMAINS {
             // Drop the app that was seen least recently.
             let oldest = all
@@ -789,7 +797,11 @@ impl Stats {
         if map.len() >= MAX_DOMAINS_PER_APP {
             // Keep the busiest / newest three quarters.
             let mut items: Vec<(String, AppDomainStat)> = map.drain().collect();
-            items.sort_by(|a, b| b.1.total.cmp(&a.1.total).then_with(|| b.1.last.cmp(&a.1.last)));
+            items.sort_by(|a, b| {
+                b.1.total
+                    .cmp(&a.1.total)
+                    .then_with(|| b.1.last.cmp(&a.1.last))
+            });
             items.truncate(MAX_DOMAINS_PER_APP * 3 / 4);
             map.extend(items);
         }
@@ -807,22 +819,34 @@ impl Stats {
 
     /// Every domain one app looked up (merged, newest first), for the per-app log (issue #15).
     pub fn app_domains(&self, uid: u32) -> Vec<AppDomainRow> {
-        let Ok(all) = self.app_domains.lock() else { return Vec::new() };
+        let Ok(all) = self.app_domains.lock() else {
+            return Vec::new();
+        };
         let mut rows: Vec<AppDomainRow> = all
             .get(&uid)
             .map(|m| {
                 m.iter()
-                    .map(|(d, st)| AppDomainRow { domain: d.clone(), stat: st.clone() })
+                    .map(|(d, st)| AppDomainRow {
+                        domain: d.clone(),
+                        stat: st.clone(),
+                    })
                     .collect()
             })
             .unwrap_or_default();
-        rows.sort_by(|a, b| b.stat.last.cmp(&a.stat.last).then_with(|| b.stat.total.cmp(&a.stat.total)));
+        rows.sort_by(|a, b| {
+            b.stat
+                .last
+                .cmp(&a.stat.last)
+                .then_with(|| b.stat.total.cmp(&a.stat.total))
+        });
         rows
     }
 
     /// Apps that looked up `domain` (uid, total, blocked), busiest first.
     pub fn domain_apps(&self, domain: &str) -> Vec<(u32, u64, u64)> {
-        let Ok(all) = self.app_domains.lock() else { return Vec::new() };
+        let Ok(all) = self.app_domains.lock() else {
+            return Vec::new();
+        };
         let mut v: Vec<(u32, u64, u64)> = all
             .iter()
             .filter_map(|(u, m)| m.get(domain).map(|d| (*u, d.total, d.blocked)))
@@ -1184,9 +1208,7 @@ fn resolve_country_code(ip: Option<std::net::IpAddr>, domain: &str) -> &'static 
             return "AU";
         }
         // AWS ap-south-1 (Mumbai)
-        if (a == 13 && (b == 126 || b == 127 || (232..=235).contains(&b)))
-            || (a == 52 && b == 66)
-        {
+        if (a == 13 && (b == 126 || b == 127 || (232..=235).contains(&b))) || (a == 52 && b == 66) {
             return "IN";
         }
         // AWS sa-east-1 (Sao Paulo)
@@ -1236,7 +1258,11 @@ pub fn process_rss_kb() -> u64 {
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
     let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-    let page_bytes = if page_size > 0 { page_size as u64 } else { 4096 };
+    let page_bytes = if page_size > 0 {
+        page_size as u64
+    } else {
+        4096
+    };
     (pages * page_bytes) / 1024
 }
 
@@ -1299,8 +1325,14 @@ mod tests {
         stats.record_country(None, "bank.example.pk");
         let snap3 = stats.snapshot(5);
         assert_eq!(snap3.top_countries.len(), 3);
-        assert!(snap3.top_countries.iter().any(|c| c.code == "DE" && c.count == 1));
-        assert!(snap3.top_countries.iter().any(|c| c.code == "PK" && c.count == 1));
+        assert!(snap3
+            .top_countries
+            .iter()
+            .any(|c| c.code == "DE" && c.count == 1));
+        assert!(snap3
+            .top_countries
+            .iter()
+            .any(|c| c.code == "PK" && c.count == 1));
     }
 
     #[test]
@@ -1385,12 +1417,21 @@ mod hourly_tests {
             sanitize_logged_url("https://user:pw@host.test/p?q=1"),
             "https://host.test/p"
         );
-        assert_eq!(sanitize_logged_url("https://h.test/#access_token=abc"), "https://h.test/");
+        assert_eq!(
+            sanitize_logged_url("https://h.test/#access_token=abc"),
+            "https://h.test/"
+        );
         let long = format!("https://h.test/{}", "a".repeat(500));
         assert!(sanitize_logged_url(&long).chars().count() <= MAX_LOGGED_URL_CHARS + 1);
 
         let s = Stats::new();
-        s.record_https("h.test", Some("https://h.test/reset?token=TOPSECRET"), false, None, 1);
+        s.record_https(
+            "h.test",
+            Some("https://h.test/reset?token=TOPSECRET"),
+            false,
+            None,
+            1,
+        );
         let dir = std::env::temp_dir().join(format!("ihastats-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("stats.json");
@@ -1400,13 +1441,18 @@ mod hourly_tests {
         assert!(raw.contains("https://h.test/reset"));
 
         // An old stats.json with a full URL is scrubbed on load.
-        let old = raw.replace("https://h.test/reset", "https://h.test/reset?token=OLDSECRET");
+        let old = raw.replace(
+            "https://h.test/reset",
+            "https://h.test/reset?token=OLDSECRET",
+        );
         std::fs::write(&path, old).unwrap();
         let s2 = Stats::load_from_file(&path);
         let logs = s2.recent_logs(10);
         assert_eq!(logs[0].url.as_deref(), Some("https://h.test/reset"));
         assert!(s2.save_if_dirty(&path));
-        assert!(!std::fs::read_to_string(&path).unwrap().contains("OLDSECRET"));
+        assert!(!std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("OLDSECRET"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1423,15 +1469,30 @@ mod hourly_tests {
         s.record_dns("brand-new.tracker.test", true, false, None, 1);
         let map = s.blocked_domains.lock().unwrap();
         assert!(map.len() <= MAX_TRACKED_DOMAINS);
-        assert_eq!(map.get("hot.ads.test"), Some(&5), "high counts survive pruning");
-        assert_eq!(map.get("brand-new.tracker.test"), Some(&2), "new names still tracked");
+        assert_eq!(
+            map.get("hot.ads.test"),
+            Some(&5),
+            "high counts survive pruning"
+        );
+        assert_eq!(
+            map.get("brand-new.tracker.test"),
+            Some(&2),
+            "new names still tracked"
+        );
     }
 
     #[test]
     fn issue15_per_app_domains_reset_and_retention() {
         let s = Stats::new();
         s.record_dns_for("a.example", false, false, None, 1, Some(10123));
-        s.record_dns_for("a.example", true, false, Some("domain_rule"), 1, Some(10123));
+        s.record_dns_for(
+            "a.example",
+            true,
+            false,
+            Some("domain_rule"),
+            1,
+            Some(10123),
+        );
         s.record_dns_for("b.example", false, false, None, 1, Some(10123));
         s.record_dns_for("a.example", false, false, None, 1, Some(10456));
         s.record_dns_for("sys.example", false, false, None, 1, Some(0)); // root: no app table
@@ -1439,7 +1500,10 @@ mod hourly_tests {
         let rows = s.app_domains(10123);
         assert_eq!(rows.len(), 2);
         let a = rows.iter().find(|r| r.domain == "a.example").unwrap();
-        assert_eq!((a.stat.total, a.stat.blocked, a.stat.last_blocked), (2, 1, true));
+        assert_eq!(
+            (a.stat.total, a.stat.blocked, a.stat.last_blocked),
+            (2, 1, true)
+        );
         assert_eq!(s.domain_apps("a.example").len(), 2);
         assert!(s.app_domains(0).is_empty());
         let logs = s.recent_logs(10);
@@ -1461,7 +1525,10 @@ mod hourly_tests {
         let _ = std::fs::remove_file(&path);
         // retention: entries older than N days go, totals restart when the period is older
         let now = unix_now();
-        assert!(!s.apply_retention_at(0, now + 400 * 86_400), "0 = keep forever");
+        assert!(
+            !s.apply_retention_at(0, now + 400 * 86_400),
+            "0 = keep forever"
+        );
         assert!(s.apply_retention_at(7, now + 8 * 86_400));
         assert!(s.app_domains(10123).is_empty());
         assert!(s.recent_logs(10).is_empty());
@@ -1488,7 +1555,8 @@ mod hourly_tests {
     fn retention_rollover_keeps_recent_logs_and_atomic_save() {
         let s = Stats::new();
         let now = unix_now();
-        s.stats_since.store(now.saturating_sub(10 * 86_400), Ordering::Relaxed);
+        s.stats_since
+            .store(now.saturating_sub(10 * 86_400), Ordering::Relaxed);
         s.record_dns_for("fresh.example", true, false, None, 1, Some(10234));
         assert!(s.apply_retention_at(7, now));
         assert_eq!(s.snapshot(5).dns_total, 0);
@@ -1524,7 +1592,14 @@ mod hourly_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("stats.json");
         let s = Stats::new();
-        s.record_dns_for("ads.example", true, false, Some("domain_rule"), 1, Some(10123));
+        s.record_dns_for(
+            "ads.example",
+            true,
+            false,
+            Some("domain_rule"),
+            1,
+            Some(10123),
+        );
         s.save_to_file(&path);
         assert!(counters_file_for(&path).is_file());
         // Nothing moved: no counters write.
@@ -1533,22 +1608,34 @@ mod hourly_tests {
             s.record_dns_for("ok.example", false, false, None, 1, None);
         }
         // Force the counters file to look newer than the full file.
-        let mut full: StatsPersist = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let mut full: StatsPersist =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         full.saved_at -= 10;
         std::fs::write(&path, serde_json::to_vec(&full).unwrap()).unwrap();
         assert!(s.save_counters_if_changed(&path));
         let small = std::fs::read_to_string(counters_file_for(&path)).unwrap();
-        assert!(!small.contains("ads.example"), "maps stay out of the counters file");
+        assert!(
+            !small.contains("ads.example"),
+            "maps stay out of the counters file"
+        );
         let loaded = Stats::load_from_file(&path);
         assert_eq!(loaded.dns_total.load(Ordering::Relaxed), 6);
         assert_eq!(loaded.dns_blocked.load(Ordering::Relaxed), 1);
-        assert!(loaded.top_blocked(5).iter().any(|d| d.domain.contains("ads.example")));
+        assert!(loaded
+            .top_blocked(5)
+            .iter()
+            .any(|d| d.domain.contains("ads.example")));
         // An older counters file never overrides a newer full save.
         let mut c: StatsCounters = serde_json::from_str(&small).unwrap();
         c.saved_at = 1;
         c.dns_total = 999;
         std::fs::write(counters_file_for(&path), serde_json::to_vec(&c).unwrap()).unwrap();
-        assert_eq!(Stats::load_from_file(&path).dns_total.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            Stats::load_from_file(&path)
+                .dns_total
+                .load(Ordering::Relaxed),
+            1
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -20,10 +20,16 @@ static HAR_UNTIL: AtomicU64 = AtomicU64::new(0);
 static PAGES_UNTIL: AtomicU64 = AtomicU64::new(0);
 
 fn now_secs() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// Network recording is on (cheap: one atomic load).
@@ -40,10 +46,16 @@ pub fn pages_on() -> bool {
 }
 
 pub fn set_har(on: bool) {
-    HAR_UNTIL.store(if on { now_secs() + AUTO_OFF_SECS } else { 0 }, Ordering::Relaxed);
+    HAR_UNTIL.store(
+        if on { now_secs() + AUTO_OFF_SECS } else { 0 },
+        Ordering::Relaxed,
+    );
 }
 pub fn set_pages(on: bool) {
-    PAGES_UNTIL.store(if on { now_secs() + AUTO_OFF_SECS } else { 0 }, Ordering::Relaxed);
+    PAGES_UNTIL.store(
+        if on { now_secs() + AUTO_OFF_SECS } else { 0 },
+        Ordering::Relaxed,
+    );
 }
 fn left(until: &AtomicU64) -> u64 {
     let u = until.load(Ordering::Relaxed);
@@ -78,7 +90,13 @@ pub struct PageEntry {
 static REQUESTS: Mutex<VecDeque<HarEntry>> = Mutex::new(VecDeque::new());
 static PAGES: Mutex<VecDeque<PageEntry>> = Mutex::new(VecDeque::new());
 
-const SECRET_HEADERS: &[&str] = &["cookie", "set-cookie", "authorization", "proxy-authorization", "x-ihateads-picker"];
+const SECRET_HEADERS: &[&str] = &[
+    "cookie",
+    "set-cookie",
+    "authorization",
+    "proxy-authorization",
+    "x-ihateads-picker",
+];
 
 /// Header list with credentials replaced, for the recording.
 pub fn clean_headers(h: &[(String, String)]) -> Vec<(String, String)> {
@@ -197,20 +215,35 @@ pub fn page_report(url: &str, hidden: u32, top: Vec<(String, u32)>, errors: Vec<
     }
     let url: String = url.chars().take(300).collect();
     if let Ok(mut q) = PAGES.lock() {
-        let entry = q.iter_mut().rev().find(|p| p.url == url && p.hidden.is_none());
+        let entry = q
+            .iter_mut()
+            .rev()
+            .find(|p| p.url == url && p.hidden.is_none());
         let entry = match entry {
             Some(e) => e,
             None => {
                 if q.len() >= MAX_PAGES {
                     q.pop_front();
                 }
-                q.push_back(PageEntry { at_ms: now_ms(), url, ..Default::default() });
+                q.push_back(PageEntry {
+                    at_ms: now_ms(),
+                    url,
+                    ..Default::default()
+                });
                 q.back_mut().unwrap()
             }
         };
         entry.hidden = Some(hidden);
-        entry.top_selectors = top.into_iter().take(10).map(|(s, n)| (s.chars().take(200).collect(), n)).collect();
-        entry.errors = errors.into_iter().take(20).map(|e| e.chars().take(300).collect()).collect();
+        entry.top_selectors = top
+            .into_iter()
+            .take(10)
+            .map(|(s, n)| (s.chars().take(200).collect(), n))
+            .collect();
+        entry.errors = errors
+            .into_iter()
+            .take(20)
+            .map(|e| e.chars().take(300).collect())
+            .collect();
     }
 }
 
@@ -221,20 +254,33 @@ pub type PageReport = (String, u32, Vec<(String, u32)>, Vec<String>);
 pub fn parse_report(body: &[u8]) -> Option<PageReport> {
     let v: serde_json::Value = serde_json::from_slice(body).ok()?;
     let url = v.get("url")?.as_str()?.to_string();
-    let hidden = v.get("hidden").and_then(|h| h.as_u64()).unwrap_or(0).min(1_000_000) as u32;
+    let hidden = v
+        .get("hidden")
+        .and_then(|h| h.as_u64())
+        .unwrap_or(0)
+        .min(1_000_000) as u32;
     let top = v
         .get("top")
         .and_then(|t| t.as_array())
         .map(|a| {
             a.iter()
-                .filter_map(|p| Some((p.get(0)?.as_str()?.to_string(), p.get(1)?.as_u64()?.min(1_000_000) as u32)))
+                .filter_map(|p| {
+                    Some((
+                        p.get(0)?.as_str()?.to_string(),
+                        p.get(1)?.as_u64()?.min(1_000_000) as u32,
+                    ))
+                })
                 .collect()
         })
         .unwrap_or_default();
     let errors = v
         .get("errors")
         .and_then(|t| t.as_array())
-        .map(|a| a.iter().filter_map(|e| e.as_str().map(str::to_string)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|e| e.as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default();
     Some((url, hidden, top, errors))
 }
@@ -249,7 +295,10 @@ pub fn status_json() -> serde_json::Value {
 }
 
 pub fn pages_json() -> serde_json::Value {
-    let list: Vec<PageEntry> = PAGES.lock().map(|q| q.iter().rev().cloned().collect()).unwrap_or_default();
+    let list: Vec<PageEntry> = PAGES
+        .lock()
+        .map(|q| q.iter().rev().cloned().collect())
+        .unwrap_or_default();
     serde_json::json!({ "pages": list })
 }
 
@@ -284,16 +333,32 @@ fn iso(ms: u64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let mo = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if mo <= 2 { y + 1 } else { y };
-    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z", y, mo, d, h, m, s, ms % 1000)
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        y,
+        mo,
+        d,
+        h,
+        m,
+        s,
+        ms % 1000
+    )
 }
 
 fn har_headers(h: &[(String, String)]) -> serde_json::Value {
-    serde_json::Value::Array(h.iter().map(|(k, v)| serde_json::json!({ "name": k, "value": v })).collect())
+    serde_json::Value::Array(
+        h.iter()
+            .map(|(k, v)| serde_json::json!({ "name": k, "value": v }))
+            .collect(),
+    )
 }
 
 /// The recording as a HAR 1.2 document.
 pub fn export_har(version: &str) -> serde_json::Value {
-    let list: Vec<HarEntry> = REQUESTS.lock().map(|q| q.iter().cloned().collect()).unwrap_or_default();
+    let list: Vec<HarEntry> = REQUESTS
+        .lock()
+        .map(|q| q.iter().cloned().collect())
+        .unwrap_or_default();
     let entries: Vec<serde_json::Value> = list
         .iter()
         .map(|e| {
@@ -374,7 +439,10 @@ mod tests {
     #[test]
     fn scriptlets_are_listed_and_failures_reported() {
         let s = "function a(){ try {\n x();\n } catch { }\n}\ntry {\nsetConstant(\"x\", \"1\")\n} catch ( e ) { }\ntry {\nabortOnPropertyRead(\"y\")\n} catch ( e ) { }\n";
-        assert_eq!(scriptlet_calls(s), vec!["setConstant(\"x\", \"1\")", "abortOnPropertyRead(\"y\")"]);
+        assert_eq!(
+            scriptlet_calls(s),
+            vec!["setConstant(\"x\", \"1\")", "abortOnPropertyRead(\"y\")"]
+        );
         let d = debug_scriptlets(s);
         assert!(d.starts_with("function a(){ try {\n x();\n } catch { }\n}\ntry {\nsetConstant(\"x\", \"1\")\n} catch ( e ) { try { (window.__ihaDbgErr"));
         assert!(d.contains("'abortOnPropertyRead: '"));
@@ -385,12 +453,37 @@ mod tests {
     #[test]
     fn har_is_off_by_default_and_hides_secrets() {
         set_har(false);
-        record_request(HarEntry { started_ms: 1, method: "GET".into(), url: "https://a/".into(), status: 200, status_text: "OK".into(), req_headers: vec![], resp_headers: vec![], wait_ms: 1, blocked: None, uid: None });
+        record_request(HarEntry {
+            started_ms: 1,
+            method: "GET".into(),
+            url: "https://a/".into(),
+            status: 200,
+            status_text: "OK".into(),
+            req_headers: vec![],
+            resp_headers: vec![],
+            wait_ms: 1,
+            blocked: None,
+            uid: None,
+        });
         assert_eq!(REQUESTS.lock().unwrap().len(), 0);
         set_har(true);
-        let h = clean_headers(&[("Cookie".into(), "sid=1".into()), ("Accept".into(), "*/*".into())]);
+        let h = clean_headers(&[
+            ("Cookie".into(), "sid=1".into()),
+            ("Accept".into(), "*/*".into()),
+        ]);
         assert_eq!(h[0].1, "[hidden]");
-        record_request(HarEntry { started_ms: 1_766_570_400_123, method: "GET".into(), url: "https://a.example/x?q=1&b".into(), status: 0, status_text: "Blocked".into(), req_headers: h, resp_headers: vec![("Content-Type".into(), "text/html".into())], wait_ms: 3, blocked: Some("web_filter".into()), uid: Some(10189) });
+        record_request(HarEntry {
+            started_ms: 1_766_570_400_123,
+            method: "GET".into(),
+            url: "https://a.example/x?q=1&b".into(),
+            status: 0,
+            status_text: "Blocked".into(),
+            req_headers: h,
+            resp_headers: vec![("Content-Type".into(), "text/html".into())],
+            wait_ms: 3,
+            blocked: Some("web_filter".into()),
+            uid: Some(10189),
+        });
         let har = export_har("v1");
         let e = &har["log"]["entries"][0];
         assert_eq!(e["startedDateTime"], "2025-12-24T10:00:00.123Z");
@@ -405,15 +498,28 @@ mod tests {
     fn page_log_joins_the_page_report() {
         set_pages(true);
         record_page("https://news.example/a", vec!["setConstant(x)".into()], 12);
-        page_report("https://news.example/a", 7, vec![(".ad".into(), 5)], vec!["setConstant: boom".into()]);
+        page_report(
+            "https://news.example/a",
+            7,
+            vec![(".ad".into(), 5)],
+            vec!["setConstant: boom".into()],
+        );
         let j = pages_json();
         let p = &j["pages"][0];
         assert_eq!(p["hidden"], 7);
         assert_eq!(p["hide_rules"], 12);
         assert_eq!(p["errors"][0], "setConstant: boom");
-        let (u, h, top, errs) = parse_report(br#"{"url":"https://x/","hidden":3,"top":[[".a",2]],"errors":["e"]}"#).unwrap();
-        assert_eq!((u.as_str(), h, top.len(), errs.len()), ("https://x/", 3, 1, 1));
-        assert_eq!(count_hide_rules(".a,\n.b,\n#c{display:none!important}\n.d{color:red}"), 3);
+        let (u, h, top, errs) =
+            parse_report(br#"{"url":"https://x/","hidden":3,"top":[[".a",2]],"errors":["e"]}"#)
+                .unwrap();
+        assert_eq!(
+            (u.as_str(), h, top.len(), errs.len()),
+            ("https://x/", 3, 1, 1)
+        );
+        assert_eq!(
+            count_hide_rules(".a,\n.b,\n#c{display:none!important}\n.d{color:red}"),
+            3
+        );
         set_pages(false);
         clear_pages();
     }

@@ -20,7 +20,8 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 /// Base URL of the scriptlet library modules (`<base>resources/scriptlets.js` is the root).
-pub const SCRIPTLET_LIBRARY_BASE: &str = "https://raw.githubusercontent.com/gorhill/uBlock/master/src/js/";
+pub const SCRIPTLET_LIBRARY_BASE: &str =
+    "https://raw.githubusercontent.com/gorhill/uBlock/master/src/js/";
 /// Root module of the scriptlet library, relative to `SCRIPTLET_LIBRARY_BASE`.
 const SCRIPTLET_LIBRARY_ROOT: &str = "resources/scriptlets.js";
 /// Extra resources already in the engine's JSON format.
@@ -87,7 +88,10 @@ pub async fn refresh(path: &Path) -> Result<RefreshResult, String> {
     }
     let mut resources = convert_modules(&modules)?;
     if resources.len() < MIN_SCRIPTLETS {
-        return Err(format!("scriptlet library: only {} scriptlets found", resources.len()));
+        return Err(format!(
+            "scriptlet library: only {} scriptlets found",
+            resources.len()
+        ));
     }
     let extra = crate::filter::fetch_url_limited(EXTRA_RESOURCES_URL, 3, MAX_EXTRA_BYTES)
         .await
@@ -100,7 +104,10 @@ pub async fn refresh(path: &Path) -> Result<RefreshResult, String> {
     let path = path.to_path_buf();
     tokio::task::spawn_blocking(move || {
         if std::fs::read(&path).ok().as_deref() == Some(&data[..]) {
-            return Ok(RefreshResult { count, changed: false });
+            return Ok(RefreshResult {
+                count,
+                changed: false,
+            });
         }
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -108,7 +115,10 @@ pub async fn refresh(path: &Path) -> Result<RefreshResult, String> {
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, &data).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
-        Ok(RefreshResult { count, changed: true })
+        Ok(RefreshResult {
+            count,
+            changed: true,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -180,7 +190,11 @@ fn first_quoted(s: &str) -> Option<&str> {
 
 /// `dir` + relative `spec` (`./x.js`, `../x.js`), refusing anything that leaves the base.
 fn join_module_path(dir: &str, spec: &str) -> Option<String> {
-    let mut parts: Vec<&str> = if dir.is_empty() { Vec::new() } else { dir.split('/').collect() };
+    let mut parts: Vec<&str> = if dir.is_empty() {
+        Vec::new()
+    } else {
+        dir.split('/').collect()
+    };
     if !spec.starts_with("./") && !spec.starts_with("../") {
         return None;
     }
@@ -190,7 +204,10 @@ fn join_module_path(dir: &str, spec: &str) -> Option<String> {
             ".." => {
                 parts.pop()?;
             }
-            s if s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') => {
+            s if s
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') =>
+            {
                 parts.push(s)
             }
             _ => return None,
@@ -367,7 +384,11 @@ fn scan_module(
                 }
             }
         }
-        if t.starts_with("import ") || t.starts_with('{') || t.starts_with("} from") || is_import_item(t) {
+        if t.starts_with("import ")
+            || t.starts_with('{')
+            || t.starts_with("} from")
+            || is_import_item(t)
+        {
             // `import { B as A } from ...` and multi-line import lists.
             for part in t.trim_start_matches("import").split([',', '{', '}']) {
                 let p = part.trim();
@@ -424,7 +445,8 @@ fn balanced_braces(s: &str) -> bool {
 fn is_ident(s: &str) -> bool {
     !s.is_empty()
         && !s.starts_with(|c: char| c.is_ascii_digit())
-        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
 }
 
 /// Reads `name`, `aliases`, `dependencies`, `requiresTrust` and `fn` from a registration's
@@ -564,7 +586,12 @@ mod tests {
     use super::*;
 
     fn decode(r: &Resource) -> String {
-        String::from_utf8(base64::engine::general_purpose::STANDARD.decode(&r.content).unwrap()).unwrap()
+        String::from_utf8(
+            base64::engine::general_purpose::STANDARD
+                .decode(&r.content)
+                .unwrap(),
+        )
+        .unwrap()
     }
 
     // Synthetic modules in the library's layout (no third-party code).
@@ -619,7 +646,10 @@ mod tests {
             decode(one),
             "function oneScriptlet(\n    x = '',\n) {\n    const s = `}\n`;\n    return helperFn(x, s);\n}"
         );
-        assert_eq!(decode(by["helper.fn"]), "async function helperFn(a) {\n    return a;\n}");
+        assert_eq!(
+            decode(by["helper.fn"]),
+            "async function helperFn(a) {\n    return a;\n}"
+        );
         assert_eq!(
             decode(by["klass.fn"]),
             "class Klass {\n    static create() { return new Klass(); }\n}"
@@ -652,7 +682,12 @@ mod tests {
         let r = refresh(&path).await.unwrap();
         assert!(r.changed && r.count > 150, "{r:?}");
         let lib = load_cached(&path);
-        for name in ["json-prune.js", "set-constant.js", "trusted-replace-xhr-response.js", "safe-self.fn"] {
+        for name in [
+            "json-prune.js",
+            "set-constant.js",
+            "trusted-replace-xhr-response.js",
+            "safe-self.fn",
+        ] {
             assert!(lib.iter().any(|x| x.name == name), "{name}");
         }
         assert!(!refresh(&path).await.unwrap().changed);
@@ -671,7 +706,9 @@ mod tests {
         );
         let mut e = adblock::Engine::new_with_filter_set(fs);
         e.use_resources(convert_modules(&fixture()).unwrap());
-        let js = e.url_cosmetic_resources("https://example.com/").injected_script;
+        let js = e
+            .url_cosmetic_resources("https://example.com/")
+            .injected_script;
         assert!(js.contains("oneScriptlet(\"a\")"), "{}", js);
         assert!(js.contains("pushedOne(\"b\")"), "{}", js);
         assert!(js.contains("async function helperFn"), "{}", js);

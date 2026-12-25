@@ -34,7 +34,10 @@ const MAX_PAGE_TOKENS: usize = 20_000;
 /// pure DNS lists (custom, cosmetic, annoyances).
 pub fn is_web_list(list: &FilterList) -> bool {
     let c = list.category.trim().to_ascii_lowercase();
-    matches!(c.as_str(), WEB_CATEGORY | "custom" | "cosmetic" | "annoyances")
+    matches!(
+        c.as_str(),
+        WEB_CATEGORY | "custom" | "cosmetic" | "annoyances"
+    )
 }
 
 /// True for the lists only this engine reads (DNS filtering skips them).
@@ -126,16 +129,31 @@ impl WebFilter {
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        self.load_with(config, dir, crate::web_resources::load_cached(resources), updated);
+        self.load_with(
+            config,
+            dir,
+            crate::web_resources::load_cached(resources),
+            updated,
+        );
     }
 
     /// `load` with the resource library given (`resources_updated`: its age, for the WebUI).
-    pub fn load_with(&self, config: &Config, dir: &Path, library: Vec<Resource>, resources_updated: u64) {
+    pub fn load_with(
+        &self,
+        config: &Config,
+        dir: &Path,
+        library: Vec<Resource>,
+        resources_updated: u64,
+    ) {
         let started = std::time::Instant::now();
         let mut set = FilterSet::new(false);
         let mut lists = 0usize;
         let mut rules = 0usize;
-        for list in config.filter_lists.iter().filter(|l| l.enabled && is_web_list(l)) {
+        for list in config
+            .filter_lists
+            .iter()
+            .filter(|l| l.enabled && is_web_list(l))
+        {
             let path = crate::filter::list_cache_path(dir, &list.name);
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
@@ -184,7 +202,13 @@ impl WebFilter {
 
     /// Network decision for `url`, requested by the page at `source_url`. `request_type` is
     /// one of the engine's types (see `request_type`).
-    pub fn check_request(&self, url: &str, source_url: &str, request_type: &str, method: &str) -> NetDecision {
+    pub fn check_request(
+        &self,
+        url: &str,
+        source_url: &str,
+        request_type: &str,
+        method: &str,
+    ) -> NetDecision {
         let Some(engine) = self.engine() else {
             return NetDecision::Allow;
         };
@@ -200,7 +224,13 @@ impl WebFilter {
 
     /// Stylesheet and scriptlets for the HTML page at `page_url` with markup `html`.
     /// `scripts` / `styles` say which parts the page may get (CSP, sign-in pages).
-    pub fn page_payload(&self, page_url: &str, html: &[u8], scripts: bool, styles: bool) -> PagePayload {
+    pub fn page_payload(
+        &self,
+        page_url: &str,
+        html: &[u8],
+        scripts: bool,
+        styles: bool,
+    ) -> PagePayload {
         let Some(engine) = self.engine() else {
             return PagePayload::default();
         };
@@ -253,7 +283,12 @@ fn user_rules(config: &Config) -> String {
         if r.is_empty() || r.starts_with('!') {
             continue;
         }
-        if r.starts_with("@@") || r.contains("#@#") || r.contains("#@%#") || r.contains("#@$#") || r.contains("#@?#") {
+        if r.starts_with("@@")
+            || r.contains("#@#")
+            || r.contains("#@%#")
+            || r.contains("#@$#")
+            || r.contains("#@?#")
+        {
             out.push_str(r);
             out.push('\n');
         } else if let Some((sites, rest)) = r.split_once("##") {
@@ -277,11 +312,18 @@ fn count_rules(text: &str) -> usize {
 
 /// Engine request type for a request with `Sec-Fetch-Dest: dest` (or none) and `url`.
 pub fn request_type(sec_fetch_dest: Option<&str>, url: &str) -> &'static str {
-    match sec_fetch_dest.map(|d| d.trim().to_ascii_lowercase()).as_deref() {
+    match sec_fetch_dest
+        .map(|d| d.trim().to_ascii_lowercase())
+        .as_deref()
+    {
         Some("document") => "document",
         Some("iframe") | Some("frame") | Some("fencedframe") => "subdocument",
-        Some("script") | Some("worker") | Some("sharedworker") | Some("serviceworker")
-        | Some("audioworklet") | Some("paintworklet") => "script",
+        Some("script")
+        | Some("worker")
+        | Some("sharedworker")
+        | Some("serviceworker")
+        | Some("audioworklet")
+        | Some("paintworklet") => "script",
         Some("style") => "stylesheet",
         Some("image") => "image",
         Some("font") => "font",
@@ -290,13 +332,21 @@ pub fn request_type(sec_fetch_dest: Option<&str>, url: &str) -> &'static str {
         Some("empty") => "xmlhttprequest",
         Some(_) => "other",
         None => {
-            let path = url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
-            let ext = path.rsplit('/').next().and_then(|f| f.rsplit_once('.')).map(|(_, e)| e);
+            let path = url
+                .split(['?', '#'])
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let ext = path
+                .rsplit('/')
+                .next()
+                .and_then(|f| f.rsplit_once('.'))
+                .map(|(_, e)| e);
             match ext {
                 Some("js") | Some("mjs") => "script",
                 Some("css") => "stylesheet",
-                Some("png") | Some("jpg") | Some("jpeg") | Some("gif") | Some("webp") | Some("svg")
-                | Some("ico") | Some("avif") => "image",
+                Some("png") | Some("jpg") | Some("jpeg") | Some("gif") | Some("webp")
+                | Some("svg") | Some("ico") | Some("avif") => "image",
                 Some("woff") | Some("woff2") | Some("ttf") | Some("otf") => "font",
                 Some("mp4") | Some("webm") | Some("mp3") | Some("m4a") | Some("ogg") => "media",
                 _ => "other",
@@ -310,8 +360,14 @@ fn parse_data_url(s: &str) -> Option<Redirect> {
     let rest = s.strip_prefix("data:")?;
     let (meta, data) = rest.split_once(',')?;
     let mime = meta.strip_suffix(";base64")?;
-    let body = base64::engine::general_purpose::STANDARD.decode(data).ok()?;
-    let mime = if mime.is_empty() { "application/octet-stream" } else { mime };
+    let body = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()?;
+    let mime = if mime.is_empty() {
+        "application/octet-stream"
+    } else {
+        mime
+    };
     if !mime.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
         return None;
     }
@@ -362,11 +418,31 @@ fn is_safe_css(s: &str) -> bool {
 /// Procedural operators that are not CSS; a hiding rule using one is not applied (the
 /// engine is built without CSS validation, so such rules can arrive as plain selectors).
 const PROCEDURAL_OPERATORS: &[&str] = &[
-    ":has-text(", ":-abp-contains(", ":-abp-has(", ":contains(", ":matches-attr(", ":matches-css(",
-    ":matches-css-before(", ":matches-css-after(", ":matches-media(", ":matches-path(",
-    ":matches-prop(", ":min-text-length(", ":nth-ancestor(", ":others(", ":remove(",
-    ":remove-attr(", ":remove-class(", ":shadow(", ":upward(", ":watch-attr(", ":xpath(",
-    ":if(", ":if-not(", ":-abp-properties(", ":style(",
+    ":has-text(",
+    ":-abp-contains(",
+    ":-abp-has(",
+    ":contains(",
+    ":matches-attr(",
+    ":matches-css(",
+    ":matches-css-before(",
+    ":matches-css-after(",
+    ":matches-media(",
+    ":matches-path(",
+    ":matches-prop(",
+    ":min-text-length(",
+    ":nth-ancestor(",
+    ":others(",
+    ":remove(",
+    ":remove-attr(",
+    ":remove-class(",
+    ":shadow(",
+    ":upward(",
+    ":watch-attr(",
+    ":xpath(",
+    ":if(",
+    ":if-not(",
+    ":-abp-properties(",
+    ":style(",
 ];
 
 fn is_plain_css_selector(s: &str) -> bool {
@@ -412,7 +488,13 @@ fn page_classes_and_ids(html: &[u8]) -> (Vec<String>, Vec<String>) {
     while i + 3 < n && classes.len() + ids.len() < MAX_PAGE_TOKENS {
         let is_class = html[i..].len() >= 5 && html[i..i + 5].eq_ignore_ascii_case(b"class");
         let is_id = html[i..i + 2].eq_ignore_ascii_case(b"id");
-        let name_len = if is_class { 5 } else if is_id { 2 } else { 0 };
+        let name_len = if is_class {
+            5
+        } else if is_id {
+            2
+        } else {
+            0
+        };
         let before_ok = i > 0 && matches!(html[i - 1], b' ' | b'\n' | b'\t' | b'\r' | b'"' | b'\'');
         if name_len == 0 || !before_ok {
             i += 1;
@@ -436,7 +518,11 @@ fn page_classes_and_ids(html: &[u8]) -> (Vec<String>, Vec<String>) {
         let (start, end) = match html[j] {
             q @ (b'"' | b'\'') => {
                 let s = j + 1;
-                let e = html[s..].iter().position(|&c| c == q).map(|p| s + p).unwrap_or(n);
+                let e = html[s..]
+                    .iter()
+                    .position(|&c| c == q)
+                    .map(|p| s + p)
+                    .unwrap_or(n);
                 (s, e)
             }
             _ => {
@@ -473,7 +559,9 @@ fn page_classes_and_ids(html: &[u8]) -> (Vec<String>, Vec<String>) {
 /// Wraps scriptlet code in a `<script>` element (without nonce; the caller adds it), keeping
 /// the code from ending the element early.
 pub fn script_tag(code: &str) -> String {
-    let safe = code.replace("</script", "<\\/script").replace("</SCRIPT", "<\\/SCRIPT");
+    let safe = code
+        .replace("</script", "<\\/script")
+        .replace("</SCRIPT", "<\\/SCRIPT");
     // uBlock Origin's scriptlets (their `safeSelf` helper) read a `scriptletGlobals` object that
     // the injecting extension defines; an empty one is what they expect without logging. It sits
     // in an outer scope so the library may still declare its own.
@@ -522,11 +610,34 @@ mod tests {
             "||ads.example^$third-party\n/banner/*$image\n||cdn.example/lib.js$script,redirect=noop.js\n@@||ads.example/ok^\n",
         );
         let b = |u: &str, s: &str, t: &str| w.check_request(u, s, t, "GET");
-        assert!(matches!(b("https://ads.example/x.js", "https://news.site/", "script"), NetDecision::Block(_)));
-        assert_eq!(b("https://ads.example/x.js", "https://ads.example/", "script"), NetDecision::Allow);
-        assert_eq!(b("https://ads.example/ok", "https://news.site/", "script"), NetDecision::Allow);
-        assert!(matches!(b("https://news.site/banner/a.png", "https://news.site/", "image"), NetDecision::Block(_)));
-        assert_eq!(b("https://news.site/banner/a.js", "https://news.site/", "script"), NetDecision::Allow);
+        assert!(matches!(
+            b("https://ads.example/x.js", "https://news.site/", "script"),
+            NetDecision::Block(_)
+        ));
+        assert_eq!(
+            b("https://ads.example/x.js", "https://ads.example/", "script"),
+            NetDecision::Allow
+        );
+        assert_eq!(
+            b("https://ads.example/ok", "https://news.site/", "script"),
+            NetDecision::Allow
+        );
+        assert!(matches!(
+            b(
+                "https://news.site/banner/a.png",
+                "https://news.site/",
+                "image"
+            ),
+            NetDecision::Block(_)
+        ));
+        assert_eq!(
+            b(
+                "https://news.site/banner/a.js",
+                "https://news.site/",
+                "script"
+            ),
+            NetDecision::Allow
+        );
         match b("https://cdn.example/lib.js", "https://news.site/", "script") {
             NetDecision::Block(Some(r)) => {
                 assert_eq!(r.mime, "application/javascript");
@@ -549,7 +660,11 @@ mod tests {
         assert!(css.contains(".top{margin-top: 0 !important}"), "{}", css);
         assert!(!css.contains("has-text"), "{}", css);
         let js = p.script.unwrap();
-        assert!(js.contains("function setFlag(name)") && js.contains("setFlag(\"adsOff\")"), "{}", js);
+        assert!(
+            js.contains("function setFlag(name)") && js.contains("setFlag(\"adsOff\")"),
+            "{}",
+            js
+        );
         // Exception for the generic rule on another site; no scriptlets there.
         let o = w.page_payload("https://other.site/", html, true, true);
         assert!(!o.css.unwrap_or_default().contains(".ad-box"));
@@ -595,7 +710,11 @@ mod tests {
         };
         let mut c = Config {
             filter_lists: vec![
-                mk("weblist", "web", "||webads.example^\nnews.site##+js(set-flag, x)\n"),
+                mk(
+                    "weblist",
+                    "web",
+                    "||webads.example^\nnews.site##+js(set-flag, x)\n",
+                ),
                 mk("mine", "custom", "||mine.example^\n"),
                 mk("dnslist", "dns", "||dnsonly.example^\n"),
             ],
@@ -603,7 +722,9 @@ mod tests {
         };
         let w = WebFilter::new();
         w.load_with(&c, &dir, test_library(), 0);
-        let b = |u: &str| w.check_request(u, "https://news.site/", "script", "GET") != NetDecision::Allow;
+        let b = |u: &str| {
+            w.check_request(u, "https://news.site/", "script", "GET") != NetDecision::Allow
+        };
         assert!(b("https://webads.example/a.js"));
         assert!(b("https://mine.example/a.js"));
         assert!(!b("https://dnsonly.example/a.js"));
@@ -612,12 +733,23 @@ mod tests {
         assert_eq!((info.lists, info.rules, info.resources), (2, 3, 2));
         // A list that is not a built-in preset gets no trusted permission; the scriptlet
         // here needs none, so it runs.
-        assert!(w.page_payload("https://news.site/", b"", true, true).script.is_some());
+        assert!(w
+            .page_payload("https://news.site/", b"", true, true)
+            .script
+            .is_some());
         // Nothing enabled: no engine.
         c.filter_lists.clear();
         w.load_with(&c, &dir, test_library(), 0);
         assert!(!w.is_loaded());
-        assert_eq!(w.check_request("https://webads.example/a.js", "https://news.site/", "script", "GET"), NetDecision::Allow);
+        assert_eq!(
+            w.check_request(
+                "https://webads.example/a.js",
+                "https://news.site/",
+                "script",
+                "GET"
+            ),
+            NetDecision::Allow
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -635,7 +767,9 @@ mod tests {
 
     #[test]
     fn v131_class_and_id_tokens_are_read_from_markup() {
-        let (c, i) = page_classes_and_ids(br#"<div class="a  b" id='x'><span class=c>valid</span><p data-class="no"></p></div>"#);
+        let (c, i) = page_classes_and_ids(
+            br#"<div class="a  b" id='x'><span class=c>valid</span><p data-class="no"></p></div>"#,
+        );
         let c: HashSet<_> = c.into_iter().collect();
         assert!(c.contains("a") && c.contains("b") && c.contains("c"));
         assert!(!c.contains("no"));
@@ -653,10 +787,18 @@ mod tests {
     #[test]
     fn v131_css_rules_are_one_per_selector_and_safe() {
         let css = build_css(
-            vec![".b".into(), ".a".into(), ".a".into(), "x}</style><script>".into()],
+            vec![
+                ".b".into(),
+                ".a".into(),
+                ".a".into(),
+                "x}</style><script>".into(),
+            ],
             vec![],
         )
         .unwrap();
-        assert_eq!(css, ".a{display:none!important}\n.b{display:none!important}\n");
+        assert_eq!(
+            css,
+            ".a{display:none!important}\n.b{display:none!important}\n"
+        );
     }
 }

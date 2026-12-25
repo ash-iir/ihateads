@@ -87,11 +87,19 @@ pub fn connect_allowed(host: &str, page_host: &str, connects: &[String]) -> bool
     }
     let page = page_host.trim().trim_end_matches('.').to_ascii_lowercase();
     connects.iter().any(|c| {
-        let c = c.trim().trim_end_matches('.').trim_start_matches("*.").to_ascii_lowercase();
+        let c = c
+            .trim()
+            .trim_end_matches('.')
+            .trim_start_matches("*.")
+            .to_ascii_lowercase();
         if c == "self" {
             return !page.is_empty() && h == page;
         }
-        if c.is_empty() || c.contains(['*', '/', ':', '[', ' ']) || !c.contains('.') || is_ip_literal(&c) {
+        if c.is_empty()
+            || c.contains(['*', '/', ':', '[', ' '])
+            || !c.contains('.')
+            || is_ip_literal(&c)
+        {
             return false;
         }
         host_matches(&h, &c)
@@ -140,11 +148,14 @@ async fn connect_public(host: &str, port: u16) -> Result<TcpStream, String> {
         .map(|ip| SocketAddr::new(IpAddr::V4(ip), port))
         .collect();
     if addrs.is_empty() {
-        addrs = tokio::time::timeout(Duration::from_secs(4), tokio::net::lookup_host((host, port)))
-            .await
-            .map_err(|_| format!("DNS timeout for {}", host))?
-            .map_err(|e| format!("DNS error for {}: {}", host, e))?
-            .collect();
+        addrs = tokio::time::timeout(
+            Duration::from_secs(4),
+            tokio::net::lookup_host((host, port)),
+        )
+        .await
+        .map_err(|_| format!("DNS timeout for {}", host))?
+        .map_err(|e| format!("DNS error for {}: {}", host, e))?
+        .collect();
         addrs.sort_by_key(|a| if a.is_ipv4() { 0u8 } else { 1u8 });
     }
     addrs.retain(|a| public_ip(a.ip()));
@@ -182,7 +193,8 @@ fn tls_connector() -> TlsConnector {
 fn token_ok(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 64
-        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
 }
 
 /// Request headers a script may not set (the daemon owns framing; cookies never leave).
@@ -262,13 +274,19 @@ pub async fn perform(
 ) -> Result<XhrResp, String> {
     if req.big {
         let _permit = big_slot().acquire().await.map_err(|_| "busy".to_string())?;
-        return tokio::time::timeout(BIG_TIMEOUT, perform_inner(req, page_host, connects, browser_ua, MAX_BIG_RESP_BYTES))
-            .await
-            .map_err(|_| "request timed out".to_string())?;
-    }
-    tokio::time::timeout(TOTAL_TIMEOUT, perform_inner(req, page_host, connects, browser_ua, MAX_RESP_BYTES))
+        return tokio::time::timeout(
+            BIG_TIMEOUT,
+            perform_inner(req, page_host, connects, browser_ua, MAX_BIG_RESP_BYTES),
+        )
         .await
-        .map_err(|_| "request timed out".to_string())?
+        .map_err(|_| "request timed out".to_string())?;
+    }
+    tokio::time::timeout(
+        TOTAL_TIMEOUT,
+        perform_inner(req, page_host, connects, browser_ua, MAX_RESP_BYTES),
+    )
+    .await
+    .map_err(|_| "request timed out".to_string())?
 }
 
 async fn perform_inner(
@@ -300,7 +318,9 @@ async fn perform_inner(
     if headers.len() > 64 {
         headers.truncate(64);
     }
-    let has_ua = headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("user-agent"));
+    let has_ua = headers
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("user-agent"));
     if !has_ua {
         if let Some(ua) = browser_ua.filter(|u| !u.contains(['\r', '\n']) && u.len() < 1024) {
             headers.push(("User-Agent".into(), ua.to_string()));
@@ -342,7 +362,9 @@ async fn perform_inner(
                 .connect(name, tcp)
                 .await
                 .map_err(|e| format!("tls {}: {}", host, e))?;
-            s.write_all(head.as_bytes()).await.map_err(|e| e.to_string())?;
+            s.write_all(head.as_bytes())
+                .await
+                .map_err(|e| e.to_string())?;
             if !body.is_empty() {
                 s.write_all(&body).await.map_err(|e| e.to_string())?;
             }
@@ -350,7 +372,9 @@ async fn perform_inner(
             let _ = (&mut s).take(read_cap + 1).read_to_end(&mut raw).await;
         } else {
             let mut s = tcp;
-            s.write_all(head.as_bytes()).await.map_err(|e| e.to_string())?;
+            s.write_all(head.as_bytes())
+                .await
+                .map_err(|e| e.to_string())?;
             if !body.is_empty() {
                 s.write_all(&body).await.map_err(|e| e.to_string())?;
             }
@@ -368,7 +392,8 @@ async fn perform_inner(
         let status: u16 = sp.next().and_then(|s| s.parse().ok()).unwrap_or(0);
         let status_text = sp.next().unwrap_or("").to_string();
         let mut resp_headers = Vec::new();
-        let (mut chunked, mut gzip, mut clen, mut location) = (false, false, None::<usize>, None::<String>);
+        let (mut chunked, mut gzip, mut clen, mut location) =
+            (false, false, None::<usize>, None::<String>);
         for l in lines {
             if let Some((k, v)) = l.split_once(':') {
                 let (k, v) = (k.trim(), v.trim());
@@ -382,7 +407,12 @@ async fn perform_inner(
                 }
                 if !matches!(
                     kl.as_str(),
-                    "set-cookie" | "set-cookie2" | "transfer-encoding" | "content-encoding" | "content-length" | "connection"
+                    "set-cookie"
+                        | "set-cookie2"
+                        | "transfer-encoding"
+                        | "content-encoding"
+                        | "content-length"
+                        | "connection"
                 ) {
                     resp_headers.push((k.to_string(), v.to_string()));
                 }
@@ -390,7 +420,8 @@ async fn perform_inner(
         }
         if matches!(status, 301 | 302 | 303 | 307 | 308) && hop < MAX_REDIRECTS {
             if let Some(loc) = location.as_deref() {
-                if let Ok(next) = crate::filter::resolve_redirect(is_https, &host, port, &path, loc) {
+                if let Ok(next) = crate::filter::resolve_redirect(is_https, &host, port, &path, loc)
+                {
                     let down = is_https && next.starts_with("http://");
                     let next_ok = crate::filter::parse_http_url(&next)
                         .map(|(_, h, _, _)| connect_allowed(&h, page_host, connects))
@@ -414,7 +445,11 @@ async fn perform_inner(
             decode_chunked(rest, max)?
         } else if let Some(cl) = clen {
             if rest.len() < cl {
-                return Err(format!("truncated response: {} of {} bytes", rest.len(), cl));
+                return Err(format!(
+                    "truncated response: {} of {} bytes",
+                    rest.len(),
+                    cl
+                ));
             }
             rest[..cl].to_vec()
         } else {
@@ -433,7 +468,13 @@ async fn perform_inner(
         } else {
             data
         };
-        return Ok(XhrResp { status, status_text, final_url: current, headers: resp_headers, body: data });
+        return Ok(XhrResp {
+            status,
+            status_text,
+            final_url: current,
+            headers: resp_headers,
+            body: data,
+        });
     }
     Err("too many redirects".into())
 }
@@ -464,7 +505,11 @@ mod tests {
         let list = c(&["tikwm.com", "googlevideo.com", "self"]);
         assert!(connect_allowed("tikwm.com", "www.tiktok.com", &list));
         assert!(connect_allowed("api.tikwm.com", "www.tiktok.com", &list));
-        assert!(connect_allowed("rr1---sn.googlevideo.com", "www.youtube.com", &list));
+        assert!(connect_allowed(
+            "rr1---sn.googlevideo.com",
+            "www.youtube.com",
+            &list
+        ));
         assert!(connect_allowed("www.tiktok.com", "www.tiktok.com", &list));
         assert!(!connect_allowed("eviltikwm.com", "www.tiktok.com", &list));
         assert!(!connect_allowed("example.com", "www.tiktok.com", &list));
@@ -474,17 +519,37 @@ mod tests {
     #[test]
     fn v136_wildcard_ip_and_local_names_are_refused() {
         assert!(!connect_allowed("example.com", "a.com", &c(&["*"])));
-        assert!(!connect_allowed("192.168.1.1", "a.com", &c(&["192.168.1.1"])));
+        assert!(!connect_allowed(
+            "192.168.1.1",
+            "a.com",
+            &c(&["192.168.1.1"])
+        ));
         assert!(!connect_allowed("127.0.0.1", "a.com", &c(&["127.0.0.1"])));
         assert!(!connect_allowed("router.lan", "a.com", &c(&["router.lan"])));
         assert!(!connect_allowed("localhost", "a.com", &c(&["localhost"])));
         assert!(!connect_allowed("[::1]", "a.com", &c(&["::1"])));
-        assert!(connect_allowed("cdn.example.com", "a.com", &c(&["*.example.com"])));
+        assert!(connect_allowed(
+            "cdn.example.com",
+            "a.com",
+            &c(&["*.example.com"])
+        ));
     }
 
     #[test]
     fn v136_private_addresses_are_not_public() {
-        for ip in ["10.0.0.1", "127.0.0.1", "192.168.0.1", "172.16.1.1", "169.254.1.1", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:192.168.1.1"] {
+        for ip in [
+            "10.0.0.1",
+            "127.0.0.1",
+            "192.168.0.1",
+            "172.16.1.1",
+            "169.254.1.1",
+            "100.64.0.1",
+            "0.0.0.0",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+            "::ffff:192.168.1.1",
+        ] {
             assert!(!public_ip(ip.parse().unwrap()), "{}", ip);
         }
         for ip in ["1.1.1.1", "142.250.1.1", "2606:4700::1111"] {
@@ -508,7 +573,10 @@ mod tests {
 
     #[test]
     fn v136_chunked_decoding_is_capped() {
-        assert_eq!(decode_chunked(b"3\r\nabc\r\n0\r\n\r\n", 10).unwrap(), b"abc");
+        assert_eq!(
+            decode_chunked(b"3\r\nabc\r\n0\r\n\r\n", 10).unwrap(),
+            b"abc"
+        );
         assert!(decode_chunked(b"5\r\nabcde\r\n0\r\n\r\n", 3).is_err());
         assert!(decode_chunked(b"5\r\nab", 10).is_err());
     }

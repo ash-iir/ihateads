@@ -43,7 +43,9 @@ const MAX_TEMP_ALLOWS: usize = 256;
 pub fn is_sinkhole(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => v4.octets() == SINKHOLE_V4,
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().is_some_and(|v4| v4.octets() == SINKHOLE_V4),
+        IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .is_some_and(|v4| v4.octets() == SINKHOLE_V4),
     }
 }
 
@@ -53,8 +55,19 @@ pub fn is_sinkhole(ip: IpAddr) -> bool {
 /// Matched by URL (file name), so every mirror / format of the same feed counts.
 pub fn is_security_list(url: &str) -> bool {
     let u = url.trim().to_ascii_lowercase();
-    let file = u.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or("");
-    if u.contains("hagezi") && matches!(file, "tif.txt" | "tif.medium.txt" | "tif.mini.txt" | "hoster.txt") {
+    let file = u
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .rsplit('/')
+        .next()
+        .unwrap_or("");
+    if u.contains("hagezi")
+        && matches!(
+            file,
+            "tif.txt" | "tif.medium.txt" | "tif.mini.txt" | "hoster.txt"
+        )
+    {
         return true;
     }
     if u.contains("uassets") && file == "badware.txt" {
@@ -71,7 +84,9 @@ fn valid_domain(d: &str) -> bool {
         && !d.starts_with('.')
         && !d.ends_with('.')
         && !d.contains("..")
-        && d.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-' || b == b'_')
+        && d.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-' || b == b'_'
+        })
         && d.parse::<IpAddr>().is_err()
 }
 
@@ -81,10 +96,20 @@ fn valid_domain(d: &str) -> bool {
 /// `host` / `*.host` lines.
 pub fn security_line_domain(line: &str) -> Option<String> {
     let l = line.trim();
-    if l.is_empty() || l.starts_with('!') || l.starts_with('#') || l.starts_with('[') || l.starts_with("@@") {
+    if l.is_empty()
+        || l.starts_with('!')
+        || l.starts_with('#')
+        || l.starts_with('[')
+        || l.starts_with("@@")
+    {
         return None;
     }
-    if l.contains("##") || l.contains("#@#") || l.contains("#?#") || l.contains("#$#") || l.contains("#%#") {
+    if l.contains("##")
+        || l.contains("#@#")
+        || l.contains("#?#")
+        || l.contains("#$#")
+        || l.contains("#%#")
+    {
         return None;
     }
     let dom: &str = if let Some(rest) = l.strip_prefix("||") {
@@ -94,13 +119,19 @@ pub fn security_line_domain(line: &str) -> Option<String> {
         };
         if let Some(opts) = opts {
             let ok = opts.split(',').all(|o| {
-                matches!(o.trim().to_ascii_lowercase().as_str(), "doc" | "document" | "all" | "important")
+                matches!(
+                    o.trim().to_ascii_lowercase().as_str(),
+                    "doc" | "document" | "all" | "important"
+                )
             });
             if !ok {
                 return None;
             }
         }
-        let host = rule.strip_suffix("^|").or_else(|| rule.strip_suffix('^')).unwrap_or(rule);
+        let host = rule
+            .strip_suffix("^|")
+            .or_else(|| rule.strip_suffix('^'))
+            .unwrap_or(rule);
         if host.contains(['/', '^', '*', '|', ':']) {
             return None;
         }
@@ -189,7 +220,11 @@ fn temp_allowed_at(norm: &str, now: Instant) -> bool {
         return false;
     };
     list.iter().any(|(h, until)| {
-        *until > now && (norm == h || (norm.len() > h.len() && norm.ends_with(h.as_str()) && norm.as_bytes()[norm.len() - h.len() - 1] == b'.'))
+        *until > now
+            && (norm == h
+                || (norm.len() > h.len()
+                    && norm.ends_with(h.as_str())
+                    && norm.as_bytes()[norm.len() - h.len() - 1] == b'.'))
     })
 }
 
@@ -268,7 +303,12 @@ fn issue_kind_at(host: &str, path: &str, now: Instant, close: bool) -> Option<St
     let mut list = TOKENS.lock().ok()?;
     list.retain(|t| t.expires > now);
     // The list is in issue order, so the first match is the oldest.
-    if list.iter().filter(|t| t.host == host && t.close == close).count() >= MAX_TOKENS_PER_HOST {
+    if list
+        .iter()
+        .filter(|t| t.host == host && t.close == close)
+        .count()
+        >= MAX_TOKENS_PER_HOST
+    {
         if let Some(i) = list.iter().position(|t| t.host == host && t.close == close) {
             list.remove(i);
         }
@@ -310,7 +350,9 @@ fn take_token_at(token: &str, host: &str, now: Instant) -> Option<String> {
 fn take_kind_at(token: &str, host: &str, now: Instant, close: bool) -> Option<String> {
     let host = host.to_ascii_lowercase();
     let mut list = TOKENS.lock().ok()?;
-    let idx = list.iter().position(|t| ct_eq(t.value.as_bytes(), token.as_bytes()))?;
+    let idx = list
+        .iter()
+        .position(|t| ct_eq(t.value.as_bytes(), token.as_bytes()))?;
     let t = list.remove(idx);
     if t.expires <= now || t.host != host || t.close != close {
         return None;
@@ -327,7 +369,9 @@ pub fn safe_path(p: &str) -> String {
     if p.starts_with('/')
         && !p.starts_with("//")
         && p.len() <= 2048
-        && !p.bytes().any(|b| b < 0x21 || b == 0x7f || b == b'\\' || b >= 0x80)
+        && !p
+            .bytes()
+            .any(|b| b < 0x21 || b == 0x7f || b == b'\\' || b >= 0x80)
     {
         p.to_string()
     } else {
@@ -345,7 +389,9 @@ pub fn is_document_request(method: &str, dest: Option<&str>, accept: Option<&str
     }
     match dest.map(|d| d.trim().to_ascii_lowercase()) {
         Some(d) => d == "document",
-        None => accept.map(|a| a.to_ascii_lowercase().contains("text/html")).unwrap_or(false),
+        None => accept
+            .map(|a| a.to_ascii_lowercase().contains("text/html"))
+            .unwrap_or(false),
     }
 }
 
@@ -362,7 +408,11 @@ pub fn is_speculative(sec_purpose: Option<&str>, purpose: Option<&str>) -> bool 
 /// The `host[:port]` part of the page's origin: the port only when it is not the scheme's
 /// default (that is how browsers write `Origin`).
 pub fn origin_authority(scheme: &str, host: &str, port: Option<u16>) -> String {
-    let default = if scheme.eq_ignore_ascii_case("http") { 80 } else { 443 };
+    let default = if scheme.eq_ignore_ascii_case("http") {
+        80
+    } else {
+        443
+    };
     match port {
         Some(p) if p != default && p != 0 => format!("{}:{}", host, p),
         _ => host.to_string(),
@@ -395,7 +445,9 @@ pub fn bypass_request_ok(
         }
     }
     match origin {
-        Some(o) if o.trim() == "null" => sec_fetch_site.is_some_and(|s| s.trim().eq_ignore_ascii_case("same-origin")),
+        Some(o) if o.trim() == "null" => {
+            sec_fetch_site.is_some_and(|s| s.trim().eq_ignore_ascii_case("same-origin"))
+        }
         Some(o) => {
             let o = o.trim().to_ascii_lowercase();
             o == format!("{}://{}", scheme, host.to_ascii_lowercase())
@@ -413,7 +465,9 @@ fn pct_decode(s: &str) -> String {
         match b[i] {
             b'+' => out.push(b' '),
             b'%' if i + 2 < b.len() => {
-                let hex = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok());
+                let hex = std::str::from_utf8(&b[i + 1..i + 3])
+                    .ok()
+                    .and_then(|h| u8::from_str_radix(h, 16).ok());
                 match hex {
                     Some(v) => {
                         out.push(v);
@@ -675,12 +729,21 @@ pub fn pick_lang(accept_language: Option<&str>) -> usize {
         return 0;
     };
     for part in al.split(',') {
-        let tag = part.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        let tag = part
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
         if tag.is_empty() || tag == "*" {
             continue;
         }
         let code = if tag.starts_with("zh") {
-            if tag.contains("hant") || tag.ends_with("-tw") || tag.ends_with("-hk") || tag.ends_with("-mo") {
+            if tag.contains("hant")
+                || tag.ends_with("-tw")
+                || tag.ends_with("-hk")
+                || tag.ends_with("-mo")
+            {
                 "zh-TW"
             } else {
                 "zh-CN"
@@ -694,7 +757,10 @@ pub fn pick_lang(accept_language: Option<&str>) -> usize {
                 b => b,
             }
         };
-        if let Some(i) = LANGS.iter().position(|(c, _, _)| c.eq_ignore_ascii_case(code)) {
+        if let Some(i) = LANGS
+            .iter()
+            .position(|(c, _, _)| c.eq_ignore_ascii_case(code))
+        {
             return i;
         }
     }
@@ -728,7 +794,13 @@ const MARK_SVG: &str = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#fff\"
 /// The warning page. `token` = `None` renders it without the bypass buttons; `close_token`
 /// adds the sticky "Close tab" button (only for browsers the daemon can close a tab in, see
 /// `tabclose.rs`), which then is the main button and "Go back" a secondary one.
-pub fn render_page(lang: usize, host: &str, token: Option<&str>, close_token: Option<&str>, nonce: &str) -> String {
+pub fn render_page(
+    lang: usize,
+    host: &str,
+    token: Option<&str>,
+    close_token: Option<&str>,
+    nonce: &str,
+) -> String {
     let (code, rtl, s) = match LANGS.get(lang) {
         Some((c, r, s)) => (*c, *r, s),
         None => (LANGS[0].0, LANGS[0].1, &LANGS[0].2),
@@ -847,35 +919,90 @@ mod tests {
 
     #[test]
     fn security_lists_are_flagged_by_url() {
-        assert!(is_security_list("https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt"));
-        assert!(is_security_list("https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/tif.medium.txt"));
-        assert!(is_security_list("https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/hoster.txt"));
-        assert!(is_security_list("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt"));
-        assert!(is_security_list("https://ublockorigin.github.io/uAssets/filters/badware.txt"));
-        assert!(is_security_list("https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt"));
-        assert!(!is_security_list("https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/ultimate.txt"));
-        assert!(!is_security_list("https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"));
-        assert!(!is_security_list("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt"));
+        assert!(is_security_list(
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt"
+        ));
+        assert!(is_security_list(
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/tif.medium.txt"
+        ));
+        assert!(is_security_list(
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/hoster.txt"
+        ));
+        assert!(is_security_list(
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt"
+        ));
+        assert!(is_security_list(
+            "https://ublockorigin.github.io/uAssets/filters/badware.txt"
+        ));
+        assert!(is_security_list(
+            "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt"
+        ));
+        assert!(!is_security_list(
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/ultimate.txt"
+        ));
+        assert!(!is_security_list(
+            "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"
+        ));
+        assert!(!is_security_list(
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt"
+        ));
         // Every flagged built-in preset really exists in the defaults.
         let presets = crate::config::default_filter_lists();
-        let flagged: Vec<_> = presets.iter().filter(|l| is_security_list(&l.url)).map(|l| l.name.as_str()).collect();
-        assert!(flagged.contains(&"HaGeZi Threat Intelligence Feeds (TIF)"), "{:?}", flagged);
+        let flagged: Vec<_> = presets
+            .iter()
+            .filter(|l| is_security_list(&l.url))
+            .map(|l| l.name.as_str())
+            .collect();
+        assert!(
+            flagged.contains(&"HaGeZi Threat Intelligence Feeds (TIF)"),
+            "{:?}",
+            flagged
+        );
         assert!(flagged.contains(&"HaGeZi Badware Hoster"));
         assert!(flagged.contains(&"uBO Badware Risks"));
     }
 
     #[test]
     fn security_line_parsing() {
-        assert_eq!(security_line_domain("||evil.example^").as_deref(), Some("evil.example"));
-        assert_eq!(security_line_domain("||Evil.Example^$doc").as_deref(), Some("evil.example"));
-        assert_eq!(security_line_domain("||evil.example^$all,important").as_deref(), Some("evil.example"));
-        assert_eq!(security_line_domain("0.0.0.0 bad.example").as_deref(), Some("bad.example"));
-        assert_eq!(security_line_domain("*.bad.example").as_deref(), Some("bad.example"));
-        assert_eq!(security_line_domain("bad.example").as_deref(), Some("bad.example"));
+        assert_eq!(
+            security_line_domain("||evil.example^").as_deref(),
+            Some("evil.example")
+        );
+        assert_eq!(
+            security_line_domain("||Evil.Example^$doc").as_deref(),
+            Some("evil.example")
+        );
+        assert_eq!(
+            security_line_domain("||evil.example^$all,important").as_deref(),
+            Some("evil.example")
+        );
+        assert_eq!(
+            security_line_domain("0.0.0.0 bad.example").as_deref(),
+            Some("bad.example")
+        );
+        assert_eq!(
+            security_line_domain("*.bad.example").as_deref(),
+            Some("bad.example")
+        );
+        assert_eq!(
+            security_line_domain("bad.example").as_deref(),
+            Some("bad.example")
+        );
         for skip in [
-            "! comment", "# c", "@@||ok.example^", "||evil.example/path^", "||evil.example^$doc,domain=a.com",
-            "||evil.example^$3p", "example.com##.ad", "/regex/", "||*.evil.example^", "||1.2.3.4^", "localhost",
-            "0.0.0.0 localhost", "a b c", "||ex^",
+            "! comment",
+            "# c",
+            "@@||ok.example^",
+            "||evil.example/path^",
+            "||evil.example^$doc,domain=a.com",
+            "||evil.example^$3p",
+            "example.com##.ad",
+            "/regex/",
+            "||*.evil.example^",
+            "||1.2.3.4^",
+            "localhost",
+            "0.0.0.0 localhost",
+            "a b c",
+            "||ex^",
         ] {
             assert_eq!(security_line_domain(skip), None, "{}", skip);
         }
@@ -906,13 +1033,22 @@ mod tests {
         assert_eq!(take_token_at(&t, "bad.example", now), None);
         // Good once, then never again.
         let t2 = issue_token_at("bad.example", "/login?x=1", now).unwrap();
-        assert_eq!(take_token_at(&t2, "BAD.example", now).as_deref(), Some("/login?x=1"));
+        assert_eq!(
+            take_token_at(&t2, "BAD.example", now).as_deref(),
+            Some("/login?x=1")
+        );
         assert_eq!(take_token_at(&t2, "bad.example", now), None);
         // Expired.
         let t3 = issue_token_at("bad.example", "/", now).unwrap();
-        assert_eq!(take_token_at(&t3, "bad.example", now + TOKEN_TTL + Duration::from_secs(1)), None);
+        assert_eq!(
+            take_token_at(&t3, "bad.example", now + TOKEN_TTL + Duration::from_secs(1)),
+            None
+        );
         // Unknown / missing.
-        assert_eq!(take_token_at("00000000000000000000000000000000", "bad.example", now), None);
+        assert_eq!(
+            take_token_at("00000000000000000000000000000000", "bad.example", now),
+            None
+        );
         assert_eq!(take_token_at("", "bad.example", now), None);
         // Using one token burns the other tokens of that host.
         let a = issue_token_at("two.example", "/", now).unwrap();
@@ -938,11 +1074,25 @@ mod tests {
         let bypass2 = issue_token_at("close.example", "/p", now).unwrap();
         assert_eq!(take_kind_at(&close2, "other.example", now, true), None);
         let close3 = issue_kind_at("close.example", "/p", now, true).unwrap();
-        assert_eq!(take_kind_at(&close3, "close.example", now, true).as_deref(), Some("/p"));
+        assert_eq!(
+            take_kind_at(&close3, "close.example", now, true).as_deref(),
+            Some("/p")
+        );
         assert_eq!(take_kind_at(&close3, "close.example", now, true), None);
         let close4 = issue_kind_at("close.example", "/p", now, true).unwrap();
-        assert_eq!(take_kind_at(&close4, "close.example", now + TOKEN_TTL + Duration::from_secs(1), true), None);
-        assert_eq!(take_token_at(&bypass2, "close.example", now).as_deref(), Some("/p"));
+        assert_eq!(
+            take_kind_at(
+                &close4,
+                "close.example",
+                now + TOKEN_TTL + Duration::from_secs(1),
+                true
+            ),
+            None
+        );
+        assert_eq!(
+            take_token_at(&bypass2, "close.example", now).as_deref(),
+            Some("/p")
+        );
     }
 
     #[test]
@@ -953,7 +1103,10 @@ mod tests {
         assert!(temp_allowed_at("www.temp.example", now));
         assert!(!temp_allowed_at("xtemp.example", now));
         assert!(!temp_allowed_at("example", now));
-        assert!(!temp_allowed_at("temp.example", now + Duration::from_secs(3601)));
+        assert!(!temp_allowed_at(
+            "temp.example",
+            now + Duration::from_secs(3601)
+        ));
         assert!(temp_allowed("temp.example"));
     }
 
@@ -964,13 +1117,34 @@ mod tests {
         assert!(is_speculative(None, Some("prefetch")));
         assert!(!is_speculative(None, None));
         assert!(!is_speculative(Some(""), Some("")));
-        assert_eq!(origin_authority("https", "a.example", Some(443)), "a.example");
-        assert_eq!(origin_authority("https", "a.example", Some(8443)), "a.example:8443");
+        assert_eq!(
+            origin_authority("https", "a.example", Some(443)),
+            "a.example"
+        );
+        assert_eq!(
+            origin_authority("https", "a.example", Some(8443)),
+            "a.example:8443"
+        );
         assert_eq!(origin_authority("http", "a.example", Some(80)), "a.example");
-        assert_eq!(origin_authority("http", "a.example", Some(443)), "a.example:443");
+        assert_eq!(
+            origin_authority("http", "a.example", Some(443)),
+            "a.example:443"
+        );
         assert_eq!(origin_authority("https", "a.example", None), "a.example");
-        assert!(bypass_request_ok("https", "a.example:8443", Some("https://a.example:8443"), Some("same-origin"), Some("application/x-www-form-urlencoded")));
-        assert!(!bypass_request_ok("https", "a.example:8443", Some("https://a.example"), Some("same-origin"), Some("application/x-www-form-urlencoded")));
+        assert!(bypass_request_ok(
+            "https",
+            "a.example:8443",
+            Some("https://a.example:8443"),
+            Some("same-origin"),
+            Some("application/x-www-form-urlencoded")
+        ));
+        assert!(!bypass_request_ok(
+            "https",
+            "a.example:8443",
+            Some("https://a.example"),
+            Some("same-origin"),
+            Some("application/x-www-form-urlencoded")
+        ));
     }
 
     #[test]
@@ -987,17 +1161,32 @@ mod tests {
             .filter(|t| t.host == "flood-cap.example")
             .count();
         assert!(flood <= MAX_TOKENS_PER_HOST, "{}", flood);
-        assert_eq!(take_token_at(&keep, "victim-cap.example", now).as_deref(), Some("/"));
+        assert_eq!(
+            take_token_at(&keep, "victim-cap.example", now).as_deref(),
+            Some("/")
+        );
     }
 
     #[test]
     fn document_detection() {
         assert!(is_document_request("GET", Some("document"), None));
-        assert!(!is_document_request("GET", Some("iframe"), Some("text/html")));
+        assert!(!is_document_request(
+            "GET",
+            Some("iframe"),
+            Some("text/html")
+        ));
         assert!(!is_document_request("GET", Some("image"), None));
-        assert!(!is_document_request("GET", Some("empty"), Some("text/html")));
+        assert!(!is_document_request(
+            "GET",
+            Some("empty"),
+            Some("text/html")
+        ));
         assert!(!is_document_request("POST", Some("document"), None));
-        assert!(is_document_request("GET", None, Some("text/html,application/xhtml+xml")));
+        assert!(is_document_request(
+            "GET",
+            None,
+            Some("text/html,application/xhtml+xml")
+        ));
         assert!(!is_document_request("GET", None, Some("*/*")));
         assert!(!is_document_request("GET", None, None));
     }
@@ -1005,36 +1194,138 @@ mod tests {
     #[test]
     fn bypass_origin_checks() {
         let form = Some("application/x-www-form-urlencoded");
-        assert!(bypass_request_ok("https", "bad.example", Some("https://bad.example"), Some("same-origin"), form));
-        assert!(bypass_request_ok("https", "bad.example", Some("https://bad.example"), None, form));
-        assert!(bypass_request_ok("https", "bad.example", None, Some("same-origin"), form));
+        assert!(bypass_request_ok(
+            "https",
+            "bad.example",
+            Some("https://bad.example"),
+            Some("same-origin"),
+            form
+        ));
+        assert!(bypass_request_ok(
+            "https",
+            "bad.example",
+            Some("https://bad.example"),
+            None,
+            form
+        ));
+        assert!(bypass_request_ok(
+            "https",
+            "bad.example",
+            None,
+            Some("same-origin"),
+            form
+        ));
         assert!(!bypass_request_ok("https", "bad.example", None, None, form));
-        assert!(!bypass_request_ok("https", "bad.example", Some("https://evil.example"), None, form));
-        assert!(!bypass_request_ok("https", "bad.example", Some("null"), None, form));
+        assert!(!bypass_request_ok(
+            "https",
+            "bad.example",
+            Some("https://evil.example"),
+            None,
+            form
+        ));
+        assert!(!bypass_request_ok(
+            "https",
+            "bad.example",
+            Some("null"),
+            None,
+            form
+        ));
         // Real Chrome on a page with referrer policy no-referrer: `Origin: null` with
         // `Sec-Fetch-Site: same-origin` (captured from Chromium 131). Accepted only with that
         // header; a cross-site / same-site form with an opaque origin is refused.
-        assert!(bypass_request_ok("https", "bad.example", Some("null"), Some("same-origin"), form));
-        assert!(!bypass_request_ok("https", "bad.example", Some("null"), Some("cross-site"), form));
-        assert!(!bypass_request_ok("https", "bad.example", Some("null"), Some("same-site"), form));
-        assert!(!bypass_request_ok("https", "bad.example", Some("null"), Some("none"), form));
+        assert!(bypass_request_ok(
+            "https",
+            "bad.example",
+            Some("null"),
+            Some("same-origin"),
+            form
+        ));
+        assert!(!bypass_request_ok(
+            "https",
+            "bad.example",
+            Some("null"),
+            Some("cross-site"),
+            form
+        ));
+        assert!(!bypass_request_ok(
+            "https",
+            "bad.example",
+            Some("null"),
+            Some("same-site"),
+            form
+        ));
+        assert!(!bypass_request_ok(
+            "https",
+            "bad.example",
+            Some("null"),
+            Some("none"),
+            form
+        ));
         // Real Chrome on the fixed page (referrer policy same-origin).
-        assert!(bypass_request_ok("https", "bad.example", Some("https://bad.example"), Some("same-origin"), Some("application/x-www-form-urlencoded")));
-        assert!(!bypass_request_ok("https", "bad.example", Some("http://bad.example"), None, form));
-        assert!(!bypass_request_ok("https", "bad.example", Some("https://bad.example"), Some("cross-site"), form));
-        assert!(!bypass_request_ok("https", "bad.example", Some("https://bad.example"), Some("same-site"), form));
-        assert!(!bypass_request_ok("https", "bad.example", Some("https://bad.example"), None, Some("text/plain")));
-        assert!(!bypass_request_ok("https", "bad.example", Some("https://bad.example"), None, None));
+        assert!(bypass_request_ok(
+            "https",
+            "bad.example",
+            Some("https://bad.example"),
+            Some("same-origin"),
+            Some("application/x-www-form-urlencoded")
+        ));
+        assert!(!bypass_request_ok(
+            "https",
+            "bad.example",
+            Some("http://bad.example"),
+            None,
+            form
+        ));
+        assert!(!bypass_request_ok(
+            "https",
+            "bad.example",
+            Some("https://bad.example"),
+            Some("cross-site"),
+            form
+        ));
+        assert!(!bypass_request_ok(
+            "https",
+            "bad.example",
+            Some("https://bad.example"),
+            Some("same-site"),
+            form
+        ));
+        assert!(!bypass_request_ok(
+            "https",
+            "bad.example",
+            Some("https://bad.example"),
+            None,
+            Some("text/plain")
+        ));
+        assert!(!bypass_request_ok(
+            "https",
+            "bad.example",
+            Some("https://bad.example"),
+            None,
+            None
+        ));
     }
 
     #[test]
     fn bypass_body_parsing() {
         let tok = "0123456789abcdef0123456789abcdef";
-        assert_eq!(parse_bypass_body(format!("token={}&action=temp", tok).as_bytes()), Some((tok.to_string(), BypassAction::Temporary)));
-        assert_eq!(parse_bypass_body(format!("action=perm&token={}", tok).as_bytes()), Some((tok.to_string(), BypassAction::AllowList)));
-        assert_eq!(parse_bypass_body(format!("token={}&action=close", tok).as_bytes()), Some((tok.to_string(), BypassAction::CloseTab)));
+        assert_eq!(
+            parse_bypass_body(format!("token={}&action=temp", tok).as_bytes()),
+            Some((tok.to_string(), BypassAction::Temporary))
+        );
+        assert_eq!(
+            parse_bypass_body(format!("action=perm&token={}", tok).as_bytes()),
+            Some((tok.to_string(), BypassAction::AllowList))
+        );
+        assert_eq!(
+            parse_bypass_body(format!("token={}&action=close", tok).as_bytes()),
+            Some((tok.to_string(), BypassAction::CloseTab))
+        );
         assert_eq!(parse_bypass_body(b"token=abc&action=temp"), None);
-        assert_eq!(parse_bypass_body(format!("token={}&action=all", tok).as_bytes()), None);
+        assert_eq!(
+            parse_bypass_body(format!("token={}&action=all", tok).as_bytes()),
+            None
+        );
         assert_eq!(parse_bypass_body(format!("token={}", tok).as_bytes()), None);
         assert_eq!(parse_bypass_body(&[b'a'; 2000]), None);
     }
@@ -1059,13 +1350,22 @@ mod tests {
         assert_eq!(lang_code(pick_lang(Some("xx, ur;q=0.5"))), "ur");
         assert_eq!(lang_code(pick_lang(None)), "en");
         assert_eq!(LANGS.len(), 16);
-        let p = render_page(pick_lang(Some("ur")), "bad.example<script>", Some("ab\"cd"), None, "N0NCE");
+        let p = render_page(
+            pick_lang(Some("ur")),
+            "bad.example<script>",
+            Some("ab\"cd"),
+            None,
+            "N0NCE",
+        );
         assert!(p.contains("dir=\"rtl\""));
         assert!(p.contains("bad.example&lt;script&gt;"));
         assert!(!p.contains("bad.example<script>"));
         assert!(p.contains("ab&quot;cd"));
         assert!(p.contains(BYPASS_PATH));
-        assert!(!p.contains("http://") && !p.contains("https://"), "no external resources");
+        assert!(
+            !p.contains("http://") && !p.contains("https://"),
+            "no external resources"
+        );
         let no_btn = render_page(0, "bad.example", None, None, "N");
         assert!(!no_btn.contains(BYPASS_PATH));
         // Without a close token: no Close tab bar, Go back is the main button.
@@ -1079,13 +1379,17 @@ mod tests {
         assert!(c.contains("value=\"c2\""));
         assert!(c.contains(">Close tab</button>"));
         assert!(c.contains("class=\"sec\" id=\"iha-back\""));
-        assert!(c.contains("viewport-fit=cover") && PAGE_CSS.contains("env(safe-area-inset-bottom)"));
+        assert!(
+            c.contains("viewport-fit=cover") && PAGE_CSS.contains("env(safe-area-inset-bottom)")
+        );
         // Content starts at the top (not vertically centred).
         assert!(!PAGE_CSS.contains("align-items:center;justify-content:center;padding"));
         // Same-origin referrer policy, so the browser sends the real Origin on the form POST.
         assert!(p.contains("content=\"same-origin\"") && !p.contains("no-referrer"));
         for (code, _, s) in LANGS {
-            for v in [s.title, s.lead, s.body, s.back, s.close, s.cont, s.hint, s.allow, s.expired] {
+            for v in [
+                s.title, s.lead, s.body, s.back, s.close, s.cont, s.hint, s.allow, s.expired,
+            ] {
                 assert!(!v.trim().is_empty(), "{} has an empty string", code);
             }
         }
@@ -1104,13 +1408,24 @@ mod tests {
     #[test]
     #[ignore]
     fn scam_page_dump() {
-        let Ok(dir) = std::env::var("IHA_PAGE_DUMP") else { return };
+        let Ok(dir) = std::env::var("IHA_PAGE_DUMP") else {
+            return;
+        };
         for code in ["en", "de", "ur"] {
             let lang = pick_lang(Some(code));
             let tok = "0123456789abcdef0123456789abcdef";
-            let _ = std::fs::write(format!("{}/{}-close.html", dir, code), render_page(lang, "microsoft-winupdate.com", Some(tok), Some(tok), "N"));
-            let _ = std::fs::write(format!("{}/{}-noclose.html", dir, code), render_page(lang, "microsoft-winupdate.com", Some(tok), None, "N"));
-            let _ = std::fs::write(format!("{}/{}-expired.html", dir, code), render_expired(lang, "microsoft-winupdate.com", "N"));
+            let _ = std::fs::write(
+                format!("{}/{}-close.html", dir, code),
+                render_page(lang, "microsoft-winupdate.com", Some(tok), Some(tok), "N"),
+            );
+            let _ = std::fs::write(
+                format!("{}/{}-noclose.html", dir, code),
+                render_page(lang, "microsoft-winupdate.com", Some(tok), None, "N"),
+            );
+            let _ = std::fs::write(
+                format!("{}/{}-expired.html", dir, code),
+                render_expired(lang, "microsoft-winupdate.com", "N"),
+            );
         }
     }
 

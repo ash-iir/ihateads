@@ -111,7 +111,10 @@ impl CaAuthority {
                     // error, key and certificate from different runs) would disable HTTPS
                     // filtering for good. Keep them as `*.corrupt` and make a new CA; the
                     // trust store is synced to the new certificate by the module scripts.
-                    eprintln!("[ca] warning: Root CA files are damaged ({}); making a new Root CA", e);
+                    eprintln!(
+                        "[ca] warning: Root CA files are damaged ({}); making a new Root CA",
+                        e
+                    );
                     set_aside_corrupt(&ca_key_path)?;
                     set_aside_corrupt(&ca_pem_path)?;
                     None
@@ -123,23 +126,23 @@ impl CaAuthority {
         let (ca_cert, ca_key, ca_der, ca_pem) = match existing {
             Some(pair) => pair,
             None => {
-            let key_pair =
-                KeyPair::generate().map_err(|e| format!("failed to generate CA key: {}", e))?;
-            let params = build_ca_params(false);
-            let cert = params
-                .self_signed(&key_pair)
-                .map_err(|e| format!("failed to self-sign CA cert: {}", e))?;
+                let key_pair =
+                    KeyPair::generate().map_err(|e| format!("failed to generate CA key: {}", e))?;
+                let params = build_ca_params(false);
+                let cert = params
+                    .self_signed(&key_pair)
+                    .map_err(|e| format!("failed to self-sign CA cert: {}", e))?;
 
-            let pem_str = cert.pem();
-            let key_str = key_pair.serialize_pem();
-            let ca_der = cert.der().clone();
+                let pem_str = cert.pem();
+                let key_str = key_pair.serialize_pem();
+                let ca_der = cert.der().clone();
 
-            // Key first, then the certificate, each through a temp file + fsync + rename: a cut
-            // write never leaves a truncated pair behind (a missing file regenerates both).
-            write_atomic(&ca_key_path, key_str.as_bytes(), 0o600)?;
-            write_atomic(&ca_pem_path, pem_str.as_bytes(), 0o644)?;
+                // Key first, then the certificate, each through a temp file + fsync + rename: a cut
+                // write never leaves a truncated pair behind (a missing file regenerates both).
+                write_atomic(&ca_key_path, key_str.as_bytes(), 0o600)?;
+                write_atomic(&ca_pem_path, pem_str.as_bytes(), 0o644)?;
 
-            (cert, key_pair, ca_der, pem_str)
+                (cert, key_pair, ca_der, pem_str)
             }
         };
 
@@ -162,7 +165,8 @@ impl CaAuthority {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&cacert_path, std::fs::Permissions::from_mode(0o644));
+                let _ =
+                    std::fs::set_permissions(&cacert_path, std::fs::Permissions::from_mode(0o644));
             }
         }
 
@@ -376,20 +380,21 @@ fn parse_der_tlv(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
 /// Pure-Rust RFC 1321 MD5 implementation (zero external dependencies).
 fn md5_digest(data: &[u8]) -> [u8; 16] {
     const S: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-        5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-        4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-        6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
+        9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
+        15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
     ];
     const K: [u32; 64] = [
-        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
-        0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
-        0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
-        0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
-        0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
-        0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
-        0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
-        0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
+        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613,
+        0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193,
+        0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d,
+        0x02441453, 0xd8a1e681, 0xe7d3fbc8, 0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed,
+        0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122,
+        0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa,
+        0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665, 0xf4292244,
+        0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+        0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb,
+        0xeb86d391,
     ];
 
     let mut msg = data.to_vec();
@@ -458,7 +463,12 @@ fn parse_ca_pair(pem_str: &str, key_str: &str) -> Result<CaPair, String> {
     // The key must belong to the certificate: leaves signed with another key would not
     // chain to the CA that devices trust.
     let spki = key_pair.public_key_der();
-    if spki.is_empty() || !ca_der.as_ref().windows(spki.len()).any(|w| w == spki.as_slice()) {
+    if spki.is_empty()
+        || !ca_der
+            .as_ref()
+            .windows(spki.len())
+            .any(|w| w == spki.as_slice())
+    {
         return Err("CA private key does not match ca.pem".to_string());
     }
 
@@ -487,7 +497,10 @@ fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
     let tmp = path.with_file_name(tmp_name);
     let res = (|| -> std::io::Result<()> {
         let _ = std::fs::remove_file(&tmp);
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -529,9 +542,8 @@ mod tests {
 
     #[test]
     fn test_md5_rfc1321() {
-        let hex = |bytes: [u8; 16]| -> String {
-            bytes.iter().map(|b| format!("{:02x}", b)).collect()
-        };
+        let hex =
+            |bytes: [u8; 16]| -> String { bytes.iter().map(|b| format!("{:02x}", b)).collect() };
         assert_eq!(hex(md5_digest(b"")), "d41d8cd98f00b204e9800998ecf8427e");
         assert_eq!(hex(md5_digest(b"abc")), "900150983cd24fb0d6963f7d28e17f72");
         assert_eq!(
@@ -571,9 +583,7 @@ mod tests {
             .expect("cached DNS leaf");
         assert!(Arc::ptr_eq(&cfg_dns, &cfg_dns_cached));
 
-        let _cfg_ip = ca2
-            .server_config_for_host("1.1.1.1")
-            .expect("sign IP leaf");
+        let _cfg_ip = ca2.server_config_for_host("1.1.1.1").expect("sign IP leaf");
         assert_eq!(ca2.cache_len(), 2);
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -590,7 +600,10 @@ mod tests {
         assert!(!is_legacy_ca(ca.ca_der().as_ref()));
         let (leaf, _) = ca.sign_leaf_cert("example.com").expect("sign leaf");
         assert!(!has(leaf.as_ref(), "IHateAds"));
-        assert!(has(leaf.as_ref(), CA_COMMON_NAME), "issuer must be the CA subject");
+        assert!(
+            has(leaf.as_ref(), CA_COMMON_NAME),
+            "issuer must be the CA subject"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -607,7 +620,11 @@ mod tests {
         assert!(is_legacy_ca(old_der.as_ref()));
 
         let ca = CaAuthority::load_or_generate_in(&dir).expect("load legacy CA");
-        assert_eq!(ca.ca_der().as_ref(), old_der.as_ref(), "the CA on disk is kept");
+        assert_eq!(
+            ca.ca_der().as_ref(),
+            old_der.as_ref(),
+            "the CA on disk is kept"
+        );
         let server_cfg = ca.server_config_for_host("legacy.example").expect("leaf");
 
         let mut roots = rustls::RootCertStore::empty();
@@ -638,7 +655,10 @@ mod tests {
                 client.process_new_packets().unwrap();
             }
         }
-        assert!(!client.is_handshaking(), "leaf of a legacy CA must still verify");
+        assert!(
+            !client.is_handshaking(),
+            "leaf of a legacy CA must still verify"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -720,8 +740,14 @@ mod tests {
                 client.process_new_packets().unwrap();
             }
         }
-        assert!(!client.is_handshaking(), "client handshake did not complete");
-        assert!(!server.is_handshaking(), "server handshake did not complete");
+        assert!(
+            !client.is_handshaking(),
+            "client handshake did not complete"
+        );
+        assert!(
+            !server.is_handshaking(),
+            "server handshake did not complete"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -735,7 +761,10 @@ mod tests {
         // OID 2.5.29.35 (AuthorityKeyIdentifier) = DER bytes [0x55, 0x1d, 0x23]
         let aki_oid = [0x55u8, 0x1d, 0x23];
         assert!(
-            leaf_der.as_ref().windows(aki_oid.len()).any(|w| w == aki_oid),
+            leaf_der
+                .as_ref()
+                .windows(aki_oid.len())
+                .any(|w| w == aki_oid),
             "leaf certificate must include AuthorityKeyIdentifier (2.5.29.35)"
         );
 
@@ -759,12 +788,18 @@ mod tests {
         let ca3 = CaAuthority::load_or_generate_in(&dir).unwrap();
         assert_ne!(ca3.ca_pem(), good_pem);
         assert!(dir.join("ca.key.corrupt").exists() && dir.join("ca.pem.corrupt").exists());
-        assert_eq!(std::fs::read_to_string(dir.join("ca.pem.corrupt")).unwrap(), good_pem);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("ca.pem.corrupt")).unwrap(),
+            good_pem
+        );
         assert!(ca3.server_config_for_host("example.com").is_ok());
         let new_pem = ca3.ca_pem().to_string();
         drop(ca3);
         // The new pair loads again unchanged.
-        assert_eq!(CaAuthority::load_or_generate_in(&dir).unwrap().ca_pem(), new_pem);
+        assert_eq!(
+            CaAuthority::load_or_generate_in(&dir).unwrap().ca_pem(),
+            new_pem
+        );
         // Key of another CA → mismatch → replaced.
         let other = KeyPair::generate().unwrap();
         std::fs::write(dir.join("ca.key"), other.serialize_pem()).unwrap();
@@ -774,8 +809,11 @@ mod tests {
         // Empty / garbage certificate → replaced.
         std::fs::write(dir.join("ca.pem"), "not a pem").unwrap();
         assert!(CaAuthority::load_or_generate_in(&dir).is_ok());
-        assert!(parse_ca_pair(&std::fs::read_to_string(dir.join("ca.pem")).unwrap(),
-            &std::fs::read_to_string(dir.join("ca.key")).unwrap()).is_ok());
+        assert!(parse_ca_pair(
+            &std::fs::read_to_string(dir.join("ca.pem")).unwrap(),
+            &std::fs::read_to_string(dir.join("ca.key")).unwrap()
+        )
+        .is_ok());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -790,7 +828,11 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let m = std::fs::metadata(dir.join("ca.key")).unwrap().permissions().mode() & 0o777;
+            let m = std::fs::metadata(dir.join("ca.key"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
             assert_eq!(m, 0o600);
         }
         let _ = std::fs::remove_dir_all(&dir);

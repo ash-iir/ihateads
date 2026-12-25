@@ -72,7 +72,12 @@ pub fn record(id: &str, host: &str, message: &str, now: u64) {
     if q.len() >= PER_SCRIPT {
         q.pop_front();
     }
-    q.push_back(ScriptError { time: now, host, message: msg, count: 1 });
+    q.push_back(ScriptError {
+        time: now,
+        host,
+        message: msg,
+        count: 1,
+    });
 }
 
 /// Newest first, per script id.

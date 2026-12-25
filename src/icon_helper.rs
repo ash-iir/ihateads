@@ -96,7 +96,10 @@ impl IconService {
             state: Mutex::new(State::default()),
             program: program.to_string(),
             args: args.iter().map(|s| s.to_string()).collect(),
-            env: env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            env: env
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
             limits,
             reaper_started: AtomicBool::new(false),
         }
@@ -109,7 +112,12 @@ impl IconService {
         } else {
             "app_process"
         };
-        IconService::new(app_process, &["/system/bin", HELPER_CLASS], &[("CLASSPATH", HELPER_JAR)], LIMITS)
+        IconService::new(
+            app_process,
+            &["/system/bin", HELPER_CLASS],
+            &[("CLASSPATH", HELPER_JAR)],
+            LIMITS,
+        )
     }
 
     async fn spawn(&self) -> Option<Helper> {
@@ -149,7 +157,12 @@ impl IconService {
         }
     }
 
-    async fn ask(&self, helper: &mut Helper, pkg: &str, size: u32) -> std::io::Result<Option<Vec<u8>>> {
+    async fn ask(
+        &self,
+        helper: &mut Helper,
+        pkg: &str,
+        size: u32,
+    ) -> std::io::Result<Option<Vec<u8>>> {
         let req = format!("{} {}\n", pkg, size);
         let io = async {
             helper.stdin.write_all(req.as_bytes()).await?;
@@ -169,7 +182,10 @@ impl IconService {
         };
         match tokio::time::timeout(self.limits.request, io).await {
             Ok(r) => r,
-            Err(_) => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "icon helper timed out")),
+            Err(_) => Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "icon helper timed out",
+            )),
         }
     }
 
@@ -216,7 +232,11 @@ impl IconService {
     /// Stop an idle helper (it holds ~40 MB of ART heap while running).
     pub async fn reap_idle(&self, idle: Duration) -> bool {
         let mut st = self.state.lock().await;
-        if st.helper.as_ref().is_some_and(|h| h.last_used.elapsed() >= idle) {
+        if st
+            .helper
+            .as_ref()
+            .is_some_and(|h| h.last_used.elapsed() >= idle)
+        {
             if let Some(h) = st.helper.take() {
                 h.kill();
             }
@@ -298,19 +318,31 @@ done"#;
     #[tokio::test]
     async fn helper_protocol_png_noicon_and_reuse() {
         let svc = leak(IconService::new("sh", &["-c", FAKE], &[], FAST));
-        assert_eq!(svc.icon("good", 192).await, IconAnswer::Png(b"\x89PNG\r\n\x1a\n".to_vec()));
+        assert_eq!(
+            svc.icon("good", 192).await,
+            IconAnswer::Png(b"\x89PNG\r\n\x1a\n".to_vec())
+        );
         assert!(svc.is_running().await);
         // Same process answers the next requests.
-        assert_eq!(svc.icon("com.example.missing", 192).await, IconAnswer::NoIcon);
+        assert_eq!(
+            svc.icon("com.example.missing", 192).await,
+            IconAnswer::NoIcon
+        );
         assert_eq!(svc.icon("bad", 192).await, IconAnswer::NoIcon);
-        assert_eq!(svc.icon("good", 192).await, IconAnswer::Png(b"\x89PNG\r\n\x1a\n".to_vec()));
+        assert_eq!(
+            svc.icon("good", 192).await,
+            IconAnswer::Png(b"\x89PNG\r\n\x1a\n".to_vec())
+        );
         // Invalid package names never reach the helper.
         assert_eq!(svc.icon("a b", 192).await, IconAnswer::NoIcon);
         assert_eq!(svc.icon("x\ngood", 192).await, IconAnswer::NoIcon);
         assert!(svc.reap_idle(Duration::from_secs(0)).await);
         assert!(!svc.is_running().await);
         // Restarts on demand after the idle stop.
-        assert_eq!(svc.icon("good", 192).await, IconAnswer::Png(b"\x89PNG\r\n\x1a\n".to_vec()));
+        assert_eq!(
+            svc.icon("good", 192).await,
+            IconAnswer::Png(b"\x89PNG\r\n\x1a\n".to_vec())
+        );
     }
 
     #[tokio::test]
@@ -321,7 +353,10 @@ done"#;
         assert!(t.elapsed() < Duration::from_secs(10));
         assert!(!svc.is_running().await);
         // A hang is not a start failure: the next request starts a fresh helper.
-        assert_eq!(svc.icon("good", 192).await, IconAnswer::Png(b"\x89PNG\r\n\x1a\n".to_vec()));
+        assert_eq!(
+            svc.icon("good", 192).await,
+            IconAnswer::Png(b"\x89PNG\r\n\x1a\n".to_vec())
+        );
     }
 
     #[tokio::test]

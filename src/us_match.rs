@@ -148,14 +148,19 @@ impl UrlRule {
                     .map(|g| build(&crate::userscripts::match_pattern_to_regex(g))),
             )
             .collect();
-        UrlRule { all, inc, exc, inc_hosts, noframes: meta.noframes }
+        UrlRule {
+            all,
+            inc,
+            exc,
+            inc_hosts,
+            noframes: meta.noframes,
+        }
     }
 
     fn one(&self, url: &str) -> (bool, bool) {
         // (included-or-unknown, definitely-excluded)
-        let included = self.all
-            || self.inc.is_empty()
-            || self.inc.iter().any(|p| p.test(url) != Some(false));
+        let included =
+            self.all || self.inc.is_empty() || self.inc.iter().any(|p| p.test(url) != Some(false));
         let excluded = self.exc.iter().any(|p| p.test(url) == Some(true));
         (included, excluded)
     }
@@ -208,7 +213,9 @@ pub fn mobile_host_alternates(host: &str) -> Vec<String> {
 
 /// The same URL with its mobile host swapped for the desktop hosts.
 pub fn mobile_alternates(url: &str) -> Vec<String> {
-    let Some((scheme, rest)) = url.split_once("://") else { return Vec::new() };
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return Vec::new();
+    };
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let (hostport, tail) = rest.split_at(end);
     let (host, port) = match hostport.rsplit_once(':') {
@@ -227,7 +234,10 @@ mod tests {
     use crate::userscripts::parse_meta;
 
     fn rule(h: &str) -> UrlRule {
-        UrlRule::from_meta(&parse_meta(&format!("// ==UserScript==\n{}\n// ==/UserScript==\n", h)))
+        UrlRule::from_meta(&parse_meta(&format!(
+            "// ==UserScript==\n{}\n// ==/UserScript==\n",
+            h
+        )))
     }
 
     #[test]
@@ -251,7 +261,10 @@ mod tests {
         // exclusions apply to the desktop form too
         let r3 = rule("// @match *://www.x.com/*\n// @exclude *://www.x.com/private*");
         assert!(!r3.may_run("https://m.x.com/private/1", true));
-        assert_eq!(mobile_alternates("https://m.a.com:8443/p?q"), vec!["https://www.a.com:8443/p?q", "https://a.com:8443/p?q"]);
+        assert_eq!(
+            mobile_alternates("https://m.a.com:8443/p?q"),
+            vec!["https://www.a.com:8443/p?q", "https://a.com:8443/p?q"]
+        );
         assert!(mobile_alternates("https://m.com/").is_empty());
     }
 
@@ -305,5 +318,9 @@ fn perf_may_run_is_cheap() {
     let per_page = t.elapsed() / 10_000;
     eprintln!("may_run: {:?} per page (20 scripts)", per_page);
     assert_eq!(hits, 0);
-    assert!(per_page < std::time::Duration::from_millis(5), "{:?}", per_page);
+    assert!(
+        per_page < std::time::Duration::from_millis(5),
+        "{:?}",
+        per_page
+    );
 }

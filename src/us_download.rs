@@ -25,10 +25,10 @@ pub struct DlReq {
 
 /// File types a script may save (media, documents, archives, subtitles, text).
 const ALLOWED_EXT: &[&str] = &[
-    "jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "svg", "heic", "mp4", "webm", "mkv", "mov", "m4v", "avi",
-    "3gp", "ts", "mp3", "m4a", "aac", "ogg", "opus", "wav", "flac", "pdf", "epub", "txt", "md", "json", "csv",
-    "xml", "html", "srt", "vtt", "ass", "lrc", "zip", "7z", "rar", "tar", "gz", "cbz", "cbr", "doc", "docx",
-    "xls", "xlsx", "ppt", "pptx", "odt", "ods",
+    "jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "svg", "heic", "mp4", "webm", "mkv", "mov",
+    "m4v", "avi", "3gp", "ts", "mp3", "m4a", "aac", "ogg", "opus", "wav", "flac", "pdf", "epub",
+    "txt", "md", "json", "csv", "xml", "html", "srt", "vtt", "ass", "lrc", "zip", "7z", "rar",
+    "tar", "gz", "cbz", "cbr", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods",
 ];
 
 fn downloads_dir() -> PathBuf {
@@ -74,17 +74,31 @@ fn name_from_url(url: &str) -> String {
 /// A safe file name: no path parts, no control or reserved characters, at most 120 chars,
 /// with an allowed extension. `None` when the type is not allowed.
 pub fn safe_name(name: &str, url: &str) -> Option<String> {
-    let raw = if name.trim().is_empty() { name_from_url(url) } else { name.to_string() };
+    let raw = if name.trim().is_empty() {
+        name_from_url(url)
+    } else {
+        name.to_string()
+    };
     let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
     let mut clean: String = base
         .chars()
-        .map(|c| if c.is_control() || "<>:\"|?*".contains(c) { '_' } else { c })
+        .map(|c| {
+            if c.is_control() || "<>:\"|?*".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     clean = clean.trim().trim_start_matches('.').trim().to_string();
     if clean.chars().count() > 120 {
         let ext = ext_of(&clean).unwrap_or_default();
         let keep: String = clean.chars().take(110).collect();
-        clean = if ext.is_empty() { keep } else { format!("{}.{}", keep.trim_end_matches('.'), ext) };
+        clean = if ext.is_empty() {
+            keep
+        } else {
+            format!("{}.{}", keep.trim_end_matches('.'), ext)
+        };
     }
     let ext = ext_of(&clean)?;
     if !ALLOWED_EXT.contains(&ext.as_str()) {
@@ -166,13 +180,15 @@ fn write_new_file(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathB
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = e,
             // A file system without hard links: rename onto a name that was free a moment
             // ago (rename never follows a symlink at the target, it would replace the link).
-            Err(_) if std::fs::symlink_metadata(&path).is_err() => match std::fs::rename(&tmp, &path) {
-                Ok(()) => return Ok(path),
-                Err(e) => {
-                    last = e;
-                    break;
+            Err(_) if std::fs::symlink_metadata(&path).is_err() => {
+                match std::fs::rename(&tmp, &path) {
+                    Ok(()) => return Ok(path),
+                    Err(e) => {
+                        last = e;
+                        break;
+                    }
                 }
-            },
+            }
             Err(e) => last = e,
         }
     }
@@ -196,7 +212,11 @@ fn set_owner_on_fd(f: &std::fs::File) -> std::io::Result<()> {
     Ok(())
 }
 
-async fn write_new_file_async(dir: PathBuf, name: String, bytes: Vec<u8>) -> Result<PathBuf, String> {
+async fn write_new_file_async(
+    dir: PathBuf,
+    name: String,
+    bytes: Vec<u8>,
+) -> Result<PathBuf, String> {
     tokio::task::spawn_blocking(move || write_new_file(&dir, &name, &bytes))
         .await
         .map_err(|e| e.to_string())?
@@ -234,11 +254,17 @@ pub async fn save(
         .or_else(|| safe_name(&req.name, &req.url))
         .ok_or_else(|| "file type not allowed".to_string())?;
     let dir = downloads_dir();
-    tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| e.to_string())?;
     let len = r.body.len();
     let path = write_new_file_async(dir, name.clone(), r.body).await?;
     finish_file(&path).await;
-    let saved = path.file_name().and_then(|n| n.to_str()).unwrap_or(&name).to_string();
+    let saved = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(&name)
+        .to_string();
     Ok((saved, len))
 }
 
@@ -246,16 +272,22 @@ pub async fn save(
 /// path as the Files app shows it.
 pub async fn save_bytes(name: &str, bytes: &[u8]) -> Result<String, String> {
     let dir = downloads_dir();
-    tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| e.to_string())?;
     let path = write_new_file_async(dir, name.to_string(), bytes.to_vec()).await?;
     finish_file(&path).await;
-    Ok(path.to_string_lossy().replace("/data/media/0/", "/storage/emulated/0/"))
+    Ok(path
+        .to_string_lossy()
+        .replace("/data/media/0/", "/storage/emulated/0/"))
 }
 
 /// Let the gallery / Files app see the file (its mode and owner were set when it was written).
 #[cfg(not(test))]
 async fn finish_file(path: &Path) {
-    let shown = path.to_string_lossy().replace("/data/media/0/", "/storage/emulated/0/");
+    let shown = path
+        .to_string_lossy()
+        .replace("/data/media/0/", "/storage/emulated/0/");
     let mut cmd = tokio::process::Command::new("am");
     cmd.args([
         "broadcast",
@@ -277,10 +309,16 @@ mod tests {
     #[test]
     fn names_are_cleaned_and_typed() {
         assert_eq!(safe_name("video.mp4", "").as_deref(), Some("video.mp4"));
-        assert_eq!(safe_name("../../etc/passwd.txt", "").as_deref(), Some("passwd.txt"));
+        assert_eq!(
+            safe_name("../../etc/passwd.txt", "").as_deref(),
+            Some("passwd.txt")
+        );
         assert_eq!(safe_name("a/b\\c.png", "").as_deref(), Some("c.png"));
         assert_eq!(safe_name("x<y>:z.JPG", "").as_deref(), Some("x_y__z.JPG"));
-        assert_eq!(safe_name("", "https://cdn.x/v/My%20Clip.webm?sig=1").as_deref(), Some("My Clip.webm"));
+        assert_eq!(
+            safe_name("", "https://cdn.x/v/My%20Clip.webm?sig=1").as_deref(),
+            Some("My Clip.webm")
+        );
         assert!(safe_name("app.apk", "").is_none());
         assert!(safe_name("run.sh", "").is_none());
         assert!(safe_name("noext", "").is_none());
@@ -321,7 +359,10 @@ mod tests {
         assert_eq!(std::fs::read(&p).unwrap(), b"PNG");
         assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
         assert!(!d.join("nowhere").exists());
-        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o664);
+        assert_eq!(
+            std::fs::metadata(&p).unwrap().permissions().mode() & 0o777,
+            0o664
+        );
         // An existing regular file is never replaced either.
         let q = write_new_file(&d, "victim.txt", b"new").unwrap();
         assert_eq!(q, d.join("victim (1).txt"));
@@ -339,9 +380,24 @@ mod tests {
 
     #[tokio::test]
     async fn refuses_before_fetching() {
-        let r = DlReq { id: "x".into(), url: "http://a.com/v.mp4".into(), name: String::new(), headers: vec![] };
+        let r = DlReq {
+            id: "x".into(),
+            url: "http://a.com/v.mp4".into(),
+            name: String::new(),
+            headers: vec![],
+        };
         assert!(save(&r, "a.com", &["self".into()], None).await.is_err());
-        let r2 = DlReq { id: "x".into(), url: "https://a.com/v.apk".into(), name: "v.apk".into(), headers: vec![] };
-        assert_eq!(save(&r2, "a.com", &["self".into()], None).await.unwrap_err(), "file type not allowed");
+        let r2 = DlReq {
+            id: "x".into(),
+            url: "https://a.com/v.apk".into(),
+            name: "v.apk".into(),
+            headers: vec![],
+        };
+        assert_eq!(
+            save(&r2, "a.com", &["self".into()], None)
+                .await
+                .unwrap_err(),
+            "file type not allowed"
+        );
     }
 }

@@ -187,8 +187,16 @@ pub fn scrub_config(cfg: &mut crate::config::Config, key: &str) -> bool {
     }
     cfg.proxy_profiles
         .retain(|p| p.id != PROFILE_ID && (key.is_empty() || !p.wg_config.contains(key)));
-    if !cfg.proxy_profiles.iter().any(|p| p.id == cfg.active_proxy_id) {
-        cfg.active_proxy_id = cfg.proxy_profiles.first().map(|p| p.id.clone()).unwrap_or_default();
+    if !cfg
+        .proxy_profiles
+        .iter()
+        .any(|p| p.id == cfg.active_proxy_id)
+    {
+        cfg.active_proxy_id = cfg
+            .proxy_profiles
+            .first()
+            .map(|p| p.id.clone())
+            .unwrap_or_default();
     }
     live
 }
@@ -225,7 +233,11 @@ fn server_from(s: &Value) -> Result<Server, String> {
         .and_then(|x| x.as_str())
         .unwrap_or("")
         .to_string();
-    let station = s.get("station").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let station = s
+        .get("station")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
     if !valid_key(&public_key) || station.parse::<std::net::IpAddr>().is_err() {
         return Err("no server available".to_string());
     }
@@ -235,7 +247,11 @@ fn server_from(s: &Value) -> Result<Server, String> {
         .and_then(|l| l.first())
         .and_then(|l| l.get("country"));
     Ok(Server {
-        hostname: s.get("hostname").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+        hostname: s
+            .get("hostname")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string(),
         station,
         public_key,
         country: loc
@@ -275,7 +291,10 @@ mod tests {
     #[test]
     fn parses_key_server_and_countries() {
         assert_eq!(
-            parse_private_key(&format!(r#"{{"username":"u","nordlynx_private_key":"{}"}}"#, KEY)),
+            parse_private_key(&format!(
+                r#"{{"username":"u","nordlynx_private_key":"{}"}}"#,
+                KEY
+            )),
             Ok(KEY.to_string())
         );
         assert!(parse_private_key(r#"{"nordlynx_private_key":"bad"}"#).is_err());
@@ -293,9 +312,16 @@ mod tests {
         assert!(crate::proxy::parse_wg_config(&cfg).is_ok());
         assert!(parse_server("[]").is_err());
         assert!(parse_server_excluding(&srv, Some("187.40.36.190")).is_err());
-        assert_eq!(parse_server_excluding(&srv, Some("1.2.3.4")).unwrap().station, "187.40.36.190");
-        let c = parse_countries(r#"[{"id":2,"name":"Zambia","code":"ZM"},{"id":1,"name":"Albania","code":"AL"}]"#)
-            .unwrap();
+        assert_eq!(
+            parse_server_excluding(&srv, Some("1.2.3.4"))
+                .unwrap()
+                .station,
+            "187.40.36.190"
+        );
+        let c = parse_countries(
+            r#"[{"id":2,"name":"Zambia","code":"ZM"},{"id":1,"name":"Albania","code":"AL"}]"#,
+        )
+        .unwrap();
         assert_eq!(c[0].code, "AL");
     }
 
@@ -306,9 +332,21 @@ mod tests {
         cfg.proxy.enabled = true;
         cfg.proxy.wg_config = nord_cfg.clone();
         cfg.proxy_profiles = vec![
-            crate::config::ProxyProfile { id: PROFILE_ID.into(), wg_config: nord_cfg.clone(), ..Default::default() },
-            crate::config::ProxyProfile { id: "copy".into(), wg_config: nord_cfg, ..Default::default() },
-            crate::config::ProxyProfile { id: "mine".into(), wg_config: "[Interface]\nPrivateKey = other\n".into(), ..Default::default() },
+            crate::config::ProxyProfile {
+                id: PROFILE_ID.into(),
+                wg_config: nord_cfg.clone(),
+                ..Default::default()
+            },
+            crate::config::ProxyProfile {
+                id: "copy".into(),
+                wg_config: nord_cfg,
+                ..Default::default()
+            },
+            crate::config::ProxyProfile {
+                id: "mine".into(),
+                wg_config: "[Interface]\nPrivateKey = other\n".into(),
+                ..Default::default()
+            },
         ];
         cfg.active_proxy_id = PROFILE_ID.into();
         assert!(scrub_config(&mut cfg, KEY));

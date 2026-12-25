@@ -29,8 +29,16 @@ pub fn sync_block_ips(raw4: &str, raw6: &str) {
             return;
         }
     }
-    let v4 = raw4.trim().parse::<Ipv4Addr>().map(|a| a.octets()).unwrap_or([0; 4]);
-    let v6 = raw6.trim().parse::<Ipv6Addr>().map(|a| a.octets()).unwrap_or([0; 16]);
+    let v4 = raw4
+        .trim()
+        .parse::<Ipv4Addr>()
+        .map(|a| a.octets())
+        .unwrap_or([0; 4]);
+    let v6 = raw6
+        .trim()
+        .parse::<Ipv6Addr>()
+        .map(|a| a.octets())
+        .unwrap_or([0; 16]);
     if let Ok(mut g) = BLOCK_IPS.write() {
         g.raw4 = raw4.to_string();
         g.raw6 = raw6.to_string();
@@ -50,7 +58,14 @@ pub fn block_ip6() -> [u8; 16] {
 // ---------------------------------------------------------------- network DNS names
 
 /// Suffixes that only the local network's DNS server can answer.
-const LOCAL_SUFFIXES: &[&str] = &[".lan", ".home", ".internal", ".home.arpa", ".localdomain", ".fritz.box"];
+const LOCAL_SUFFIXES: &[&str] = &[
+    ".lan",
+    ".home",
+    ".internal",
+    ".home.arpa",
+    ".localdomain",
+    ".fritz.box",
+];
 
 /// True when `qname` should be asked to the DNS server of the network in use.
 pub fn wants_network_dns(qname: &str, local_names: bool, fallback_domains: &[String]) -> bool {
@@ -65,10 +80,12 @@ pub fn wants_network_dns(qname: &str, local_names: bool, fallback_domains: &[Str
     } else {
         d
     };
-    if fallback_domains
-        .iter()
-        .any(|f| d == f || (d.len() > f.len() && d.ends_with(f.as_str()) && d.as_bytes()[d.len() - f.len() - 1] == b'.'))
-    {
+    if fallback_domains.iter().any(|f| {
+        d == f
+            || (d.len() > f.len()
+                && d.ends_with(f.as_str())
+                && d.as_bytes()[d.len() - f.len() - 1] == b'.')
+    }) {
         return true;
     }
     if !local_names {
@@ -81,7 +98,11 @@ pub fn wants_network_dns(qname: &str, local_names: bool, fallback_domains: &[Str
             let second = rev.get(rev.len().wrapping_sub(2)).copied().unwrap_or("");
             return *first == "10"
                 || (*first == "192" && second == "168")
-                || (*first == "172" && second.parse::<u8>().map(|n| (16..=31).contains(&n)).unwrap_or(false));
+                || (*first == "172"
+                    && second
+                        .parse::<u8>()
+                        .map(|n| (16..=31).contains(&n))
+                        .unwrap_or(false));
         }
         return false;
     }
@@ -94,7 +115,11 @@ struct NetDns {
     servers: Vec<String>,
 }
 
-static NET_DNS: RwLock<NetDns> = RwLock::new(NetDns { at: None, generation: 0, servers: Vec::new() });
+static NET_DNS: RwLock<NetDns> = RwLock::new(NetDns {
+    at: None,
+    generation: 0,
+    servers: Vec::new(),
+});
 const NET_DNS_MAX_AGE: Duration = Duration::from_secs(60);
 
 /// Parse `dumpsys connectivity`: the DNS servers of each network, Wi-Fi / Ethernet first.
@@ -102,9 +127,13 @@ pub fn parse_network_dns(dump: &str) -> Vec<String> {
     let mut wifi = Vec::new();
     let mut other = Vec::new();
     for line in dump.lines() {
-        let Some(i) = line.find("InterfaceName: ") else { continue };
+        let Some(i) = line.find("InterfaceName: ") else {
+            continue;
+        };
         let iface = line[i + 15..].split_whitespace().next().unwrap_or("");
-        let Some(j) = line.find("DnsAddresses: [") else { continue };
+        let Some(j) = line.find("DnsAddresses: [") else {
+            continue;
+        };
         let rest = &line[j + 15..];
         let list = &rest[..rest.find(']').unwrap_or(rest.len())];
         let is_wifi = iface.starts_with("wlan") || iface.starts_with("eth");
@@ -116,7 +145,11 @@ pub fn parse_network_dns(dump: &str) -> Vec<String> {
                     std::net::IpAddr::V6(v) => format!("[{}]:53", v),
                 };
                 if !wifi.contains(&s) && !other.contains(&s) {
-                    if is_wifi { wifi.push(s) } else { other.push(s) }
+                    if is_wifi {
+                        wifi.push(s)
+                    } else {
+                        other.push(s)
+                    }
                 }
             }
         }
@@ -144,8 +177,11 @@ enum NetDnsCache {
 }
 
 fn net_dns_cached(generation: u64) -> NetDnsCache {
-    let Ok(g) = NET_DNS.read() else { return NetDnsCache::Empty };
-    let fresh = g.generation == generation && g.at.map(|t| t.elapsed() < NET_DNS_MAX_AGE).unwrap_or(false);
+    let Ok(g) = NET_DNS.read() else {
+        return NetDnsCache::Empty;
+    };
+    let fresh =
+        g.generation == generation && g.at.map(|t| t.elapsed() < NET_DNS_MAX_AGE).unwrap_or(false);
     if fresh {
         NetDnsCache::Fresh(g.servers.clone())
     } else if g.servers.is_empty() {
@@ -164,7 +200,8 @@ fn net_dns_store(generation: u64, servers: Option<Vec<String>>) {
             }
             // Failed: keep the old list and try again after NET_DNS_RETRY_AFTER.
             None => {
-                g.at = Instant::now().checked_sub(NET_DNS_MAX_AGE.saturating_sub(NET_DNS_RETRY_AFTER));
+                g.at =
+                    Instant::now().checked_sub(NET_DNS_MAX_AGE.saturating_sub(NET_DNS_RETRY_AFTER));
             }
         }
         g.generation = generation;
@@ -219,7 +256,10 @@ where
     if let NetDnsCache::Fresh(list) = net_dns_cached(generation) {
         return list;
     }
-    let found = tokio::time::timeout(NET_DNS_DUMP_TIMEOUT, dump()).await.ok().flatten();
+    let found = tokio::time::timeout(NET_DNS_DUMP_TIMEOUT, dump())
+        .await
+        .ok()
+        .flatten();
     net_dns_store(generation, found);
     drop(guard);
     match net_dns_cached(generation) {
@@ -333,7 +373,10 @@ pub fn strip_ech(resp: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn removed_before(cuts: &[(usize, usize, usize)], offset: usize) -> usize {
-    cuts.iter().filter(|(_, _, b)| *b <= offset).map(|(_, a, b)| b - a).sum()
+    cuts.iter()
+        .filter(|(_, _, b)| *b <= offset)
+        .map(|(_, a, b)| b - a)
+        .sum()
 }
 
 #[cfg(test)]
@@ -341,7 +384,20 @@ mod tests {
     use super::*;
 
     fn https_resp(with_ech: bool, two: bool) -> Vec<u8> {
-        let mut p = vec![0x12, 0x34, 0x81, 0x80, 0, 1, 0, if two { 2 } else { 1 }, 0, 0, 0, 0];
+        let mut p = vec![
+            0x12,
+            0x34,
+            0x81,
+            0x80,
+            0,
+            1,
+            0,
+            if two { 2 } else { 1 },
+            0,
+            0,
+            0,
+            0,
+        ];
         p.extend_from_slice(b"\x07example\x03com\x00");
         p.extend_from_slice(&[0, 65, 0, 1]);
         for _ in 0..if two { 2 } else { 1 } {
@@ -364,7 +420,10 @@ mod tests {
         let without = https_resp(false, true);
         assert_eq!(strip_ech(&with).unwrap(), without);
         assert!(strip_ech(&without).is_none());
-        assert_eq!(strip_ech(&https_resp(true, false)).unwrap(), https_resp(false, false));
+        assert_eq!(
+            strip_ech(&https_resp(true, false)).unwrap(),
+            https_resp(false, false)
+        );
         assert!(strip_ech(&with[..with.len() - 3]).is_none());
     }
 
@@ -387,7 +446,10 @@ mod tests {
         let d = "  NetworkAgentInfo{... InterfaceName: rmnet_data5 LinkAddresses: [ 100.1.1.2/30 ] DnsAddresses: [ /80.251.201.178,/2a02:aa0::56 ] Domains: null\n\
                  InterfaceName: wlan0 LinkAddresses: [ 192.168.43.24/24 ] DnsAddresses: [ /192.168.43.1 ]\n\
                  InterfaceName: rmnet_data2 LinkAddresses: [ ] DnsAddresses: [ ]";
-        assert_eq!(parse_network_dns(d), vec!["192.168.43.1:53", "80.251.201.178:53", "[2a02:aa0::56]:53"]);
+        assert_eq!(
+            parse_network_dns(d),
+            vec!["192.168.43.1:53", "80.251.201.178:53", "[2a02:aa0::56]:53"]
+        );
     }
 
     #[test]
@@ -440,7 +502,11 @@ mod tests {
             None
         })
         .await;
-        assert_eq!(quick, vec!["192.168.1.1:53".to_string()], "stale list while refreshing");
+        assert_eq!(
+            quick,
+            vec!["192.168.1.1:53".to_string()],
+            "stale list while refreshing"
+        );
         assert_eq!(slow.await.unwrap(), vec!["10.0.0.1:53".to_string()]);
         assert_eq!(calls.load(Ordering::SeqCst), 2);
 

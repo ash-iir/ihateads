@@ -136,7 +136,10 @@ fn dump_unix_established() -> Option<Vec<UnixSock>> {
         if fd < 0 {
             return None;
         }
-        let tv = libc::timeval { tv_sec: 0, tv_usec: 200_000 };
+        let tv = libc::timeval {
+            tv_sec: 0,
+            tv_usec: 200_000,
+        };
         libc::setsockopt(
             fd,
             libc::SOL_SOCKET,

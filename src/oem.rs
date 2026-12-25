@@ -14,11 +14,16 @@ pub struct Oem {
 
 const HAGEZI: &str = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/";
 
-pub const XIAOMI_URL: &str = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.xiaomi.txt";
-pub const SAMSUNG_URL: &str = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.samsung.txt";
-pub const OPPO_URL: &str = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.oppo-realme.txt";
-pub const HUAWEI_URL: &str = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.huawei.txt";
-pub const VIVO_URL: &str = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.vivo.txt";
+pub const XIAOMI_URL: &str =
+    "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.xiaomi.txt";
+pub const SAMSUNG_URL: &str =
+    "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.samsung.txt";
+pub const OPPO_URL: &str =
+    "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.oppo-realme.txt";
+pub const HUAWEI_URL: &str =
+    "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.huawei.txt";
+pub const VIVO_URL: &str =
+    "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.vivo.txt";
 
 /// Maps the build properties to a maker. Sub-brands share their parent's list.
 pub fn for_props(manufacturer: &str, brand: &str) -> Option<Oem> {
@@ -31,7 +36,13 @@ pub fn for_props(manufacturer: &str, brand: &str) -> Option<Oem> {
         ("Samsung", SAMSUNG_URL)
     } else if any(&["oppo", "realme", "oneplus"]) {
         (
-            if any(&["oneplus"]) { "OnePlus" } else if any(&["realme"]) { "Realme" } else { "OPPO" },
+            if any(&["oneplus"]) {
+                "OnePlus"
+            } else if any(&["realme"]) {
+                "Realme"
+            } else {
+                "OPPO"
+            },
             OPPO_URL,
         )
     } else if any(&["huawei", "honor"]) {
@@ -48,7 +59,12 @@ pub fn for_props(manufacturer: &str, brand: &str) -> Option<Oem> {
 static DETECTED: OnceCell<Option<Oem>> = OnceCell::const_new();
 
 async fn getprop(key: &str) -> String {
-    match crate::proc_run::output(crate::proc_run::cmd("getprop", [key]), Duration::from_secs(2)).await {
+    match crate::proc_run::output(
+        crate::proc_run::cmd("getprop", [key]),
+        Duration::from_secs(2),
+    )
+    .await
+    {
         Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
         _ => String::new(),
     }
@@ -74,7 +90,10 @@ mod tests {
     fn maps_makers_and_sub_brands() {
         assert_eq!(for_props("Xiaomi", "Redmi").unwrap().list_url, XIAOMI_URL);
         assert_eq!(for_props("Xiaomi", "POCO").unwrap().name, "Xiaomi");
-        assert_eq!(for_props("samsung", "samsung").unwrap().list_url, SAMSUNG_URL);
+        assert_eq!(
+            for_props("samsung", "samsung").unwrap().list_url,
+            SAMSUNG_URL
+        );
         let op = for_props("OnePlus", "OnePlus").unwrap();
         assert_eq!((op.name, op.list_url), ("OnePlus", OPPO_URL));
         assert_eq!(for_props("realme", "realme").unwrap().name, "Realme");
@@ -82,14 +101,21 @@ mod tests {
         assert_eq!(for_props("vivo", "iQOO").unwrap().name, "iQOO");
         assert!(for_props("Google", "google").is_none());
         assert!(for_props("", "").is_none());
-        assert!(for_props("Xiaomi-like", "fake").is_none(), "exact names only");
+        assert!(
+            for_props("Xiaomi-like", "fake").is_none(),
+            "exact names only"
+        );
     }
 
     #[test]
     fn every_maker_list_is_a_preset() {
         let presets = crate::config::Config::default().filter_lists;
         for url in [XIAOMI_URL, SAMSUNG_URL, OPPO_URL, HUAWEI_URL, VIVO_URL] {
-            assert!(presets.iter().any(|l| l.url == url), "{} missing from presets", url);
+            assert!(
+                presets.iter().any(|l| l.url == url),
+                "{} missing from presets",
+                url
+            );
         }
     }
 }

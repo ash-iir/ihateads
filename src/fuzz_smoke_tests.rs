@@ -99,9 +99,9 @@ fn hex(data: &[u8]) -> String {
 
 /// Bytes that often sit on parser decision points (lengths, pointers, delimiters).
 const INTERESTING: &[u8] = &[
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x0A, 0x0C, 0x0D, 0x20, 0x22, 0x23, 0x24, 0x25, 0x26,
-    0x27, 0x29, 0x2C, 0x2E, 0x2F, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x5B, 0x5D, 0x5E,
-    0x7B, 0x7C, 0x7D, 0x7F, 0x80, 0x81, 0xA0, 0xC0, 0xC1, 0xC3, 0xE9, 0xFE, 0xFF,
+    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x0A, 0x0C, 0x0D, 0x20, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
+    0x29, 0x2C, 0x2E, 0x2F, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x5B, 0x5D, 0x5E, 0x7B, 0x7C,
+    0x7D, 0x7F, 0x80, 0x81, 0xA0, 0xC0, 0xC1, 0xC3, 0xE9, 0xFE, 0xFF,
 ];
 
 /// Cases per PRNG seed: `IHA_FUZZ_ITERS` (when set) or the target's base, times `scale`.
@@ -142,7 +142,11 @@ fn mutate(rng: &mut Rng, data: &mut Vec<u8>, dict: &[&[u8]]) {
         }
         3 => {
             let at = rng.below(data.len() + 1);
-            let b = if rng.one_in(2) { rng.byte() } else { *rng.pick(INTERESTING) };
+            let b = if rng.one_in(2) {
+                rng.byte()
+            } else {
+                *rng.pick(INTERESTING)
+            };
             data.insert(at, b);
         }
         4 => {
@@ -420,10 +424,18 @@ fn dns_response_seed() -> Vec<u8> {
     let ptr = [0xC0, 0x0C];
     rr(&mut p, &ptr, 5, 300, &wire_name("cdn.example.net"));
     rr(&mut p, &ptr, 1, 60, &[10, 0, 0, 1]);
-    rr(&mut p, &ptr, 28, 60, &[0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    rr(
+        &mut p,
+        &ptr,
+        28,
+        60,
+        &[0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+    );
     let mut svcb = vec![0, 1, 0];
     svcb.extend_from_slice(&[0, 4, 0, 4, 192, 168, 1, 1]);
-    svcb.extend_from_slice(&[0, 6, 0, 16, 0xfd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    svcb.extend_from_slice(&[
+        0, 6, 0, 16, 0xfd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+    ]);
     rr(&mut p, &ptr, 65, 60, &svcb);
     let mut soa = vec![0, 0];
     for v in [1u32, 3600, 600, 86400, 60] {
@@ -474,7 +486,9 @@ fn dns_wire(scale: usize) {
         dns_query(0x3333, "google.com", 1, Some((512, false))),
         dns_query(0x4444, "x.y", 65, None),
         // Self-referencing compression pointer in the question.
-        vec![0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, b'a', 0xC0, 0x0C, 0, 1, 0, 1],
+        vec![
+            0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, b'a', 0xC0, 0x0C, 0, 1, 0, 1,
+        ],
         dns_response_seed(),
         dns_alias_seed(),
     ];
@@ -521,12 +535,14 @@ fn dns_wire(scale: usize) {
         let _ = dns::fuzz_hooks::is_soft_fail(input);
         let _ = dns::fuzz_hooks::response_matches_query(input, &seed_query);
         let _ = dns::fuzz_hooks::response_matches_query(&seed_query, input);
-        let _ = dns::fuzz_hooks::finalize_for_client(input.to_vec(), &seed_query, &seed_parsed, false);
+        let _ =
+            dns::fuzz_hooks::finalize_for_client(input.to_vec(), &seed_query, &seed_parsed, false);
         let mut zeroed = input.to_vec();
         dns::zero_response_ttls(&mut zeroed);
         assert_eq!(zeroed.len(), input.len());
         for fixed in [None, Some(5)] {
-            let patched = dns::fuzz_hooks::patch_cached_response(input.to_vec(), 0x4242, 0x0100, 30, fixed);
+            let patched =
+                dns::fuzz_hooks::patch_cached_response(input.to_vec(), 0x4242, 0x0100, 30, fixed);
             if input.len() >= 12 {
                 assert_eq!(patched[..2], [0x42u8, 0x42]);
             }
@@ -549,15 +565,22 @@ fn dns_roundtrip(scale: usize) {
     fuzz(&spec, scale, |input| {
         let name = name_from_bytes(input);
         let want = name.to_ascii_lowercase();
-        let id = u16::from_be_bytes([input.first().copied().unwrap_or(0), input.get(1).copied().unwrap_or(0)]);
+        let id = u16::from_be_bytes([
+            input.first().copied().unwrap_or(0),
+            input.get(1).copied().unwrap_or(0),
+        ]);
         let qtype = [1u16, 28, 65, 64, 16, 15, 255, 12][input.len() % 8];
         let edns = if input.len().is_multiple_of(2) {
-            Some((600 + (input.len() % 3000) as u16, input.len().is_multiple_of(4)))
+            Some((
+                600 + (input.len() % 3000) as u16,
+                input.len().is_multiple_of(4),
+            ))
         } else {
             None
         };
         let query = dns_query(id, &name, qtype, edns);
-        let q = dns::parse_dns_query(&query).unwrap_or_else(|e| panic!("valid query rejected: {e}"));
+        let q =
+            dns::parse_dns_query(&query).unwrap_or_else(|e| panic!("valid query rejected: {e}"));
         assert_eq!(q.qname, want);
         assert_eq!(q.qtype, qtype);
         assert_eq!(q.id, id);
@@ -567,12 +590,17 @@ fn dns_roundtrip(scale: usize) {
         }
         for mode in ["null_ip", "nxdomain", "refused", "nodata", "bogus"] {
             let r = dns::build_blocked_response(&query, &q, mode);
-            let p = dns::parse_dns_query(&r).unwrap_or_else(|e| panic!("{mode} response rejected: {e}"));
+            let p = dns::parse_dns_query(&r)
+                .unwrap_or_else(|e| panic!("{mode} response rejected: {e}"));
             assert_eq!(p.qname, want);
-            assert!(dns::fuzz_hooks::response_matches_query(&r, &query), "{mode}");
+            assert!(
+                dns::fuzz_hooks::response_matches_query(&r, &query),
+                "{mode}"
+            );
             assert_eq!(dns::fuzz_hooks::is_soft_fail(&r), mode == "refused");
             let new_id = id ^ 0xFFFF;
-            let patched = dns::fuzz_hooks::patch_cached_response(r.clone(), new_id, 0x0100, 5, None);
+            let patched =
+                dns::fuzz_hooks::patch_cached_response(r.clone(), new_id, 0x0100, 5, None);
             assert_eq!(patched[..2], new_id.to_be_bytes());
             let fin = dns::fuzz_hooks::finalize_for_client(r, &query, &q, false);
             assert!(dns::parse_dns_query(&fin).is_ok());
@@ -649,7 +677,10 @@ fn tls_and_host(scale: usize) {
     };
     fuzz(&spec, scale, |input| {
         if let Some(name) = https::parse_tls_sni(input) {
-            assert!(!name.bytes().any(|b| b.is_ascii_uppercase()), "SNI not lower-cased: {name:?}");
+            assert!(
+                !name.bytes().any(|b| b.is_ascii_uppercase()),
+                "SNI not lower-cased: {name:?}"
+            );
         }
         let _ = https::is_tls_client_hello(input);
         let _ = https::is_http_request(input);
@@ -687,8 +718,14 @@ fn sni_roundtrip(scale: usize) {
             }
             cut += step;
         }
-        let port = u16::from_be_bytes([input.first().copied().unwrap_or(1), input.last().copied().unwrap_or(2)]);
-        assert_eq!(https::parse_host_header(&format!("{name}:{port}")), (want.clone(), Some(port)));
+        let port = u16::from_be_bytes([
+            input.first().copied().unwrap_or(1),
+            input.last().copied().unwrap_or(2),
+        ]);
+        assert_eq!(
+            https::parse_host_header(&format!("{name}:{port}")),
+            (want.clone(), Some(port))
+        );
         assert_eq!(https::parse_host_header(&format!(" {name} ")), (want, None));
     });
 }
@@ -751,7 +788,10 @@ fn text_inputs(scale: usize) {
         }
         let headers = [
             ("Content-Security-Policy".to_string(), a.to_string()),
-            ("content-security-policy-report-only".to_string(), b.to_string()),
+            (
+                "content-security-policy-report-only".to_string(),
+                b.to_string(),
+            ),
             ("Retry-After".to_string(), s.to_string()),
         ];
         let _ = https::extract_csp_nonce(&headers);
@@ -787,9 +827,13 @@ fn text_inputs(scale: usize) {
         let _ = api::fuzz_hooks::url_decode(s);
         let _ = api::fuzz_hooks::parse_query_str(Some(s), "t");
         let (mode, country) = api::fuzz_hooks::discover_params(Some(s));
-        assert!(matches!(mode.as_str(), "sni" | "socks5" | "http"), "{mode:?}");
         assert!(
-            country == "ALL" || (country.len() <= 8 && country.bytes().all(|c| c.is_ascii_uppercase())),
+            matches!(mode.as_str(), "sni" | "socks5" | "http"),
+            "{mode:?}"
+        );
+        assert!(
+            country == "ALL"
+                || (country.len() <= 8 && country.bytes().all(|c| c.is_ascii_uppercase())),
             "{country:?}"
         );
         let _ = api::fuzz_hooks::host_header_allowed(Some(s), 8080);
@@ -799,7 +843,9 @@ fn text_inputs(scale: usize) {
         let _ = api::fuzz_hooks::parse_semver_tuple(s);
         if let Some(d) = api::fuzz_hooks::custom_rule_domain(s) {
             assert!(
-                d.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'.' | b'-' | b'_')),
+                d.bytes().all(|c| c.is_ascii_lowercase()
+                    || c.is_ascii_digit()
+                    || matches!(c, b'.' | b'-' | b'_')),
                 "{d:?}"
             );
         }
@@ -900,7 +946,8 @@ fn html(scale: usize) {
         // Without the anti-adblock pass nothing is ever removed from the page.
         let out = https::inject_cosmetic_css(input, css);
         assert!(out.len() >= input.len());
-        let out = https::inject_html_payload(input, Some(css), false, true, &[], Some("abc123"), true);
+        let out =
+            https::inject_html_payload(input, Some(css), false, true, &[], Some("abc123"), true);
         assert!(out.len() >= input.len());
         let _ = https::inject_html_payload(input, Some(css), true, true, &[], None, false);
         let stripped = https::strip_anti_adblock_loader_scripts(input);
@@ -912,7 +959,10 @@ fn html(scale: usize) {
         let _ = https::inject_collapse_scriptlet(input, Some("n0nce"));
         let _ = https::is_cloudflare_challenge_html(input);
         if let Some(page_css) = big.page_cosmetic_css("news.example", host_css.as_deref(), input) {
-            assert!(!page_css.contains('<'), "markup in stylesheet: {page_css:?}");
+            assert!(
+                !page_css.contains('<'),
+                "markup in stylesheet: {page_css:?}"
+            );
         }
     });
 }
@@ -929,7 +979,11 @@ fn chunk_encode(payload: &[u8], sizes: &[u8], upper: bool, ext: bool) -> Vec<u8>
     while pos < payload.len() {
         let want = 1 + usize::from(sizes.get(k % sizes.len().max(1)).copied().unwrap_or(7));
         let n = want.min(payload.len() - pos);
-        let size = if upper { format!("{n:X}") } else { format!("{n:x}") };
+        let size = if upper {
+            format!("{n:X}")
+        } else {
+            format!("{n:x}")
+        };
         out.extend_from_slice(size.as_bytes());
         if ext && k.is_multiple_of(2) {
             out.extend_from_slice(b";name=v");
@@ -983,7 +1037,11 @@ fn chunked(scale: usize) {
     fuzz(&spec, scale, |input| {
         let _ = dns::fuzz_hooks::decode_http_chunked_exact(input);
         let _ = filter::fuzz_hooks::decode_chunked(input);
-        let cuts = [input.len() / 3, input.len() / 2, input.len().saturating_sub(1)];
+        let cuts = [
+            input.len() / 3,
+            input.len() / 2,
+            input.len().saturating_sub(1),
+        ];
         let _ = filter::fuzz_hooks::chunked_decoder(input, &cuts);
         let _ = api::fuzz_hooks::decode_http_chunked(input);
         let _ = proxy::fuzz_hooks::decode_chunked_bytes(input);
@@ -999,7 +1057,12 @@ fn chunked(scale: usize) {
 }
 
 fn chunked_roundtrip(scale: usize) {
-    let seeds = to_seeds(&[b"hello world", b"", &[0x0D; 40], &[0x0A, 0x0D, 0x30, 0x0D, 0x0A]]);
+    let seeds = to_seeds(&[
+        b"hello world",
+        b"",
+        &[0x0D; 40],
+        &[0x0A, 0x0D, 0x30, 0x0D, 0x0A],
+    ]);
     let spec = Spec {
         name: "chunked_roundtrip",
         base: 300,
@@ -1017,8 +1080,14 @@ fn chunked_roundtrip(scale: usize) {
             dns::fuzz_hooks::decode_http_chunked_exact(&enc),
             Some((input.to_vec(), true))
         );
-        assert_eq!(filter::fuzz_hooks::decode_chunked(&enc).as_deref(), Ok(input));
-        assert_eq!(api::fuzz_hooks::decode_http_chunked(&enc).as_deref(), Ok(input));
+        assert_eq!(
+            filter::fuzz_hooks::decode_chunked(&enc).as_deref(),
+            Ok(input)
+        );
+        assert_eq!(
+            api::fuzz_hooks::decode_http_chunked(&enc).as_deref(),
+            Ok(input)
+        );
         assert_eq!(proxy::fuzz_hooks::decode_chunked_bytes(&enc), input);
         let cuts = [enc.len() / 5, enc.len() / 2, enc.len() - 3];
         assert_eq!(
@@ -1066,7 +1135,9 @@ fn tlv_header(input: &[u8]) -> Option<(usize, usize)> {
     if n == 0 || n > 4 || input.len() < 2 + n {
         return None;
     }
-    let len = input[2..2 + n].iter().fold(0usize, |a, &b| (a << 8) | usize::from(b));
+    let len = input[2..2 + n]
+        .iter()
+        .fold(0usize, |a, &b| (a << 8) | usize::from(b));
     Some((2 + n, len))
 }
 
@@ -1112,7 +1183,10 @@ fn nested_octets_pfx(depth: usize) -> Vec<u8> {
         nested.extend_from_slice(h);
     }
     nested.extend_from_slice(&inner);
-    let oid_data = der(0x06, &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x01]);
+    let oid_data = der(
+        0x06,
+        &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x01],
+    );
     let auth = der(0x30, &[oid_data, der(0xA0, &nested)].concat());
     der(0x30, &[der(0x02, &[3]), auth].concat())
 }
@@ -1128,8 +1202,12 @@ const CERT_DICT: &[&[u8]] = &[
     &[0x30, 0x84, 0xFF, 0xFF, 0xFF, 0xFF],
     &[0xA0, 0x80],
     &[0x02, 0x01, 0x03],
-    &[0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x01],
-    &[0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02],
+    &[
+        0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x01,
+    ],
+    &[
+        0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02,
+    ],
     &[0x06, 0x03, 0x55, 0x1D, 0x13],
     &[0x17, 0x0D],
     &[0x18, 0x0F],
@@ -1173,7 +1251,11 @@ fn certs(scale: usize) {
         budget: CERT_CASE_BUDGET,
     };
     fuzz(&spec, scale, |input| {
-        let password = if input.len().is_multiple_of(2) { None } else { Some("test123") };
+        let password = if input.len().is_multiple_of(2) {
+            None
+        } else {
+            Some("test123")
+        };
         if let Ok(parsed) = certparse::parse_input(input, password) {
             assert!(!parsed.certs.is_empty());
             for (info, der) in &parsed.certs {
@@ -1189,7 +1271,10 @@ fn certs(scale: usize) {
             assert_eq!(again.certs[0].1, der);
             assert_eq!(again.certs[0].0.hash, info.hash);
         }
-        assert_eq!(certparse::base64_decode(&certparse::base64_encode(input)).as_deref(), Some(input));
+        assert_eq!(
+            certparse::base64_decode(&certparse::base64_encode(input)).as_deref(),
+            Some(input)
+        );
         if let Ok(text) = std::str::from_utf8(input) {
             let _ = certparse::base64_decode(text);
             let _ = certparse::valid_store_name(text);
@@ -1227,7 +1312,10 @@ fn check_engine(engine: &Arc<FilterEngine>, host: &str) {
     let _ = engine.check_https_url(host, &format!("https://{host}/a/b.png"), Some(host), false);
     let _ = engine.is_collapse_exempt_site(host);
     if let Some(css) = engine.cosmetic_css(host) {
-        assert!(!css.contains('<'), "markup in stylesheet for {host:?}: {css:?}");
+        assert!(
+            !css.contains('<'),
+            "markup in stylesheet for {host:?}: {css:?}"
+        );
     }
     let _ = engine.cosmetic_css_cached(host);
 }
@@ -1250,10 +1338,23 @@ fn filter_rules(scale: usize) {
         let text = String::from_utf8_lossy(input);
         let lines: Vec<&str> = text.lines().collect();
         let half = lines.len() / 2;
-        let custom_block: Vec<String> = lines[..half].iter().take(20).map(|l| l.to_string()).collect();
-        let custom_allow: Vec<String> = lines[half..].iter().take(20).map(|l| l.to_string()).collect();
+        let custom_block: Vec<String> = lines[..half]
+            .iter()
+            .take(20)
+            .map(|l| l.to_string())
+            .collect();
+        let custom_allow: Vec<String> = lines[half..]
+            .iter()
+            .take(20)
+            .map(|l| l.to_string())
+            .collect();
         let cosmetic_only = input.len().is_multiple_of(5);
-        let engine = filter::fuzz_hooks::engine_from_rules(&text, cosmetic_only, &custom_block, &custom_allow);
+        let engine = filter::fuzz_hooks::engine_from_rules(
+            &text,
+            cosmetic_only,
+            &custom_block,
+            &custom_allow,
+        );
         for host in FILTER_HOSTS {
             check_engine(&engine, host);
         }
@@ -1355,7 +1456,21 @@ fn json_value(rng: &mut Rng, depth: usize) -> Value {
         0 => Value::Null,
         1 => Value::Bool(rng.one_in(2)),
         2 => {
-            const INTS: &[i64] = &[0, 1, -1, 7, 24, 72, 1500, 9000, 10_123, 65_535, 65_536, i64::MAX, i64::MIN];
+            const INTS: &[i64] = &[
+                0,
+                1,
+                -1,
+                7,
+                24,
+                72,
+                1500,
+                9000,
+                10_123,
+                65_535,
+                65_536,
+                i64::MAX,
+                i64::MIN,
+            ];
             if rng.one_in(8) {
                 Value::from(u64::MAX)
             } else {
@@ -1371,7 +1486,11 @@ fn json_value(rng: &mut Rng, depth: usize) -> Value {
         _ => {
             let mut map = serde_json::Map::new();
             for _ in 0..rng.below(5) {
-                let key = if depth == 0 { *rng.pick(CONFIG_KEYS) } else { *rng.pick(CONFIG_SUBKEYS) };
+                let key = if depth == 0 {
+                    *rng.pick(CONFIG_KEYS)
+                } else {
+                    *rng.pick(CONFIG_SUBKEYS)
+                };
                 let v = json_value(rng, depth + 1);
                 map.insert(key.to_string(), v);
             }
@@ -1396,14 +1515,20 @@ fn exercise_config(patch: &Value, lenient: bool) {
     if cfg.merge_json(patch).is_ok() {
         assert!((1280..=1500).contains(&cfg.tuning.wg_mtu));
         assert!((1000..=8000).contains(&cfg.tuning.dns_timeout_ms));
-        assert!(matches!(cfg.dns_block_mode.as_str(), "null_ip" | "nxdomain" | "refused" | "nodata"));
+        assert!(matches!(
+            cfg.dns_block_mode.as_str(),
+            "null_ip" | "nxdomain" | "refused" | "nodata"
+        ));
         assert!(cfg.update_channel == "stable" || cfg.update_channel == "canary");
         assert!(config::parse_list_update_time(&cfg.list_update_time).is_some());
     }
     let mut ops_patch = patch.clone();
     let mut cfg2 = Config::default();
     let _ = api::fuzz_hooks::apply_config_ops(&mut cfg2, &mut ops_patch);
-    let _ = api::fuzz_hooks::merge_proxy_patch(&ProxyConfig::default(), patch.get("proxy").unwrap_or(patch));
+    let _ = api::fuzz_hooks::merge_proxy_patch(
+        &ProxyConfig::default(),
+        patch.get("proxy").unwrap_or(patch),
+    );
     let small = patch.as_object().is_none_or(|o| o.len() <= 16);
     if lenient && small {
         let _ = config::lenient_config_from_value(patch);
@@ -1524,11 +1649,15 @@ fn fuzz_harness_is_deterministic() {
     let seeds = to_seeds(&[b"abc", b"hello world"]);
     let run = || {
         let mut rng = Rng::new(SEEDS[0]);
-        (0..64).map(|_| gen_case(&mut rng, &seeds, TEXT_DICT, 32)).collect::<Vec<_>>()
+        (0..64)
+            .map(|_| gen_case(&mut rng, &seeds, TEXT_DICT, 32))
+            .collect::<Vec<_>>()
     };
     assert_eq!(run(), run());
     assert_eq!(name_from_bytes(b""), "x");
-    assert!(name_from_bytes(&[0x41; 200]).split('.').all(|l| !l.is_empty() && l.len() <= 63));
+    assert!(name_from_bytes(&[0x41; 200])
+        .split('.')
+        .all(|l| !l.is_empty() && l.len() <= 63));
 }
 
 // ------------------------------------------------------------------------------------------
@@ -1543,7 +1672,9 @@ fn regression_app_rule_non_ascii_qname_does_not_panic() {
     assert!(config::domain_matches("ads.com", "\u{e9}.ads.com"));
     assert!(!config::domain_matches("ads.com", "x\u{e9}ads.com"));
     assert!(config::domain_matches("ADS.com", "ads.COM."));
-    let mut query = vec![0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+    let mut query = vec![
+        0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
     query.extend_from_slice(&[3, 0xE9, b'd', b's', 3, b'c', b'o', b'm', 0, 0, 1, 0, 1]);
     let q = dns::parse_dns_query(&query).expect("query parses");
     assert_eq!(q.qname, "\u{e9}ds.com");
@@ -1562,7 +1693,10 @@ fn regression_updater_chunked_huge_size_is_an_error() {
     for k in 0..4 {
         let len = usize::MAX - (width + 2) - k;
         let data = format!("{len:x}\r\nxy\r\n0\r\n\r\n");
-        assert!(api::fuzz_hooks::decode_http_chunked(data.as_bytes()).is_err(), "k={k}");
+        assert!(
+            api::fuzz_hooks::decode_http_chunked(data.as_bytes()).is_err(),
+            "k={k}"
+        );
     }
     assert!(api::fuzz_hooks::decode_http_chunked(b"ffffffffffffffff\r\nxy").is_err());
 }
@@ -1574,7 +1708,10 @@ fn regression_proxy_chunked_huge_size_stops() {
     for k in 0..4 {
         let len = usize::MAX - k;
         let data = format!("2\r\nok\r\n{len:x}\r\nxy\r\n");
-        assert_eq!(proxy::fuzz_hooks::decode_chunked_bytes(data.as_bytes()), b"ok");
+        assert_eq!(
+            proxy::fuzz_hooks::decode_chunked_bytes(data.as_bytes()),
+            b"ok"
+        );
     }
     let len = usize::MAX - (width + 2);
     let data = format!("{len:x}\r\nxy");

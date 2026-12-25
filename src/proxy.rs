@@ -40,7 +40,10 @@ pub struct ParsedWgConfig {
 pub fn decode_wg_key_base64(input: &str) -> Result<[u8; 32], String> {
     let bytes = base64_decode(input.trim())?;
     if bytes.len() != 32 {
-        return Err(format!("expected 32-byte WireGuard key, got {} bytes", bytes.len()));
+        return Err(format!(
+            "expected 32-byte WireGuard key, got {} bytes",
+            bytes.len()
+        ));
     }
     let mut out = [0u8; 32];
     out.copy_from_slice(&bytes);
@@ -128,7 +131,9 @@ pub fn parse_wg_config(raw: &str) -> Result<ParsedWgConfig, String> {
                             continue;
                         }
                         if let Some((ip_s, cidr_s)) = p.split_once('/') {
-                            if let (Ok(ip), Ok(cidr)) = (ip_s.trim().parse::<IpAddr>(), cidr_s.trim().parse::<u8>()) {
+                            if let (Ok(ip), Ok(cidr)) =
+                                (ip_s.trim().parse::<IpAddr>(), cidr_s.trim().parse::<u8>())
+                            {
                                 allowed_ips.push(WgAllowedIp { ip, cidr });
                             }
                         } else if let Ok(ip) = p.parse::<IpAddr>() {
@@ -475,7 +480,12 @@ pub async fn connect_http_proxy(
         .await
     })
     .await
-    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "HTTP CONNECT handshake timed out (5s)"))?
+    .map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::TimedOut,
+            "HTTP CONNECT handshake timed out (5s)",
+        )
+    })?
 }
 
 async fn connect_http_proxy_inner(
@@ -490,7 +500,10 @@ async fn connect_http_proxy_inner(
 
     let auth_header = if !username.is_empty() || !password.is_empty() {
         let cred = format!("{}:{}", username, password);
-        format!("Proxy-Authorization: Basic {}\r\n", base64_encode(cred.as_bytes()))
+        format!(
+            "Proxy-Authorization: Basic {}\r\n",
+            base64_encode(cred.as_bytes())
+        )
     } else {
         String::new()
     };
@@ -520,7 +533,10 @@ async fn connect_http_proxy_inner(
         let prev_len = buf.len();
         let search_start = prev_len.saturating_sub(3);
         buf.extend_from_slice(&chunk[..n]);
-        if let Some(rel) = buf[search_start..].windows(4).position(|w| w == b"\r\n\r\n") {
+        if let Some(rel) = buf[search_start..]
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+        {
             let header_end = search_start + rel + 4;
             let to_consume = header_end - prev_len;
             stream.read_exact(&mut chunk[..to_consume]).await?;
@@ -570,9 +586,7 @@ pub fn write_wg_config(wg_config: &str) -> io::Result<PathBuf> {
 }
 
 pub fn is_wg_active() -> bool {
-    Path::new("/sys/class/net")
-        .join(WIREGUARD_IFACE)
-        .exists()
+    Path::new("/sys/class/net").join(WIREGUARD_IFACE).exists()
 }
 
 pub async fn is_wg_supported() -> bool {
@@ -582,11 +596,22 @@ pub async fn is_wg_supported() -> bool {
     let supported = if Path::new("/sys/module/wireguard").exists() || is_wg_active() {
         true
     } else if unsafe { libc::geteuid() } == 0 {
-        let add_ok = crate::proc_run::output(crate::proc_run::cmd("ip", ["link", "add", "dev", "wg_ih_probe", "type", "wireguard"]), crate::proc_run::TOOL_TIMEOUT).await
-            .map(|o| o.status.success())
-            .unwrap_or(false);
+        let add_ok = crate::proc_run::output(
+            crate::proc_run::cmd(
+                "ip",
+                ["link", "add", "dev", "wg_ih_probe", "type", "wireguard"],
+            ),
+            crate::proc_run::TOOL_TIMEOUT,
+        )
+        .await
+        .map(|o| o.status.success())
+        .unwrap_or(false);
         if add_ok {
-            let _ = crate::proc_run::output(crate::proc_run::cmd("ip", ["link", "del", "wg_ih_probe"]), crate::proc_run::TOOL_TIMEOUT).await;
+            let _ = crate::proc_run::output(
+                crate::proc_run::cmd("ip", ["link", "del", "wg_ih_probe"]),
+                crate::proc_run::TOOL_TIMEOUT,
+            )
+            .await;
             true
         } else {
             false
@@ -648,7 +673,8 @@ const NORD_MAX_REPICKS: u32 = 3;
 static NORD_GAVE_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Own (non-NordVPN) WireGuard server: one reconnect was tried since it last answered.
-static MANUAL_RECONNECTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static MANUAL_RECONNECTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 /// Set when an own WireGuard server stopped answering and the VPN was turned off (no kill switch).
 static VPN_GAVE_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -663,11 +689,16 @@ pub fn nord_gave_up() -> bool {
 }
 
 fn wg_iface_stat(name: &str) -> Option<u64> {
-    std::fs::read_to_string(Path::new("/sys/class/net").join(WIREGUARD_IFACE).join("statistics").join(name))
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
+    std::fs::read_to_string(
+        Path::new("/sys/class/net")
+            .join(WIREGUARD_IFACE)
+            .join("statistics")
+            .join(name),
+    )
+    .ok()?
+    .trim()
+    .parse()
+    .ok()
 }
 
 fn reset_wg_health() {
@@ -708,7 +739,9 @@ pub fn wg_stalled_secs() -> u64 {
     let (Some(rx), Some(tx)) = (wg_iface_stat("rx_bytes"), wg_iface_stat("tx_bytes")) else {
         return 0;
     };
-    let Ok(mut g) = WG_HEALTH.lock() else { return 0 };
+    let Ok(mut g) = WG_HEALTH.lock() else {
+        return 0;
+    };
     let (stalled, answered) = wg_stall_step(&mut g, rx, tx, Instant::now());
     if answered {
         NORD_REPICKS.store(0, std::sync::atomic::Ordering::SeqCst);
@@ -749,7 +782,10 @@ async fn manual_stall(config: &crate::config::SharedConfig, gen_before: u64) {
     if !MANUAL_RECONNECTED.swap(true, Ordering::SeqCst) {
         eprintln!("[proxy] WireGuard server is not answering; reconnecting once");
         if let Err(e) = sync_wireguard_locked(&proxy).await {
-            eprintln!("[proxy] WireGuard reconnect failed ({}); the watchdog retries", e);
+            eprintln!(
+                "[proxy] WireGuard reconnect failed ({}); the watchdog retries",
+                e
+            );
         }
         return;
     }
@@ -758,7 +794,10 @@ async fn manual_stall(config: &crate::config::SharedConfig, gen_before: u64) {
     }
     let off = {
         let mut c = config.write().await;
-        if !c.proxy.enabled || c.active_proxy_id == crate::nordvpn::PROFILE_ID || c.proxy.wg_config != proxy.wg_config {
+        if !c.proxy.enabled
+            || c.active_proxy_id == crate::nordvpn::PROFILE_ID
+            || c.proxy.wg_config != proxy.wg_config
+        {
             return;
         }
         c.proxy.enabled = false;
@@ -772,7 +811,9 @@ async fn manual_stall(config: &crate::config::SharedConfig, gen_before: u64) {
 
 async fn nord_repick(config: &crate::config::SharedConfig, gen_before: u64) {
     use std::sync::atomic::Ordering;
-    let Some(key) = crate::nordvpn::saved_key() else { return };
+    let Some(key) = crate::nordvpn::saved_key() else {
+        return;
+    };
     let (proxy, country) = {
         let c = config.read().await;
         if c.active_proxy_id != crate::nordvpn::PROFILE_ID
@@ -803,7 +844,9 @@ async fn nord_repick(config: &crate::config::SharedConfig, gen_before: u64) {
                 c.proxy.clone()
             };
             NORD_GAVE_UP.store(true, Ordering::SeqCst);
-            eprintln!("[proxy] NordVPN: no server answers; VPN turned off so the internet keeps working");
+            eprintln!(
+                "[proxy] NordVPN: no server answers; VPN turned off so the internet keeps working"
+            );
             let _ = sync_wireguard_locked(&off).await;
             return;
         }
@@ -815,30 +858,45 @@ async fn nord_repick(config: &crate::config::SharedConfig, gen_before: u64) {
             .unwrap_or_default();
         (c.proxy.clone(), country)
     };
-    let current_station = parse_wg_config(&proxy.wg_config).ok().map(|p| p.endpoint_host.clone());
+    let current_station = parse_wg_config(&proxy.wg_config)
+        .ok()
+        .map(|p| p.endpoint_host.clone());
     let _guard = wg_sync_lock().lock().await;
     if WG_SYNC_GEN.load(Ordering::SeqCst) != gen_before {
         return;
     }
     let n = NORD_REPICKS.fetch_add(1, Ordering::SeqCst) + 1;
-    eprintln!("[proxy] NordVPN server is not answering; picking another one ({}/{})", n, NORD_MAX_REPICKS);
+    eprintln!(
+        "[proxy] NordVPN server is not answering; picking another one ({}/{})",
+        n, NORD_MAX_REPICKS
+    );
     let mut down = proxy.clone();
     down.enabled = false;
     let _ = sync_wireguard_locked(&down).await;
     let picked = async {
-        let id = if country.is_empty() { None } else { crate::nordvpn::country_id(&country).await };
+        let id = if country.is_empty() {
+            None
+        } else {
+            crate::nordvpn::country_id(&country).await
+        };
         crate::nordvpn::best_server_excluding(id, current_station.as_deref()).await
     };
     let next = match tokio::time::timeout(Duration::from_secs(30), picked).await {
         Ok(Ok(srv)) => {
             let text = crate::nordvpn::wg_config(&key, &srv);
             let mut c = config.write().await;
-            if c.active_proxy_id != crate::nordvpn::PROFILE_ID || c.proxy.wg_config != proxy.wg_config {
+            if c.active_proxy_id != crate::nordvpn::PROFILE_ID
+                || c.proxy.wg_config != proxy.wg_config
+            {
                 // Changed meanwhile: the watchdog brings up whatever is configured now.
                 return;
             }
             c.proxy.wg_config = text.clone();
-            if let Some(p) = c.proxy_profiles.iter_mut().find(|p| p.id == crate::nordvpn::PROFILE_ID) {
+            if let Some(p) = c
+                .proxy_profiles
+                .iter_mut()
+                .find(|p| p.id == crate::nordvpn::PROFILE_ID)
+            {
                 p.wg_config = text;
             }
             let _ = c.save();
@@ -846,7 +904,10 @@ async fn nord_repick(config: &crate::config::SharedConfig, gen_before: u64) {
             c.proxy.clone()
         }
         Ok(Err(e)) => {
-            eprintln!("[proxy] NordVPN: no other server ({}); keeping the current one", e);
+            eprintln!(
+                "[proxy] NordVPN: no other server ({}); keeping the current one",
+                e
+            );
             proxy
         }
         Err(_) => {
@@ -855,7 +916,10 @@ async fn nord_repick(config: &crate::config::SharedConfig, gen_before: u64) {
         }
     };
     if let Err(e) = sync_wireguard_locked(&next).await {
-        eprintln!("[proxy] NordVPN reconnect failed ({}); the watchdog retries", e);
+        eprintln!(
+            "[proxy] NordVPN reconnect failed ({}); the watchdog retries",
+            e
+        );
     }
 }
 
@@ -865,8 +929,12 @@ async fn resolve_wg_endpoint(parsed: &ParsedWgConfig) -> Result<std::net::Socket
     let host_lower = parsed.endpoint_host.to_ascii_lowercase();
     if host_lower.ends_with(".nordhold.net") || host_lower.ends_with(".nordvpn.com") {
         let pubkey_b64 = base64_encode(&parsed.public_key);
-        if let Some(addr) =
-            resolve_nordvpn_endpoint_by_pubkey(&parsed.endpoint_host, parsed.endpoint_port, &pubkey_b64).await
+        if let Some(addr) = resolve_nordvpn_endpoint_by_pubkey(
+            &parsed.endpoint_host,
+            parsed.endpoint_port,
+            &pubkey_b64,
+        )
+        .await
         {
             return Ok(addr);
         }
@@ -968,7 +1036,9 @@ pub fn spawn_wireguard_watchdog(config: crate::config::SharedConfig) {
             match result {
                 None => backoff = MIN_BACKOFF,
                 Some(Ok(())) => {
-                    eprintln!("[proxy] WireGuard watchdog: tunnel (and kill switch, if enabled) is up");
+                    eprintln!(
+                        "[proxy] WireGuard watchdog: tunnel (and kill switch, if enabled) is up"
+                    );
                     backoff = MIN_BACKOFF;
                 }
                 Some(Err(e)) => {
@@ -992,12 +1062,22 @@ async fn sync_wireguard_locked(cfg: &ProxyConfig) -> Result<(), String> {
     }
     let script = Path::new(WIREGUARD_SCRIPT);
     // Trusted Wi-Fi may pause the tunnel; it comes back when the phone leaves that network.
-    let want_wg = cfg.enabled && cfg.protocol.eq_ignore_ascii_case("wireguard") && !crate::trusted_wifi::vpn_paused();
+    let want_wg = cfg.enabled
+        && cfg.protocol.eq_ignore_ascii_case("wireguard")
+        && !crate::trusted_wifi::vpn_paused();
     if !want_wg {
         if script.exists() {
-            let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "stop"]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
+            let _ = crate::proc_run::output(
+                crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "stop"]),
+                crate::proc_run::WG_SCRIPT_TIMEOUT,
+            )
+            .await;
         } else {
-            let _ = crate::proc_run::output(crate::proc_run::cmd("ip", ["link", "del", WIREGUARD_IFACE]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
+            let _ = crate::proc_run::output(
+                crate::proc_run::cmd("ip", ["link", "del", WIREGUARD_IFACE]),
+                crate::proc_run::WG_SCRIPT_TIMEOUT,
+            )
+            .await;
         }
         return Ok(());
     }
@@ -1009,17 +1089,23 @@ async fn sync_wireguard_locked(cfg: &ProxyConfig) -> Result<(), String> {
     // still in place, so reconfiguring does not leak traffic for the length of a DNS lookup /
     // NordVPN API call. Bounded, because an old tunnel that is already dead can swallow DNS;
     // in that case we fall back to resolving after the teardown (old behaviour).
-    let pre_resolved = match tokio::time::timeout(WG_PRE_RESOLVE_TIMEOUT, resolve_wg_endpoint(&parsed)).await {
-        Ok(Ok(addr)) => Some(addr),
-        Ok(Err(e)) => {
-            eprintln!("[proxy] WireGuard endpoint pre-resolve failed ({}); retrying after teardown", e);
-            None
-        }
-        Err(_) => {
-            eprintln!("[proxy] WireGuard endpoint pre-resolve timed out; retrying after teardown");
-            None
-        }
-    };
+    let pre_resolved =
+        match tokio::time::timeout(WG_PRE_RESOLVE_TIMEOUT, resolve_wg_endpoint(&parsed)).await {
+            Ok(Ok(addr)) => Some(addr),
+            Ok(Err(e)) => {
+                eprintln!(
+                    "[proxy] WireGuard endpoint pre-resolve failed ({}); retrying after teardown",
+                    e
+                );
+                None
+            }
+            Err(_) => {
+                eprintln!(
+                    "[proxy] WireGuard endpoint pre-resolve timed out; retrying after teardown"
+                );
+                None
+            }
+        };
 
     // 3. Tear down any previous wg_ihateads (and its rules) before creating the new one.
     // With the endpoint already known, the kill switch stays hooked through the rebuild
@@ -1031,9 +1117,17 @@ async fn sync_wireguard_locked(cfg: &ProxyConfig) -> Result<(), String> {
         } else {
             &[WIREGUARD_SCRIPT, "stop"]
         };
-        let _ = crate::proc_run::output(crate::proc_run::cmd("sh", stop_args), crate::proc_run::TOOL_TIMEOUT).await;
+        let _ = crate::proc_run::output(
+            crate::proc_run::cmd("sh", stop_args),
+            crate::proc_run::TOOL_TIMEOUT,
+        )
+        .await;
     }
-    let _ = crate::proc_run::output(crate::proc_run::cmd("ip", ["link", "del", WIREGUARD_IFACE]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
+    let _ = crate::proc_run::output(
+        crate::proc_run::cmd("ip", ["link", "del", WIREGUARD_IFACE]),
+        crate::proc_run::WG_SCRIPT_TIMEOUT,
+    )
+    .await;
 
     // 4. Endpoint IP (prefer IPv4). For NordVPN round-robin hostnames the exact server IP is
     // matched by WireGuard PublicKey so handshakes never hit a mismatched server. If the
@@ -1042,7 +1136,11 @@ async fn sync_wireguard_locked(cfg: &ProxyConfig) -> Result<(), String> {
     let res = bring_up_wg(cfg, &parsed, pre_resolved, script).await;
     if res.is_err() && keep_ks && script.exists() {
         // Never leave a kill switch hooked without a tunnel.
-        let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "stop"]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
+        let _ = crate::proc_run::output(
+            crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "stop"]),
+            crate::proc_run::WG_SCRIPT_TIMEOUT,
+        )
+        .await;
     }
     res
 }
@@ -1058,8 +1156,15 @@ async fn bring_up_wg(
         None => resolve_wg_endpoint(parsed).await?,
     };
 
-    let add_out = crate::proc_run::output(crate::proc_run::cmd("ip", ["link", "add", "dev", WIREGUARD_IFACE, "type", "wireguard"]), crate::proc_run::WG_SCRIPT_TIMEOUT).await
-        .map_err(|e| format!("failed to run ip link add: {}", e))?;
+    let add_out = crate::proc_run::output(
+        crate::proc_run::cmd(
+            "ip",
+            ["link", "add", "dev", WIREGUARD_IFACE, "type", "wireguard"],
+        ),
+        crate::proc_run::WG_SCRIPT_TIMEOUT,
+    )
+    .await
+    .map_err(|e| format!("failed to run ip link add: {}", e))?;
     if !add_out.status.success() {
         return Err(format!(
             "ip link add {} failed: {}",
@@ -1070,17 +1175,32 @@ async fn bring_up_wg(
 
     // 5. Configure WireGuard interface directly in kernel via Generic Netlink (NO `wg` binary needed!)
     if let Err(e) = configure_wg_netlink(WIREGUARD_IFACE, parsed, endpoint_addr) {
-        let _ = crate::proc_run::output(crate::proc_run::cmd("ip", ["link", "del", WIREGUARD_IFACE]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
+        let _ = crate::proc_run::output(
+            crate::proc_run::cmd("ip", ["link", "del", WIREGUARD_IFACE]),
+            crate::proc_run::WG_SCRIPT_TIMEOUT,
+        )
+        .await;
         return Err(format!("WireGuard netlink configuration failed: {}", e));
     }
 
     // 6. Persist wg0.conf (0600) and invoke wireguard.sh up (assigns IP/MTU + policy routing)
     write_wg_config(&cfg.wg_config).map_err(|e| format!("failed to write wg0.conf: {}", e))?;
     if script.exists() {
-        let up_out = crate::proc_run::output(crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "up", &endpoint_addr.ip().to_string()]), crate::proc_run::WG_SCRIPT_TIMEOUT).await
-            .map_err(|e| format!("failed to run wireguard.sh up: {}", e))?;
+        let up_out = crate::proc_run::output(
+            crate::proc_run::cmd(
+                "sh",
+                [WIREGUARD_SCRIPT, "up", &endpoint_addr.ip().to_string()],
+            ),
+            crate::proc_run::WG_SCRIPT_TIMEOUT,
+        )
+        .await
+        .map_err(|e| format!("failed to run wireguard.sh up: {}", e))?;
         if !up_out.status.success() {
-            let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "stop"]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
+            let _ = crate::proc_run::output(
+                crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "stop"]),
+                crate::proc_run::WG_SCRIPT_TIMEOUT,
+            )
+            .await;
             return Err(format!(
                 "wireguard.sh up failed: {}",
                 String::from_utf8_lossy(&up_out.stderr).trim()
@@ -1248,13 +1368,21 @@ pub async fn reload_wireguard_exclude(cfg: &ProxyConfig) {
         .and_then(|s| s.trim().parse::<IpAddr>().ok());
 
     if let Some(ip) = cached_ip {
-        let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "up", &ip.to_string()]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
+        let _ = crate::proc_run::output(
+            crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "up", &ip.to_string()]),
+            crate::proc_run::WG_SCRIPT_TIMEOUT,
+        )
+        .await;
         return;
     }
 
     if let Ok(parsed) = parse_wg_config(&cfg.wg_config) {
         if let Ok(ep) = resolve_endpoint_addr(&parsed.endpoint_host, parsed.endpoint_port).await {
-            let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "up", &ep.ip().to_string()]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
+            let _ = crate::proc_run::output(
+                crate::proc_run::cmd("sh", [WIREGUARD_SCRIPT, "up", &ep.ip().to_string()]),
+                crate::proc_run::WG_SCRIPT_TIMEOUT,
+            )
+            .await;
         }
     }
 }
@@ -1317,7 +1445,10 @@ async fn resolve_nordvpn_endpoint_by_pubkey(
         .ok()?;
     let (hostname, ip) = find_nordvpn_station_by_pubkey(&body, pubkey_b64)?;
     let addr = std::net::SocketAddr::new(ip, port);
-    eprintln!("[proxy] NordVPN PublicKey matched server {} ({})", hostname, addr);
+    eprintln!(
+        "[proxy] NordVPN PublicKey matched server {} ({})",
+        hostname, addr
+    );
     Some(addr)
 }
 
@@ -1360,7 +1491,9 @@ async fn fetch_nordvpn_servers_json() -> Result<Vec<u8>, String> {
     tls.write_all(req.as_bytes())
         .await
         .map_err(|e| format!("write error: {}", e))?;
-    tls.flush().await.map_err(|e| format!("flush error: {}", e))?;
+    tls.flush()
+        .await
+        .map_err(|e| format!("flush error: {}", e))?;
 
     let mut raw = Vec::with_capacity(600 * 1024);
     tls.read_to_end(&mut raw)
@@ -1372,12 +1505,14 @@ async fn fetch_nordvpn_servers_json() -> Result<Vec<u8>, String> {
         .position(|w| w == b"\r\n\r\n")
         .ok_or_else(|| "malformed HTTP response".to_string())?;
     let hdr_str = String::from_utf8_lossy(&raw[..hdr_end]);
-    let is_chunked = hdr_str
-        .lines()
-        .any(|l| l.to_ascii_lowercase().starts_with("transfer-encoding:") && l.to_ascii_lowercase().contains("chunked"));
-    let is_gzip = hdr_str
-        .lines()
-        .any(|l| l.to_ascii_lowercase().starts_with("content-encoding:") && l.to_ascii_lowercase().contains("gzip"));
+    let is_chunked = hdr_str.lines().any(|l| {
+        l.to_ascii_lowercase().starts_with("transfer-encoding:")
+            && l.to_ascii_lowercase().contains("chunked")
+    });
+    let is_gzip = hdr_str.lines().any(|l| {
+        l.to_ascii_lowercase().starts_with("content-encoding:")
+            && l.to_ascii_lowercase().contains("gzip")
+    });
 
     let body_slice = &raw[hdr_end + 4..];
     let body = if is_chunked {
@@ -1509,7 +1644,14 @@ fn configure_wg_netlink(
     // 1. Resolve "wireguard" Generic Netlink family ID
     let mut fam_attrs = Vec::new();
     put_nla(&mut fam_attrs, CTRL_ATTR_FAMILY_NAME, b"wireguard\0");
-    let get_fam_msg = build_genl_msg(GENL_ID_CTRL, NLM_F_REQUEST, 1, CTRL_CMD_GETFAMILY, 1, &fam_attrs);
+    let get_fam_msg = build_genl_msg(
+        GENL_ID_CTRL,
+        NLM_F_REQUEST,
+        1,
+        CTRL_CMD_GETFAMILY,
+        1,
+        &fam_attrs,
+    );
     let fam_reply = netlink_exchange(fd, &get_fam_msg)?;
     let wg_family_id = parse_genl_family_id(&fam_reply, CTRL_ATTR_FAMILY_ID)
         .ok_or_else(|| "kernel did not return wireguard genl family ID".to_string())?;
@@ -1520,11 +1662,19 @@ fn configure_wg_netlink(
         let mut entry = Vec::new();
         match aip.ip {
             IpAddr::V4(v4) => {
-                put_nla(&mut entry, WGALLOWEDIP_A_FAMILY, &(libc::AF_INET as u16).to_ne_bytes());
+                put_nla(
+                    &mut entry,
+                    WGALLOWEDIP_A_FAMILY,
+                    &(libc::AF_INET as u16).to_ne_bytes(),
+                );
                 put_nla(&mut entry, WGALLOWEDIP_A_IPADDR, &v4.octets());
             }
             IpAddr::V6(v6) => {
-                put_nla(&mut entry, WGALLOWEDIP_A_FAMILY, &(libc::AF_INET6 as u16).to_ne_bytes());
+                put_nla(
+                    &mut entry,
+                    WGALLOWEDIP_A_FAMILY,
+                    &(libc::AF_INET6 as u16).to_ne_bytes(),
+                );
                 put_nla(&mut entry, WGALLOWEDIP_A_IPADDR, &v6.octets());
             }
         }
@@ -1537,7 +1687,11 @@ fn configure_wg_netlink(
     if let Some(psk) = &cfg.preshared_key {
         put_nla(&mut peer, WGPEER_A_PRESHARED_KEY, psk);
     }
-    put_nla(&mut peer, WGPEER_A_FLAGS, &WGPEER_F_REPLACE_ALLOWEDIPS.to_ne_bytes());
+    put_nla(
+        &mut peer,
+        WGPEER_A_FLAGS,
+        &WGPEER_F_REPLACE_ALLOWEDIPS.to_ne_bytes(),
+    );
     let ep_bytes = encode_sockaddr(endpoint);
     put_nla(&mut peer, WGPEER_A_ENDPOINT, &ep_bytes);
     if cfg.persistent_keepalive > 0 {
@@ -1556,12 +1710,24 @@ fn configure_wg_netlink(
     let mut ifname_nul = ifname.as_bytes().to_vec();
     ifname_nul.push(0);
     put_nla(&mut dev_attrs, WGDEVICE_A_IFNAME, &ifname_nul);
-    put_nla(&mut dev_attrs, WGDEVICE_A_FLAGS, &WGDEVICE_F_REPLACE_PEERS.to_ne_bytes());
+    put_nla(
+        &mut dev_attrs,
+        WGDEVICE_A_FLAGS,
+        &WGDEVICE_F_REPLACE_PEERS.to_ne_bytes(),
+    );
     put_nla(&mut dev_attrs, WGDEVICE_A_PRIVATE_KEY, &cfg.private_key);
     if cfg.listen_port > 0 {
-        put_nla(&mut dev_attrs, WGDEVICE_A_LISTEN_PORT, &cfg.listen_port.to_ne_bytes());
+        put_nla(
+            &mut dev_attrs,
+            WGDEVICE_A_LISTEN_PORT,
+            &cfg.listen_port.to_ne_bytes(),
+        );
     }
-    put_nla(&mut dev_attrs, WGDEVICE_A_FWMARK, &WIREGUARD_FWMARK.to_ne_bytes());
+    put_nla(
+        &mut dev_attrs,
+        WGDEVICE_A_FWMARK,
+        &WIREGUARD_FWMARK.to_ne_bytes(),
+    );
     put_nla_nested(&mut dev_attrs, WGDEVICE_A_PEERS, &peers_list);
 
     let set_msg = build_genl_msg(
@@ -1688,13 +1854,19 @@ fn netlink_exchange(fd: libc::c_int, msg: &[u8]) -> Result<Vec<u8>, String> {
         )
     };
     if sent < 0 {
-        return Err(format!("netlink sendto failed: {}", io::Error::last_os_error()));
+        return Err(format!(
+            "netlink sendto failed: {}",
+            io::Error::last_os_error()
+        ));
     }
 
     let mut buf = vec![0u8; 4096];
     let n = unsafe { libc::recv(fd, buf.as_mut_ptr().cast::<libc::c_void>(), buf.len(), 0) };
     if n < 16 {
-        return Err(format!("netlink recv failed: {}", io::Error::last_os_error()));
+        return Err(format!(
+            "netlink recv failed: {}",
+            io::Error::last_os_error()
+        ));
     }
     let n = n as usize;
     buf.truncate(n);
@@ -1787,32 +1959,33 @@ pub async fn test_proxy_connection(cfg: &ProxyConfig) -> ProxyTestResult {
                 };
             }
         }
-        let result = match tokio::time::timeout(Duration::from_secs(6), fetch_trace_via_wireguard()).await {
-            Ok(Ok((ip, country))) => ProxyTestResult {
-                ok: true,
-                protocol: proto,
-                latency_ms: started.elapsed().as_millis().max(1) as u32,
-                egress_ip: Some(ip),
-                country,
-                error: None,
-            },
-            Ok(Err(e)) => ProxyTestResult {
-                ok: false,
-                protocol: proto,
-                latency_ms: started.elapsed().as_millis() as u32,
-                egress_ip: None,
-                country: None,
-                error: Some(e),
-            },
-            Err(_) => ProxyTestResult {
-                ok: false,
-                protocol: proto,
-                latency_ms: 6000,
-                egress_ip: None,
-                country: None,
-                error: Some("WireGuard tunnel handshake/traffic timed out (6s)".to_string()),
-            },
-        };
+        let result =
+            match tokio::time::timeout(Duration::from_secs(6), fetch_trace_via_wireguard()).await {
+                Ok(Ok((ip, country))) => ProxyTestResult {
+                    ok: true,
+                    protocol: proto,
+                    latency_ms: started.elapsed().as_millis().max(1) as u32,
+                    egress_ip: Some(ip),
+                    country,
+                    error: None,
+                },
+                Ok(Err(e)) => ProxyTestResult {
+                    ok: false,
+                    protocol: proto,
+                    latency_ms: started.elapsed().as_millis() as u32,
+                    egress_ip: None,
+                    country: None,
+                    error: Some(e),
+                },
+                Err(_) => ProxyTestResult {
+                    ok: false,
+                    protocol: proto,
+                    latency_ms: 6000,
+                    egress_ip: None,
+                    country: None,
+                    error: Some("WireGuard tunnel handshake/traffic timed out (6s)".to_string()),
+                },
+            };
 
         // Restore the previous tunnel state: the test may have brought the tunnel
         // up just for this check, so tear it down again if it was OFF before.
@@ -1905,7 +2078,9 @@ async fn fetch_trace_over_tls(stream: TcpStream) -> Result<(String, Option<Strin
     tls.write_all(req.as_bytes())
         .await
         .map_err(|e| format!("TLS write error: {}", e))?;
-    tls.flush().await.map_err(|e| format!("TLS flush error: {}", e))?;
+    tls.flush()
+        .await
+        .map_err(|e| format!("TLS flush error: {}", e))?;
 
     const MAX_TRACE_BYTES: usize = 64 * 1024;
     const TRACE_READ_TIMEOUT: Duration = Duration::from_secs(5);
@@ -1938,7 +2113,10 @@ fn parse_trace_ip_and_loc(body: &str) -> Option<(String, Option<String>)> {
             }
         } else if let Some(loc) = t.strip_prefix("loc=") {
             let clean = loc.trim().to_ascii_uppercase();
-            if clean.len() >= 2 && clean.len() <= 4 && clean.chars().all(|c| c.is_ascii_alphabetic()) {
+            if clean.len() >= 2
+                && clean.len() <= 4
+                && clean.chars().all(|c| c.is_ascii_alphabetic())
+            {
                 found_loc = Some(clean);
             }
         }
@@ -1978,7 +2156,11 @@ pub(crate) mod fuzz_hooks {
     }
 
     /// `(ip, port)` of every candidate in a text proxy list.
-    pub(crate) fn parse_text_proxy_list(text: &str, only_port: Option<u16>, scheme: Option<&str>) -> Vec<(String, u16)> {
+    pub(crate) fn parse_text_proxy_list(
+        text: &str,
+        only_port: Option<u16>,
+        scheme: Option<&str>,
+    ) -> Vec<(String, u16)> {
         super::parse_text_proxy_list(text, "us", "fuzz", only_port, scheme)
             .into_iter()
             .map(|c| (c.ip, c.port))
@@ -1989,7 +2171,10 @@ pub(crate) mod fuzz_hooks {
         super::parse_trace_ip_and_loc(body)
     }
 
-    pub(crate) fn find_nordvpn_station_by_pubkey(json: &[u8], pubkey: &str) -> Option<(String, std::net::IpAddr)> {
+    pub(crate) fn find_nordvpn_station_by_pubkey(
+        json: &[u8],
+        pubkey: &str,
+    ) -> Option<(String, std::net::IpAddr)> {
         super::find_nordvpn_station_by_pubkey(json, pubkey)
     }
 }
@@ -2021,14 +2206,20 @@ mod tests {
         let mut rd = wg_cfg("exclude");
         rd.route_dns = false;
         assert_eq!(classify_wg_change(&prev, &rd, true), WgChange::Rules);
-        assert_eq!(classify_wg_change(&prev, &wg_cfg("exclude"), true), WgChange::None);
+        assert_eq!(
+            classify_wg_change(&prev, &wg_cfg("exclude"), true),
+            WgChange::None
+        );
     }
 
     #[test]
     fn v129_tunnel_changes_still_rebuild() {
         let prev = wg_cfg("exclude");
         // tunnel not up yet (or dropped): full start
-        assert_eq!(classify_wg_change(&prev, &wg_cfg("include"), false), WgChange::Full);
+        assert_eq!(
+            classify_wg_change(&prev, &wg_cfg("include"), false),
+            WgChange::Full
+        );
         // other profile / .conf
         let mut other = wg_cfg("include");
         other.wg_config.push_str("MTU = 1280\n");
@@ -2036,7 +2227,10 @@ mod tests {
         // switched on
         let mut off = wg_cfg("exclude");
         off.enabled = false;
-        assert_eq!(classify_wg_change(&off, &wg_cfg("exclude"), true), WgChange::Full);
+        assert_eq!(
+            classify_wg_change(&off, &wg_cfg("exclude"), true),
+            WgChange::Full
+        );
         // switched off / other protocol: the stop path
         assert_eq!(classify_wg_change(&prev, &off, true), WgChange::Full);
         let mut socks = wg_cfg("exclude");
@@ -2080,8 +2274,13 @@ mod tests {
         let applied = Arc::new(AtomicU64::new(0));
         let mut handles = Vec::new();
         for i in 1..=5u64 {
-            let (co, lock, saved, runs, applied) =
-                (co.clone(), lock.clone(), saved.clone(), runs.clone(), applied.clone());
+            let (co, lock, saved, runs, applied) = (
+                co.clone(),
+                lock.clone(),
+                saved.clone(),
+                runs.clone(),
+                applied.clone(),
+            );
             saved.store(i, Ordering::SeqCst); // the save happens before the apply request
             handles.push(tokio::spawn(async move {
                 co.run(&lock, || async move {
@@ -2098,7 +2297,11 @@ mod tests {
         for h in handles {
             assert!(h.await.unwrap().is_ok());
         }
-        assert!(runs.load(Ordering::SeqCst) <= 2, "runs = {}", runs.load(Ordering::SeqCst));
+        assert!(
+            runs.load(Ordering::SeqCst) <= 2,
+            "runs = {}",
+            runs.load(Ordering::SeqCst)
+        );
         assert_eq!(applied.load(Ordering::SeqCst), 5);
     }
 
@@ -2121,7 +2324,8 @@ mod tests {
 
     #[test]
     fn test_parse_trace_ip_and_base64() {
-        let sample = "HTTP/1.1 200 OK\r\n\r\nfl=123\nh=cloudflare.com\nip=203.0.113.42\nts=12345\nloc=SE\n";
+        let sample =
+            "HTTP/1.1 200 OK\r\n\r\nfl=123\nh=cloudflare.com\nip=203.0.113.42\nts=12345\nloc=SE\n";
         assert_eq!(
             parse_trace_ip_and_loc(sample),
             Some(("203.0.113.42".to_string(), Some("SE".to_string())))
@@ -2169,11 +2373,20 @@ mod tests {
         let mut h = None;
         assert_eq!(wg_stall_step(&mut h, 100, 100, t0), (0, false));
         // Idle (nothing sent): never a stall.
-        assert_eq!(wg_stall_step(&mut h, 100, 100, t0 + Duration::from_secs(400)).0, 0);
+        assert_eq!(
+            wg_stall_step(&mut h, 100, 100, t0 + Duration::from_secs(400)).0,
+            0
+        );
         // Sending, no answer.
-        assert_eq!(wg_stall_step(&mut h, 100, 200, t0 + Duration::from_secs(600)).0, 200);
+        assert_eq!(
+            wg_stall_step(&mut h, 100, 200, t0 + Duration::from_secs(600)).0,
+            200
+        );
         // An answer clears it.
-        assert_eq!(wg_stall_step(&mut h, 150, 300, t0 + Duration::from_secs(610)), (0, true));
+        assert_eq!(
+            wg_stall_step(&mut h, 150, 300, t0 + Duration::from_secs(610)),
+            (0, true)
+        );
     }
 
     #[test]
@@ -2394,8 +2607,8 @@ async fn fetch_raw_list_inner(url: &str) -> Result<Vec<u8>, String> {
         .with_root_certificates(root_store)
         .with_no_client_auth();
     let connector = TlsConnector::from(Arc::new(tls_cfg));
-    let sni = ServerName::try_from(host.to_string())
-        .map_err(|_| format!("invalid SNI {}", host))?;
+    let sni =
+        ServerName::try_from(host.to_string()).map_err(|_| format!("invalid SNI {}", host))?;
     let mut tls = connector
         .connect(sni, tcp)
         .await
@@ -2681,7 +2894,10 @@ impl ScanProgress {
             country: country.to_string(),
             started: Instant::now(),
             cancel: std::sync::atomic::AtomicBool::new(false),
-            inner: std::sync::Mutex::new(ScanInner { phase: "fetching", ..Default::default() }),
+            inner: std::sync::Mutex::new(ScanInner {
+                phase: "fetching",
+                ..Default::default()
+            }),
         })
     }
     fn with<R>(&self, f: impl FnOnce(&mut ScanInner) -> R) -> Option<R> {
@@ -2798,7 +3014,10 @@ pub fn start_public_scan(mode: &str, country: &str) -> ScanSnapshot {
 
 /// Snapshot of the current (or last) scan, if any.
 pub fn public_scan_snapshot() -> Option<ScanSnapshot> {
-    scan_slot().lock().ok().and_then(|g| g.as_ref().map(|p| p.snapshot()))
+    scan_slot()
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|p| p.snapshot()))
 }
 
 /// Ask the running scan to stop; hits found so far are kept.
@@ -2919,7 +3138,10 @@ async fn discover_public_proxies_inner(
             fetch_set.spawn(async move {
                 let body = fetch_raw_list(url).await.ok()?;
                 let text = String::from_utf8_lossy(&body);
-                Some((rank + 1, parse_text_proxy_list(&text, "", name, Some(443), None)))
+                Some((
+                    rank + 1,
+                    parse_text_proxy_list(&text, "", name, Some(443), None),
+                ))
             });
         }
         for cc in filter_country_codes(&norm_cc) {
@@ -2949,8 +3171,9 @@ async fn discover_public_proxies_inner(
             }
         }
         per_source.sort_by_key(|(rank, _)| *rank);
-        let mut unique =
-            dedup_candidates(interleave_sources(per_source.into_iter().map(|(_, l)| l).collect()));
+        let mut unique = dedup_candidates(interleave_sources(
+            per_source.into_iter().map(|(_, l)| l).collect(),
+        ));
         unique.retain(|c| matches_country_filter(&c.country, &norm_cc));
         unique.truncate(MAX_SNI_PROBED);
 
@@ -2958,9 +3181,14 @@ async fn discover_public_proxies_inner(
         if progress.is_stopped() {
             return Vec::new();
         }
-        return probe_progressively(unique, PROBE_CONCURRENCY, MAX_LISTED_PROXIES, deadline, &progress, move |c| {
-            probe_sni_candidate(c, connector.clone())
-        })
+        return probe_progressively(
+            unique,
+            PROBE_CONCURRENCY,
+            MAX_LISTED_PROXIES,
+            deadline,
+            &progress,
+            move |c| probe_sni_candidate(c, connector.clone()),
+        )
         .await;
     }
 
@@ -3014,10 +3242,17 @@ async fn discover_public_proxies_inner(
     if progress.is_stopped() {
         return Vec::new();
     }
-    probe_progressively(unique, PROBE_CONCURRENCY, MAX_LISTED_PROXIES, deadline, &progress, move |c| {
-        let p = proto_owned.clone();
-        async move { probe_tcp_proxy_candidate(c, &p).await }
-    })
+    probe_progressively(
+        unique,
+        PROBE_CONCURRENCY,
+        MAX_LISTED_PROXIES,
+        deadline,
+        &progress,
+        move |c| {
+            let p = proto_owned.clone();
+            async move { probe_tcp_proxy_candidate(c, &p).await }
+        },
+    )
     .await
 }
 
@@ -3126,14 +3361,31 @@ fn country_flag(cc: &str) -> String {
 }
 
 pub fn public_profile_from(p: &DiscoveredProxy) -> crate::config::ProxyProfile {
-    let country_label = if p.country.is_empty() { "Public" } else { p.country.as_str() };
-    let city = if p.city.is_empty() { String::new() } else { format!(" · {}", p.city) };
+    let country_label = if p.country.is_empty() {
+        "Public"
+    } else {
+        p.country.as_str()
+    };
+    let city = if p.city.is_empty() {
+        String::new()
+    } else {
+        format!(" · {}", p.city)
+    };
     crate::config::ProxyProfile {
         id: public_profile_id(&p.protocol, &p.ip, p.port),
-        name: format!("{}{} ({})", country_label, city, p.protocol.to_ascii_uppercase()),
+        name: format!(
+            "{}{} ({})",
+            country_label,
+            city,
+            p.protocol.to_ascii_uppercase()
+        ),
         country: p.country.clone(),
         flag: country_flag(&p.country),
-        provider: if p.source.is_empty() { "Public".to_string() } else { p.source.clone() },
+        provider: if p.source.is_empty() {
+            "Public".to_string()
+        } else {
+            p.source.clone()
+        },
         protocol: p.protocol.clone(),
         host: p.ip.clone(),
         port: p.port,
@@ -3229,7 +3481,10 @@ fn public_status() -> &'static std::sync::Mutex<PublicProxyStatus> {
 }
 
 pub fn public_proxy_status() -> PublicProxyStatus {
-    public_status().lock().map(|s| s.clone()).unwrap_or_default()
+    public_status()
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_default()
 }
 
 fn update_public_status(f: impl FnOnce(&mut PublicProxyStatus)) {
@@ -3330,7 +3585,11 @@ pub async fn refresh_public_proxy(config: &crate::config::SharedConfig) -> Publi
             switched,
             active_proxy_id: config.read().await.active_proxy_id.clone(),
             latency_ms: Some(ms),
-            error: if switched { None } else { Some("proxy settings changed meanwhile".to_string()) },
+            error: if switched {
+                None
+            } else {
+                Some("proxy settings changed meanwhile".to_string())
+            },
         };
     }
     let err = "no working public proxy found; keeping the current one".to_string();
@@ -3483,10 +3742,26 @@ mod public_proxy_tests {
             assert!(s.protocol == "socks5" || s.protocol == "http");
             assert!(seen.insert(s.url), "duplicate {}", s.url);
             // stale (not updated for months) or mirror-only lists must not come back
-            assert!(!s.url.contains("vakhov/") && !s.url.contains("hookzof/") && !s.url.contains("jetkai/"));
+            assert!(
+                !s.url.contains("vakhov/")
+                    && !s.url.contains("hookzof/")
+                    && !s.url.contains("jetkai/")
+            );
         }
-        assert!(PUBLIC_PROXY_SOURCES.iter().filter(|s| s.protocol == "socks5").count() >= 5);
-        assert!(PUBLIC_PROXY_SOURCES.iter().filter(|s| s.protocol == "http").count() >= 5);
+        assert!(
+            PUBLIC_PROXY_SOURCES
+                .iter()
+                .filter(|s| s.protocol == "socks5")
+                .count()
+                >= 5
+        );
+        assert!(
+            PUBLIC_PROXY_SOURCES
+                .iter()
+                .filter(|s| s.protocol == "http")
+                .count()
+                >= 5
+        );
     }
 
     #[test]
@@ -3524,7 +3799,10 @@ mod public_proxy_tests {
 
     #[test]
     fn profile_id_matches_webui_scheme() {
-        assert_eq!(public_profile_id("socks5", "5.255.117.250", 1080), "pub-socks5-5_255_117_250-1080");
+        assert_eq!(
+            public_profile_id("socks5", "5.255.117.250", 1080),
+            "pub-socks5-5_255_117_250-1080"
+        );
         let p = public_profile_from(&found("1.2.3.4", 1080));
         assert_eq!(p.id, "pub-socks5-1_2_3_4-1080");
         assert_eq!(p.flag, "🇩🇪");
@@ -3550,7 +3828,11 @@ mod public_proxy_tests {
         let mut cfg = cfg_with_public("pub-socks5-5_255_117_250-1080", "5.255.117.250", 1080);
         cfg.proxy.route_dns = false;
         let old = active_public_proxy(&cfg).unwrap();
-        assert!(apply_public_switch(&mut cfg, &old, &found("9.9.9.10", 1081)));
+        assert!(apply_public_switch(
+            &mut cfg,
+            &old,
+            &found("9.9.9.10", 1081)
+        ));
         assert_eq!(cfg.active_proxy_id, "pub-socks5-9_9_9_10-1081");
         assert_eq!(cfg.proxy.host, "9.9.9.10");
         assert_eq!(cfg.proxy.port, 1081);
@@ -3564,9 +3846,16 @@ mod public_proxy_tests {
     fn switch_while_proxy_off_keeps_it_off() {
         let mut cfg = cfg_with_public("pub-socks5-5_255_117_250-1080", "5.255.117.250", 1080);
         cfg.proxy.enabled = false;
-        assert!(active_public_proxy(&cfg).is_none(), "watchdog ignores a switched-off proxy");
+        assert!(
+            active_public_proxy(&cfg).is_none(),
+            "watchdog ignores a switched-off proxy"
+        );
         let old = selected_public_proxy(&cfg).unwrap();
-        assert!(apply_public_switch(&mut cfg, &old, &found("9.9.9.10", 1081)));
+        assert!(apply_public_switch(
+            &mut cfg,
+            &old,
+            &found("9.9.9.10", 1081)
+        ));
         assert!(!cfg.proxy.enabled);
         assert_eq!(cfg.active_proxy_id, "pub-socks5-9_9_9_10-1081");
     }
@@ -3576,7 +3865,11 @@ mod public_proxy_tests {
         let mut cfg = cfg_with_public("pub-socks5-5_255_117_250-1080", "5.255.117.250", 1080);
         let old = active_public_proxy(&cfg).unwrap();
         cfg.active_proxy_id = "my-own".to_string();
-        assert!(!apply_public_switch(&mut cfg, &old, &found("9.9.9.10", 1081)));
+        assert!(!apply_public_switch(
+            &mut cfg,
+            &old,
+            &found("9.9.9.10", 1081)
+        ));
         assert_eq!(cfg.active_proxy_id, "my-own");
         assert_eq!(cfg.proxy_profiles.len(), 2);
     }
@@ -3624,15 +3917,22 @@ mod public_proxy_tests {
         // deadline must be returned (an overall timeout used to discard all of them).
         let cands: Vec<_> = (0..40).map(cand).collect();
         let t0 = Instant::now();
-        let found = probe_progressively(cands, 64, 60, Instant::now() + Duration::from_millis(400), &ScanProgress::new(0, "socks5", "ALL"), |c| async move {
-            if c.port % 2 == 0 {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-                Some(hit(&c, (c.port % 97) as u32 + 1))
-            } else {
-                std::future::pending::<()>().await;
-                None
-            }
-        })
+        let found = probe_progressively(
+            cands,
+            64,
+            60,
+            Instant::now() + Duration::from_millis(400),
+            &ScanProgress::new(0, "socks5", "ALL"),
+            |c| async move {
+                if c.port % 2 == 0 {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                    Some(hit(&c, (c.port % 97) as u32 + 1))
+                } else {
+                    std::future::pending::<()>().await;
+                    None
+                }
+            },
+        )
         .await;
         assert_eq!(found.len(), 20);
         assert!(t0.elapsed() < Duration::from_secs(2));
@@ -3642,9 +3942,14 @@ mod public_proxy_tests {
     #[tokio::test]
     async fn progressive_probe_lists_more_than_a_dozen_and_stops_at_cap() {
         let cands: Vec<_> = (0..200).map(cand).collect();
-        let found = probe_progressively(cands, 16, 60, Instant::now() + Duration::from_secs(5), &ScanProgress::new(0, "socks5", "ALL"), |c| async move {
-            Some(hit(&c, 5))
-        })
+        let found = probe_progressively(
+            cands,
+            16,
+            60,
+            Instant::now() + Duration::from_secs(5),
+            &ScanProgress::new(0, "socks5", "ALL"),
+            |c| async move { Some(hit(&c, 5)) },
+        )
         .await;
         assert_eq!(found.len(), 60);
     }
@@ -3656,16 +3961,27 @@ mod public_proxy_tests {
         let peak = Arc::new(AtomicUsize::new(0));
         let cands: Vec<_> = (0..50).map(cand).collect();
         let (l, pk) = (live.clone(), peak.clone());
-        let found = probe_progressively(cands, 8, 100, Instant::now() + Duration::from_secs(5), &ScanProgress::new(0, "socks5", "ALL"), move |c| {
-            let (l, pk) = (l.clone(), pk.clone());
-            async move {
-                let n = l.fetch_add(1, Ordering::SeqCst) + 1;
-                pk.fetch_max(n, Ordering::SeqCst);
-                tokio::time::sleep(Duration::from_millis(5)).await;
-                l.fetch_sub(1, Ordering::SeqCst);
-                if c.port % 5 == 0 { Some(hit(&c, 1)) } else { None }
-            }
-        })
+        let found = probe_progressively(
+            cands,
+            8,
+            100,
+            Instant::now() + Duration::from_secs(5),
+            &ScanProgress::new(0, "socks5", "ALL"),
+            move |c| {
+                let (l, pk) = (l.clone(), pk.clone());
+                async move {
+                    let n = l.fetch_add(1, Ordering::SeqCst) + 1;
+                    pk.fetch_max(n, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                    l.fetch_sub(1, Ordering::SeqCst);
+                    if c.port % 5 == 0 {
+                        Some(hit(&c, 1))
+                    } else {
+                        None
+                    }
+                }
+            },
+        )
         .await;
         assert_eq!(found.len(), 10);
         assert!(peak.load(Ordering::SeqCst) <= 8);
@@ -3679,10 +3995,21 @@ mod public_proxy_tests {
         let cands: Vec<_> = (0..30).map(cand).collect();
         let pr = progress.clone();
         let run = tokio::spawn(async move {
-            probe_progressively(cands, 2, 60, Instant::now() + Duration::from_secs(10), &pr, |c| async move {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-                if c.port % 3 == 0 { Some(hit(&c, 300 - (c.port % 100) as u32)) } else { None }
-            })
+            probe_progressively(
+                cands,
+                2,
+                60,
+                Instant::now() + Duration::from_secs(10),
+                &pr,
+                |c| async move {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    if c.port % 3 == 0 {
+                        Some(hit(&c, 300 - (c.port % 100) as u32))
+                    } else {
+                        None
+                    }
+                },
+            )
             .await
         });
         let mut seen = Vec::new();
@@ -3693,12 +4020,19 @@ mod public_proxy_tests {
             assert!(s.proxies.windows(2).all(|w| w[0].ping_ms <= w[1].ping_ms));
             assert_eq!(s.found_count, s.proxies.len());
             seen.push((s.checked, s.found_count));
-            if s.checked >= 30 { break; }
+            if s.checked >= 30 {
+                break;
+            }
         }
         let found = run.await.unwrap();
         assert_eq!(found.len(), 10);
-        assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0 && w[0].1 <= w[1].1));
-        assert!(seen.iter().any(|(c, f)| *f > 0 && *c < 30), "no partial result seen: {seen:?}");
+        assert!(seen
+            .windows(2)
+            .all(|w| w[0].0 <= w[1].0 && w[0].1 <= w[1].1));
+        assert!(
+            seen.iter().any(|(c, f)| *f > 0 && *c < 30),
+            "no partial result seen: {seen:?}"
+        );
         assert_eq!(progress.snapshot().total, 30);
         progress.finish();
         let s = progress.snapshot();
@@ -3712,14 +4046,21 @@ mod public_proxy_tests {
         let pr = progress.clone();
         let t0 = Instant::now();
         let run = tokio::spawn(async move {
-            probe_progressively(cands, 20, 60, Instant::now() + Duration::from_secs(30), &pr, |c| async move {
-                if c.port % 2 == 0 {
-                    Some(hit(&c, 10))
-                } else {
-                    std::future::pending::<()>().await;
-                    None
-                }
-            })
+            probe_progressively(
+                cands,
+                20,
+                60,
+                Instant::now() + Duration::from_secs(30),
+                &pr,
+                |c| async move {
+                    if c.port % 2 == 0 {
+                        Some(hit(&c, 10))
+                    } else {
+                        std::future::pending::<()>().await;
+                        None
+                    }
+                },
+            )
             .await
         });
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -3767,7 +4108,9 @@ mod public_proxy_tests {
         assert_eq!(filter_country_codes("ALL"), Vec::<String>::new());
         assert_eq!(filter_country_codes("NL"), vec!["NL".to_string()]);
         assert_eq!(filter_country_codes("ADFREE").len(), ADFREE_COUNTRIES.len());
-        assert!(SNI_CANDIDATE_LISTS.iter().all(|(_, u)| u.starts_with("https://")));
+        assert!(SNI_CANDIDATE_LISTS
+            .iter()
+            .all(|(_, u)| u.starts_with("https://")));
     }
 
     /// Live network check of the real lists: `cargo test live_discovery -- --ignored --nocapture`.
@@ -3801,6 +4144,8 @@ mod public_proxy_tests {
             port,
             ..Default::default()
         };
-        assert!(check_proxy_alive(&pcfg, Duration::from_secs(2)).await.is_none());
+        assert!(check_proxy_alive(&pcfg, Duration::from_secs(2))
+            .await
+            .is_none());
     }
 }

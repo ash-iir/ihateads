@@ -23,7 +23,11 @@ fn parse_app_ids(list: &str) -> BTreeSet<u32> {
 
 fn read_known(path: &Path) -> Option<BTreeSet<u32>> {
     let s = std::fs::read_to_string(path).ok()?;
-    Some(s.split_whitespace().filter_map(|x| x.parse().ok()).collect())
+    Some(
+        s.split_whitespace()
+            .filter_map(|x| x.parse().ok())
+            .collect(),
+    )
 }
 
 fn write_known(path: &Path, ids: &BTreeSet<u32>) {
@@ -60,12 +64,16 @@ pub fn spawn(config: crate::config::SharedConfig) {
         let mut last_mtime = None;
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(20)).await;
-            let mtime = std::fs::metadata(PACKAGES_LIST).and_then(|m| m.modified()).ok();
+            let mtime = std::fs::metadata(PACKAGES_LIST)
+                .and_then(|m| m.modified())
+                .ok();
             if mtime.is_none() || mtime == last_mtime {
                 continue;
             }
             last_mtime = mtime;
-            let Ok(list) = std::fs::read_to_string(PACKAGES_LIST) else { continue };
+            let Ok(list) = std::fs::read_to_string(PACKAGES_LIST) else {
+                continue;
+            };
             let now = parse_app_ids(&list);
             if now.is_empty() {
                 continue;
@@ -103,17 +111,28 @@ mod tests {
 
     #[test]
     fn new_apps_get_rules_only_when_enabled() {
-        let ids = parse_app_ids("com.a 10100 0 /data/a\ncom.sys 1000 0 /x\ncom.b 10200 1 /data/b\n");
+        let ids =
+            parse_app_ids("com.a 10100 0 /data/a\ncom.sys 1000 0 /x\ncom.b 10200 1 /data/b\n");
         assert_eq!(ids.iter().copied().collect::<Vec<_>>(), vec![10100, 10200]);
         let mut cfg = crate::config::Config::default();
         assert!(!add_rules(&mut cfg, &ids));
         cfg.fw_new_apps_mobile = true;
-        cfg.firewall_rules.push(crate::config::FirewallRule { uid: 10100, block_wifi: true, ..Default::default() });
+        cfg.firewall_rules.push(crate::config::FirewallRule {
+            uid: 10100,
+            block_wifi: true,
+            ..Default::default()
+        });
         assert!(add_rules(&mut cfg, &ids));
         let r = cfg.firewall_rules.iter().find(|r| r.uid == 10200).unwrap();
         assert!(r.block_mobile && !r.block_wifi);
         // The existing rule is left as the user set it.
-        assert!(cfg.firewall_rules.iter().find(|r| r.uid == 10100).unwrap().block_wifi);
+        assert!(
+            cfg.firewall_rules
+                .iter()
+                .find(|r| r.uid == 10100)
+                .unwrap()
+                .block_wifi
+        );
         assert_eq!(cfg.firewall_rules.len(), 2);
     }
 }

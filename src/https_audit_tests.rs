@@ -37,7 +37,17 @@ async fn spawn_proxy_for(
     let h = tokio::spawn(async move {
         let mut c = ConnBuf::new(proxy_c);
         let mut u = ConnBuf::new(proxy_u);
-        proxy_http1(&mut c, &mut u, "https", Some(sni), None, &config, &filter, &stats).await
+        proxy_http1(
+            &mut c,
+            &mut u,
+            "https",
+            Some(sni),
+            None,
+            &config,
+            &filter,
+            &stats,
+        )
+        .await
     });
     (browser, server, h)
 }
@@ -66,7 +76,8 @@ async fn read_cl_response(s: &mut DuplexStream) -> (String, Vec<u8>) {
                 .lines()
                 .find_map(|l| {
                     let (k, v) = l.split_once(':')?;
-                    k.eq_ignore_ascii_case("content-length").then(|| v.trim().parse().ok())?
+                    k.eq_ignore_ascii_case("content-length")
+                        .then(|| v.trim().parse().ok())?
                 })
                 .unwrap_or(0);
             if buf.len() >= pos + 4 + cl {
@@ -117,7 +128,10 @@ fn find_ascii_ci_matches_naive_search() {
     }
     assert!(contains_ascii_ci(b"aBc", b"ABC"));
     assert!(!contains_ascii_ci(b"ab", b"abc"));
-    assert_eq!(find_ascii_case_insensitive(b"..</HEAD>", b"</head>"), Some(2));
+    assert_eq!(
+        find_ascii_case_insensitive(b"..</HEAD>", b"</head>"),
+        Some(2)
+    );
 }
 
 #[test]
@@ -130,7 +144,11 @@ fn strip_unclosed_script_is_linear() {
     let t = std::time::Instant::now();
     let out = strip_blocked_external_scripts(s.as_bytes(), "www.example.com", &filter);
     // Quadratic version: minutes in a debug build. Linear: milliseconds.
-    assert!(t.elapsed() < Duration::from_secs(5), "took {:?}", t.elapsed());
+    assert!(
+        t.elapsed() < Duration::from_secs(5),
+        "took {:?}",
+        t.elapsed()
+    );
     assert_eq!(out, s.as_bytes());
 }
 
@@ -223,7 +241,11 @@ async fn big_document_is_injected_via_blocking_pool() {
 /// while the server is still holding the rest.
 #[tokio::test]
 async fn html_fetch_is_streamed_not_buffered() {
-    for (accept, dest) in [("*/*", Some("empty")), ("text/html", Some("empty")), ("*/*", None)] {
+    for (accept, dest) in [
+        ("*/*", Some("empty")),
+        ("text/html", Some("empty")),
+        ("*/*", None),
+    ] {
         let (mut browser, mut server, _h) = spawn_proxy(test_cfg()).await;
         let (tx, rx) = tokio::sync::oneshot::channel::<()>();
         let srv = tokio::spawn(async move {
@@ -244,17 +266,27 @@ async fn html_fetch_is_streamed_not_buffered() {
             let _ = server.write_all(b"0\r\n\r\n").await;
             server
         });
-        let dest_hdr = dest.map(|d| format!("Sec-Fetch-Dest: {}\r\n", d)).unwrap_or_default();
+        let dest_hdr = dest
+            .map(|d| format!("Sec-Fetch-Dest: {}\r\n", d))
+            .unwrap_or_default();
         browser
             .write_all(
-                format!("GET /frag HTTP/1.1\r\nHost: news.example\r\nAccept: {}\r\n{}\r\n", accept, dest_hdr)
-                    .as_bytes(),
+                format!(
+                    "GET /frag HTTP/1.1\r\nHost: news.example\r\nAccept: {}\r\n{}\r\n",
+                    accept, dest_hdr
+                )
+                .as_bytes(),
             )
             .await
             .unwrap();
         let mut b = [0u8; 1];
         let first = tokio::time::timeout(Duration::from_secs(5), browser.read_exact(&mut b)).await;
-        assert!(first.is_ok(), "accept={} dest={:?}: response was buffered", accept, dest);
+        assert!(
+            first.is_ok(),
+            "accept={} dest={:?}: response was buffered",
+            accept,
+            dest
+        );
         let _ = tx.send(());
         drop(srv);
     }
@@ -280,11 +312,16 @@ async fn document_and_iframe_are_still_injected() {
             server.write_all(resp.as_bytes()).await.unwrap();
             server
         });
-        let dest_hdr = dest.map(|d| format!("Sec-Fetch-Dest: {}\r\n", d)).unwrap_or_default();
+        let dest_hdr = dest
+            .map(|d| format!("Sec-Fetch-Dest: {}\r\n", d))
+            .unwrap_or_default();
         browser
             .write_all(
-                format!("GET / HTTP/1.1\r\nHost: news.example\r\nAccept: {}\r\n{}\r\n", accept, dest_hdr)
-                    .as_bytes(),
+                format!(
+                    "GET / HTTP/1.1\r\nHost: news.example\r\nAccept: {}\r\n{}\r\n",
+                    accept, dest_hdr
+                )
+                .as_bytes(),
             )
             .await
             .unwrap();
@@ -313,7 +350,9 @@ async fn long_poll_longer_than_30s_is_answered() {
         server
     });
     browser
-        .write_all(b"POST /channel/bind HTTP/1.1\r\nHost: news.example\r\nContent-Length: 0\r\n\r\n")
+        .write_all(
+            b"POST /channel/bind HTTP/1.1\r\nHost: news.example\r\nContent-Length: 0\r\n\r\n",
+        )
         .await
         .unwrap();
     let (head, body) = read_cl_response(&mut browser).await;
@@ -341,7 +380,9 @@ async fn sse_survives_long_quiet_gaps() {
         server
     });
     browser
-        .write_all(b"GET /events HTTP/1.1\r\nHost: news.example\r\nAccept: text/event-stream\r\n\r\n")
+        .write_all(
+            b"GET /events HTTP/1.1\r\nHost: news.example\r\nAccept: text/event-stream\r\n\r\n",
+        )
         .await
         .unwrap();
     let mut got = Vec::new();
@@ -377,7 +418,10 @@ async fn upstream_idle_close_closes_browser_side() {
         tokio::time::sleep(Duration::from_secs(5)).await;
         drop(server); // origin idle-timeout close
     });
-    browser.write_all(b"GET /a HTTP/1.1\r\nHost: news.example\r\n\r\n").await.unwrap();
+    browser
+        .write_all(b"GET /a HTTP/1.1\r\nHost: news.example\r\n\r\n")
+        .await
+        .unwrap();
     let (head, body) = read_cl_response(&mut browser).await;
     assert!(head.starts_with("HTTP/1.1 200"));
     assert_eq!(body, b"ok");
@@ -398,7 +442,11 @@ async fn expect_100_continue_does_not_stall() {
     let srv = tokio::spawn(async move {
         let req = read_req(&mut server).await;
         let req_s = String::from_utf8_lossy(&req).to_ascii_lowercase();
-        assert!(!req_s.contains("expect:"), "Expect header forwarded: {}", req_s);
+        assert!(
+            !req_s.contains("expect:"),
+            "Expect header forwarded: {}",
+            req_s
+        );
         let mut got = req[find_crlf2(&req).map(|p| p + 4).unwrap_or(req.len())..].to_vec();
         let mut tmp = [0u8; 64];
         while got.len() < 5 {
@@ -472,7 +520,11 @@ async fn tunnel_closes_after_idle_timeout_and_relays_data() {
     assert_eq!(&buf, b"pong");
     h.await.unwrap();
     let e = t.elapsed();
-    assert!(e >= Duration::from_secs(600) && e < Duration::from_secs(605), "{:?}", e);
+    assert!(
+        e >= Duration::from_secs(600) && e < Duration::from_secs(605),
+        "{:?}",
+        e
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -566,10 +618,13 @@ async fn happy_eyeballs_falls_back_to_ipv4_and_remembers() {
     // Nothing listens on [::1]:port (or IPv6 is unavailable): the original destination fails.
     let dst: SocketAddr = format!("[::1]:{}", port).parse().unwrap();
     mark_v6_broken(false);
-    let s = tokio::time::timeout(Duration::from_secs(5), connect_with_happy_eyeballs(dst, "127.0.0.1", None))
-        .await
-        .expect("connect hung")
-        .expect("connect failed");
+    let s = tokio::time::timeout(
+        Duration::from_secs(5),
+        connect_with_happy_eyeballs(dst, "127.0.0.1", None),
+    )
+    .await
+    .expect("connect hung")
+    .expect("connect failed");
     assert!(s.peer_addr().unwrap().is_ipv4());
     assert!(v6_marked_broken());
     mark_v6_broken(false);
@@ -593,7 +648,10 @@ fn cosmetic_css_is_cached_per_host() {
 
 #[test]
 fn tls_record_len_from_header() {
-    assert_eq!(tls_first_record_len(&[0x16, 0x03, 0x01, 0x07, 0xd0, 0x01]), 5 + 2000);
+    assert_eq!(
+        tls_first_record_len(&[0x16, 0x03, 0x01, 0x07, 0xd0, 0x01]),
+        5 + 2000
+    );
     assert_eq!(tls_first_record_len(&[0x16, 0x03]), 2);
 }
 
@@ -660,9 +718,12 @@ async fn fetch_with_rules(rules: &[&str], allow: &[&str], path: &str) -> (String
     cfg.custom_allow = allow.iter().map(|r| r.to_string()).collect();
     let filter = FilterEngine::new();
     filter.load_from_disk(&cfg);
-    filter
-        .web()
-        .load_with(&cfg, &std::env::temp_dir(), crate::webfilter::test_library(), 0);
+    filter.web().load_with(
+        &cfg,
+        &std::env::temp_dir(),
+        crate::webfilter::test_library(),
+        0,
+    );
     let (mut browser, mut server, _h) = spawn_proxy_with(cfg, filter).await;
     let srv = tokio::spawn(async move {
         let _ = read_req(&mut server).await;
@@ -690,13 +751,19 @@ async fn fetch_with_rules(rules: &[&str], allow: &[&str], path: &str) -> (String
 #[tokio::test]
 async fn v131_web_scriptlets_are_injected_first_with_the_csp_nonce() {
     let (head, body) = fetch_with_rules(
-        &["news.example##+js(set-flag, adsOff)", "other.example##+js(set-flag, nope)", "##.promo"],
+        &[
+            "news.example##+js(set-flag, adsOff)",
+            "other.example##+js(set-flag, nope)",
+            "##.promo",
+        ],
         &[],
         "/article",
     )
     .await;
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
-    let tag = body.find("data-ihateads=\"scriptlets\"").expect("scriptlet tag");
+    let tag = body
+        .find("data-ihateads=\"scriptlets\"")
+        .expect("scriptlet tag");
     // Right after `<head>`, before every other injected script and the page's own.
     assert!(body.starts_with("<html><head><script nonce=\""), "{body}");
     assert_eq!(body.find("data-ihateads="), Some(tag));
@@ -718,7 +785,8 @@ async fn v131_web_scriptlets_skip_sign_in_paths_allowlisted_sites_and_exceptions
     let rule = "news.example##+js(set-flag, adsOff)";
     let (_, body) = fetch_with_rules(&[rule], &[], "/login?next=/").await;
     assert!(!body.contains("data-ihateads=\"scriptlets\""));
-    let (_, body) = fetch_with_rules(&[rule, "news.example#@#+js(set-flag, adsOff)"], &[], "/").await;
+    let (_, body) =
+        fetch_with_rules(&[rule, "news.example#@#+js(set-flag, adsOff)"], &[], "/").await;
     assert!(!body.contains("data-ihateads=\"scriptlets\""));
     // The same line in the allow list turns it off too.
     let (_, body) = fetch_with_rules(&[rule], &[rule], "/").await;
@@ -743,9 +811,12 @@ async fn v131_web_network_rules_block_and_redirect() {
     ];
     let filter = FilterEngine::new();
     filter.load_from_disk(&cfg);
-    filter
-        .web()
-        .load_with(&web_cfg, &std::env::temp_dir(), crate::webfilter::test_library(), 0);
+    filter.web().load_with(
+        &web_cfg,
+        &std::env::temp_dir(),
+        crate::webfilter::test_library(),
+        0,
+    );
     for (host, path, want) in [
         ("cdn.example", "/lib.js", "(function(){})();"),
         ("ads.example", "/x.png", ""),
@@ -766,8 +837,14 @@ async fn v131_web_network_rules_block_and_redirect() {
             // Plain block: the usual stand-in (here the 1x1 image, anti-adblock is on).
             assert!(!resp.contains("application/javascript"), "{resp}");
         } else {
-            assert!(resp.starts_with("HTTP/1.1 200") && resp.ends_with(want), "{resp}");
-            assert!(resp.contains("Content-Type: application/javascript"), "{resp}");
+            assert!(
+                resp.starts_with("HTTP/1.1 200") && resp.ends_with(want),
+                "{resp}"
+            );
+            assert!(
+                resp.contains("Content-Type: application/javascript"),
+                "{resp}"
+            );
         }
     }
 }

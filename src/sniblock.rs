@@ -104,21 +104,40 @@ pub(crate) fn needs_more(head: &[u8]) -> bool {
     }
     // The first bytes of a request line ("GE", "POS"): wait for the method to complete.
     const METHODS: &[&[u8]] = &[
-        b"GET ", b"POST ", b"HEAD ", b"PUT ", b"DELETE ", b"OPTIONS ", b"PATCH ", b"CONNECT ",
+        b"GET ",
+        b"POST ",
+        b"HEAD ",
+        b"PUT ",
+        b"DELETE ",
+        b"OPTIONS ",
+        b"PATCH ",
+        b"CONNECT ",
         b"TRACE ",
     ];
-    !head.is_empty() && METHODS.iter().any(|m| head.len() < m.len() && m.starts_with(head))
+    !head.is_empty()
+        && METHODS
+            .iter()
+            .any(|m| head.len() < m.len() && m.starts_with(head))
 }
 
 /// The SNI / Host decision, with the same rules as a DNS lookup of `host` by app `uid`.
-pub(crate) fn verdict(cfg: &Config, filter: &FilterEngine, host: &str, uid: Option<u32>) -> Verdict {
+pub(crate) fn verdict(
+    cfg: &Config,
+    filter: &FilterEngine,
+    host: &str,
+    uid: Option<u32>,
+) -> Verdict {
     if !cfg.enabled || !cfg.sni_block {
         return Verdict::Pass;
     }
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
     if host.is_empty()
         || host.parse::<IpAddr>().is_ok()
-        || host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().is_ok()
+        || host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<IpAddr>()
+            .is_ok()
     {
         return Verdict::Pass;
     }
@@ -192,7 +211,10 @@ pub async fn run_sni_block(config: SharedConfig, filter: Arc<FilterEngine>, stat
             Err(e) => {
                 // Port taken: no listener means no redirect (fail open). Retry quietly.
                 if !logged {
-                    eprintln!("[sniblock] cannot listen on {}: {} (retrying every 60 s)", v4_addr, e);
+                    eprintln!(
+                        "[sniblock] cannot listen on {}: {} (retrying every 60 s)",
+                        v4_addr, e
+                    );
                     logged = true;
                 }
                 tokio::time::sleep(Duration::from_secs(60)).await;
@@ -239,7 +261,10 @@ async fn accept_loop(
         let Ok(permit) = sem.clone().try_acquire_owned() else {
             over_cap += 1;
             if over_cap == 1 || over_cap.is_multiple_of(1000) {
-                eprintln!("[sniblock] {} connections open; resetting new ones (x{})", MAX_CONNS, over_cap);
+                eprintln!(
+                    "[sniblock] {} connections open; resetting new ones (x{})",
+                    MAX_CONNS, over_cap
+                );
             }
             reset_now(stream);
             continue;
@@ -259,7 +284,10 @@ pub(crate) fn reset_now(stream: TcpStream) {
 }
 
 fn set_zero_linger(fd: RawFd) {
-    let lg = libc::linger { l_onoff: 1, l_linger: 0 };
+    let lg = libc::linger {
+        l_onoff: 1,
+        l_linger: 0,
+    };
     // SAFETY: `fd` is a live socket owned by the caller; `lg` outlives the call and the length
     // matches its type. Failure only means a FIN instead of a RST.
     unsafe {
@@ -377,7 +405,9 @@ async fn connect_as_app(dst: SocketAddr, uid: Option<u32>) -> std::io::Result<Tc
     };
     let stream = tokio::time::timeout(CONNECT_TIMEOUT, sock.connect(dst))
         .await
-        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout"))??;
+        .map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout")
+        })??;
     let _ = stream.set_nodelay(true);
     set_upstream_keepalive(stream.as_raw_fd());
     Ok(stream)
@@ -569,7 +599,10 @@ mod tests {
 
     #[test]
     fn requested_name_reads_sni_and_http_host() {
-        assert_eq!(requested_name(&client_hello("Ads.Example.NET")).as_deref(), Some("ads.example.net"));
+        assert_eq!(
+            requested_name(&client_hello("Ads.Example.NET")).as_deref(),
+            Some("ads.example.net")
+        );
         let http = b"GET /x HTTP/1.1\r\nHost: Ads.Example.net:8080\r\nAccept: */*\r\n\r\n";
         assert_eq!(requested_name(http).as_deref(), Some("ads.example.net"));
         assert_eq!(requested_name(b"SSH-2.0-OpenSSH_9.6\r\n"), None);
@@ -602,16 +635,37 @@ mod tests {
     fn verdict_blocks_list_names_and_respects_allowlist() {
         let cfg = base_cfg();
         let f = engine(&cfg);
-        assert_eq!(verdict(&cfg, &f, "ads.example.net", Some(10200)), Verdict::Block("sni_block"));
-        assert_eq!(verdict(&cfg, &f, "x.ads.example.net.", Some(10200)), Verdict::Block("sni_block"));
-        assert_eq!(verdict(&cfg, &f, "ADS.EXAMPLE.NET", None), Verdict::Block("sni_block"));
-        assert_eq!(verdict(&cfg, &f, "tracker.example.org", Some(10200)), Verdict::Block("sni_block"));
+        assert_eq!(
+            verdict(&cfg, &f, "ads.example.net", Some(10200)),
+            Verdict::Block("sni_block")
+        );
+        assert_eq!(
+            verdict(&cfg, &f, "x.ads.example.net.", Some(10200)),
+            Verdict::Block("sni_block")
+        );
+        assert_eq!(
+            verdict(&cfg, &f, "ADS.EXAMPLE.NET", None),
+            Verdict::Block("sni_block")
+        );
+        assert_eq!(
+            verdict(&cfg, &f, "tracker.example.org", Some(10200)),
+            Verdict::Block("sni_block")
+        );
         // The user's allowlist wins, as in DNS.
-        assert_eq!(verdict(&cfg, &f, "ok.tracker.example.org", Some(10200)), Verdict::Pass);
-        assert_eq!(verdict(&cfg, &f, "www.example.com", Some(10200)), Verdict::Pass);
+        assert_eq!(
+            verdict(&cfg, &f, "ok.tracker.example.org", Some(10200)),
+            Verdict::Pass
+        );
+        assert_eq!(
+            verdict(&cfg, &f, "www.example.com", Some(10200)),
+            Verdict::Pass
+        );
         // IP literals and empty names are never "blocked names".
         assert_eq!(verdict(&cfg, &f, "203.0.113.9", Some(10200)), Verdict::Pass);
-        assert_eq!(verdict(&cfg, &f, "[2001:db8::1]", Some(10200)), Verdict::Pass);
+        assert_eq!(
+            verdict(&cfg, &f, "[2001:db8::1]", Some(10200)),
+            Verdict::Pass
+        );
         assert_eq!(verdict(&cfg, &f, "", Some(10200)), Verdict::Pass);
     }
 
@@ -620,10 +674,16 @@ mod tests {
         let mut cfg = base_cfg();
         let f = engine(&cfg);
         cfg.sni_block = false;
-        assert_eq!(verdict(&cfg, &f, "ads.example.net", Some(10200)), Verdict::Pass);
+        assert_eq!(
+            verdict(&cfg, &f, "ads.example.net", Some(10200)),
+            Verdict::Pass
+        );
         cfg.sni_block = true;
         cfg.enabled = false;
-        assert_eq!(verdict(&cfg, &f, "ads.example.net", Some(10200)), Verdict::Pass);
+        assert_eq!(
+            verdict(&cfg, &f, "ads.example.net", Some(10200)),
+            Verdict::Pass
+        );
     }
 
     #[test]
@@ -632,29 +692,61 @@ mod tests {
         let f = engine(&cfg);
         // Root / system UIDs, also of another Android user (1001000 = system in user 10).
         for uid in [0u32, 1000, 1051, 9999, 1_001_000] {
-            assert_eq!(verdict(&cfg, &f, "ads.example.net", Some(uid)), Verdict::Pass, "uid {}", uid);
+            assert_eq!(
+                verdict(&cfg, &f, "ads.example.net", Some(uid)),
+                Verdict::Pass,
+                "uid {}",
+                uid
+            );
         }
         cfg.excluded_uids = vec![10300];
         cfg.gaming_uids = vec![10301];
         cfg.dns_direct_uids = vec![10302];
-        cfg.firewall_rules = vec![FirewallRule { uid: 10303, block_wifi: true, block_mobile: false, ..Default::default() }];
+        cfg.firewall_rules = vec![FirewallRule {
+            uid: 10303,
+            block_wifi: true,
+            block_mobile: false,
+            ..Default::default()
+        }];
         for uid in [10300u32, 10301, 10302, 10303, 1_010_300, 1_010_303] {
-            assert_eq!(verdict(&cfg, &f, "ads.example.net", Some(uid)), Verdict::Pass, "uid {}", uid);
+            assert_eq!(
+                verdict(&cfg, &f, "ads.example.net", Some(uid)),
+                Verdict::Pass,
+                "uid {}",
+                uid
+            );
         }
         // A firewall rule that blocks nothing does not exempt the app.
-        cfg.firewall_rules = vec![FirewallRule { uid: 10304, block_wifi: false, block_mobile: false, ..Default::default() }];
-        assert_eq!(verdict(&cfg, &f, "ads.example.net", Some(10304)), Verdict::Block("sni_block"));
+        cfg.firewall_rules = vec![FirewallRule {
+            uid: 10304,
+            block_wifi: false,
+            block_mobile: false,
+            ..Default::default()
+        }];
+        assert_eq!(
+            verdict(&cfg, &f, "ads.example.net", Some(10304)),
+            Verdict::Block("sni_block")
+        );
         // An app the HTTPS filter handles is not checked here while that filter is effective;
         // the same app in another user (not MITM'd there) is.
         cfg.https_uids = vec![10305];
         cfg.https_mitm_enabled = true;
         cfg.system_ca_trust = true;
         if cfg.https_mitm_effective() {
-            assert_eq!(verdict(&cfg, &f, "ads.example.net", Some(10305)), Verdict::Pass);
+            assert_eq!(
+                verdict(&cfg, &f, "ads.example.net", Some(10305)),
+                Verdict::Pass
+            );
         }
-        assert_eq!(verdict(&cfg, &f, "ads.example.net", Some(1_010_305)), Verdict::Block("sni_block"));
+        assert_eq!(
+            verdict(&cfg, &f, "ads.example.net", Some(1_010_305)),
+            Verdict::Block("sni_block")
+        );
         cfg.https_mitm_enabled = false;
-        assert_eq!(verdict(&cfg, &f, "ads.example.net", Some(10305)), Verdict::Block("sni_block"));
+        assert_eq!(
+            verdict(&cfg, &f, "ads.example.net", Some(10305)),
+            Verdict::Block("sni_block")
+        );
     }
 
     #[test]
@@ -662,19 +754,56 @@ mod tests {
         let mut cfg = base_cfg();
         let f = engine(&cfg);
         cfg.app_rules = vec![
-            AppRule { uid: 10400, domain: "ads.example.net".into(), action: "allow".into() },
-            AppRule { uid: 10401, domain: "cdn.example.com".into(), action: "block".into() },
+            AppRule {
+                uid: 10400,
+                domain: "ads.example.net".into(),
+                action: "allow".into(),
+            },
+            AppRule {
+                uid: 10401,
+                domain: "cdn.example.com".into(),
+                action: "block".into(),
+            },
             // More specific allow beats a broader block for the same app.
-            AppRule { uid: 10402, domain: "example.com".into(), action: "block".into() },
-            AppRule { uid: 10402, domain: "img.example.com".into(), action: "allow".into() },
+            AppRule {
+                uid: 10402,
+                domain: "example.com".into(),
+                action: "block".into(),
+            },
+            AppRule {
+                uid: 10402,
+                domain: "img.example.com".into(),
+                action: "allow".into(),
+            },
         ];
-        assert_eq!(verdict(&cfg, &f, "ads.example.net", Some(10400)), Verdict::Pass);
-        assert_eq!(verdict(&cfg, &f, "ads.example.net", Some(1_010_400)), Verdict::Pass);
-        assert_eq!(verdict(&cfg, &f, "ads.example.net", Some(10401)), Verdict::Block("sni_block"));
-        assert_eq!(verdict(&cfg, &f, "a.cdn.example.com", Some(10401)), Verdict::Block("app_rule"));
-        assert_eq!(verdict(&cfg, &f, "a.cdn.example.com", Some(10400)), Verdict::Pass);
-        assert_eq!(verdict(&cfg, &f, "www.example.com", Some(10402)), Verdict::Block("app_rule"));
-        assert_eq!(verdict(&cfg, &f, "img.example.com", Some(10402)), Verdict::Pass);
+        assert_eq!(
+            verdict(&cfg, &f, "ads.example.net", Some(10400)),
+            Verdict::Pass
+        );
+        assert_eq!(
+            verdict(&cfg, &f, "ads.example.net", Some(1_010_400)),
+            Verdict::Pass
+        );
+        assert_eq!(
+            verdict(&cfg, &f, "ads.example.net", Some(10401)),
+            Verdict::Block("sni_block")
+        );
+        assert_eq!(
+            verdict(&cfg, &f, "a.cdn.example.com", Some(10401)),
+            Verdict::Block("app_rule")
+        );
+        assert_eq!(
+            verdict(&cfg, &f, "a.cdn.example.com", Some(10400)),
+            Verdict::Pass
+        );
+        assert_eq!(
+            verdict(&cfg, &f, "www.example.com", Some(10402)),
+            Verdict::Block("app_rule")
+        );
+        assert_eq!(
+            verdict(&cfg, &f, "img.example.com", Some(10402)),
+            Verdict::Pass
+        );
         // Unknown app: no per-app rule applies, the lists still do.
         assert_eq!(verdict(&cfg, &f, "a.cdn.example.com", None), Verdict::Pass);
     }
@@ -687,7 +816,10 @@ mod tests {
         assert!(crate::dns::is_known_doh_host(doh));
         assert_eq!(verdict(&cfg, &f, doh, Some(10200)), Verdict::Pass);
         cfg.block_doh_bypass = true;
-        assert_eq!(verdict(&cfg, &f, doh, Some(10200)), Verdict::Block("doh_bypass"));
+        assert_eq!(
+            verdict(&cfg, &f, doh, Some(10200)),
+            Verdict::Block("doh_bypass")
+        );
         // An allowlisted resolver is really allowed.
         cfg.custom_allow.push(doh.to_string());
         let f2 = engine(&cfg);
@@ -734,13 +866,20 @@ mod tests {
         let (side, _) = lst.accept().await.unwrap();
         let hello = client_hello("ads.example.net");
         app.write_all(&hello).await.unwrap();
-        let FirstBytes::Data(head) = peek_first(&side).await else { panic!("no data") };
+        let FirstBytes::Data(head) = peek_first(&side).await else {
+            panic!("no data")
+        };
         assert_eq!(head, hello, "peek sees the whole ClientHello");
         let name = requested_name(&head).unwrap();
-        assert_eq!(verdict(&cfg, &f, &name, Some(10200)), Verdict::Block("sni_block"));
+        assert_eq!(
+            verdict(&cfg, &f, &name, Some(10200)),
+            Verdict::Block("sni_block")
+        );
         reset_now(side);
         let mut buf = [0u8; 16];
-        let r = tokio::time::timeout(Duration::from_secs(5), app.read(&mut buf)).await.unwrap();
+        let r = tokio::time::timeout(Duration::from_secs(5), app.read(&mut buf))
+            .await
+            .unwrap();
         assert!(
             matches!(&r, Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset),
             "app must see a TCP reset, got {:?}",
@@ -752,7 +891,9 @@ mod tests {
         let (side, _) = lst.accept().await.unwrap();
         let hello = client_hello("www.example.com");
         app.write_all(&hello).await.unwrap();
-        let FirstBytes::Data(head) = peek_first(&side).await else { panic!("no data") };
+        let FirstBytes::Data(head) = peek_first(&side).await else {
+            panic!("no data")
+        };
         let name = requested_name(&head).unwrap();
         assert_eq!(verdict(&cfg, &f, &name, Some(10200)), Verdict::Pass);
         let upstream = connect_as_app(server_addr, None).await.unwrap();
@@ -814,13 +955,18 @@ mod tests {
         let task = tokio::spawn(splice(side, upstream));
         app.write_all(b"ping").await.unwrap();
         let mut buf = [0u8; 4];
-        let r = tokio::time::timeout(Duration::from_secs(5), app.read(&mut buf)).await.unwrap();
+        let r = tokio::time::timeout(Duration::from_secs(5), app.read(&mut buf))
+            .await
+            .unwrap();
         assert!(
             matches!(&r, Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset),
             "app must see the reset, got {:?}",
             r
         );
-        tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap();
     }
 
     #[test]

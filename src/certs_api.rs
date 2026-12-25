@@ -61,7 +61,10 @@ fn injected_names() -> Vec<String> {
 
 /// DER of IHateAds's own CA (exported to `<data_dir>/cacerts`), left out of the user list.
 fn own_ca_ders() -> Vec<Vec<u8>> {
-    certparse::list_dir(&crate::config::data_dir().join("cacerts")).into_iter().map(|c| c.der).collect()
+    certparse::list_dir(&crate::config::data_dir().join("cacerts"))
+        .into_iter()
+        .map(|c| c.der)
+        .collect()
 }
 
 /// DER of every injected certificate the live system store holds right now, as init's mount
@@ -71,7 +74,11 @@ fn live_injected_ders() -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     for dir in [APEX_CACERTS, SYSTEM_CACERTS] {
         let in_init = PathBuf::from(format!("/proc/1/root{}", dir));
-        let listed = certparse::list_dir(if in_init.is_dir() { &in_init } else { Path::new(dir) });
+        let listed = certparse::list_dir(if in_init.is_dir() {
+            &in_init
+        } else {
+            Path::new(dir)
+        });
         for c in listed.into_iter().filter(|c| names.contains(&c.file)) {
             out.push(c.der);
         }
@@ -125,7 +132,10 @@ pub(crate) fn status(cfg: &Config) -> Value {
     let last = LAST_SYNC.lock().ok().and_then(|g| *g);
     let applying = SYNC_RUNNING.load(Ordering::SeqCst);
     let progress = if applying {
-        std::fs::read_to_string(PROGRESS_FILE).ok().as_deref().and_then(parse_progress)
+        std::fs::read_to_string(PROGRESS_FILE)
+            .ok()
+            .as_deref()
+            .and_then(parse_progress)
     } else {
         None
     };
@@ -146,7 +156,10 @@ pub(crate) fn status(cfg: &Config) -> Value {
 
 /// The bytes of an upload (`b64`, a file read in the browser) or a paste (`text`).
 fn input_of(v: &Value) -> Result<(Vec<u8>, Option<String>), String> {
-    let password = v.get("password").and_then(|p| p.as_str()).map(|s| s.to_string());
+    let password = v
+        .get("password")
+        .and_then(|p| p.as_str())
+        .map(|s| s.to_string());
     if let Some(b) = v.get("b64").and_then(|b| b.as_str()) {
         return certparse::base64_decode(b)
             .map(|d| (d, password))
@@ -163,9 +176,14 @@ fn error_json(e: &CertError) -> Value {
 }
 
 fn parse_body(body: &[u8]) -> Result<Parsed, (u16, Value)> {
-    let v: Value = serde_json::from_slice(body)
-        .map_err(|e| (400, json!({ "ok": false, "code": "invalid", "error": format!("invalid JSON: {}", e) })))?;
-    let (data, password) = input_of(&v).map_err(|e| (400, json!({ "ok": false, "code": "invalid", "error": e })))?;
+    let v: Value = serde_json::from_slice(body).map_err(|e| {
+        (
+            400,
+            json!({ "ok": false, "code": "invalid", "error": format!("invalid JSON: {}", e) }),
+        )
+    })?;
+    let (data, password) =
+        input_of(&v).map_err(|e| (400, json!({ "ok": false, "code": "invalid", "error": e })))?;
     certparse::parse_input(&data, password.as_deref()).map_err(|e| (422, error_json(&e)))
 }
 
@@ -216,7 +234,11 @@ pub(crate) fn install(body: &[u8]) -> (u16, Value) {
     }
     let dir = custom_dir();
     let existing = certparse::list_dir(&dir);
-    let new_count = parsed.certs.iter().filter(|(_, d)| !existing.iter().any(|c| c.der == *d)).count();
+    let new_count = parsed
+        .certs
+        .iter()
+        .filter(|(_, d)| !existing.iter().any(|c| c.der == *d))
+        .count();
     if existing.len() + new_count > certparse::MAX_CUSTOM {
         return (
             400,
@@ -237,22 +259,37 @@ pub(crate) fn install(body: &[u8]) -> (u16, Value) {
                 if added > 0 {
                     request_sync();
                 }
-                return (500, json!({ "ok": false, "code": "write_failed", "error": e, "installed": results }));
+                return (
+                    500,
+                    json!({ "ok": false, "code": "write_failed", "error": e, "installed": results }),
+                );
             }
         }
     }
     if added > 0 {
         request_sync();
     }
-    eprintln!("[certs] installed {} custom CA(s) ({} new) from {}", results.len(), added, parsed.format);
-    (200, json!({ "ok": true, "format": parsed.format, "installed": results, "added": added, "skipped_non_ca": parsed.skipped_non_ca }))
+    eprintln!(
+        "[certs] installed {} custom CA(s) ({} new) from {}",
+        results.len(),
+        added,
+        parsed.format
+    );
+    (
+        200,
+        json!({ "ok": true, "format": parsed.format, "installed": results, "added": added, "skipped_non_ca": parsed.skipped_non_ca }),
+    )
 }
 
 /// `POST /api/certs/remove` {file}
 pub(crate) fn remove(body: &[u8]) -> (u16, Value) {
     let file = serde_json::from_slice::<Value>(body)
         .ok()
-        .and_then(|v| v.get("file").and_then(|f| f.as_str()).map(|s| s.to_string()))
+        .and_then(|v| {
+            v.get("file")
+                .and_then(|f| f.as_str())
+                .map(|s| s.to_string())
+        })
         .unwrap_or_default();
     match certparse::remove_from(&custom_dir(), &file) {
         Ok(removed) => {
@@ -297,7 +334,10 @@ pub(crate) fn request_sync() {
         if SYNC_GEN.load(Ordering::SeqCst) == my_gen {
             SYNC_RUNNING.store(false, Ordering::SeqCst);
         }
-        eprintln!("[certs] system store sync {}", if ok { "done" } else { "failed" });
+        eprintln!(
+            "[certs] system store sync {}",
+            if ok { "done" } else { "failed" }
+        );
     });
 }
 
@@ -309,19 +349,28 @@ fn sources_fingerprint(trust_user: bool) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     trust_user.hash(&mut h);
     let own: Vec<String> = std::fs::read_dir(crate::config::data_dir().join("cacerts"))
-        .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
         .unwrap_or_default();
     let mut dirs = vec![custom_dir()];
     if trust_user {
         if let Ok(rd) = std::fs::read_dir(USER_STORE_ROOT) {
-            let mut users: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("cacerts-added")).collect();
+            let mut users: Vec<PathBuf> = rd
+                .flatten()
+                .map(|e| e.path().join("cacerts-added"))
+                .collect();
             users.sort();
             dirs.extend(users);
         }
     }
     for d in dirs {
         d.hash(&mut h);
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
         let mut entries: Vec<(String, u64, i64)> = rd
             .flatten()
             .filter_map(|e| {
@@ -351,7 +400,9 @@ pub(crate) async fn watch_loop(config: SharedConfig) {
     let mut last: Option<u64> = None;
     loop {
         let trust_user = config.read().await.trust_user_certs;
-        let fp = tokio::task::spawn_blocking(move || sources_fingerprint(trust_user)).await.unwrap_or(0);
+        let fp = tokio::task::spawn_blocking(move || sources_fingerprint(trust_user))
+            .await
+            .unwrap_or(0);
         let changed = match last {
             None => {
                 // Daemon start: sync once when there is anything to inject or to clean up.
@@ -376,8 +427,16 @@ mod tests {
     fn apply_progress_file_is_parsed_strictly() {
         assert_eq!(parse_progress("37 118\n"), Some((37, 118)));
         assert_eq!(parse_progress("118 118"), Some((118, 118)));
-        assert_eq!(parse_progress("120 118"), Some((118, 118)), "never more than the total");
-        assert_eq!(parse_progress("0 0"), None, "no namespaces yet = no progress");
+        assert_eq!(
+            parse_progress("120 118"),
+            Some((118, 118)),
+            "never more than the total"
+        );
+        assert_eq!(
+            parse_progress("0 0"),
+            None,
+            "no namespaces yet = no progress"
+        );
         assert_eq!(parse_progress(""), None);
         assert_eq!(parse_progress("12"), None, "partial write");
         assert_eq!(parse_progress("a b"), None);

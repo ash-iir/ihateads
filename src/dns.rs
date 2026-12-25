@@ -9,9 +9,9 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
 use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use tokio::io::unix::AsyncFd;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::broadcast;
 use tokio_rustls::client::TlsStream;
@@ -548,9 +548,7 @@ pub fn build_safesearch_response(query: &[u8], parsed: &DnsQuestion) -> Option<V
     }
     let dom = parsed.qname.as_str();
 
-    let is_google = dom == "google.com"
-        || dom == "www.google.com"
-        || is_google_cc_domain(dom);
+    let is_google = dom == "google.com" || dom == "www.google.com" || is_google_cc_domain(dom);
     let is_youtube = matches!(
         dom,
         "youtube.com"
@@ -563,18 +561,38 @@ pub fn build_safesearch_response(query: &[u8], parsed: &DnsQuestion) -> Option<V
     );
     if is_google || is_youtube {
         let v4 = Some(Ipv4Addr::new(216, 239, 38, 120));
-        let v6 = Some(Ipv6Addr::new(0x2001, 0x4860, 0x4802, 0x0032, 0, 0, 0, 0x0078));
-        return Some(build_synthetic_ip_response(query, parsed, v4, v6, SAFESEARCH_TTL));
+        let v6 = Some(Ipv6Addr::new(
+            0x2001, 0x4860, 0x4802, 0x0032, 0, 0, 0, 0x0078,
+        ));
+        return Some(build_synthetic_ip_response(
+            query,
+            parsed,
+            v4,
+            v6,
+            SAFESEARCH_TTL,
+        ));
     }
 
     if dom == "bing.com" || dom == "www.bing.com" {
         let v4 = Some(Ipv4Addr::new(204, 79, 197, 220));
-        return Some(build_synthetic_ip_response(query, parsed, v4, None, SAFESEARCH_TTL));
+        return Some(build_synthetic_ip_response(
+            query,
+            parsed,
+            v4,
+            None,
+            SAFESEARCH_TTL,
+        ));
     }
 
     if dom == "duckduckgo.com" || dom == "www.duckduckgo.com" {
         let v4 = Some(Ipv4Addr::new(52, 149, 247, 1));
-        return Some(build_synthetic_ip_response(query, parsed, v4, None, SAFESEARCH_TTL));
+        return Some(build_synthetic_ip_response(
+            query,
+            parsed,
+            v4,
+            None,
+            SAFESEARCH_TTL,
+        ));
     }
 
     None
@@ -586,19 +604,19 @@ const GOOGLE_SEARCH_SUFFIXES: &[&str] = &[
     "com", "ad", "ae", "com.af", "com.ag", "al", "am", "co.ao", "com.ar", "as", "at", "com.au",
     "az", "ba", "com.bd", "be", "bf", "bg", "com.bh", "bi", "bj", "com.bn", "com.bo", "com.br",
     "bs", "bt", "co.bw", "by", "com.bz", "ca", "cd", "cf", "cg", "ch", "ci", "co.ck", "cl", "cm",
-    "cn", "com.co", "co.cr", "com.cu", "cv", "com.cy", "cz", "de", "dj", "dk", "dm", "com.do", "dz",
-    "com.ec", "ee", "com.eg", "es", "com.et", "fi", "com.fj", "fm", "fr", "ga", "ge", "gg",
-    "com.gh", "com.gi", "gl", "gm", "gr", "com.gt", "gy", "com.hk", "hn", "hr", "ht", "hu", "co.id",
-    "ie", "co.il", "im", "co.in", "iq", "is", "it", "je", "com.jm", "jo", "co.jp", "co.ke",
-    "com.kh", "ki", "kg", "co.kr", "com.kw", "kz", "la", "com.lb", "li", "lk", "co.ls", "lt", "lu",
-    "lv", "com.ly", "co.ma", "md", "me", "mg", "mk", "ml", "com.mm", "mn", "com.mt", "mu", "mv",
-    "mw", "com.mx", "com.my", "co.mz", "com.na", "com.ng", "com.ni", "ne", "nl", "no", "com.np",
-    "nr", "nu", "co.nz", "com.om", "com.pa", "com.pe", "com.pg", "com.ph", "com.pk", "pl", "pn",
-    "com.pr", "ps", "pt", "com.py", "com.qa", "ro", "ru", "rw", "com.sa", "com.sb", "sc", "se",
-    "com.sg", "sh", "si", "sk", "com.sl", "sn", "so", "sm", "sr", "st", "com.sv", "td", "tg",
-    "co.th", "com.tj", "tl", "tm", "tn", "to", "com.tr", "tt", "com.tw", "co.tz", "com.ua", "co.ug",
-    "co.uk", "com.uy", "co.uz", "com.vc", "co.ve", "co.vi", "com.vn", "vu", "ws", "rs", "co.za",
-    "co.zm", "co.zw", "cat",
+    "cn", "com.co", "co.cr", "com.cu", "cv", "com.cy", "cz", "de", "dj", "dk", "dm", "com.do",
+    "dz", "com.ec", "ee", "com.eg", "es", "com.et", "fi", "com.fj", "fm", "fr", "ga", "ge", "gg",
+    "com.gh", "com.gi", "gl", "gm", "gr", "com.gt", "gy", "com.hk", "hn", "hr", "ht", "hu",
+    "co.id", "ie", "co.il", "im", "co.in", "iq", "is", "it", "je", "com.jm", "jo", "co.jp",
+    "co.ke", "com.kh", "ki", "kg", "co.kr", "com.kw", "kz", "la", "com.lb", "li", "lk", "co.ls",
+    "lt", "lu", "lv", "com.ly", "co.ma", "md", "me", "mg", "mk", "ml", "com.mm", "mn", "com.mt",
+    "mu", "mv", "mw", "com.mx", "com.my", "co.mz", "com.na", "com.ng", "com.ni", "ne", "nl", "no",
+    "com.np", "nr", "nu", "co.nz", "com.om", "com.pa", "com.pe", "com.pg", "com.ph", "com.pk",
+    "pl", "pn", "com.pr", "ps", "pt", "com.py", "com.qa", "ro", "ru", "rw", "com.sa", "com.sb",
+    "sc", "se", "com.sg", "sh", "si", "sk", "com.sl", "sn", "so", "sm", "sr", "st", "com.sv", "td",
+    "tg", "co.th", "com.tj", "tl", "tm", "tn", "to", "com.tr", "tt", "com.tw", "co.tz", "com.ua",
+    "co.ug", "co.uk", "com.uy", "co.uz", "com.vc", "co.ve", "co.vi", "com.vn", "vu", "ws", "rs",
+    "co.za", "co.zm", "co.zw", "cat",
 ];
 
 /// `google.<suffix>` or `www.google.<suffix>` for every Google search domain.
@@ -669,9 +687,9 @@ fn is_private_or_non_global_v4(ip: Ipv4Addr) -> bool {
         || (o[0] == 192 && o[1] == 168) // 192.168.0.0/16 (RFC 1918)
         || (224..=239).contains(&o[0]) // 224.0.0.0/4 (multicast)
         || o == [255, 255, 255, 255] // limited broadcast
-    // 100.64.0.0/10 (CGNAT) is deliberately NOT treated as private: carrier-internal services
-    // (MMS/IMS/APN hosts) and Tailscale names legitimately resolve there, and blocking them would
-    // cut those services (owner's fail-open rule). See review DNS #6 notes.
+                                     // 100.64.0.0/10 (CGNAT) is deliberately NOT treated as private: carrier-internal services
+                                     // (MMS/IMS/APN hosts) and Tailscale names legitimately resolve there, and blocking them would
+                                     // cut those services (owner's fail-open rule). See review DNS #6 notes.
 }
 
 fn is_private_or_non_global_v6(ip: Ipv6Addr) -> bool {
@@ -759,9 +777,7 @@ pub fn response_alias_targets(resp: &[u8]) -> Vec<String> {
         }
         let target_at = match rtype {
             QTYPE_CNAME | QTYPE_DNAME if rdlen > 0 => Some(pos),
-            QTYPE_HTTPS | QTYPE_SVCB
-                if rdlen >= 3 && resp[pos] == 0 && resp[pos + 1] == 0 =>
-            {
+            QTYPE_HTTPS | QTYPE_SVCB if rdlen >= 3 && resp[pos] == 0 && resp[pos + 1] == 0 => {
                 Some(pos + 2)
             }
             _ => None,
@@ -824,7 +840,9 @@ fn query_do_bit(packet: &[u8], parsed: &DnsQuestion) -> bool {
     match find_opt_rr(packet) {
         Some((start, _)) => {
             // OPT RR: name(1) type(2) class(2) ttl(4: ext-rcode, version, flags hi, flags lo)
-            packet.get(start + 1 + 2 + 2 + 2).is_some_and(|b| b & 0x80 != 0)
+            packet
+                .get(start + 1 + 2 + 2 + 2)
+                .is_some_and(|b| b & 0x80 != 0)
         }
         None => false,
     }
@@ -972,7 +990,9 @@ fn svcb_hints_private(resp: &[u8], start: usize, end: usize) -> bool {
         if pos >= end {
             return false;
         }
-        let Some(&len) = resp.get(pos) else { return false };
+        let Some(&len) = resp.get(pos) else {
+            return false;
+        };
         if len & 0xC0 != 0 {
             return false;
         }
@@ -1771,9 +1791,7 @@ fn hardcoded_bootstrap_ip(host_lower: &str) -> Option<IpAddr> {
             Some(IpAddr::V4(Ipv4Addr::new(94, 140, 14, 14)))
         }
         "dns.quad9.net" | "dns9.quad9.net" => Some(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9))),
-        "doh.opendns.com" | "dns.opendns.com" => {
-            Some(IpAddr::V4(Ipv4Addr::new(208, 67, 222, 222)))
-        }
+        "doh.opendns.com" | "dns.opendns.com" => Some(IpAddr::V4(Ipv4Addr::new(208, 67, 222, 222))),
         "dns.nextdns.io" => Some(IpAddr::V4(Ipv4Addr::new(45, 90, 28, 0))),
         "adblock.dns.mullvad.net" => Some(IpAddr::V4(Ipv4Addr::new(194, 242, 2, 3))),
         "dns.mullvad.net" => Some(IpAddr::V4(Ipv4Addr::new(194, 242, 2, 2))),
@@ -1816,16 +1834,15 @@ impl Drop for InflightGuard<'_> {
 /// discovery name `ipv4only.arpa` and every reverse lookup under `.arpa`.
 pub(crate) fn is_never_filtered_name(qname: &str) -> bool {
     let n = qname.trim_end_matches('.').to_ascii_lowercase();
-    n == "3gppnetwork.org"
-        || n.ends_with(".3gppnetwork.org")
-        || n == "arpa"
-        || n.ends_with(".arpa")
+    n == "3gppnetwork.org" || n.ends_with(".3gppnetwork.org") || n == "arpa" || n.ends_with(".arpa")
 }
 
 /// Firefox's DoH canary domain (`use-application-dns.net`). Answering it with NXDOMAIN
 /// keeps Firefox's default ("automatic") DNS-over-HTTPS off, so the filter still sees it.
 pub(crate) fn is_doh_canary(qname: &str) -> bool {
-    qname.trim_end_matches('.').eq_ignore_ascii_case("use-application-dns.net")
+    qname
+        .trim_end_matches('.')
+        .eq_ignore_ascii_case("use-application-dns.net")
 }
 
 /// Well-known public DoH/DoT resolver hostnames (review module #6b). Only blocked when the
@@ -1870,16 +1887,22 @@ pub(crate) fn set_private_dns_specifier(spec: &str) {
 
 pub(crate) fn is_private_dns_host(qname: &str) -> bool {
     let n = qname.trim_end_matches('.').to_ascii_lowercase();
-    let Ok(spec) = PRIVATE_DNS_SPECIFIER.lock() else { return false };
+    let Ok(spec) = PRIVATE_DNS_SPECIFIER.lock() else {
+        return false;
+    };
     !spec.is_empty()
         && !n.is_empty()
-        && (*spec == n || (spec.len() > n.len() && spec.ends_with(&n) && spec.as_bytes()[spec.len() - n.len() - 1] == b'.'))
+        && (*spec == n
+            || (spec.len() > n.len()
+                && spec.ends_with(&n)
+                && spec.as_bytes()[spec.len() - n.len() - 1] == b'.'))
 }
 
 pub(crate) fn is_known_doh_host(qname: &str) -> bool {
     let n = qname.trim_end_matches('.').to_ascii_lowercase();
     KNOWN_DOH_HOSTS.iter().any(|h| {
-        n == *h || (n.len() > h.len() && n.ends_with(h) && n.as_bytes()[n.len() - h.len() - 1] == b'.')
+        n == *h
+            || (n.len() > h.len() && n.ends_with(h) && n.as_bytes()[n.len() - h.len() - 1] == b'.')
     })
 }
 
@@ -2098,7 +2121,11 @@ impl DnsContext {
             Some(u)
                 if enabled
                     && (u == crate::requester::AID_ROOT || u == crate::requester::AID_DNS)
-                    && needs_app_attribution(&excluded_apps, &app_rules, self.stats.is_logging_enabled()) =>
+                    && needs_app_attribution(
+                        &excluded_apps,
+                        &app_rules,
+                        self.stats.is_logging_enabled(),
+                    ) =>
             {
                 // A dump of every unix socket on the phone: only when a feature needs the app,
                 // and off the async workers.
@@ -2106,7 +2133,10 @@ impl DnsContext {
                     .await
                     .unwrap_or_default();
                 let apps: Vec<u32> = pending.into_iter().filter(|p| *p >= 10_000).collect();
-                if !excluded_apps.is_empty() && !apps.is_empty() && apps.iter().all(|p| is_bypassed(*p)) {
+                if !excluded_apps.is_empty()
+                    && !apps.is_empty()
+                    && apps.iter().all(|p| is_bypassed(*p))
+                {
                     (true, Some(apps[0]))
                 } else if apps.len() == 1 {
                     (false, Some(apps[0]))
@@ -2135,7 +2165,14 @@ impl DnsContext {
                                 let started = Instant::now();
                                 let mut resp = build_blocked_response(query, &parsed, block_mode);
                                 zero_response_ttls(&mut resp);
-                                self.record(&parsed.qname, true, false, Some("app_rule"), started, Some(u));
+                                self.record(
+                                    &parsed.qname,
+                                    true,
+                                    false,
+                                    Some("app_rule"),
+                                    started,
+                                    Some(u),
+                                );
                                 return Some(enforce_udp_limit(resp, query, &parsed, is_tcp));
                             } else if !r.is_block() {
                                 bypass = true;
@@ -2230,8 +2267,16 @@ impl DnsContext {
                 )
             };
             if is_doh_canary(&parsed.qname) && !user_allows(&parsed.qname) {
-                let resp = build_blocked_response_with_ttl(query, &parsed, "nxdomain", blocked_ttl_val);
-                self.record(&parsed.qname, true, false, Some("doh_canary"), started, client_uid);
+                let resp =
+                    build_blocked_response_with_ttl(query, &parsed, "nxdomain", blocked_ttl_val);
+                self.record(
+                    &parsed.qname,
+                    true,
+                    false,
+                    Some("doh_canary"),
+                    started,
+                    client_uid,
+                );
                 return Some(resp);
             }
             // 0b. Opt-in DoH/DoT bypass block (review module #6b, default off).
@@ -2240,8 +2285,16 @@ impl DnsContext {
                 && !is_private_dns_host(&parsed.qname)
                 && !user_allows(&parsed.qname)
             {
-                let resp = build_blocked_response_with_ttl(query, &parsed, "nxdomain", blocked_ttl_val);
-                self.record(&parsed.qname, true, false, Some("doh_bypass"), started, client_uid);
+                let resp =
+                    build_blocked_response_with_ttl(query, &parsed, "nxdomain", blocked_ttl_val);
+                self.record(
+                    &parsed.qname,
+                    true,
+                    false,
+                    Some("doh_bypass"),
+                    started,
+                    client_uid,
+                );
                 return Some(resp);
             }
             let decision = self.filter.check_domain(&parsed.qname);
@@ -2252,11 +2305,30 @@ impl DnsContext {
                     && self.filter.is_scam_domain(&parsed.qname)
                 {
                     let resp = build_scam_sinkhole_response(query, &parsed);
-                    self.record(&parsed.qname, true, false, Some("scam_list"), started, client_uid);
+                    self.record(
+                        &parsed.qname,
+                        true,
+                        false,
+                        Some("scam_list"),
+                        started,
+                        client_uid,
+                    );
                     return Some(resp);
                 }
-                let resp = build_blocked_response_with_ttl(query, &parsed, dns_block_mode, blocked_ttl_val);
-                self.record(&parsed.qname, true, false, decision.reason, started, client_uid);
+                let resp = build_blocked_response_with_ttl(
+                    query,
+                    &parsed,
+                    dns_block_mode,
+                    blocked_ttl_val,
+                );
+                self.record(
+                    &parsed.qname,
+                    true,
+                    false,
+                    decision.reason,
+                    started,
+                    client_uid,
+                );
                 return Some(resp);
             }
             decision_reason = decision.reason;
@@ -2265,7 +2337,14 @@ impl DnsContext {
             // 1b. SafeSearch enforcement (Google, YouTube, Bing, DuckDuckGo)
             if safe_search_enabled {
                 if let Some(ss_resp) = build_safesearch_response(query, &parsed) {
-                    self.record(&parsed.qname, false, false, Some("safesearch"), started, client_uid);
+                    self.record(
+                        &parsed.qname,
+                        false,
+                        false,
+                        Some("safesearch"),
+                        started,
+                        client_uid,
+                    );
                     return Some(enforce_udp_limit(ss_resp, query, &parsed, is_tcp));
                 }
             }
@@ -2319,17 +2398,31 @@ impl DnsContext {
                 }
             };
             if let Some(hit) = hit {
-                if let Some(reason) =
-                    self.answer_block_reason(&hit.response, &parsed.qname, check_cname, check_rebind)
-                {
+                if let Some(reason) = self.answer_block_reason(
+                    &hit.response,
+                    &parsed.qname,
+                    check_cname,
+                    check_rebind,
+                ) {
                     if reason == "rebinding" {
                         if let Ok(mut guard) = self.cache.lock() {
                             guard.remove_key(&cache_key);
                         }
                     }
-                    let blocked_resp =
-                        build_blocked_response_with_ttl(query, &parsed, dns_block_mode, blocked_ttl_val);
-                    self.record(&parsed.qname, true, false, Some(reason), started, client_uid);
+                    let blocked_resp = build_blocked_response_with_ttl(
+                        query,
+                        &parsed,
+                        dns_block_mode,
+                        blocked_ttl_val,
+                    );
+                    self.record(
+                        &parsed.qname,
+                        true,
+                        false,
+                        Some(reason),
+                        started,
+                        client_uid,
+                    );
                     return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
                 }
                 if hit.needs_refresh {
@@ -2362,7 +2455,10 @@ impl DnsContext {
                             .await;
                     });
                 }
-                let resp = cap_temp_allow_ttl(finalize_for_client(hit.response, query, &parsed, is_tcp), temp_allow);
+                let resp = cap_temp_allow_ttl(
+                    finalize_for_client(hit.response, query, &parsed, is_tcp),
+                    temp_allow,
+                );
                 let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
                 self.record(&parsed.qname, false, true, reason, started, client_uid);
                 return Some(resp);
@@ -2389,21 +2485,34 @@ impl DnsContext {
             if let Ok(shared_res) = rx.recv().await {
                 let resp = match shared_res {
                     Ok(raw_resp) => {
-                        if let Some(reason) =
-                            self.answer_block_reason(&raw_resp, &parsed.qname, check_cname, check_rebind)
-                        {
+                        if let Some(reason) = self.answer_block_reason(
+                            &raw_resp,
+                            &parsed.qname,
+                            check_cname,
+                            check_rebind,
+                        ) {
                             let blocked_resp = build_blocked_response_with_ttl(
                                 query,
                                 &parsed,
                                 dns_block_mode,
                                 blocked_ttl_val,
                             );
-                            self.record(&parsed.qname, true, false, Some(reason), started, client_uid);
+                            self.record(
+                                &parsed.qname,
+                                true,
+                                false,
+                                Some(reason),
+                                started,
+                                client_uid,
+                            );
                             return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
                         }
                         let patched =
                             patch_cached_response(raw_resp, parsed.id, parsed.flags, 0, None);
-                        cap_temp_allow_ttl(finalize_for_client(patched, query, &parsed, is_tcp), temp_allow)
+                        cap_temp_allow_ttl(
+                            finalize_for_client(patched, query, &parsed, is_tcp),
+                            temp_allow,
+                        )
                     }
                     Err(_) => build_servfail_response(query, &parsed),
                 };
@@ -2453,8 +2562,14 @@ impl DnsContext {
                 match local {
                     Some(r) => Ok((r, false)),
                     None => {
-                        self.forward_upstream_tagged(query, &upstream_mode, &upstream_dns, &fallback_dns, &proxy)
-                            .await
+                        self.forward_upstream_tagged(
+                            query,
+                            &upstream_mode,
+                            &upstream_dns,
+                            &fallback_dns,
+                            &proxy,
+                        )
+                        .await
                     }
                 }
             }
@@ -2468,7 +2583,12 @@ impl DnsContext {
         };
 
         if let Some(tx) = inflight_tx {
-            let _ = tx.send(upstream_res.as_ref().map(|(r, _)| r.clone()).map_err(|e| e.clone()));
+            let _ = tx.send(
+                upstream_res
+                    .as_ref()
+                    .map(|(r, _)| r.clone())
+                    .map_err(|e| e.clone()),
+            );
         }
         drop(_inflight_guard);
 
@@ -2499,12 +2619,26 @@ impl DnsContext {
                     }
                 }
                 if let Some(reason) = verdict {
-                    let blocked_resp =
-                        build_blocked_response_with_ttl(query, &parsed, dns_block_mode, blocked_ttl_val);
-                    self.record(&parsed.qname, true, false, Some(reason), started, client_uid);
+                    let blocked_resp = build_blocked_response_with_ttl(
+                        query,
+                        &parsed,
+                        dns_block_mode,
+                        blocked_ttl_val,
+                    );
+                    self.record(
+                        &parsed.qname,
+                        true,
+                        false,
+                        Some(reason),
+                        started,
+                        client_uid,
+                    );
                     return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
                 }
-                cap_temp_allow_ttl(finalize_for_client(raw_resp, query, &parsed, is_tcp), temp_allow)
+                cap_temp_allow_ttl(
+                    finalize_for_client(raw_resp, query, &parsed, is_tcp),
+                    temp_allow,
+                )
             }
             Err(e) => {
                 eprintln!("[dns] upstream error for {}: {}", parsed.qname, e);
@@ -2528,7 +2662,8 @@ impl DnsContext {
         client_uid: Option<u32>,
     ) {
         let ms = started.elapsed().as_millis() as u32;
-        self.stats.record_dns_for(qname, blocked, cached, reason, ms, client_uid);
+        self.stats
+            .record_dns_for(qname, blocked, cached, reason, ms, client_uid);
         if let Some(uid) = client_uid {
             if uid >= 10000 {
                 self.stats.record_app_hit(uid, blocked);
@@ -2576,8 +2711,14 @@ impl DnsContext {
         let permit = Arc::clone(&self.upstream_slots).try_acquire_owned().ok();
         let res = match permit {
             Some(_permit) => {
-                self.forward_upstream_tagged(query, upstream_mode, upstream_dns, fallback_dns, proxy)
-                    .await
+                self.forward_upstream_tagged(
+                    query,
+                    upstream_mode,
+                    upstream_dns,
+                    fallback_dns,
+                    proxy,
+                )
+                .await
             }
             None => Err("busy".to_string()),
         };
@@ -2649,7 +2790,15 @@ impl DnsContext {
         let strict = encrypted && self.config.read().await.strict_encrypted_dns;
 
         let res = self
-            .forward_upstream_inner(query, &mode_lower, upstream, fb_target, tcp_proxy, upstream_timeout, strict)
+            .forward_upstream_inner(
+                query,
+                &mode_lower,
+                upstream,
+                fb_target,
+                tcp_proxy,
+                upstream_timeout,
+                strict,
+            )
             .await;
         let res = res.map(|(r, via_fb)| (r, via_fb && encrypted));
 
@@ -2785,8 +2934,14 @@ impl DnsContext {
         }
 
         let primary_res = match mode_lower {
-            "doh" => self.forward_doh(query, upstream, fb_target, tcp_proxy).await,
-            "dot" => self.forward_dot(query, upstream, fb_target, tcp_proxy).await,
+            "doh" => {
+                self.forward_doh(query, upstream, fb_target, tcp_proxy)
+                    .await
+            }
+            "dot" => {
+                self.forward_dot(query, upstream, fb_target, tcp_proxy)
+                    .await
+            }
             _ => self.forward_plain(query, upstream, upstream_timeout).await,
         };
 
@@ -2809,13 +2964,25 @@ impl DnsContext {
     /// errors (ENETUNREACH/ECONNABORTED) and automatic TCP fallback on TC (truncated) bit.
     /// Look up a test name through `upstream` only (no plain-DNS fallback). Returns the time
     /// it took in milliseconds. Used before the WebUI saves a new DNS server.
-    pub async fn test_upstream(self: &Arc<Self>, mode: &str, upstream: &str) -> Result<u64, String> {
+    pub async fn test_upstream(
+        self: &Arc<Self>,
+        mode: &str,
+        upstream: &str,
+    ) -> Result<u64, String> {
         let mode_lower = mode.to_ascii_lowercase();
         let fallback = self.config.read().await.fallback_dns.clone();
         let query = build_simple_a_query("example.com");
         let started = Instant::now();
         let (resp, _) = self
-            .forward_upstream_inner(&query, &mode_lower, upstream.trim(), &fallback, None, Duration::from_secs(5), true)
+            .forward_upstream_inner(
+                &query,
+                &mode_lower,
+                upstream.trim(),
+                &fallback,
+                None,
+                Duration::from_secs(5),
+                true,
+            )
             .await?;
         if resp.len() < DNS_HEADER_LEN || is_soft_fail(&resp) {
             return Err("the server gave no usable answer".to_string());
@@ -2864,7 +3031,8 @@ impl DnsContext {
                     sock.send(query).await?;
                     let resend_at = tokio::time::Instant::now() + rto;
                     // Wait for a reply to *this* query; ignore stray/mismatched datagrams.
-                    while let Ok(r) = tokio::time::timeout_at(resend_at, sock.recv(&mut buf)).await {
+                    while let Ok(r) = tokio::time::timeout_at(resend_at, sock.recv(&mut buf)).await
+                    {
                         let n = r?;
                         // ID + QR + same question (review #3): a stray or spoofed datagram
                         // for another question is ignored, not accepted as the answer.
@@ -2946,9 +3114,17 @@ impl DnsContext {
     ) -> Result<Vec<u8>, String> {
         let (host, port) = parse_dot_target(upstream)?;
         let pool_key = tls_pool_key("dot", &host, port, proxy);
-        self.pooled_tls_exchange(TlsProto::Dot, query, &pool_key, &host, port, fallback, proxy)
-            .await
-            .map_err(|e| e.unwrap_or_else(|| format!("DoT timeout ({}:{})", host, port)))
+        self.pooled_tls_exchange(
+            TlsProto::Dot,
+            query,
+            &pool_key,
+            &host,
+            port,
+            fallback,
+            proxy,
+        )
+        .await
+        .map_err(|e| e.unwrap_or_else(|| format!("DoT timeout ({}:{})", host, port)))
     }
 
     /// Persistent DoH (DNS-over-HTTPS, RFC 8484 POST `application/dns-message`)
@@ -3109,7 +3285,13 @@ impl DnsContext {
             if let Ok(resp) = self.forward_plain(&query, &r, budget).await {
                 if let Some(ip) = extract_first_a_record(&resp) {
                     if let Ok(mut guard) = self.bootstrap_cache.lock() {
-                        guard.insert(key, BootstrapEntry { ip, expires_at: Instant::now() + BOOTSTRAP_TTL });
+                        guard.insert(
+                            key,
+                            BootstrapEntry {
+                                ip,
+                                expires_at: Instant::now() + BOOTSTRAP_TTL,
+                            },
+                        );
                     }
                     return Ok(ip);
                 }
@@ -3182,7 +3364,10 @@ impl DnsContext {
             }
         }
 
-        Err(format!("bootstrap resolve {}: all direct UDP/53 resolvers failed", trimmed))
+        Err(format!(
+            "bootstrap resolve {}: all direct UDP/53 resolvers failed",
+            trimmed
+        ))
     }
 }
 
@@ -3248,14 +3433,30 @@ fn public_resolver_provider(ip: IpAddr) -> Option<&'static str> {
 fn effective_fallback(mode_lower: &str, upstream: &str, fallback: &str) -> String {
     let fb = fallback.trim();
     let primary: Option<(IpAddr, Option<u16>)> = match mode_lower {
-        "doh" => parse_doh_url(upstream).ok().and_then(|(h, _, _)| {
-            let h = h.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
-            h.parse::<IpAddr>().ok().or_else(|| hardcoded_bootstrap_ip(&h))
-        }).map(|ip| (ip, None)),
-        "dot" => parse_dot_target(upstream).ok().and_then(|(h, _)| {
-            let h = h.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
-            h.parse::<IpAddr>().ok().or_else(|| hardcoded_bootstrap_ip(&h))
-        }).map(|ip| (ip, None)),
+        "doh" => parse_doh_url(upstream)
+            .ok()
+            .and_then(|(h, _, _)| {
+                let h = h
+                    .trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .to_ascii_lowercase();
+                h.parse::<IpAddr>()
+                    .ok()
+                    .or_else(|| hardcoded_bootstrap_ip(&h))
+            })
+            .map(|ip| (ip, None)),
+        "dot" => parse_dot_target(upstream)
+            .ok()
+            .and_then(|(h, _)| {
+                let h = h
+                    .trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .to_ascii_lowercase();
+                h.parse::<IpAddr>()
+                    .ok()
+                    .or_else(|| hardcoded_bootstrap_ip(&h))
+            })
+            .map(|ip| (ip, None)),
         // Plain mode: same IP on another port (e.g. a local resolver) is a different server.
         _ => parse_socket_addr(upstream, 53)
             .ok()
@@ -3317,14 +3518,20 @@ fn last_resort_fallback(mode_lower: &str, upstream: &str, fallback: &str) -> Opt
     // Same-server check without the LAN exemption: only then is a last resort needed.
     let primary_ip: Option<IpAddr> = match mode_lower {
         "doh" => parse_doh_url(upstream).ok().and_then(|(h, _, _)| {
-            h.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().ok()
+            h.trim_start_matches('[')
+                .trim_end_matches(']')
+                .parse::<IpAddr>()
+                .ok()
         }),
         "dot" => parse_dot_target(upstream).ok().and_then(|(h, _)| {
-            h.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().ok()
+            h.trim_start_matches('[')
+                .trim_end_matches(']')
+                .parse::<IpAddr>()
+                .ok()
         }),
-        _ => parse_socket_addr(upstream, 53).ok().and_then(|a| {
-            (a.port() == fb_addr.port()).then_some(a.ip())
-        }),
+        _ => parse_socket_addr(upstream, 53)
+            .ok()
+            .and_then(|a| (a.port() == fb_addr.port()).then_some(a.ip())),
     };
     (primary_ip == Some(fb_addr.ip())).then(|| "1.1.1.1:53".to_string())
 }
@@ -3508,7 +3715,9 @@ async fn read_doh_http_keepalive<R: AsyncReadExt + Unpin>(
 
     if is_chunked {
         loop {
-            if let Some((decoded, exact_end)) = try_decode_http_chunked_complete_exact(&buf[body_start..]) {
+            if let Some((decoded, exact_end)) =
+                try_decode_http_chunked_complete_exact(&buf[body_start..])
+            {
                 if decoded.len() < DNS_HEADER_LEN {
                     return Err("DoH chunked body shorter than DNS header".to_string());
                 }
@@ -3651,7 +3860,11 @@ fn parse_socket_addr(target: &str, default_port: u16) -> Result<SocketAddr, Stri
     if let Ok(sa) = t.parse::<SocketAddr>() {
         return Ok(sa);
     }
-    if let Ok(ip) = t.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>() {
+    if let Ok(ip) = t
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+    {
         return Ok(SocketAddr::new(ip, default_port));
     }
     Err(format!("invalid DNS socket address: {}", target))
@@ -3660,7 +3873,11 @@ fn parse_socket_addr(target: &str, default_port: u16) -> Result<SocketAddr, Stri
 fn strip_invisible_ws(s: &str) -> String {
     s.chars()
         .filter(|&c| {
-            !c.is_whitespace() && !matches!(c, '\u{00a0}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}')
+            !c.is_whitespace()
+                && !matches!(
+                    c,
+                    '\u{00a0}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}'
+                )
         })
         .collect()
 }
@@ -3782,11 +3999,7 @@ fn extract_first_a_record(resp: &[u8]) -> Option<IpAddr> {
 
 /// Start the async DNS proxy on IPv4 (`127.0.0.1:<dns_port>`) and IPv6 (`[::1]:<dns6_port>`),
 /// serving both UDP and TCP.
-pub async fn run_dns_server(
-    config: SharedConfig,
-    filter: Arc<FilterEngine>,
-    stats: Arc<Stats>,
-) {
+pub async fn run_dns_server(config: SharedConfig, filter: Arc<FilterEngine>, stats: Arc<Stats>) {
     let (dns_port, dns6_port, cache_size) = {
         let cfg = config.read().await;
         (cfg.dns_port, cfg.dns6_port, cfg.cache_size)
@@ -3923,14 +4136,24 @@ async fn bind_dns_listener(
         #[cfg(any(target_os = "linux", target_os = "android"))]
         DnsListener::V6Udp => {
             let (async_fd, actual_port, transparent) = bind_ipv6_tproxy_udp(dns6_port)?;
-            eprintln!("[dns] listening IPv6 UDP on [::]:{} (tproxy={})", actual_port, transparent);
-            Ok(Box::pin(run_udp_tproxy_v6_loop(Arc::new(async_fd), actual_port, ctx_c)))
+            eprintln!(
+                "[dns] listening IPv6 UDP on [::]:{} (tproxy={})",
+                actual_port, transparent
+            );
+            Ok(Box::pin(run_udp_tproxy_v6_loop(
+                Arc::new(async_fd),
+                actual_port,
+                ctx_c,
+            )))
         }
         // IPv6 TCP (best-effort IPV6_TRANSPARENT on Linux/Android so TPROXY TCP also works)
         #[cfg(any(target_os = "linux", target_os = "android"))]
         DnsListener::V6Tcp => {
             let (listener, transparent) = bind_ipv6_tproxy_tcp(dns6_port)?;
-            eprintln!("[dns] listening IPv6 TCP on [::]:{} (tproxy={})", dns6_port, transparent);
+            eprintln!(
+                "[dns] listening IPv6 TCP on [::]:{} (tproxy={})",
+                dns6_port, transparent
+            );
             Ok(Box::pin(run_tcp_loop(listener, ctx_c)))
         }
         #[cfg(not(any(target_os = "linux", target_os = "android")))]
@@ -3970,7 +4193,11 @@ fn parse_proc_net_udp_uid(contents: &str, port_hex: &str) -> Option<u32> {
 
 /// Whether a lookup sent by netd must be attributed to the app waiting on it: only for
 /// Bypass / Direct DNS apps, per-app rules, or the per-app query log.
-fn needs_app_attribution(excluded_apps: &[u32], app_rules: &[crate::config::AppRule], per_app_log: bool) -> bool {
+fn needs_app_attribution(
+    excluded_apps: &[u32],
+    app_rules: &[crate::config::AppRule],
+    per_app_log: bool,
+) -> bool {
     !excluded_apps.is_empty() || !app_rules.is_empty() || per_app_log
 }
 
@@ -3980,8 +4207,7 @@ const NETD_UID_CACHE_MAX: usize = 1024;
 
 /// (is_v6, local port) -> (uid, cached at).
 type NetdUidMap = HashMap<(bool, u16), (u32, Instant)>;
-static NETD_UID_CACHE: std::sync::Mutex<Option<NetdUidMap>> =
-    std::sync::Mutex::new(None);
+static NETD_UID_CACHE: std::sync::Mutex<Option<NetdUidMap>> = std::sync::Mutex::new(None);
 
 fn netd_uid_cache_get(peer: SocketAddr, now: Instant) -> Option<u32> {
     let guard = NETD_UID_CACHE.lock().ok()?;
@@ -4011,7 +4237,10 @@ pub async fn lookup_local_udp_uid_async(peer: SocketAddr) -> Option<u32> {
     if let Some(uid) = netd_uid_cache_get(peer, Instant::now()) {
         return Some(uid);
     }
-    let uid = tokio::task::spawn_blocking(move || lookup_local_udp_uid(peer)).await.ok().flatten();
+    let uid = tokio::task::spawn_blocking(move || lookup_local_udp_uid(peer))
+        .await
+        .ok()
+        .flatten();
     if let Some(u) = uid {
         netd_uid_cache_put(peer, u, Instant::now());
     }
@@ -4094,15 +4323,13 @@ async fn run_tcp_loop(listener: TcpListener, ctx: Arc<DnsContext>) {
 
 async fn handle_tcp_client(mut stream: TcpStream, ctx: Arc<DnsContext>) {
     loop {
-        let frame = match tokio::time::timeout(
-            TCP_CLIENT_IDLE_TIMEOUT,
-            read_tcp_dns_frame(&mut stream),
-        )
-        .await
-        {
-            Ok(Ok(data)) => data,
-            _ => break,
-        };
+        let frame =
+            match tokio::time::timeout(TCP_CLIENT_IDLE_TIMEOUT, read_tcp_dns_frame(&mut stream))
+                .await
+            {
+                Ok(Ok(data)) => data,
+                _ => break,
+            };
 
         if let Some(resp) = ctx.handle_query(&frame, true).await {
             if write_tcp_dns_frame(&mut stream, &resp).await.is_err() {
@@ -4156,7 +4383,12 @@ fn libc_to_socket_addr_v6(sa: &libc::sockaddr_in6) -> SocketAddrV6 {
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn set_sockopt_int(fd: RawFd, level: libc::c_int, opt: libc::c_int, val: libc::c_int) -> std::io::Result<()> {
+fn set_sockopt_int(
+    fd: RawFd,
+    level: libc::c_int,
+    opt: libc::c_int,
+    val: libc::c_int,
+) -> std::io::Result<()> {
     let ret = unsafe {
         libc::setsockopt(
             fd,
@@ -4196,7 +4428,10 @@ fn bind_ipv6_tproxy_udp(port: u16) -> std::io::Result<(AsyncFd<OwnedFd>, u16, bo
     let transparent = match set_sockopt_int(fd, libc::IPPROTO_IPV6, IPV6_TRANSPARENT, 1) {
         Ok(()) => true,
         Err(e) => {
-            eprintln!("[dns] warning: IPV6_TRANSPARENT unavailable on UDP (non-root?): {}", e);
+            eprintln!(
+                "[dns] warning: IPV6_TRANSPARENT unavailable on UDP (non-root?): {}",
+                e
+            );
             false
         }
     };
@@ -4432,7 +4667,12 @@ fn send_tproxy_v6_reply(
 /// must come from `::1:<port>` or conntrack can't reverse the NAT and netd drops it. A socket
 /// bound to `[::]` would otherwise pick the global address by route.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn send_udp_v6_from(fd: RawFd, data: &[u8], to: SocketAddrV6, src: Ipv6Addr) -> std::io::Result<usize> {
+fn send_udp_v6_from(
+    fd: RawFd,
+    data: &[u8],
+    to: SocketAddrV6,
+    src: Ipv6Addr,
+) -> std::io::Result<usize> {
     let dst = socket_addr_v6_to_libc(to);
     let mut iov = libc::iovec {
         iov_base: data.as_ptr() as *mut libc::c_void,
@@ -4508,7 +4748,8 @@ async fn run_udp_tproxy_v6_loop(
                                         "[dns] ipv6 tproxy reply from {} to {} failed: {}",
                                         dst, src_addr, e
                                     );
-                                    let _ = send_udp_v6_raw(listener_c.as_raw_fd(), &resp, src_addr);
+                                    let _ =
+                                        send_udp_v6_raw(listener_c.as_raw_fd(), &resp, src_addr);
                                 }
                                 return;
                             }
@@ -4516,13 +4757,10 @@ async fn run_udp_tproxy_v6_loop(
                         // REDIRECT path (dst rewritten to ::1): reply from that address so
                         // conntrack can un-NAT it. On any error fall back to the old send.
                         let sent_from = match orig_dst {
-                            Some(dst) => send_udp_v6_from(
-                                listener_c.as_raw_fd(),
-                                &resp,
-                                src_addr,
-                                *dst.ip(),
-                            )
-                            .is_ok(),
+                            Some(dst) => {
+                                send_udp_v6_from(listener_c.as_raw_fd(), &resp, src_addr, *dst.ip())
+                                    .is_ok()
+                            }
                             None => false,
                         };
                         if !sent_from {
@@ -4560,7 +4798,12 @@ pub(crate) mod fuzz_hooks {
         super::query_do_bit(packet, parsed)
     }
 
-    pub(crate) fn finalize_for_client(resp: Vec<u8>, query: &[u8], parsed: &DnsQuestion, is_tcp: bool) -> Vec<u8> {
+    pub(crate) fn finalize_for_client(
+        resp: Vec<u8>,
+        query: &[u8],
+        parsed: &DnsQuestion,
+        is_tcp: bool,
+    ) -> Vec<u8> {
         super::finalize_for_client(resp, query, parsed, is_tcp)
     }
 
@@ -4620,24 +4863,41 @@ mod tests {
         let r = ask("login.scam-a.example", QTYPE_A, Some(10123)).await;
         assert_eq!(extract_first_a_record(&r), Some(sink));
         // TTL 0: never cached (by us or netd), so never handed to another app.
-        let qend = parse_dns_query(&make_query(0x1234, "login.scam-a.example", QTYPE_A)).unwrap().question_end;
+        let qend = parse_dns_query(&make_query(0x1234, "login.scam-a.example", QTYPE_A))
+            .unwrap()
+            .question_end;
         assert_eq!(&r[qend + 6..qend + 10], &[0, 0, 0, 0]);
         assert_eq!(extract_response_ttl(&r), None);
         let r6 = ask("login.scam-a.example", QTYPE_AAAA, Some(10123)).await;
         assert_eq!(u16::from_be_bytes([r6[6], r6[7]]), 0, "AAAA: no address");
         // Another app, an unknown requester, a blocked non-security host: unchanged.
-        assert_eq!(extract_first_a_record(&ask("login.scam-a.example", QTYPE_A, Some(10999)).await), Some(zero));
-        assert_eq!(extract_first_a_record(&ask("login.scam-a.example", QTYPE_A, None).await), Some(zero));
-        assert_eq!(extract_first_a_record(&ask("ads.example", QTYPE_A, Some(10123)).await), Some(zero));
+        assert_eq!(
+            extract_first_a_record(&ask("login.scam-a.example", QTYPE_A, Some(10999)).await),
+            Some(zero)
+        );
+        assert_eq!(
+            extract_first_a_record(&ask("login.scam-a.example", QTYPE_A, None).await),
+            Some(zero)
+        );
+        assert_eq!(
+            extract_first_a_record(&ask("ads.example", QTYPE_A, Some(10123)).await),
+            Some(zero)
+        );
         // HTTPS filtering off (DNS-only) or the page off: unchanged.
         shared.write().await.https_mitm_enabled = false;
-        assert_eq!(extract_first_a_record(&ask("scam-a.example", QTYPE_A, Some(10123)).await), Some(zero));
+        assert_eq!(
+            extract_first_a_record(&ask("scam-a.example", QTYPE_A, Some(10123)).await),
+            Some(zero)
+        );
         {
             let mut c = shared.write().await;
             c.https_mitm_enabled = true;
             c.scam_warning_page = false;
         }
-        assert_eq!(extract_first_a_record(&ask("scam-a.example", QTYPE_A, Some(10123)).await), Some(zero));
+        assert_eq!(
+            extract_first_a_record(&ask("scam-a.example", QTYPE_A, Some(10123)).await),
+            Some(zero)
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -4693,7 +4953,9 @@ mod tests {
     #[test]
     fn test_decode_compression_pointer_and_loop_guard() {
         let mut pkt = vec![0u8; 12];
-        pkt.extend_from_slice(&[7, b'e', b'x', b'a', b'm', b'p', b'l', b'e', 3, b'c', b'o', b'm', 0]);
+        pkt.extend_from_slice(&[
+            7, b'e', b'x', b'a', b'm', b'p', b'l', b'e', 3, b'c', b'o', b'm', 0,
+        ]);
         let ptr_start = pkt.len();
         pkt.extend_from_slice(&[3, b'w', b'w', b'w', 0xC0, 12]);
         let (name, next) = decode_dns_name(&pkt, ptr_start).expect("valid compressed name");
@@ -4755,14 +5017,23 @@ mod tests {
 
         // 1. null_ip
         let r_null = build_blocked_response(&q, &parsed, "null_ip");
-        assert_eq!(u16::from_be_bytes([r_null[2], r_null[3]]) & 0x000F, RCODE_NOERROR);
+        assert_eq!(
+            u16::from_be_bytes([r_null[2], r_null[3]]) & 0x000F,
+            RCODE_NOERROR
+        );
         assert_eq!(u16::from_be_bytes([r_null[6], r_null[7]]), 1); // ANCOUNT=1
         assert_eq!(u16::from_be_bytes([r_null[10], r_null[11]]), 1); // ARCOUNT=1 (EDNS0)
-        assert_eq!(extract_first_a_record(&r_null), Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
+        assert_eq!(
+            extract_first_a_record(&r_null),
+            Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+        );
 
         // 2. nxdomain
         let r_nx = build_blocked_response(&q, &parsed, "nxdomain");
-        assert_eq!(u16::from_be_bytes([r_nx[2], r_nx[3]]) & 0x000F, RCODE_NXDOMAIN);
+        assert_eq!(
+            u16::from_be_bytes([r_nx[2], r_nx[3]]) & 0x000F,
+            RCODE_NXDOMAIN
+        );
         assert_eq!(u16::from_be_bytes([r_nx[6], r_nx[7]]), 0); // ANCOUNT=0
         assert_eq!(u16::from_be_bytes([r_nx[8], r_nx[9]]), 1); // NSCOUNT=1 (SOA)
         assert_eq!(u16::from_be_bytes([r_nx[10], r_nx[11]]), 1); // ARCOUNT=1 (EDNS0)
@@ -4770,14 +5041,20 @@ mod tests {
 
         // 3. refused
         let r_ref = build_blocked_response(&q, &parsed, "refused");
-        assert_eq!(u16::from_be_bytes([r_ref[2], r_ref[3]]) & 0x000F, RCODE_REFUSED);
+        assert_eq!(
+            u16::from_be_bytes([r_ref[2], r_ref[3]]) & 0x000F,
+            RCODE_REFUSED
+        );
         assert_eq!(u16::from_be_bytes([r_ref[6], r_ref[7]]), 0); // ANCOUNT=0
         assert_eq!(u16::from_be_bytes([r_ref[8], r_ref[9]]), 0); // NSCOUNT=0
         assert_eq!(u16::from_be_bytes([r_ref[10], r_ref[11]]), 1); // ARCOUNT=1 (EDNS0)
 
         // 4. nodata
         let r_nd = build_blocked_response(&q, &parsed, "nodata");
-        assert_eq!(u16::from_be_bytes([r_nd[2], r_nd[3]]) & 0x000F, RCODE_NOERROR);
+        assert_eq!(
+            u16::from_be_bytes([r_nd[2], r_nd[3]]) & 0x000F,
+            RCODE_NOERROR
+        );
         assert_eq!(u16::from_be_bytes([r_nd[6], r_nd[7]]), 0); // ANCOUNT=0
         assert_eq!(u16::from_be_bytes([r_nd[8], r_nd[9]]), 1); // NSCOUNT=1 (SOA)
         assert_eq!(u16::from_be_bytes([r_nd[10], r_nd[11]]), 1); // ARCOUNT=1 (EDNS0)
@@ -4827,7 +5104,10 @@ mod tests {
             .get(&k1, 0x9999, FLAG_RD, base + Duration::from_secs(5))
             .expect("k1 should hit");
         assert!(!hit.needs_refresh);
-        assert_eq!(u16::from_be_bytes([hit.response[0], hit.response[1]]), 0x9999);
+        assert_eq!(
+            u16::from_be_bytes([hit.response[0], hit.response[1]]),
+            0x9999
+        );
         assert_eq!(extract_response_ttl(&hit.response), Some(BLOCKED_TTL - 5));
 
         cache.insert(k3.clone(), r3, 30, base + Duration::from_secs(6));
@@ -4844,7 +5124,10 @@ mod tests {
             .get(&k1, 0x1113, FLAG_RD, base + Duration::from_secs(31))
             .expect("k1 should serve stale within 300s grace window");
         assert!(stale_hit.needs_refresh);
-        assert_eq!(extract_response_ttl(&stale_hit.response), Some(MIN_CACHE_TTL)); // 5s clamped to MIN_CACHE_TTL=10 on extract, check raw RR TTL=5 below
+        assert_eq!(
+            extract_response_ttl(&stale_hit.response),
+            Some(MIN_CACHE_TTL)
+        ); // 5s clamped to MIN_CACHE_TTL=10 on extract, check raw RR TTL=5 below
 
         // Second concurrent stale hit does NOT trigger duplicate refresh
         let stale_hit_2 = cache
@@ -4881,7 +5164,10 @@ mod tests {
             .get(&key, 0x7002, FLAG_RD, base + Duration::from_secs(65))
             .expect("stale hit expected");
         assert!(hit.needs_refresh);
-        assert_eq!(u16::from_be_bytes([hit.response[0], hit.response[1]]), 0x7002);
+        assert_eq!(
+            u16::from_be_bytes([hit.response[0], hit.response[1]]),
+            0x7002
+        );
         // Answer RR TTL is at the last 10 bytes (before 4-byte IP): [ttl(4), rdlen(2), ip(4)]
         let ttl_offset = hit.response.len() - 10;
         let wire_ttl = u32::from_be_bytes([
@@ -5065,7 +5351,10 @@ mod tests {
         let mut p = ProxyConfig::default();
         // Disabled -> None
         assert!(active_tcp_proxy(&p).is_none());
-        assert_eq!(tls_pool_key("doh", "dns.google", 443, None), "doh:dns.google:443");
+        assert_eq!(
+            tls_pool_key("doh", "dns.google", 443, None),
+            "doh:dns.google:443"
+        );
 
         // WireGuard enabled -> None (handled at kernel routing level, not TCP proxy)
         p.enabled = true;
@@ -5141,7 +5430,7 @@ mod tests {
             0x00, 0x00, // padding before start
             0x00, 0x01, // priority = 1
             0x01, b'a', // unterminated TargetName ending at `end`
-            0x00,       // NUL terminator OUTSIDE `end`
+            0x00, // NUL terminator OUTSIDE `end`
             0x00, 0x04, 0x00, 0x04, 127, 0, 0, 1, // private ipv4hint OUTSIDE `end`
         ];
         assert!(!svcb_hints_private(&buf, rdata_start, end));
@@ -5154,11 +5443,8 @@ mod tests {
         // 1. Exact Content-Length -> can_reuse = true
         let (mut client, mut server) = tokio::io::duplex(1024);
         let body = [0u8; 12];
-        let mut msg = format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
-            body.len()
-        )
-        .into_bytes();
+        let mut msg =
+            format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()).into_bytes();
         msg.extend_from_slice(&body);
         server.write_all(&msg).await.unwrap();
         drop(server);
@@ -5168,11 +5454,8 @@ mod tests {
 
         // 2. Trailing extra bytes past Content-Length -> can_reuse = false
         let (mut client2, mut server2) = tokio::io::duplex(1024);
-        let mut msg2 = format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
-            body.len()
-        )
-        .into_bytes();
+        let mut msg2 =
+            format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()).into_bytes();
         msg2.extend_from_slice(&body);
         msg2.extend_from_slice(b"EXTRA");
         server2.write_all(&msg2).await.unwrap();
@@ -5230,9 +5513,15 @@ mod tests {
         // Copy-pasted URLs with NBSP / ZWSP / spaces must parse cleanly
         let (h1, p1, path1) =
             parse_doh_url("\u{00a0} https://dns.alidns.com/dns-query\u{200b} ").unwrap();
-        assert_eq!((h1.as_str(), p1, path1.as_str()), ("dns.alidns.com", 443, "/dns-query"));
+        assert_eq!(
+            (h1.as_str(), p1, path1.as_str()),
+            ("dns.alidns.com", 443, "/dns-query")
+        );
         let (h2, p2, path2) = parse_doh_url("https://doh.pub\u{feff}/dns-query").unwrap();
-        assert_eq!((h2.as_str(), p2, path2.as_str()), ("doh.pub", 443, "/dns-query"));
+        assert_eq!(
+            (h2.as_str(), p2, path2.as_str()),
+            ("doh.pub", 443, "/dns-query")
+        );
     }
 
     #[tokio::test]
@@ -5273,33 +5562,18 @@ mod tests {
         // Private IPv4 answer -> detected
         let q4 = make_query(0x1010, "rebind.example.com", QTYPE_A);
         let p4 = parse_dns_query(&q4).unwrap();
-        let resp_private_v4 = build_synthetic_ip_response(
-            &q4,
-            &p4,
-            Some(Ipv4Addr::new(192, 168, 1, 1)),
-            None,
-            60,
-        );
+        let resp_private_v4 =
+            build_synthetic_ip_response(&q4, &p4, Some(Ipv4Addr::new(192, 168, 1, 1)), None, 60);
         assert!(has_dns_rebinding_answer(&resp_private_v4));
 
         // Loopback IPv4 answer -> detected
-        let resp_loop_v4 = build_synthetic_ip_response(
-            &q4,
-            &p4,
-            Some(Ipv4Addr::new(127, 0, 0, 1)),
-            None,
-            60,
-        );
+        let resp_loop_v4 =
+            build_synthetic_ip_response(&q4, &p4, Some(Ipv4Addr::new(127, 0, 0, 1)), None, 60);
         assert!(has_dns_rebinding_answer(&resp_loop_v4));
 
         // Public IPv4 answer -> allowed
-        let resp_pub_v4 = build_synthetic_ip_response(
-            &q4,
-            &p4,
-            Some(Ipv4Addr::new(93, 184, 216, 34)),
-            None,
-            60,
-        );
+        let resp_pub_v4 =
+            build_synthetic_ip_response(&q4, &p4, Some(Ipv4Addr::new(93, 184, 216, 34)), None, 60);
         assert!(!has_dns_rebinding_answer(&resp_pub_v4));
 
         // Private IPv6 (fc00::/7, fe80::/10, ::1) -> detected; global 2001:4860:: -> allowed
@@ -5370,13 +5644,21 @@ mod tests {
         );
 
         // HTTPS (QTYPE=65) RR on SafeSearch domains -> NODATA so Chromium uses SafeSearch VIPs
-        for (idx, dom) in ["www.google.com", "www.youtube.com", "www.bing.com", "duckduckgo.com"]
-            .iter()
-            .enumerate()
+        for (idx, dom) in [
+            "www.google.com",
+            "www.youtube.com",
+            "www.bing.com",
+            "duckduckgo.com",
+        ]
+        .iter()
+        .enumerate()
         {
             let q_https = make_query(0x3100 + idx as u16, dom, QTYPE_HTTPS);
             let r_https = ctx.handle_query(&q_https, false).await.unwrap();
-            assert_eq!(u16::from_be_bytes([r_https[2], r_https[3]]) & 0x000F, RCODE_NOERROR);
+            assert_eq!(
+                u16::from_be_bytes([r_https[2], r_https[3]]) & 0x000F,
+                RCODE_NOERROR
+            );
             assert_eq!(u16::from_be_bytes([r_https[6], r_https[7]]), 0); // ANCOUNT=0 NODATA
             assert_eq!(u16::from_be_bytes([r_https[8], r_https[9]]), 1); // NSCOUNT=1 SOA
         }
@@ -5413,7 +5695,13 @@ mod tests {
         // Seed cache with a private RFC1918 IP (simulating entry cached before protection was enabled)
         let q_reb = make_query(0x4102, "rebind-cached.example.com", QTYPE_A);
         let p_reb = parse_dns_query(&q_reb).unwrap();
-        let r_priv = build_synthetic_ip_response(&q_reb, &p_reb, Some(Ipv4Addr::new(10, 0, 0, 5)), None, 120);
+        let r_priv = build_synthetic_ip_response(
+            &q_reb,
+            &p_reb,
+            Some(Ipv4Addr::new(10, 0, 0, 5)),
+            None,
+            120,
+        );
         {
             let mut guard = ctx.cache.lock().unwrap();
             guard.insert(
@@ -5431,7 +5719,10 @@ mod tests {
 
         // Cache hit must be caught by DNS rebinding protection, blocked, and evicted
         let resp = ctx.handle_query(&q_reb, false).await.unwrap();
-        assert_eq!(extract_first_a_record(&resp), Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
+        assert_eq!(
+            extract_first_a_record(&resp),
+            Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+        );
         let snap = stats.snapshot(5);
         assert_eq!(snap.dns_blocked, 1);
         assert_eq!(stats.recent_logs(1)[0].reason.as_deref(), Some("rebinding"));
@@ -5524,25 +5815,35 @@ mod tests {
         cache.insert(key.clone(), resp, 100, base);
 
         // Hit #2 at +90s (10% remaining, but hits == 2 < 3) -> should NOT prefetch
-        let h2 = cache.get(&key, 0x8802, FLAG_RD, base + Duration::from_secs(90)).unwrap();
+        let h2 = cache
+            .get(&key, 0x8802, FLAG_RD, base + Duration::from_secs(90))
+            .unwrap();
         assert!(!h2.needs_refresh);
 
         // Hit #3 at +50s (hits == 3 >= 3, but 50% remaining >= 15%) -> should NOT prefetch
-        let h3 = cache.get(&key, 0x8803, FLAG_RD, base + Duration::from_secs(50)).unwrap();
+        let h3 = cache
+            .get(&key, 0x8803, FLAG_RD, base + Duration::from_secs(50))
+            .unwrap();
         assert!(!h3.needs_refresh);
 
         // Hit #4 at +88s (hits == 4 >= 3 AND 12% remaining < 15%) -> triggers proactive prefetch!
-        let h4 = cache.get(&key, 0x8804, FLAG_RD, base + Duration::from_secs(88)).unwrap();
+        let h4 = cache
+            .get(&key, 0x8804, FLAG_RD, base + Duration::from_secs(88))
+            .unwrap();
         assert!(h4.needs_refresh);
 
         // Hit #5 at +89s (already refreshing) -> deduplicated, needs_refresh == false
-        let h5 = cache.get(&key, 0x8805, FLAG_RD, base + Duration::from_secs(89)).unwrap();
+        let h5 = cache
+            .get(&key, 0x8805, FLAG_RD, base + Duration::from_secs(89))
+            .unwrap();
         assert!(!h5.needs_refresh);
     }
 
     #[test]
     fn test_never_filtered_carrier_and_arpa_names() {
-        assert!(is_never_filtered_name("epdg.epc.mnc001.mcc240.pub.3gppnetwork.org"));
+        assert!(is_never_filtered_name(
+            "epdg.epc.mnc001.mcc240.pub.3gppnetwork.org"
+        ));
         assert!(is_never_filtered_name("ims.mnc001.mcc240.3GPPNETWORK.org."));
         assert!(is_never_filtered_name("ipv4only.arpa"));
         assert!(is_never_filtered_name("1.0.168.192.in-addr.arpa"));
@@ -5625,7 +5926,10 @@ mod tests {
 
         let r_https = ctx.handle_query(&q_https, false).await.unwrap();
         assert_eq!(u16::from_be_bytes([r_https[0], r_https[1]]), 0x5001);
-        assert_eq!(u16::from_be_bytes([r_https[2], r_https[3]]) & 0x000F, RCODE_NOERROR);
+        assert_eq!(
+            u16::from_be_bytes([r_https[2], r_https[3]]) & 0x000F,
+            RCODE_NOERROR
+        );
         assert_eq!(u16::from_be_bytes([r_https[6], r_https[7]]), 0); // ANCOUNT=0
         assert_eq!(u16::from_be_bytes([r_https[8], r_https[9]]), 1); // NSCOUNT=1 (SOA)
         assert_eq!(u16::from_be_bytes([r_https[10], r_https[11]]), 1); // ARCOUNT=1 (EDNS0)
@@ -5634,14 +5938,20 @@ mod tests {
         let q_svcb = make_query(0x5002, "smailpro.com", QTYPE_SVCB);
         let r_svcb = ctx.handle_query(&q_svcb, true).await.unwrap();
         assert_eq!(u16::from_be_bytes([r_svcb[0], r_svcb[1]]), 0x5002);
-        assert_eq!(u16::from_be_bytes([r_svcb[2], r_svcb[3]]) & 0x000F, RCODE_NOERROR);
+        assert_eq!(
+            u16::from_be_bytes([r_svcb[2], r_svcb[3]]) & 0x000F,
+            RCODE_NOERROR
+        );
         assert_eq!(u16::from_be_bytes([r_svcb[6], r_svcb[7]]), 0); // ANCOUNT=0
         assert_eq!(u16::from_be_bytes([r_svcb[8], r_svcb[9]]), 1); // NSCOUNT=1 (SOA)
 
         // Blocked domain still respects dns_block_mode (NXDOMAIN) before step 1c
         let q_blk = make_query(0x5003, "blocked.example.com", QTYPE_HTTPS);
         let r_blk = ctx.handle_query(&q_blk, false).await.unwrap();
-        assert_eq!(u16::from_be_bytes([r_blk[2], r_blk[3]]) & 0x000F, RCODE_NXDOMAIN);
+        assert_eq!(
+            u16::from_be_bytes([r_blk[2], r_blk[3]]) & 0x000F,
+            RCODE_NXDOMAIN
+        );
     }
 }
 

@@ -45,7 +45,10 @@ pub fn take_recheck() -> bool {
 }
 
 pub fn status() -> TrustedStatus {
-    STATUS.lock().map(|s| s.clone().unwrap_or_default()).unwrap_or_default()
+    STATUS
+        .lock()
+        .map(|s| s.clone().unwrap_or_default())
+        .unwrap_or_default()
 }
 
 /// Network name from `cmd wifi status`: `Wifi is connected to "Name"`. Names Android shows
@@ -53,7 +56,9 @@ pub fn status() -> TrustedStatus {
 pub fn parse_ssid(out: &str) -> Option<String> {
     for line in out.lines() {
         let l = line.trim();
-        let Some(rest) = l.strip_prefix("Wifi is connected to ") else { continue };
+        let Some(rest) = l.strip_prefix("Wifi is connected to ") else {
+            continue;
+        };
         let name = if rest.len() >= 2 && rest.starts_with('"') && rest.ends_with('"') {
             &rest[1..rest.len() - 1]
         } else {
@@ -85,10 +90,18 @@ pub fn paused_parts(cfg: &crate::config::TrustedWifi, ssid: Option<&str>) -> Vec
         return Vec::new();
     }
     let mut v = Vec::new();
-    if cfg.pause_dns { v.push("dns"); }
-    if cfg.pause_https { v.push("https"); }
-    if cfg.pause_firewall { v.push("fw"); }
-    if cfg.pause_vpn { v.push("vpn"); }
+    if cfg.pause_dns {
+        v.push("dns");
+    }
+    if cfg.pause_https {
+        v.push("https");
+    }
+    if cfg.pause_firewall {
+        v.push("fw");
+    }
+    if cfg.pause_vpn {
+        v.push("vpn");
+    }
     v
 }
 
@@ -120,8 +133,14 @@ pub fn apply(ssid: Option<String>, parts: Vec<&'static str>) -> (bool, bool) {
     let fw_parts: Vec<&str> = parts.iter().copied().filter(|p| *p != "vpn").collect();
     let want_vpn = parts.contains(&"vpn");
     let prev = status();
-    let prev_fw: Vec<&str> = prev.paused.iter().copied().filter(|p| *p != "vpn").collect();
-    let rules_changed = prev_fw != fw_parts || (fw_parts.is_empty() != !std::path::Path::new(FLAG_FILE).exists());
+    let prev_fw: Vec<&str> = prev
+        .paused
+        .iter()
+        .copied()
+        .filter(|p| *p != "vpn")
+        .collect();
+    let rules_changed =
+        prev_fw != fw_parts || (fw_parts.is_empty() != !std::path::Path::new(FLAG_FILE).exists());
     if rules_changed {
         if fw_parts.is_empty() {
             let _ = std::fs::remove_file(FLAG_FILE);
@@ -131,7 +150,11 @@ pub fn apply(ssid: Option<String>, parts: Vec<&'static str>) -> (bool, bool) {
     }
     let vpn_changed = PAUSE_VPN.swap(want_vpn, Ordering::SeqCst) != want_vpn;
     if let Ok(mut s) = STATUS.lock() {
-        *s = Some(TrustedStatus { ssid, active: !parts.is_empty(), paused: parts });
+        *s = Some(TrustedStatus {
+            ssid,
+            active: !parts.is_empty(),
+            paused: parts,
+        });
     }
     (rules_changed, vpn_changed)
 }
@@ -147,12 +170,21 @@ mod tests {
         assert_eq!(parse_ssid(on).as_deref(), Some("Home 5G"));
         assert_eq!(parse_ssid("Wifi is enabled\nWifi is not connected\n"), None);
         assert_eq!(parse_ssid("Wifi is connected to \"<unknown ssid>\""), None);
-        assert_eq!(parse_ssid("Wifi is connected to 0x4142").as_deref(), Some("0x4142"));
+        assert_eq!(
+            parse_ssid("Wifi is connected to 0x4142").as_deref(),
+            Some("0x4142")
+        );
     }
 
     #[test]
     fn pauses_only_on_saved_network_and_chosen_parts() {
-        let cfg = TrustedWifi { ssids: vec!["Home".into()], pause_dns: true, pause_https: false, pause_firewall: true, pause_vpn: true };
+        let cfg = TrustedWifi {
+            ssids: vec!["Home".into()],
+            pause_dns: true,
+            pause_https: false,
+            pause_firewall: true,
+            pause_vpn: true,
+        };
         assert_eq!(paused_parts(&cfg, Some("Home")), vec!["dns", "fw", "vpn"]);
         assert!(paused_parts(&cfg, Some("home")).is_empty());
         assert!(paused_parts(&cfg, Some("Cafe")).is_empty());
@@ -161,7 +193,12 @@ mod tests {
 
     #[test]
     fn sanitizes_names() {
-        let ok = sanitize_ssids(&[serde_json::json!("A"), serde_json::json!("A"), serde_json::json!(" B ")]).unwrap();
+        let ok = sanitize_ssids(&[
+            serde_json::json!("A"),
+            serde_json::json!("A"),
+            serde_json::json!(" B "),
+        ])
+        .unwrap();
         assert_eq!(ok, vec!["A".to_string(), " B ".to_string()]);
         assert!(sanitize_ssids(&[serde_json::json!("")]).is_err());
         assert!(sanitize_ssids(&[serde_json::json!("x".repeat(33))]).is_err());
@@ -172,7 +209,9 @@ mod tests {
     #[test]
     fn default_settings_keep_vpn_and_firewall() {
         let d = TrustedWifi::default();
-        assert!(d.ssids.is_empty() && d.pause_dns && d.pause_https && !d.pause_firewall && !d.pause_vpn);
+        assert!(
+            d.ssids.is_empty() && d.pause_dns && d.pause_https && !d.pause_firewall && !d.pause_vpn
+        );
         let parsed: TrustedWifi = serde_json::from_str("{}").unwrap();
         assert_eq!(parsed, d);
     }

@@ -19,7 +19,12 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Browsers whose "close tab" shortcut (Ctrl+W) was checked on a real device.
-pub const CLOSE_TAB_PACKAGES: &[&str] = &["com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary"];
+pub const CLOSE_TAB_PACKAGES: &[&str] = &[
+    "com.android.chrome",
+    "com.chrome.beta",
+    "com.chrome.dev",
+    "com.chrome.canary",
+];
 
 const TOOL_LIMIT: Duration = Duration::from_secs(5);
 const FOCUS_TRIES: u32 = 6;
@@ -43,7 +48,10 @@ pub fn parse_uid_packages(out: &str, uid: u32) -> Vec<String> {
             }
         }
         if let (Some(n), Some(u)) = (name, line_uid) {
-            if (u == uid || u == uid % 100_000) && !n.is_empty() && !pkgs.iter().any(|p: &String| p == n) {
+            if (u == uid || u == uid % 100_000)
+                && !n.is_empty()
+                && !pkgs.iter().any(|p: &String| p == n)
+            {
                 pkgs.push(n.to_string());
             }
         }
@@ -88,7 +96,10 @@ pub fn parse_display_focus(dump: &str, display: u32) -> (Option<Owner>, Option<O
             if in_display {
                 break;
             }
-            let id = rest.split(|c: char| !c.is_ascii_digit()).next().unwrap_or("");
+            let id = rest
+                .split(|c: char| !c.is_ascii_digit())
+                .next()
+                .unwrap_or("");
             in_display = id.parse::<u32>().ok() == Some(display);
             continue;
         }
@@ -123,7 +134,9 @@ static SDK: AtomicI32 = AtomicI32::new(0);
 static PKG_CACHE: Mutex<Vec<(u32, Vec<String>, Instant)>> = Mutex::new(Vec::new());
 
 async fn tool_stdout(prog: &str, args: &[&str]) -> Option<String> {
-    let out = crate::proc_run::output(crate::proc_run::cmd(prog, args), TOOL_LIMIT).await.ok()?;
+    let out = crate::proc_run::output(crate::proc_run::cmd(prog, args), TOOL_LIMIT)
+        .await
+        .ok()?;
     if !out.status.success() {
         return None;
     }
@@ -148,7 +161,10 @@ async fn sdk_level() -> i32 {
 async fn packages_for_uid(uid: u32) -> Vec<String> {
     let now = Instant::now();
     if let Ok(cache) = PKG_CACHE.lock() {
-        if let Some((_, p, _)) = cache.iter().find(|(u, _, at)| *u == uid && now.duration_since(*at) < PKG_CACHE_TTL) {
+        if let Some((_, p, _)) = cache
+            .iter()
+            .find(|(u, _, at)| *u == uid && now.duration_since(*at) < PKG_CACHE_TTL)
+        {
             return p.clone();
         }
     }
@@ -225,7 +241,16 @@ pub async fn send_close_keys(uid: u32, pkg: &str) -> Result<(), CloseRefused> {
         _ => return Err(CloseRefused::NotFocused),
     }
     let st = crate::proc_run::status(
-        crate::proc_run::cmd("input", ["-d", "0", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_W"]),
+        crate::proc_run::cmd(
+            "input",
+            [
+                "-d",
+                "0",
+                "keycombination",
+                "KEYCODE_CTRL_LEFT",
+                "KEYCODE_W",
+            ],
+        ),
         TOOL_LIMIT,
     )
     .await
@@ -257,11 +282,20 @@ mod tests {
     #[test]
     fn v150_uid_packages() {
         let out = "package:com.android.chrome uid:10189\npackage:com.other uid:10190\n";
-        assert_eq!(parse_uid_packages(out, 10189), vec!["com.android.chrome".to_string()]);
+        assert_eq!(
+            parse_uid_packages(out, 10189),
+            vec!["com.android.chrome".to_string()]
+        );
         assert!(parse_uid_packages(out, 10000).is_empty());
-        assert_eq!(supported_package(&parse_uid_packages(out, 10189)).as_deref(), Some("com.android.chrome"));
+        assert_eq!(
+            supported_package(&parse_uid_packages(out, 10189)).as_deref(),
+            Some("com.android.chrome")
+        );
         // Shared uid, other browsers, nothing: never.
-        assert_eq!(supported_package(&["com.android.chrome".into(), "com.x".into()]), None);
+        assert_eq!(
+            supported_package(&["com.android.chrome".into(), "com.x".into()]),
+            None
+        );
         assert_eq!(supported_package(&["org.mozilla.firefox".into()]), None);
         assert_eq!(supported_package(&[]), None);
     }
@@ -275,8 +309,14 @@ mod tests {
         // Work profile: the row may carry the full uid or only the app id.
         let full = "package:com.android.chrome uid:1010189\n";
         let short = "package:com.android.chrome uid:10189\n";
-        assert_eq!(parse_uid_packages(full, 1_010_189), vec!["com.android.chrome".to_string()]);
-        assert_eq!(parse_uid_packages(short, 1_010_189), vec!["com.android.chrome".to_string()]);
+        assert_eq!(
+            parse_uid_packages(full, 1_010_189),
+            vec!["com.android.chrome".to_string()]
+        );
+        assert_eq!(
+            parse_uid_packages(short, 1_010_189),
+            vec!["com.android.chrome".to_string()]
+        );
         assert!(parse_uid_packages("package:com.x uid:10190\n", 1_010_189).is_empty());
     }
 
@@ -294,7 +334,9 @@ mod tests {
         assert!(!browser_has_focus(DUMP, 1_010_189, "com.android.chrome"));
         assert!(!browser_has_focus(DUMP, 10189, "com.chrome.beta"));
         // The browser focused only on another display (car screen) does not count.
-        let car = DUMP.replace("mDisplayId=0 ", "mDisplayId=9 ").replace("mDisplayId=65 ", "mDisplayId=0 ");
+        let car = DUMP
+            .replace("mDisplayId=0 ", "mDisplayId=9 ")
+            .replace("mDisplayId=65 ", "mDisplayId=0 ");
         assert!(!browser_has_focus(&car, 10189, "com.android.chrome"));
         // Something else in front (dialog of another app, launcher, nothing).
         let other = DUMP.replace(

@@ -72,9 +72,13 @@ async fn fake_dot(handshake_delay: Duration, blackhole: Vec<usize>) -> FakeDot {
             let bh = blackhole.contains(&idx);
             tokio::spawn(async move {
                 tokio::time::sleep(handshake_delay).await;
-                let Ok(mut tls) = acceptor.accept(tcp).await else { return };
+                let Ok(mut tls) = acceptor.accept(tcp).await else {
+                    return;
+                };
                 loop {
-                    let Ok(q) = read_tcp_dns_frame(&mut tls).await else { return };
+                    let Ok(q) = read_tcp_dns_frame(&mut tls).await else {
+                        return;
+                    };
                     if bh {
                         tokio::time::sleep(Duration::from_secs(30)).await;
                         return;
@@ -87,7 +91,11 @@ async fn fake_dot(handshake_delay: Duration, blackhole: Vec<usize>) -> FakeDot {
             });
         }
     });
-    FakeDot { port, accepted, connector: TlsConnector::from(Arc::new(ccfg)) }
+    FakeDot {
+        port,
+        accepted,
+        connector: TlsConnector::from(Arc::new(ccfg)),
+    }
 }
 
 /// UDP DNS server answering 5.6.7.8 after `delay`, dropping the first `drop_first` packets.
@@ -135,7 +143,10 @@ fn ctx_with(cfg: Config, connector: Option<TlsConnector>) -> Arc<DnsContext> {
 fn seed_bootstrap(ctx: &DnsContext) {
     ctx.bootstrap_cache.lock().unwrap().insert(
         "dot.test".to_string(),
-        BootstrapEntry { ip: IpAddr::V4(Ipv4Addr::LOCALHOST), expires_at: Instant::now() + Duration::from_secs(600) },
+        BootstrapEntry {
+            ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            expires_at: Instant::now() + Duration::from_secs(600),
+        },
     );
 }
 
@@ -159,9 +170,16 @@ async fn netqa_hedge_cancels_primary_pool_never_warms() {
         for i in 0..8 {
             let q = make_query(i, &format!("n{}.example.com", i), QTYPE_A);
             let t = Instant::now();
-            let r = ctx.forward_upstream(&q, "dot", &up, &fb, &ProxyConfig::default()).await.unwrap();
+            let r = ctx
+                .forward_upstream(&q, "dot", &up, &fb, &ProxyConfig::default())
+                .await
+                .unwrap();
             lat.push(t.elapsed().as_millis());
-            via.push(if first_ip(&r).contains("1.2.3.4") { "DoT" } else { "UDP-hedge" });
+            via.push(if first_ip(&r).contains("1.2.3.4") {
+                "DoT"
+            } else {
+                "UDP-hedge"
+            });
             tokio::time::sleep(Duration::from_millis(600)).await;
         }
         println!(
@@ -170,9 +188,20 @@ async fn netqa_hedge_cancels_primary_pool_never_warms() {
         );
         // Fixed: the encrypted attempt survives a hedge win and warms the pool, so every query
         // after the first is served over DoT on one reused connection.
-        assert!(dot.accepted.load(Ordering::SeqCst) <= 2, "pool did not warm");
-        assert!(via[1..].iter().all(|v| *v == "DoT"), "later queries leaked to UDP: {:?}", via);
-        assert!(lat[1..].iter().all(|&l| l < 150), "warm lookups slow: {:?}", lat);
+        assert!(
+            dot.accepted.load(Ordering::SeqCst) <= 2,
+            "pool did not warm"
+        );
+        assert!(
+            via[1..].iter().all(|v| *v == "DoT"),
+            "later queries leaked to UDP: {:?}",
+            via
+        );
+        assert!(
+            lat[1..].iter().all(|&l| l < 150),
+            "warm lookups slow: {:?}",
+            lat
+        );
     }
 }
 
@@ -188,7 +217,10 @@ async fn netqa_dead_pooled_socket_costs_full_timeout() {
     let up = format!("tls://dot.test:{}", dot.port);
     let key = tls_pool_key("dot", "dot.test", dot.port, None);
     for _ in 0..2 {
-        let s = ctx.connect_tls("dot.test", dot.port, "", None).await.unwrap();
+        let s = ctx
+            .connect_tls("dot.test", dot.port, "", None)
+            .await
+            .unwrap();
         ctx.tls_pool.checkin(key.clone(), s);
     }
     // Two concurrent lookups each pick one dead pooled socket.
@@ -199,12 +231,16 @@ async fn netqa_dead_pooled_socket_costs_full_timeout() {
     let u2 = up.clone();
     let a = tokio::spawn(async move {
         let t = Instant::now();
-        let r = c1.forward_dot(&make_query(1, "a.example.com", QTYPE_A), &u1, "", None).await;
+        let r = c1
+            .forward_dot(&make_query(1, "a.example.com", QTYPE_A), &u1, "", None)
+            .await;
         (t.elapsed().as_millis(), r.is_ok())
     });
     let b = tokio::spawn(async move {
         let t = Instant::now();
-        let r = c2.forward_dot(&make_query(2, "b.example.com", QTYPE_A), &u2, "", None).await;
+        let r = c2
+            .forward_dot(&make_query(2, "b.example.com", QTYPE_A), &u2, "", None)
+            .await;
         (t.elapsed().as_millis(), r.is_ok())
     });
     let (ra, rb) = (a.await.unwrap(), b.await.unwrap());
@@ -214,7 +250,12 @@ async fn netqa_dead_pooled_socket_costs_full_timeout() {
     );
     // Fixed: ~700 ms pooled-attempt budget + reconnect under one shared deadline (was 2556 ms).
     assert!(ra.1 && rb.1);
-    assert!(ra.0 < 1300 && rb.0 < 1300, "dead pooled socket still slow: {:?} {:?}", ra, rb);
+    assert!(
+        ra.0 < 1300 && rb.0 < 1300,
+        "dead pooled socket still slow: {:?} {:?}",
+        ra,
+        rb
+    );
 }
 
 /// F3: plain mode, one lost UDP packet -> no retransmit; the lookup waits the full 2.5 s and
@@ -254,7 +295,11 @@ async fn netqa_plain_mode_lost_packet_stalls() {
     assert!(ra.1.contains("5.6.7.8"));
     assert_eq!(up_seen.load(Ordering::SeqCst), 2);
     assert_eq!(fb_seen.load(Ordering::SeqCst), 0);
-    assert!(rb.0 < 100, "client retransmit should be a cache hit: {:?}", rb);
+    assert!(
+        rb.0 < 100,
+        "client retransmit should be a cache hit: {:?}",
+        rb
+    );
 }
 
 /// F4: a cold page load (N concurrent cache misses) opens one TLS connection per query; only 6 are kept.
@@ -272,11 +317,25 @@ async fn netqa_burst_opens_one_tls_conn_per_query() {
             let c = ctx.clone();
             let u = up.clone();
             hs.push(tokio::spawn(async move {
-                c.forward_dot(&make_query(i, &format!("r{}-{}.example.com", round, i), QTYPE_A), &u, "", None).await.is_ok()
+                c.forward_dot(
+                    &make_query(i, &format!("r{}-{}.example.com", round, i), QTYPE_A),
+                    &u,
+                    "",
+                    None,
+                )
+                .await
+                .is_ok()
             }));
         }
         let ok = futures_ok(hs).await;
-        let idle = ctx.tls_pool.idle.lock().unwrap().values().map(|v| v.len()).sum::<usize>();
+        let idle = ctx
+            .tls_pool
+            .idle
+            .lock()
+            .unwrap()
+            .values()
+            .map(|v| v.len())
+            .sum::<usize>();
         println!("[F4] burst round {}: 30 concurrent lookups ok={} cumulative_tls_handshakes={} idle_pooled_after={} wall_ms={}",
             round, ok, dot.accepted.load(Ordering::SeqCst), idle, t.elapsed().as_millis());
         assert_eq!(ok, 30);
@@ -285,8 +344,16 @@ async fn netqa_burst_opens_one_tls_conn_per_query() {
     }
     // Fixed: new connections per upstream are capped (was 30 then 54 handshakes).
     // Measured 8-9 then +4-5; bounds leave room for scheduler noise on a loaded CI box.
-    assert!(handshakes_after[0] <= 16, "burst opened {} connections", handshakes_after[0]);
-    assert!(handshakes_after[1] - handshakes_after[0] <= 8, "second burst re-handshook: {:?}", handshakes_after);
+    assert!(
+        handshakes_after[0] <= 16,
+        "burst opened {} connections",
+        handshakes_after[0]
+    );
+    assert!(
+        handshakes_after[1] - handshakes_after[0] <= 8,
+        "second burst re-handshook: {:?}",
+        handshakes_after
+    );
 }
 
 /// #4: at most POOL_MAX_NEW_CONNS_PER_HOST handshakes are in flight at once, even when the
@@ -307,7 +374,14 @@ async fn netqa_slow_handshake_burst_is_capped() {
         let c = ctx.clone();
         let u = up.clone();
         hs.push(tokio::spawn(async move {
-            c.forward_dot(&make_query(i, &format!("s{}.example.com", i), QTYPE_A), &u, "", None).await.is_ok()
+            c.forward_dot(
+                &make_query(i, &format!("s{}.example.com", i), QTYPE_A),
+                &u,
+                "",
+                None,
+            )
+            .await
+            .is_ok()
         }));
     }
     // While the first wave is still handshaking, no more than 4 connections were accepted.
@@ -317,7 +391,11 @@ async fn netqa_slow_handshake_burst_is_capped() {
     println!("[F4b] 20 lookups, 150ms handshake: accepted_during_first_wave={} total_handshakes={} ok={} wall_ms={}",
         early, dot.accepted.load(Ordering::SeqCst), ok, t.elapsed().as_millis());
     assert_eq!(ok, 20);
-    assert!(early <= POOL_MAX_NEW_CONNS_PER_HOST, "{} concurrent handshakes", early);
+    assert!(
+        early <= POOL_MAX_NEW_CONNS_PER_HOST,
+        "{} concurrent handshakes",
+        early
+    );
     assert!(dot.accepted.load(Ordering::SeqCst) <= 8);
 }
 
@@ -335,8 +413,10 @@ async fn netqa_peer_closed_pooled_socket_dropped_at_checkout() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let ck = rcgen::generate_simple_self_signed(vec!["dot.test".to_string()]).unwrap();
     let key_der = rustls::pki_types::PrivateKeyDer::try_from(ck.key_pair.serialize_der()).unwrap();
-    let mut scfg = rustls::ServerConfig::builder().with_no_client_auth()
-        .with_single_cert(vec![ck.cert.der().clone()], key_der).unwrap();
+    let mut scfg = rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(vec![ck.cert.der().clone()], key_der)
+        .unwrap();
     // No post-handshake tickets, so the only thing pending on the client socket is the FIN.
     // (With pending TLS bytes the check keeps the socket and the first read fails instantly.)
     scfg.send_tls13_tickets = 0;
@@ -348,19 +428,41 @@ async fn netqa_peer_closed_pooled_socket_dropped_at_checkout() {
     });
     let mut roots = rustls::RootCertStore::empty();
     roots.add(ck.cert.der().clone()).unwrap();
-    let ccfg = rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth();
+    let ccfg = rustls::ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     let tcp = TcpStream::connect(("127.0.0.1", cport)).await.unwrap();
     let dead = TlsConnector::from(Arc::new(ccfg))
-        .connect(ServerName::try_from("dot.test".to_string()).unwrap(), tcp).await.unwrap();
+        .connect(ServerName::try_from("dot.test".to_string()).unwrap(), tcp)
+        .await
+        .unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(idle_tls_socket_is_dead(&dead), "peer-closed socket not detected");
+    assert!(
+        idle_tls_socket_is_dead(&dead),
+        "peer-closed socket not detected"
+    );
     ctx.tls_pool.checkin(key.clone(), dead);
     let t = Instant::now();
-    let r = ctx.forward_dot(&make_query(7, "closed.example.com", QTYPE_A), &format!("tls://dot.test:{}", dot.port), "", None).await;
+    let r = ctx
+        .forward_dot(
+            &make_query(7, "closed.example.com", QTYPE_A),
+            &format!("tls://dot.test:{}", dot.port),
+            "",
+            None,
+        )
+        .await;
     let ms = t.elapsed().as_millis();
-    println!("[F1c] peer-closed pooled socket: lookup {} ms ok={}", ms, r.is_ok());
+    println!(
+        "[F1c] peer-closed pooled socket: lookup {} ms ok={}",
+        ms,
+        r.is_ok()
+    );
     assert!(r.is_ok());
-    assert!(ms < 300, "peer-closed socket was not dropped at checkout ({} ms)", ms);
+    assert!(
+        ms < 300,
+        "peer-closed socket was not dropped at checkout ({} ms)",
+        ms
+    );
 }
 
 /// #8/#2 (tuning): `tuning.dns_timeout_ms` drives the upstream budget.
@@ -382,9 +484,20 @@ async fn netqa_dns_timeout_ms_is_used() {
     let ctx = ctx_with(cfg, Some(dot.connector.clone()));
     seed_bootstrap(&ctx);
     let t = Instant::now();
-    let r = ctx.forward_dot(&make_query(9, "t.example.com", QTYPE_A), &format!("tls://dot.test:{}", dot.port), "", None).await;
+    let r = ctx
+        .forward_dot(
+            &make_query(9, "t.example.com", QTYPE_A),
+            &format!("tls://dot.test:{}", dot.port),
+            "",
+            None,
+        )
+        .await;
     let ms = t.elapsed().as_millis();
-    println!("[T] dns_timeout_ms=1000 blackholed DoT upstream: {} ms err={:?}", ms, r.as_ref().err());
+    println!(
+        "[T] dns_timeout_ms=1000 blackholed DoT upstream: {} ms err={:?}",
+        ms,
+        r.as_ref().err()
+    );
     assert!(r.is_err());
     assert!((900..1400).contains(&ms), "{} ms", ms);
 }
@@ -405,7 +518,14 @@ async fn netqa_plain_ignores_mismatched_reply_id() {
         let _ = sock.send_to(&answer(&q, [5, 6, 7, 8]), peer).await;
     });
     let ctx = ctx_with(Config::default(), None);
-    let r = ctx.forward_plain(&make_query(0x4242, "id.example.com", QTYPE_A), &format!("127.0.0.1:{}", port), Duration::from_secs(2)).await.unwrap();
+    let r = ctx
+        .forward_plain(
+            &make_query(0x4242, "id.example.com", QTYPE_A),
+            &format!("127.0.0.1:{}", port),
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
     assert_eq!(first_ip(&r), "Some(5.6.7.8)");
 }
 
@@ -422,7 +542,14 @@ async fn netqa_plain_receives_large_udp_reply() {
         let _ = sock.send_to(&big, peer).await;
     });
     let ctx = ctx_with(Config::default(), None);
-    let r = ctx.forward_plain(&make_query(0x0102, "big.example.com", QTYPE_TXT), &format!("127.0.0.1:{}", port), Duration::from_secs(2)).await.unwrap();
+    let r = ctx
+        .forward_plain(
+            &make_query(0x0102, "big.example.com", QTYPE_TXT),
+            &format!("127.0.0.1:{}", port),
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
     assert_eq!(r.len(), 4000);
 }
 
@@ -436,25 +563,52 @@ async fn netqa_hedge_win_still_pools_connection() {
     let up = format!("tls://dot.test:{}", dot.port);
     let key = tls_pool_key("dot", "dot.test", dot.port, None);
     let t = Instant::now();
-    let r = ctx.forward_upstream(&make_query(1, "h.example.com", QTYPE_A), "dot", &up, &format!("127.0.0.1:{}", udp_port), &ProxyConfig::default()).await.unwrap();
+    let r = ctx
+        .forward_upstream(
+            &make_query(1, "h.example.com", QTYPE_A),
+            "dot",
+            &up,
+            &format!("127.0.0.1:{}", udp_port),
+            &ProxyConfig::default(),
+        )
+        .await
+        .unwrap();
     let first_ms = t.elapsed().as_millis();
-    assert_eq!(first_ip(&r), "Some(5.6.7.8)", "hedge should win the first lookup");
+    assert_eq!(
+        first_ip(&r),
+        "Some(5.6.7.8)",
+        "hedge should win the first lookup"
+    );
     assert!(first_ms < 400);
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert!(ctx.tls_pool.has_idle(&key), "encrypted attempt was cancelled; pool cold");
-    assert_eq!(ctx.detached_primaries.load(Ordering::SeqCst), 0, "detached task slot leaked");
+    assert!(
+        ctx.tls_pool.has_idle(&key),
+        "encrypted attempt was cancelled; pool cold"
+    );
+    assert_eq!(
+        ctx.detached_primaries.load(Ordering::SeqCst),
+        0,
+        "detached task slot leaked"
+    );
 }
 
 async fn futures_ok(hs: Vec<tokio::task::JoinHandle<bool>>) -> usize {
     let mut n = 0;
-    for h in hs { if h.await.unwrap() { n += 1; } }
+    for h in hs {
+        if h.await.unwrap() {
+            n += 1;
+        }
+    }
     n
 }
 
 /// #1: IPV6_PKTINFO reply with an explicit source address (loopback smoke test).
 #[tokio::test]
 async fn netqa_pktinfo_reply_smoke() {
-    let Ok(cli) = std::net::UdpSocket::bind("[::1]:0") else { println!("[v6] no ::1 in sandbox; compile-only"); return };
+    let Ok(cli) = std::net::UdpSocket::bind("[::1]:0") else {
+        println!("[v6] no ::1 in sandbox; compile-only");
+        return;
+    };
     let (fd, port, _) = bind_ipv6_tproxy_udp(0).unwrap();
     let cport = cli.local_addr().unwrap().port();
     let to = SocketAddrV6::new(Ipv6Addr::LOCALHOST, cport, 0, 0);
@@ -462,19 +616,36 @@ async fn netqa_pktinfo_reply_smoke() {
     cli.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
     let mut b = [0u8; 8];
     let got = cli.recv_from(&mut b);
-    println!("[v6] pktinfo send={:?} recv={:?} (listener port {})", r, got, port);
+    println!(
+        "[v6] pktinfo send={:?} recv={:?} (listener port {})",
+        r, got, port
+    );
 }
 
 #[test]
 fn rebinding_exempts_connectivity_checks_and_lan_suffixes() {
     for d in [
-        "connectivitycheck.gstatic.com", "connectivitycheck.android.com", "clients3.google.com",
-        "captive.apple.com", "www.msftconnecttest.com", "detectportal.firefox.com", "nmcheck.gnome.org",
-        "fritz.box", "abc.plex.direct", "10.0.0.1.nip.io", "192-168-1-1.sslip.io", "Captive.Apple.com.",
+        "connectivitycheck.gstatic.com",
+        "connectivitycheck.android.com",
+        "clients3.google.com",
+        "captive.apple.com",
+        "www.msftconnecttest.com",
+        "detectportal.firefox.com",
+        "nmcheck.gnome.org",
+        "fritz.box",
+        "abc.plex.direct",
+        "10.0.0.1.nip.io",
+        "192-168-1-1.sslip.io",
+        "Captive.Apple.com.",
     ] {
         assert!(is_local_or_private_domain(d), "{} should be exempt", d);
     }
-    for d in ["example.com", "evil-captive.apple.com.attacker.net", "plex.directx.com", "nip.io.evil.com"] {
+    for d in [
+        "example.com",
+        "evil-captive.apple.com.attacker.net",
+        "plex.directx.com",
+        "nip.io.evil.com",
+    ] {
         assert!(!is_local_or_private_domain(d), "{} should not be exempt", d);
     }
 }
@@ -482,19 +653,45 @@ fn rebinding_exempts_connectivity_checks_and_lan_suffixes() {
 #[test]
 fn fallback_differs_from_primary_provider() {
     // Default config: dns.google DoH + old saved fallback 8.8.8.8:53 -> 1.1.1.1:53.
-    assert_eq!(effective_fallback("doh", "https://dns.google/dns-query", "8.8.8.8:53"), "1.1.1.1:53");
-    assert_eq!(effective_fallback("doh", "https://dns.google/dns-query", "8.8.4.4"), "1.1.1.1:53");
-    assert_eq!(effective_fallback("doh", "https://dns.google/dns-query", ""), "1.1.1.1:53");
-    assert_eq!(effective_fallback("doh", "https://dns.google/dns-query", "9.9.9.9:53"), "9.9.9.9:53");
-    assert_eq!(effective_fallback("dot", "tls://one.one.one.one", "1.0.0.1:53"), "8.8.8.8:53");
-    assert_eq!(effective_fallback("doh", "https://cloudflare-dns.com/dns-query", ""), "8.8.8.8:53");
-    assert_eq!(effective_fallback("plain", "8.8.8.8:53", "8.8.8.8:53"), "1.1.1.1:53");
+    assert_eq!(
+        effective_fallback("doh", "https://dns.google/dns-query", "8.8.8.8:53"),
+        "1.1.1.1:53"
+    );
+    assert_eq!(
+        effective_fallback("doh", "https://dns.google/dns-query", "8.8.4.4"),
+        "1.1.1.1:53"
+    );
+    assert_eq!(
+        effective_fallback("doh", "https://dns.google/dns-query", ""),
+        "1.1.1.1:53"
+    );
+    assert_eq!(
+        effective_fallback("doh", "https://dns.google/dns-query", "9.9.9.9:53"),
+        "9.9.9.9:53"
+    );
+    assert_eq!(
+        effective_fallback("dot", "tls://one.one.one.one", "1.0.0.1:53"),
+        "8.8.8.8:53"
+    );
+    assert_eq!(
+        effective_fallback("doh", "https://cloudflare-dns.com/dns-query", ""),
+        "8.8.8.8:53"
+    );
+    assert_eq!(
+        effective_fallback("plain", "8.8.8.8:53", "8.8.8.8:53"),
+        "1.1.1.1:53"
+    );
     // Same IP, other port in plain mode is a different server (local resolver); unknown hosts kept.
-    assert_eq!(effective_fallback("plain", "127.0.0.1:5353", "127.0.0.1:53"), "127.0.0.1:53");
-    assert_eq!(effective_fallback("doh", "https://doh.example/dns-query", "8.8.8.8:53"), "8.8.8.8:53");
+    assert_eq!(
+        effective_fallback("plain", "127.0.0.1:5353", "127.0.0.1:53"),
+        "127.0.0.1:53"
+    );
+    assert_eq!(
+        effective_fallback("doh", "https://doh.example/dns-query", "8.8.8.8:53"),
+        "8.8.8.8:53"
+    );
     assert_eq!(Config::default().fallback_dns, "1.1.1.1:53");
 }
-
 
 /// DNS #3 (opt-in strict encrypted DNS): a DoT upstream that stalls is not covered by the
 /// plaintext hedge/fallback when `strict_encrypted_dns` is on; off keeps the fail-open hedge.
@@ -511,8 +708,21 @@ async fn netqa_strict_encrypted_dns_never_uses_plain_fallback() {
     let relaxed = ctx_with(cfg.clone(), Some(dot.connector.clone()));
     seed_bootstrap(&relaxed);
     relaxed.set_upstream_timeout_ms(800);
-    let r = relaxed.forward_upstream(&make_query(7, "s.example.com", QTYPE_A), "dot", &up, &fb, &ProxyConfig::default()).await.unwrap();
-    assert_eq!(first_ip(&r), "Some(5.6.7.8)", "default mode keeps the plaintext hedge");
+    let r = relaxed
+        .forward_upstream(
+            &make_query(7, "s.example.com", QTYPE_A),
+            "dot",
+            &up,
+            &fb,
+            &ProxyConfig::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        first_ip(&r),
+        "Some(5.6.7.8)",
+        "default mode keeps the plaintext hedge"
+    );
     let plain_hits = hits.load(Ordering::SeqCst);
     assert!(plain_hits >= 1);
 
@@ -520,7 +730,22 @@ async fn netqa_strict_encrypted_dns_never_uses_plain_fallback() {
     let strict = ctx_with(cfg, Some(dot.connector.clone()));
     seed_bootstrap(&strict);
     strict.set_upstream_timeout_ms(800);
-    let r = strict.forward_upstream(&make_query(8, "s.example.com", QTYPE_A), "dot", &up, &fb, &ProxyConfig::default()).await;
-    assert!(r.is_err() || first_ip(r.as_ref().unwrap()) != "Some(5.6.7.8)", "strict mode answered from plaintext");
-    assert_eq!(hits.load(Ordering::SeqCst), plain_hits, "strict mode sent a plaintext query");
+    let r = strict
+        .forward_upstream(
+            &make_query(8, "s.example.com", QTYPE_A),
+            "dot",
+            &up,
+            &fb,
+            &ProxyConfig::default(),
+        )
+        .await;
+    assert!(
+        r.is_err() || first_ip(r.as_ref().unwrap()) != "Some(5.6.7.8)",
+        "strict mode answered from plaintext"
+    );
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        plain_hits,
+        "strict mode sent a plaintext query"
+    );
 }

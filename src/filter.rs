@@ -572,7 +572,9 @@ struct RunningGuard<'a>(&'a RunProgress);
 
 impl Drop for RunningGuard<'_> {
     fn drop(&mut self) {
-        self.0.running.store(false, std::sync::atomic::Ordering::SeqCst);
+        self.0
+            .running
+            .store(false, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -661,7 +663,11 @@ impl FilterEngine {
 
     fn load_from_disk_locked(&self, config: &Config) -> FilterStats {
         let stats = self.load_dns_from_disk(config);
-        self.web.load(config, &Self::lists_dir(), &crate::web_resources::cache_path());
+        self.web.load(
+            config,
+            &Self::lists_dir(),
+            &crate::web_resources::cache_path(),
+        );
         stats
     }
 
@@ -747,8 +753,16 @@ impl FilterEngine {
         next.domain_cosmetic_except.shrink_to_fit();
 
         let cosmetic_count = next.generic.len()
-            + next.domain_cosmetic.values().map(|v| v.len()).sum::<usize>()
-            + next.domain_cosmetic_style.values().map(|v| v.len()).sum::<usize>();
+            + next
+                .domain_cosmetic
+                .values()
+                .map(|v| v.len())
+                .sum::<usize>()
+            + next
+                .domain_cosmetic_style
+                .values()
+                .map(|v| v.len())
+                .sum::<usize>();
         let domain_rules = next.blocked_domains.len()
             + next.important_blocked_domains.len()
             + next.subdomain_blocked.len()
@@ -831,7 +845,9 @@ impl FilterEngine {
             }
         }
         // The HTTPS filter engine's scriptlet library is fetched with the lists.
-        enabled_lists.iter().any(|l| crate::webfilter::is_web_only_list(l))
+        enabled_lists
+            .iter()
+            .any(|l| crate::webfilter::is_web_only_list(l))
             && !crate::web_resources::cache_path().is_file()
     }
 
@@ -992,7 +1008,12 @@ impl FilterEngine {
                 }
             }
             if !init_norm.is_empty()
-                && matches_third_party_site_block(&norm, &init_norm, req_type, &guard.third_party_site_blocks)
+                && matches_third_party_site_block(
+                    &norm,
+                    &init_norm,
+                    req_type,
+                    &guard.third_party_site_blocks,
+                )
             {
                 return BlockDecision {
                     blocked: true,
@@ -1079,7 +1100,14 @@ impl FilterEngine {
         // 2. Generic selectors: all of them for a small set, else the always-on bucket.
         let small = guard.generic.len() <= SMALL_GENERIC_SET;
         let generic_iter: Box<dyn Iterator<Item = &u32>> = if small {
-            Box::new(guard.generic.by_token.values().flatten().chain(guard.generic.always.iter()))
+            Box::new(
+                guard
+                    .generic
+                    .by_token
+                    .values()
+                    .flatten()
+                    .chain(guard.generic.always.iter()),
+            )
         } else {
             Box::new(guard.generic.always.iter())
         };
@@ -1129,7 +1157,12 @@ impl FilterEngine {
     /// The stylesheet for one HTML page: `host_css` (from `cosmetic_css_cached`) plus the
     /// generic selectors whose class / id token occurs in the page's markup (review
     /// filter #2). Fail-open: on any problem it returns `host_css` unchanged.
-    pub fn page_cosmetic_css(&self, domain: &str, host_css: Option<&str>, html: &[u8]) -> Option<String> {
+    pub fn page_cosmetic_css(
+        &self,
+        domain: &str,
+        host_css: Option<&str>,
+        html: &[u8],
+    ) -> Option<String> {
         let Ok(guard) = self.state.read() else {
             return host_css.map(|c| c.to_string());
         };
@@ -1177,7 +1210,10 @@ impl FilterEngine {
     /// Concurrent callers (auto-refresh loop, Action button, WebUI) are serialized; a caller
     /// that had to wait for an update which *started after its own request* gets that
     /// update's result instead of downloading everything again.
-    pub async fn update_lists(self: &Arc<Self>, config: &SharedConfig) -> Result<UpdateSummary, String> {
+    pub async fn update_lists(
+        self: &Arc<Self>,
+        config: &SharedConfig,
+    ) -> Result<UpdateSummary, String> {
         self.update_lists_by(config, UpdateTrigger::Manual).await
     }
 
@@ -1224,7 +1260,8 @@ impl FilterEngine {
         config: &SharedConfig,
     ) -> Result<UpdateSummary, String> {
         let _guard = self.update_lock.lock().await;
-        self.run_recorded(config, true, UpdateTrigger::Missing).await
+        self.run_recorded(config, true, UpdateTrigger::Missing)
+            .await
     }
 
     /// Runs one update (caller holds `update_lock`) with live progress and keeps its result.
@@ -1246,7 +1283,8 @@ impl FilterEngine {
         let _running = RunningGuard(&self.progress);
         let res = self.update_lists_inner(config, only_missing).await;
         // A first download of nothing (all lists present) is not worth reporting.
-        let nothing = matches!(&res, Ok(s) if s.lists.is_empty()) && trigger == UpdateTrigger::Missing;
+        let nothing =
+            matches!(&res, Ok(s) if s.lists.is_empty()) && trigger == UpdateTrigger::Missing;
         if !nothing {
             let rec = RunRecord::from_result(trigger, started, unix_now(), &res);
             if let Ok(mut l) = self.last_result.lock() {
@@ -1285,14 +1323,20 @@ impl FilterEngine {
             let cfg = config.read().await;
             (
                 cfg.filter_lists.clone(),
-                crate::config::clamp_list_download_concurrency(cfg.list_download_concurrency as u64),
+                crate::config::clamp_list_download_concurrency(
+                    cfg.list_download_concurrency as u64,
+                ),
             )
         };
         let all_names: Vec<String> = lists_snapshot.iter().map(|l| l.name.clone()).collect();
 
         let dir = Self::lists_dir();
         if let Err(e) = tokio::fs::create_dir_all(&dir).await {
-            return Err(format!("failed to create lists dir {}: {}", dir.display(), e));
+            return Err(format!(
+                "failed to create lists dir {}: {}",
+                dir.display(),
+                e
+            ));
         }
 
         // First fill (several lists have no cached copy yet, e.g. a clean install): the
@@ -1315,7 +1359,9 @@ impl FilterEngine {
             .iter()
             .filter(|l| l.enabled && (!only_missing || Self::list_needs_download_in(&dir, l)))
             .count();
-        self.progress.total.store(to_fetch, std::sync::atomic::Ordering::SeqCst);
+        self.progress
+            .total
+            .store(to_fetch, std::sync::atomic::Ordering::SeqCst);
         let mut handles = Vec::new();
         for list in lists_snapshot.into_iter() {
             if !list.enabled {
@@ -1336,7 +1382,9 @@ impl FilterEngine {
                 struct Done(Arc<RunProgress>);
                 impl Drop for Done {
                     fn drop(&mut self) {
-                        self.0.done.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        self.0
+                            .done
+                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     }
                 }
                 let _done = Done(progress);
@@ -1376,7 +1424,8 @@ impl FilterEngine {
                                 // Old (collision-prone) cache name: remove it unless another
                                 // list still maps to that exact file.
                                 let shared = all_names.iter().any(|n| {
-                                    let f = std::path::Path::new(&sanitize_filename(n)).to_path_buf();
+                                    let f =
+                                        std::path::Path::new(&sanitize_filename(n)).to_path_buf();
                                     legacy.file_name() == f.file_name()
                                 });
                                 if !shared {
@@ -1567,7 +1616,10 @@ impl FilterEngine {
         let interval = crate::config::normalize_list_update_interval(c.list_update_interval_hours);
         let missing = self.needs_initial_download(c);
         let due = ls::next_due(c, now, &off);
-        let not_before = st.retry_after.max(st.wifi_wait_until).max(st.last_run.saturating_add(AUTO_MIN_GAP));
+        let not_before = st
+            .retry_after
+            .max(st.wifi_wait_until)
+            .max(st.last_run.saturating_add(AUTO_MIN_GAP));
         let waiting_wifi = c.list_update_wifi_only && st.wifi_wait_until > now;
         let (next, reason) = if enabled.is_empty() {
             (None, "no_lists")
@@ -1646,12 +1698,22 @@ impl FilterEngine {
                 let st = self.auto_state();
                 let (next, missing) = {
                     let c = config.read().await;
-                    (ls::next_due(&c, now, &ls::local_offset_secs), self.needs_initial_download(&c))
+                    (
+                        ls::next_due(&c, now, &ls::local_offset_secs),
+                        self.needs_initial_download(&c),
+                    )
                 };
                 // Lists still missing are retried after a minute (and the failure back-off),
                 // not after the 15-minute gap between scheduled refreshes.
-                let gap = if missing { RETRY_MIN_MISSING } else { AUTO_MIN_GAP };
-                let not_before = st.retry_after.max(st.wifi_wait_until).max(st.last_run.saturating_add(gap));
+                let gap = if missing {
+                    RETRY_MIN_MISSING
+                } else {
+                    AUTO_MIN_GAP
+                };
+                let not_before = st
+                    .retry_after
+                    .max(st.wifi_wait_until)
+                    .max(st.last_run.saturating_add(gap));
                 let w = ls::sleep_secs(now, next, not_before, CHECK_EVERY);
                 if w >= CHECK_EVERY {
                     w + (std::process::id() as u64 * 7919 + now) % 300
@@ -1675,14 +1737,19 @@ impl FilterEngine {
                 let due = ls::next_due(&c, now, &ls::local_offset_secs).is_some_and(|d| d <= now);
                 // Due for its scheduled refresh, not counting lists never downloaded (those are
                 // "due" at once and are what `missing` covers).
-                let refresh_due = ls::next_refresh_due(&c, now, &ls::local_offset_secs).is_some_and(|d| d <= now);
+                let refresh_due =
+                    ls::next_refresh_due(&c, now, &ls::local_offset_secs).is_some_and(|d| d <= now);
                 (missing, due, refresh_due, c.list_update_wifi_only)
             };
             if !missing && !due {
                 self.with_auto_state(|a| a.wifi_wait_until = 0);
                 continue;
             }
-            let gap = if missing { RETRY_MIN_MISSING } else { AUTO_MIN_GAP };
+            let gap = if missing {
+                RETRY_MIN_MISSING
+            } else {
+                AUTO_MIN_GAP
+            };
             if now < st.retry_after || now < st.last_run.saturating_add(gap) {
                 continue;
             }
@@ -1704,7 +1771,11 @@ impl FilterEngine {
             }
             eprintln!(
                 "[filter] filter lists {}, updating...",
-                if missing { "missing" } else { "due for refresh" }
+                if missing {
+                    "missing"
+                } else {
+                    "due for refresh"
+                }
             );
             self.with_auto_state(|a| a.last_run = now);
             // Only missing lists (first start, a list just switched on): fetch just those, not
@@ -1742,7 +1813,11 @@ impl FilterEngine {
             if failed > 0 {
                 // Lists still missing (first start, network not up yet): retry within a minute,
                 // backing off from there, instead of running on built-in rules for 15 minutes.
-                let min = if missing { RETRY_MIN_MISSING } else { RETRY_MIN };
+                let min = if missing {
+                    RETRY_MIN_MISSING
+                } else {
+                    RETRY_MIN
+                };
                 retry_backoff = (retry_backoff * 2).clamp(min, RETRY_MAX);
                 let until = unix_now() + retry_backoff;
                 self.with_auto_state(|a| {
@@ -1775,7 +1850,11 @@ fn write_file_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()>
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(1);
     let mut os = path.as_os_str().to_os_string();
-    os.push(format!(".tmp.{}.{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+    os.push(format!(
+        ".tmp.{}.{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
     let tmp = PathBuf::from(os);
     let res = (|| -> std::io::Result<()> {
         let mut f = std::fs::File::create(&tmp)?;
@@ -1800,7 +1879,11 @@ fn sanitize_filename(name: &str) -> String {
         || name
             .chars()
             .any(|ch| !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == ' '));
-    let stem = if base.is_empty() { "list".to_string() } else { base };
+    let stem = if base.is_empty() {
+        "list".to_string()
+    } else {
+        base
+    };
     if lossy {
         let mut h: u64 = 0xcbf29ce484222325;
         for b in name.as_bytes() {
@@ -2000,7 +2083,8 @@ fn domain_decision(guard: &FilterState, norm: &str) -> Option<BlockDecision> {
 }
 
 fn bit_set(bits: &[u64], i: usize) -> bool {
-    bits.get(i / 64).is_some_and(|w| w & (1u64 << (i % 64)) != 0)
+    bits.get(i / 64)
+        .is_some_and(|w| w & (1u64 << (i % 64)) != 0)
 }
 
 /// Marks the blocked-set entries that are security-list hosts (see `FilterState::scam_bits`).
@@ -2089,14 +2173,19 @@ fn url_decision(guard: &FilterState, norm: &str, url: &str, req_type: u16) -> Bl
     if has_rules {
         let lower_url = url.to_ascii_lowercase();
         if !guard.url_allow_rules.rules.is_empty()
-            && guard.url_allow_rules.matches(&lower_url, norm, req_type, false)
+            && guard
+                .url_allow_rules
+                .matches(&lower_url, norm, req_type, false)
         {
             return BlockDecision {
                 blocked: false,
                 reason: Some("url_allow"),
             };
         }
-        if guard.url_rules.matches(&lower_url, norm, req_type, essential) {
+        if guard
+            .url_rules
+            .matches(&lower_url, norm, req_type, essential)
+        {
             return BlockDecision {
                 blocked: true,
                 reason: Some("url_rule"),
@@ -2137,10 +2226,7 @@ fn matches_third_party_site_block(
 }
 
 fn normalize_domain(domain: &str) -> String {
-    domain
-        .trim()
-        .trim_end_matches('.')
-        .to_ascii_lowercase()
+    domain.trim().trim_end_matches('.').to_ascii_lowercase()
 }
 
 fn domain_ancestors(domain: &str) -> Vec<&str> {
@@ -2255,7 +2341,10 @@ pub struct ListPreview {
 
 impl ListPreview {
     fn failed(e: &str) -> Self {
-        ListPreview { error: Some(truncate_chars(e, 200)), ..Default::default() }
+        ListPreview {
+            error: Some(truncate_chars(e, 200)),
+            ..Default::default()
+        }
     }
 }
 
@@ -2310,7 +2399,10 @@ fn classify_rule_line(raw: &str, cosmetic_only: bool) -> Option<RuleKind> {
 }
 
 /// Count the rules of a list by kind and keep the first usable ones as a sample.
-fn summarize_list<R: std::io::BufRead>(mut r: R, cosmetic_only: bool) -> std::io::Result<(RuleKinds, Vec<String>)> {
+fn summarize_list<R: std::io::BufRead>(
+    mut r: R,
+    cosmetic_only: bool,
+) -> std::io::Result<(RuleKinds, Vec<String>)> {
     let mut kinds = RuleKinds::default();
     let mut sample = Vec::new();
     let mut buf = Vec::with_capacity(512);
@@ -2367,7 +2459,11 @@ pub async fn preview_list(url: &str, name: &str) -> ListPreview {
     let _busy = PreviewBusy;
     let dir = FilterEngine::lists_dir();
     if let Err(e) = tokio::fs::create_dir_all(&dir).await {
-        return ListPreview::failed(&format!("failed to create lists dir {}: {}", dir.display(), e));
+        return ListPreview::failed(&format!(
+            "failed to create lists dir {}: {}",
+            dir.display(),
+            e
+        ));
     }
     let tmp = dir.join(format!(".preview.{}.tmp", std::process::id()));
     let res = match fetch_list_to_tmp(url, &tmp, 5, MAX_LIST_BYTES, None).await {
@@ -2377,9 +2473,18 @@ pub async fn preview_list(url: &str, name: &str) -> ListPreview {
             tokio::task::spawn_blocking(move || -> Result<ListPreview, String> {
                 let f = std::fs::File::open(&t).map_err(|e| format!("read error: {}", e))?;
                 let bytes = f.metadata().map(|m| m.len()).unwrap_or(0);
-                let (rules, sample) = summarize_list(std::io::BufReader::with_capacity(64 * 1024, f), cosmetic_only)
-                    .map_err(|e| format!("read error: {}", e))?;
-                Ok(ListPreview { ok: true, rules, bytes, sample, error: None })
+                let (rules, sample) = summarize_list(
+                    std::io::BufReader::with_capacity(64 * 1024, f),
+                    cosmetic_only,
+                )
+                .map_err(|e| format!("read error: {}", e))?;
+                Ok(ListPreview {
+                    ok: true,
+                    rules,
+                    bytes,
+                    sample,
+                    error: None,
+                })
             })
             .await
             .unwrap_or_else(|e| Err(format!("preview task failed: {}", e)))
@@ -2578,8 +2683,11 @@ fn has_scope_options(opts: Option<&str>) -> bool {
 }
 
 fn has_important_option(opts: Option<&str>) -> bool {
-    opts.map(|o| o.split(',').any(|t| t.trim().eq_ignore_ascii_case("important")))
-        .unwrap_or(false)
+    opts.map(|o| {
+        o.split(',')
+            .any(|t| t.trim().eq_ignore_ascii_case("important"))
+    })
+    .unwrap_or(false)
 }
 
 fn insert_cosmetic_style(state: &mut FilterState, domains_part: &str, formatted: &str) {
@@ -2604,7 +2712,10 @@ fn insert_cosmetic_style(state: &mut FilterState, domains_part: &str, formatted:
 
 /// `dom##+js(...)`, `dom#@#+js(...)`, `dom#%#//scriptlet(...)`, `dom#@%#//scriptlet(...)`.
 fn is_scriptlet_rule(line: &str) -> bool {
-    line.contains("##+js(") || line.contains("#@#+js(") || line.contains("#%#") || line.contains("#@%#")
+    line.contains("##+js(")
+        || line.contains("#@#+js(")
+        || line.contains("#%#")
+        || line.contains("#@%#")
 }
 
 fn parse_rule_line(
@@ -2851,7 +2962,10 @@ fn parse_rule_line(
                         if mask == 0 {
                             state.third_party_blocked_domains.insert(&dom);
                         } else {
-                            *state.third_party_typed_blocks.entry(dom.clone()).or_insert(0) |= mask;
+                            *state
+                                .third_party_typed_blocks
+                                .entry(dom.clone())
+                                .or_insert(0) |= mask;
                         }
                         let entry = state.third_party_site_allows.entry(dom).or_default();
                         for s in sites {
@@ -2922,7 +3036,9 @@ fn parse_rule_line(
             if url_rule.len() >= 4 {
                 state.url_rules.add(url_rule, 0);
             }
-        } else if let Some((ThirdPartyOpts::Unscoped, mask)) = parse_third_party_options(url_opts, false) {
+        } else if let Some((ThirdPartyOpts::Unscoped, mask)) =
+            parse_third_party_options(url_opts, false)
+        {
             if url_rule.len() >= 4 {
                 state.third_party_url_rules.add(url_rule, mask);
             }
@@ -2935,15 +3051,52 @@ fn parse_rule_line(
 /// `:matches-css-before()`, `:if()`, `:nth-ancestor()`, `:has()` ...) makes the whole
 /// selector invalid, and one invalid selector would drop the whole injected hide rule.
 const CSS_PSEUDO_CLASSES: &[&str] = &[
-    "first-child", "last-child", "only-child", "first-of-type", "last-of-type", "only-of-type",
-    "empty", "root", "link", "visited", "hover", "focus", "focus-within", "focus-visible",
-    "active", "checked", "disabled", "enabled", "target", "any-link", "required", "optional",
-    "read-only", "read-write", "placeholder-shown", "default", "indeterminate", "valid",
-    "invalid", "in-range", "out-of-range", "defined", "scope", "before", "after",
-    "first-line", "first-letter",
+    "first-child",
+    "last-child",
+    "only-child",
+    "first-of-type",
+    "last-of-type",
+    "only-of-type",
+    "empty",
+    "root",
+    "link",
+    "visited",
+    "hover",
+    "focus",
+    "focus-within",
+    "focus-visible",
+    "active",
+    "checked",
+    "disabled",
+    "enabled",
+    "target",
+    "any-link",
+    "required",
+    "optional",
+    "read-only",
+    "read-write",
+    "placeholder-shown",
+    "default",
+    "indeterminate",
+    "valid",
+    "invalid",
+    "in-range",
+    "out-of-range",
+    "defined",
+    "scope",
+    "before",
+    "after",
+    "first-line",
+    "first-letter",
 ];
 const CSS_PSEUDO_ELEMENTS: &[&str] = &[
-    "before", "after", "first-line", "first-letter", "placeholder", "selection", "marker",
+    "before",
+    "after",
+    "first-line",
+    "first-letter",
+    "placeholder",
+    "selection",
+    "marker",
     "backdrop",
 ];
 
@@ -3051,18 +3204,27 @@ impl<'a> SelParser<'a> {
             if c == b')' {
                 break;
             }
-            if !(c.is_ascii_digit() || matches!(c, b'n' | b'N' | b'+' | b'-' | b' ' | b'o' | b'd' | b'e' | b'v')) {
+            if !(c.is_ascii_digit()
+                || matches!(
+                    c,
+                    b'n' | b'N' | b'+' | b'-' | b' ' | b'o' | b'd' | b'e' | b'v'
+                ))
+            {
                 return false;
             }
             self.i += 1;
         }
-        let arg = String::from_utf8_lossy(&self.b[start..self.i]).trim().to_ascii_lowercase();
+        let arg = String::from_utf8_lossy(&self.b[start..self.i])
+            .trim()
+            .to_ascii_lowercase();
         if arg.is_empty() {
             return false;
         }
         arg == "odd"
             || arg == "even"
-            || arg.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'n' | b'+' | b'-' | b' '))
+            || arg
+                .bytes()
+                .all(|c| c.is_ascii_digit() || matches!(c, b'n' | b'+' | b'-' | b' '))
     }
     fn pseudo(&mut self, depth: usize) -> bool {
         // after ':'
@@ -3072,7 +3234,9 @@ impl<'a> SelParser<'a> {
         } else {
             false
         };
-        let Some(name) = self.ident() else { return false };
+        let Some(name) = self.ident() else {
+            return false;
+        };
         let name = name.to_ascii_lowercase();
         if self.peek() == Some(b'(') {
             if element {
@@ -3081,7 +3245,9 @@ impl<'a> SelParser<'a> {
             self.i += 1;
             let ok = match name.as_str() {
                 "not" | "is" | "where" if depth < 3 => self.selector_list(depth + 1),
-                "nth-child" | "nth-last-child" | "nth-of-type" | "nth-last-of-type" => self.nth_arg(),
+                "nth-child" | "nth-last-child" | "nth-of-type" | "nth-last-of-type" => {
+                    self.nth_arg()
+                }
                 "lang" | "dir" => {
                     self.skip_ws();
                     let ok = self.ident().is_some();
@@ -3288,7 +3454,10 @@ fn infer_request_type(url: &str) -> u16 {
 
 /// Parse `$third-party` / `$script,third-party` / `$domain=...` options for HTTPS MITM
 /// enforcement. Returns the scope and a request-type mask (`0` = every type).
-fn parse_third_party_options<'a>(opts: Option<&'a str>, is_allow: bool) -> Option<(ThirdPartyOpts<'a>, u16)> {
+fn parse_third_party_options<'a>(
+    opts: Option<&'a str>,
+    is_allow: bool,
+) -> Option<(ThirdPartyOpts<'a>, u16)> {
     let opts = opts?.trim();
     if opts.is_empty() {
         return None;
@@ -3492,7 +3661,9 @@ impl UrlRuleSet {
                 }
             }
         }
-        self.fallback.iter().any(|&i| self.rule_ok(i, url, req_type))
+        self.fallback
+            .iter()
+            .any(|&i| self.rule_ok(i, url, req_type))
     }
 }
 
@@ -3512,7 +3683,11 @@ fn best_pattern_token(pat: &str) -> Option<&str> {
             let before_ok = start > 0 && !matches!(b[start - 1], b'*' | b'|') && start >= 1;
             let after_ok = i < b.len() && b[i] != b'*' && b[i] != b'|';
             // `||` prefix: the char before the first token is '|' (host start) -> not safe.
-            if before_ok && after_ok && i - start >= 3 && best.map(|(s, e)| e - s < i - start).unwrap_or(true) {
+            if before_ok
+                && after_ok
+                && i - start >= 3
+                && best.map(|(s, e)| e - s < i - start).unwrap_or(true)
+            {
                 best = Some((start, i));
             }
         } else {
@@ -3687,7 +3862,12 @@ fn selector_key_token(sel: &str) -> Option<&str> {
             b'.' | b'#' if db == 0 && dp == 0 => {
                 let start = i + 1;
                 let mut j = start;
-                while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'-' || b[j] == b'_' || b[j] >= 0x80) {
+                while j < b.len()
+                    && (b[j].is_ascii_alphanumeric()
+                        || b[j] == b'-'
+                        || b[j] == b'_'
+                        || b[j] >= 0x80)
+                {
                     j += 1;
                 }
                 if j > start {
@@ -3709,9 +3889,7 @@ fn collect_page_tokens(html: &[u8]) -> HashSet<&str> {
     while i + 3 < n && out.len() < MAX_PAGE_TOKENS {
         // find "class" or "id" attribute names preceded by whitespace
         let c = html[i] | 0x20;
-        let is_class = c == b'c'
-            && i + 5 <= n
-            && html[i..i + 5].eq_ignore_ascii_case(b"class");
+        let is_class = c == b'c' && i + 5 <= n && html[i..i + 5].eq_ignore_ascii_case(b"class");
         let is_id = !is_class && c == b'i' && html[i + 1] | 0x20 == b'd';
         if !(is_class || is_id) || i == 0 || !html[i - 1].is_ascii_whitespace() {
             i += 1;
@@ -3856,7 +4034,10 @@ fn matches_third_party_site_map(
     }
     for cand in domain_ancestors(target_norm) {
         if let Some(sites) = map.get(cand) {
-            if sites.iter().any(|p| site_pattern_matches(initiator_norm, p)) {
+            if sites
+                .iter()
+                .any(|p| site_pattern_matches(initiator_norm, p))
+            {
                 return true;
             }
         }
@@ -3883,7 +4064,12 @@ fn extract_adguard_domain(s: &str) -> Option<String> {
 /// and the UI reports it as failed instead of silently showing 0 rules.
 #[allow(dead_code)] // kept for tests / other callers
 fn validate_list_body(body: String) -> Result<String, String> {
-    let head: String = body.trim_start().chars().take(256).collect::<String>().to_ascii_lowercase();
+    let head: String = body
+        .trim_start()
+        .chars()
+        .take(256)
+        .collect::<String>()
+        .to_ascii_lowercase();
     if head.starts_with("<!doctype html") || head.starts_with("<html") {
         return Err("server returned an HTML page, not a filter list".to_string());
     }
@@ -3909,7 +4095,9 @@ pub(crate) async fn resolve_ipv4_udp(host: &str) -> Vec<std::net::Ipv4Addr> {
         return vec![ip];
     }
     let mut query = Vec::with_capacity(64);
-    query.extend_from_slice(&[0x42, 0x19, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    query.extend_from_slice(&[
+        0x42, 0x19, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ]);
     for label in host.trim_end_matches('.').split('.') {
         if label.is_empty() || label.len() > 63 {
             return Vec::new();
@@ -3928,7 +4116,9 @@ pub(crate) async fn resolve_ipv4_udp(host: &str) -> Vec<std::net::Ipv4Addr> {
             continue;
         }
         let mut buf = [0u8; 512];
-        let Ok(Ok((n, _))) = tokio::time::timeout(Duration::from_secs(2), sock.recv_from(&mut buf)).await else {
+        let Ok(Ok((n, _))) =
+            tokio::time::timeout(Duration::from_secs(2), sock.recv_from(&mut buf)).await
+        else {
             continue;
         };
         if n < 12 || buf[0] != 0x42 || buf[1] != 0x19 {
@@ -4221,7 +4411,10 @@ pub(crate) async fn fetch_url_with_headers(
                 .read_to_end(&mut out)
                 .map_err(|e| format!("gzip decode error: {}", e))?;
             if out.len() > max_bytes {
-                return Err(format!("decompressed response larger than {} bytes", max_bytes));
+                return Err(format!(
+                    "decompressed response larger than {} bytes",
+                    max_bytes
+                ));
             }
             out
         } else {
@@ -4251,7 +4444,14 @@ struct ListSink<W: std::io::Write> {
 
 impl<W: std::io::Write> ListSink<W> {
     fn new(out: W, max: usize) -> Self {
-        Self { out, written: 0, max, head: Vec::with_capacity(256), rules: 0, line_state: 0 }
+        Self {
+            out,
+            written: 0,
+            max,
+            head: Vec::with_capacity(256),
+            rules: 0,
+            line_state: 0,
+        }
     }
     fn into_inner(self) -> W {
         self.out
@@ -4261,9 +4461,10 @@ impl<W: std::io::Write> ListSink<W> {
 impl<W: std::io::Write> std::io::Write for ListSink<W> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         if self.written + buf.len() > self.max {
-            return Err(std::io::Error::other(
-                format!("list larger than {} bytes", self.max),
-            ));
+            return Err(std::io::Error::other(format!(
+                "list larger than {} bytes",
+                self.max
+            )));
         }
         if self.head.len() < 256 {
             let take = (256 - self.head.len()).min(buf.len());
@@ -4388,7 +4589,11 @@ impl ListValidators {
             h.push_str(v);
             h.push_str("\r\n");
         }
-        if let Some(v) = self.last_modified.as_deref().filter(|v| safe_header_value(v)) {
+        if let Some(v) = self
+            .last_modified
+            .as_deref()
+            .filter(|v| safe_header_value(v))
+        {
             h.push_str("If-Modified-Since: ");
             h.push_str(v);
             h.push_str("\r\n");
@@ -4470,7 +4675,11 @@ enum TmpFetch {
 /// count. Same checks as `fetch_url` + `validate_list_body`: size cap, truncation, https -> http
 /// redirect refused, HTML page / 0 rules rejected. The old file stays untouched on any error.
 #[cfg(test)]
-pub(crate) async fn fetch_list_to_file(url: &str, path: &std::path::Path, max_redirects: usize) -> Result<usize, String> {
+pub(crate) async fn fetch_list_to_file(
+    url: &str,
+    path: &std::path::Path,
+    max_redirects: usize,
+) -> Result<usize, String> {
     match fetch_list_to_file_cond(url, path, max_redirects, None).await? {
         ListFetch::Updated { rules } => Ok(rules),
         ListFetch::NotModified => Err("unexpected HTTP 304".to_string()),
@@ -4489,7 +4698,11 @@ async fn fetch_list_to_file_cond(
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(1);
     let mut os = path.as_os_str().to_os_string();
-    os.push(format!(".dl.{}.{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+    os.push(format!(
+        ".dl.{}.{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
     let tmp = PathBuf::from(os);
     let res = fetch_list_to_tmp(url, &tmp, max_redirects, MAX_LIST_BYTES, cond).await;
     match res {
@@ -4497,10 +4710,19 @@ async fn fetch_list_to_file_cond(
             let _ = std::fs::remove_file(&tmp);
             Ok(ListFetch::NotModified)
         }
-        Ok(TmpFetch::Body { rules, etag, last_modified }) => {
+        Ok(TmpFetch::Body {
+            rules,
+            etag,
+            last_modified,
+        }) => {
             let p = path.to_path_buf();
             let t = tmp.clone();
-            let validators = ListValidators { url: url.to_string(), etag, last_modified, rules };
+            let validators = ListValidators {
+                url: url.to_string(),
+                etag,
+                last_modified,
+                rules,
+            };
             let mv = tokio::task::spawn_blocking(move || {
                 std::fs::rename(&t, &p)?;
                 crate::config::fsync_parent_dir(&p);
@@ -4564,31 +4786,36 @@ async fn fetch_list_to_tmp(
             path, host_hdr, cond_headers
         );
         let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-        let mut stream: Box<dyn tokio::io::AsyncRead + Unpin + Send> = tokio::time::timeout_at(deadline, async {
-            let tcp = connect_prefer_ipv4(&host, port).await?;
-            if is_https {
-                let mut root_store = rustls::RootCertStore::empty();
-                root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-                let tls_cfg = rustls::ClientConfig::builder()
-                    .with_root_certificates(root_store)
-                    .with_no_client_auth();
-                let connector = TlsConnector::from(Arc::new(tls_cfg));
-                let server_name = ServerName::try_from(host.clone())
-                    .map_err(|_| format!("invalid TLS host: {}", host))?;
-                let mut s = connector
-                    .connect(server_name, tcp)
-                    .await
-                    .map_err(|e| format!("tls handshake {}: {}", host, e))?;
-                s.write_all(req.as_bytes()).await.map_err(|e| format!("tls write: {}", e))?;
-                Ok::<Box<dyn tokio::io::AsyncRead + Unpin + Send>, String>(Box::new(s))
-            } else {
-                let mut s = tcp;
-                s.write_all(req.as_bytes()).await.map_err(|e| format!("tcp write: {}", e))?;
-                Ok::<Box<dyn tokio::io::AsyncRead + Unpin + Send>, String>(Box::new(s))
-            }
-        })
-        .await
-        .map_err(|_| format!("timeout fetching {}", current))??;
+        let mut stream: Box<dyn tokio::io::AsyncRead + Unpin + Send> =
+            tokio::time::timeout_at(deadline, async {
+                let tcp = connect_prefer_ipv4(&host, port).await?;
+                if is_https {
+                    let mut root_store = rustls::RootCertStore::empty();
+                    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+                    let tls_cfg = rustls::ClientConfig::builder()
+                        .with_root_certificates(root_store)
+                        .with_no_client_auth();
+                    let connector = TlsConnector::from(Arc::new(tls_cfg));
+                    let server_name = ServerName::try_from(host.clone())
+                        .map_err(|_| format!("invalid TLS host: {}", host))?;
+                    let mut s = connector
+                        .connect(server_name, tcp)
+                        .await
+                        .map_err(|e| format!("tls handshake {}: {}", host, e))?;
+                    s.write_all(req.as_bytes())
+                        .await
+                        .map_err(|e| format!("tls write: {}", e))?;
+                    Ok::<Box<dyn tokio::io::AsyncRead + Unpin + Send>, String>(Box::new(s))
+                } else {
+                    let mut s = tcp;
+                    s.write_all(req.as_bytes())
+                        .await
+                        .map_err(|e| format!("tcp write: {}", e))?;
+                    Ok::<Box<dyn tokio::io::AsyncRead + Unpin + Send>, String>(Box::new(s))
+                }
+            })
+            .await
+            .map_err(|_| format!("timeout fetching {}", current))??;
 
         // Headers (cap 64 KiB).
         let mut buf = vec![0u8; 64 * 1024];
@@ -4646,7 +4873,10 @@ async fn fetch_list_to_tmp(
         if status_code == 304 {
             // Only meaningful as the answer to our own conditional request.
             if cond_headers.is_empty() {
-                return Err(format!("HTTP 304 for {} without a conditional request", current));
+                return Err(format!(
+                    "HTTP 304 for {} without a conditional request",
+                    current
+                ));
             }
             return Ok(TmpFetch::NotModified);
         }
@@ -4668,16 +4898,27 @@ async fn fetch_list_to_tmp(
         }
 
         let file = std::fs::File::create(tmp).map_err(|e| format!("write error: {}", e))?;
-        let sink = ListSink::new(std::io::BufWriter::with_capacity(64 * 1024, file), max_bytes);
+        let sink = ListSink::new(
+            std::io::BufWriter::with_capacity(64 * 1024, file),
+            max_bytes,
+        );
         let mut body: BodySink = if is_gzip {
             BodySink::Gzip(Box::new(flate2::write::GzDecoder::new(sink)))
         } else {
             BodySink::Plain(sink)
         };
-        let mut chunked = if is_chunked { Some(ChunkedDecoder::default()) } else { None };
+        let mut chunked = if is_chunked {
+            Some(ChunkedDecoder::default())
+        } else {
+            None
+        };
         let mut raw_seen: u64 = 0;
         let raw_cap = max_bytes as u64 + 256 * 1024;
-        let feed = |data: &[u8], body: &mut BodySink, chunked: &mut Option<ChunkedDecoder>, raw_seen: &mut u64| -> Result<(), String> {
+        let feed = |data: &[u8],
+                    body: &mut BodySink,
+                    chunked: &mut Option<ChunkedDecoder>,
+                    raw_seen: &mut u64|
+         -> Result<(), String> {
             *raw_seen += data.len() as u64;
             let raw_seen = *raw_seen;
             if raw_seen > raw_cap {
@@ -4696,7 +4937,11 @@ async fn fetch_list_to_tmp(
                 None => std::io::Write::write_all(body, data).map_err(|e| e.to_string()),
             }
             .map_err(|e| {
-                if e.contains("larger than") { e } else { format!("download error: {}", e) }
+                if e.contains("larger than") {
+                    e
+                } else {
+                    format!("download error: {}", e)
+                }
             })
         };
         let first = buf[header_end + 4..have].to_vec();
@@ -4725,13 +4970,18 @@ async fn fetch_list_to_tmp(
         }
         if let Some(cl) = content_length {
             if !is_chunked && raw_seen < cl {
-                return Err(format!("truncated download: got {} of {} bytes", raw_seen, cl));
+                return Err(format!(
+                    "truncated download: got {} of {} bytes",
+                    raw_seen, cl
+                ));
             }
         }
         // Finish the decoder, flush and fsync the temp file.
         let sink = match body {
             BodySink::Plain(s) => s,
-            BodySink::Gzip(g) => g.finish().map_err(|e| format!("gzip decode error: {}", e))?,
+            BodySink::Gzip(g) => g
+                .finish()
+                .map_err(|e| format!("gzip decode error: {}", e))?,
         };
         let (rules, head) = (sink.rules, sink.head.clone());
         let file = sink
@@ -4740,20 +4990,32 @@ async fn fetch_list_to_tmp(
             .map_err(|e| format!("write error: {}", e))?;
         file.sync_all().map_err(|e| format!("write error: {}", e))?;
         drop(file);
-        let head = String::from_utf8_lossy(&head).trim_start().to_ascii_lowercase();
+        let head = String::from_utf8_lossy(&head)
+            .trim_start()
+            .to_ascii_lowercase();
         if head.starts_with("<!doctype html") || head.starts_with("<html") {
             return Err("server returned an HTML page, not a filter list".to_string());
         }
         if rules == 0 {
             return Err("list is empty upstream (0 rules); URL probably moved".to_string());
         }
-        return Ok(TmpFetch::Body { rules, etag, last_modified });
+        return Ok(TmpFetch::Body {
+            rules,
+            etag,
+            last_modified,
+        });
     }
     Err("too many redirects".to_string())
 }
 
 /// Resolve a `Location` header against the current request URL, keeping the port.
-pub(crate) fn resolve_redirect(is_https: bool, host: &str, port: u16, path: &str, loc: &str) -> Result<String, String> {
+pub(crate) fn resolve_redirect(
+    is_https: bool,
+    host: &str,
+    port: u16,
+    path: &str,
+    loc: &str,
+) -> Result<String, String> {
     let loc = loc.trim();
     if loc.is_empty() {
         return Err("empty redirect Location".to_string());
@@ -4815,7 +5077,11 @@ pub(crate) fn parse_http_url(url: &str) -> Result<(bool, String, u16, String), S
     if host.is_empty() {
         return Err(format!("empty host in URL: {}", url));
     }
-    if host.contains('@') || host.bytes().any(|b| b.is_ascii_whitespace() || b.is_ascii_control()) {
+    if host.contains('@')
+        || host
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+    {
         return Err(format!("invalid host in URL: {}", url));
     }
     Ok((is_https, host, port, path))
@@ -4831,7 +5097,10 @@ fn decode_chunked(data: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let mut i = 0usize;
     loop {
-        let Some(rel_end) = data.get(i..).and_then(|d| d.windows(2).position(|w| w == b"\r\n")) else {
+        let Some(rel_end) = data
+            .get(i..)
+            .and_then(|d| d.windows(2).position(|w| w == b"\r\n"))
+        else {
             return Err("truncated chunked download (missing final chunk)".to_string());
         };
         let size_line = String::from_utf8_lossy(&data[i..i + rel_end]);
@@ -4924,7 +5193,13 @@ pub(crate) mod fuzz_hooks {
         super::parse_http_url(url)
     }
 
-    pub(crate) fn resolve_redirect(is_https: bool, host: &str, port: u16, path: &str, loc: &str) -> Result<String, String> {
+    pub(crate) fn resolve_redirect(
+        is_https: bool,
+        host: &str,
+        port: u16,
+        path: &str,
+        loc: &str,
+    ) -> Result<String, String> {
         super::resolve_redirect(is_https, host, port, path, loc)
     }
 
@@ -4944,7 +5219,10 @@ pub(crate) fn scam_test_engine(page_on: bool) -> (Arc<FilterEngine>, std::path::
     let dir = std::env::temp_dir().join(format!(
         "iha-scam-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
     ));
     std::fs::create_dir_all(&dir).unwrap();
     let mut cfg = crate::config::Config::default();
@@ -4976,7 +5254,10 @@ pub(crate) fn scam_test_engine(page_on: bool) -> (Arc<FilterEngine>, std::path::
         mk("Main", "https://lists.example/main.txt"),
         crate::config::FilterList {
             category: "web".to_string(),
-            ..mk("uBO Badware Risks", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt")
+            ..mk(
+                "uBO Badware Risks",
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt",
+            )
         },
     ];
     cfg.scam_warning_page = page_on;
@@ -4985,13 +5266,15 @@ pub(crate) fn scam_test_engine(page_on: bool) -> (Arc<FilterEngine>, std::path::
     (e, dir)
 }
 
-
 #[cfg(test)]
 mod tests {
     #[test]
     fn validate_list_body_rejects_empty_and_html() {
         assert!(super::validate_list_body("! Brave desktop filters\n".to_string()).is_err());
-        assert!(super::validate_list_body("  <!DOCTYPE html><html><body>404</body></html>".to_string()).is_err());
+        assert!(super::validate_list_body(
+            "  <!DOCTYPE html><html><body>404</body></html>".to_string()
+        )
+        .is_err());
         assert!(super::validate_list_body("<html><head></head></html>".to_string()).is_err());
         assert!(super::validate_list_body("! Title: x\n||ads.example^\n".to_string()).is_ok());
     }
@@ -5152,7 +5435,10 @@ example.com##.promo-banner
         assert!(engine.is_domain_blocked("ad.doubleclick.net"));
         assert!(engine.is_domain_blocked("pagead2.googlesyndication.com"));
         assert!(engine.is_url_blocked("cdn.site.com", "https://cdn.site.com/ads/banner.js"));
-        assert!(engine.cosmetic_css("example.com").unwrap().contains(".promo-banner"));
+        assert!(engine
+            .cosmetic_css("example.com")
+            .unwrap()
+            .contains(".promo-banner"));
     }
 
     #[test]
@@ -5162,14 +5448,14 @@ example.com##.promo-banner
         cfg.custom_block = vec!["example.com##.promo-modal".to_string()];
         let engine = FilterEngine::new();
         engine.load_from_disk(&cfg);
-        let css = engine.cosmetic_css("example.com").expect("cosmetic CSS expected");
+        let css = engine
+            .cosmetic_css("example.com")
+            .expect("cosmetic CSS expected");
         assert!(css.contains(".promo-modal"), "got css: {}", css);
-        assert!(
-            !engine
-                .cosmetic_css("other.com")
-                .unwrap_or_default()
-                .contains(".promo-modal")
-        );
+        assert!(!engine
+            .cosmetic_css("other.com")
+            .unwrap_or_default()
+            .contains(".promo-modal"));
     }
 
     #[test]
@@ -5184,7 +5470,10 @@ example.com##.promo-banner
         assert!(dns_dec.blocked);
         assert_eq!(dns_dec.reason, Some("custom_block"));
 
-        let url_dec = engine.check_url("tracker.example.com", "https://tracker.example.com/pixel.js");
+        let url_dec = engine.check_url(
+            "tracker.example.com",
+            "https://tracker.example.com/pixel.js",
+        );
         assert!(url_dec.blocked);
         assert_eq!(url_dec.reason, Some("custom_block"));
     }
@@ -5237,7 +5526,9 @@ example.com##.promo-banner
     fn test_collapse_exempt_sites() {
         let engine = FilterEngine::new();
         let mut state = FilterState::default();
-        state.custom_allowed_domains.insert("mybank.example".to_string());
+        state
+            .custom_allowed_domains
+            .insert("mybank.example".to_string());
         *engine.state.write().unwrap() = state;
         // User-allowlisted sites (and their subdomains) are exempt.
         assert!(engine.is_collapse_exempt_site("mybank.example"));
@@ -5513,31 +5804,47 @@ nyteknik.se##html:style(overflow: visible !important)
             chunked.extend(b"\r\n");
         }
         chunked.extend(b"0\r\n\r\n");
-        let mut resp = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Encoding: gzip\r\n\r\n".to_vec();
+        let mut resp =
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Encoding: gzip\r\n\r\n"
+                .to_vec();
         resp.extend(chunked);
         let l1 = l.clone();
         let h = tokio::spawn(async move {
-            serve_once(&l1, b"HTTP/1.1 301 Moved\r\nLocation: /l2\r\nContent-Length: 0\r\n\r\n".to_vec()).await;
+            serve_once(
+                &l1,
+                b"HTTP/1.1 301 Moved\r\nLocation: /l2\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            )
+            .await;
             serve_once(&l1, resp).await;
         });
         let n = fetch_list_to_file(&url, &path, 5).await.unwrap();
         h.await.unwrap();
         assert_eq!(n, 3);
-        assert_eq!(n, count_non_comment_lines(std::str::from_utf8(body).unwrap()));
+        assert_eq!(
+            n,
+            count_non_comment_lines(std::str::from_utf8(body).unwrap())
+        );
         assert_eq!(std::fs::read(&path).unwrap(), body.to_vec());
         // Truncated body / HTML / empty list: error and the old file is kept untouched.
         for bad in [
             b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n||x.example^\n".to_vec(),
             b"HTTP/1.1 200 OK\r\nContent-Length: 22\r\n\r\n<!DOCTYPE html><p>hi\n".to_vec(),
             b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n! a\n#\n".to_vec(),
-            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nd\r\n||y.example^\n\r\n".to_vec(),
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nd\r\n||y.example^\n\r\n"
+                .to_vec(),
             b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec(),
         ] {
             let l2 = l.clone();
-            let h = tokio::spawn(async move { serve_once(&l2, bad).await; });
+            let h = tokio::spawn(async move {
+                serve_once(&l2, bad).await;
+            });
             assert!(fetch_list_to_file(&url, &path, 5).await.is_err());
             h.await.unwrap();
-            assert_eq!(std::fs::read(&path).unwrap(), body.to_vec(), "old list must survive a failed update");
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                body.to_vec(),
+                "old list must survive a failed update"
+            );
         }
         let leftovers = std::fs::read_dir(&dir).unwrap().count();
         assert_eq!(leftovers, 1, "temp files left behind");
@@ -5552,8 +5859,16 @@ nyteknik.se##html:style(overflow: visible !important)
         // Relative redirect keeps the port (#10).
         let l1 = l.clone();
         let h = tokio::spawn(async move {
-            serve_once(&l1, b"HTTP/1.1 302 Found\r\nLocation: /list2.txt\r\nContent-Length: 0\r\n\r\n".to_vec()).await;
-            serve_once(&l1, b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\n||a.example^\n".to_vec()).await;
+            serve_once(
+                &l1,
+                b"HTTP/1.1 302 Found\r\nLocation: /list2.txt\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            )
+            .await;
+            serve_once(
+                &l1,
+                b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\n||a.example^\n".to_vec(),
+            )
+            .await;
         });
         let r = fetch_url(&url, 5).await;
         h.await.unwrap();
@@ -5568,7 +5883,11 @@ nyteknik.se##html:style(overflow: visible !important)
         // Short Content-Length body (#10).
         let l3 = l.clone();
         let h = tokio::spawn(async move {
-            serve_once(&l3, b"HTTP/1.1 200 OK\r\nContent-Length: 500000\r\n\r\n||a.example^\n||b.exa".to_vec()).await;
+            serve_once(
+                &l3,
+                b"HTTP/1.1 200 OK\r\nContent-Length: 500000\r\n\r\n||a.example^\n||b.exa".to_vec(),
+            )
+            .await;
         });
         assert!(fetch_url(&url, 5).await.is_err());
         h.await.unwrap();
@@ -5615,11 +5934,20 @@ nyteknik.se##html:style(overflow: visible !important)
     #[test]
     fn sanitize_filename_no_collisions_and_legacy_names_kept() {
         // Lossless names keep their historical cache file (no re-download on upgrade).
-        assert_eq!(sanitize_filename("AdGuard DNS Filter"), "adguard_dns_filter.txt");
+        assert_eq!(
+            sanitize_filename("AdGuard DNS Filter"),
+            "adguard_dns_filter.txt"
+        );
         assert_eq!(sanitize_filename("EasyList"), "easylist.txt");
         // Punctuation / non-ASCII variants no longer collide (#15).
-        assert_ne!(sanitize_filename("Ad-List (v2)"), sanitize_filename("Ad-List v2"));
-        assert_ne!(sanitize_filename("Список рекламы"), sanitize_filename("中文广告"));
+        assert_ne!(
+            sanitize_filename("Ad-List (v2)"),
+            sanitize_filename("Ad-List v2")
+        );
+        assert_ne!(
+            sanitize_filename("Список рекламы"),
+            sanitize_filename("中文广告")
+        );
         assert!(sanitize_filename("中文广告").starts_with("list-"));
         assert_eq!(legacy_sanitize_filename("中文广告"), "list.txt");
         // Every preset still gets a unique file.
@@ -5628,7 +5956,10 @@ nyteknik.se##html:style(overflow: visible !important)
             .iter()
             .map(|l| sanitize_filename(&l.name))
             .collect();
-        assert_eq!(names.len(), crate::config::Config::default().filter_lists.len());
+        assert_eq!(
+            names.len(),
+            crate::config::Config::default().filter_lists.len()
+        );
     }
 
     #[test]
@@ -5671,14 +6002,24 @@ nyteknik.se##html:style(overflow: visible !important)
     #[test]
     fn run_record_counts_ok_and_failed_lists() {
         let sum = UpdateSummary {
-            lists: vec![lur("A", true, None), lur("B", false, Some("HTTP 404")), lur("C", true, None)],
+            lists: vec![
+                lur("A", true, None),
+                lur("B", false, Some("HTTP 404")),
+                lur("C", true, None),
+            ],
             stats: FilterStats::default(),
             userscripts: Vec::new(),
         };
         let r = RunRecord::from_result(UpdateTrigger::Auto, 100, 130, &Ok(sum));
         assert_eq!((r.trigger, r.started, r.finished), ("auto", 100, 130));
         assert_eq!((r.total, r.ok, r.failed), (3, 2, 1));
-        assert_eq!(r.failed_lists, vec![FailedList { name: "B".into(), error: "HTTP 404".into() }]);
+        assert_eq!(
+            r.failed_lists,
+            vec![FailedList {
+                name: "B".into(),
+                error: "HTTP 404".into()
+            }]
+        );
         assert!(r.error.is_none());
         let r = RunRecord::from_result(UpdateTrigger::Manual, 1, 2, &Err("disk full".into()));
         assert_eq!((r.trigger, r.total, r.ok, r.failed), ("manual", 0, 0, 0));
@@ -5686,10 +6027,19 @@ nyteknik.se##html:style(overflow: visible !important)
         let v = serde_json::to_value(&r).unwrap();
         assert_eq!(v["error"], "disk full");
         // Long errors and long failure lists are bounded.
-        let many: Vec<ListUpdateResult> = (0..30).map(|i| lur(&format!("L{}", i), false, Some(&"x".repeat(500)))).collect();
-        let sum = UpdateSummary { lists: many, stats: FilterStats::default(), userscripts: Vec::new() };
+        let many: Vec<ListUpdateResult> = (0..30)
+            .map(|i| lur(&format!("L{}", i), false, Some(&"x".repeat(500))))
+            .collect();
+        let sum = UpdateSummary {
+            lists: many,
+            stats: FilterStats::default(),
+            userscripts: Vec::new(),
+        };
         let r = RunRecord::from_result(UpdateTrigger::Missing, 0, 0, &Ok(sum));
-        assert_eq!((r.trigger, r.failed, r.failed_lists.len()), ("missing", 30, MAX_FAILED_REPORTED));
+        assert_eq!(
+            (r.trigger, r.failed, r.failed_lists.len()),
+            ("missing", 30, MAX_FAILED_REPORTED)
+        );
         assert!(r.failed_lists[0].error.chars().count() <= 161);
         assert_eq!(UpdateTrigger::Manual.as_str(), "manual");
     }
@@ -5705,7 +6055,10 @@ nyteknik.se##html:style(overflow: visible !important)
         assert!(v["running_trigger"].is_null());
         assert_eq!(v["run_started"], 0);
         // While a run is going, done / total and who started it are reported.
-        engine.progress.started.store(1_799_999_990, Ordering::SeqCst);
+        engine
+            .progress
+            .started
+            .store(1_799_999_990, Ordering::SeqCst);
         engine.progress.total.store(17, Ordering::SeqCst);
         engine.progress.done.store(5, Ordering::SeqCst);
         *engine.progress.trigger.lock().unwrap() = Some(UpdateTrigger::Manual);
@@ -5713,7 +6066,10 @@ nyteknik.se##html:style(overflow: visible !important)
         let v = engine.schedule_status(&cfg, 1_800_000_000);
         assert_eq!(v["running"], true);
         assert_eq!(v["running_trigger"], "manual");
-        assert_eq!((v["progress_done"].as_u64(), v["progress_total"].as_u64()), (Some(5), Some(17)));
+        assert_eq!(
+            (v["progress_done"].as_u64(), v["progress_total"].as_u64()),
+            (Some(5), Some(17))
+        );
         assert_eq!(v["run_started"], 1_799_999_990u64);
         {
             let _g = RunningGuard(&engine.progress);
@@ -5728,7 +6084,10 @@ nyteknik.se##html:style(overflow: visible !important)
             updated: 1,
             unchanged: 0,
             failed: 1,
-            failed_lists: vec![FailedList { name: "B".into(), error: "timeout".into() }],
+            failed_lists: vec![FailedList {
+                name: "B".into(),
+                error: "timeout".into(),
+            }],
             error: None,
         });
         let v = engine.schedule_status(&cfg, 1_800_000_000);
@@ -5780,18 +6139,29 @@ nyteknik.se##html:style(overflow: visible !important)
         assert!(host.as_deref().unwrap().contains("[id^=\"div-gpt-ad\"]"));
         assert!(!host.as_deref().unwrap().contains(".adsbygoogle"));
         let html = br#"<html><head></head><body><ins class="adsbygoogle  x"></ins><div id=AC_ad></div><div class='ad-space'></div><p data-id="ad-banner">t</p></body></html>"#;
-        let css = e.page_cosmetic_css("news.example", host.as_deref(), html).unwrap();
+        let css = e
+            .page_cosmetic_css("news.example", host.as_deref(), html)
+            .unwrap();
         assert!(css.contains(".adsbygoogle"));
         assert!(css.contains("#AC_ad"));
         assert!(css.contains(".ad-space:not(.textads)"));
-        assert!(!css.contains(".ad-banner"), "data-id is not an id attribute");
+        assert!(
+            !css.contains(".ad-banner"),
+            "data-id is not an id attribute"
+        );
         assert!(!css.contains("-cookie-consent-1"));
         // Still one hide rule first (the anti-adblock bait filter reads the first rule).
         assert_eq!(css.matches("{ display: none !important; }").count(), 1);
         assert!(css.starts_with("#onetrust-consent-sdk"));
         // An exception on the site removes the generic selector.
         let e2 = engine_from(&format!("{}news.example#@#.adsbygoogle\n", sample));
-        let css2 = e2.page_cosmetic_css("news.example", e2.cosmetic_css("news.example").as_deref(), html).unwrap();
+        let css2 = e2
+            .page_cosmetic_css(
+                "news.example",
+                e2.cosmetic_css("news.example").as_deref(),
+                html,
+            )
+            .unwrap();
         assert!(!css2.contains(".adsbygoogle"));
     }
 
@@ -5843,18 +6213,40 @@ nyteknik.se##html:style(overflow: visible !important)
         let e = engine_from("||ads.example.com^\n||ads.example.com^$badfilter\n||keep.example^\n");
         assert!(!e.is_domain_blocked("ads.example.com"));
         assert!(e.is_domain_blocked("keep.example"));
-        let e = engine_from("||t.example^$third-party,script\n||t.example^$script,third-party,badfilter\n");
-        assert!(!e.check_https_url("t.example", "https://t.example/a.js", Some("x.org"), true).blocked);
+        let e = engine_from(
+            "||t.example^$third-party,script\n||t.example^$script,third-party,badfilter\n",
+        );
+        assert!(
+            !e.check_https_url("t.example", "https://t.example/a.js", Some("x.org"), true)
+                .blocked
+        );
     }
 
     #[test]
     fn essential_hosts_still_get_host_anchored_url_rules() {
         // Review #5.
         let e = engine_from("||raw.githubusercontent.com/om5678774/kt4567/main/landing2.txt\n||tinyurl.com/setup-full-version\n/generic-path/\n");
-        assert!(e.check_url("raw.githubusercontent.com", "https://raw.githubusercontent.com/om5678774/kt4567/main/landing2.txt").blocked);
-        assert!(e.check_https_url("tinyurl.com", "https://tinyurl.com/setup-full-version", Some("x.com"), true).blocked);
+        assert!(
+            e.check_url(
+                "raw.githubusercontent.com",
+                "https://raw.githubusercontent.com/om5678774/kt4567/main/landing2.txt"
+            )
+            .blocked
+        );
+        assert!(
+            e.check_https_url(
+                "tinyurl.com",
+                "https://tinyurl.com/setup-full-version",
+                Some("x.com"),
+                true
+            )
+            .blocked
+        );
         // Domain-wide and generic path rules still never break essential hosts.
-        let d = e.check_url("raw.githubusercontent.com", "https://raw.githubusercontent.com/x/generic-path/y");
+        let d = e.check_url(
+            "raw.githubusercontent.com",
+            "https://raw.githubusercontent.com/x/generic-path/y",
+        );
         assert!(!d.blocked);
         assert_eq!(d.reason, Some("essential_allow"));
     }
@@ -5863,21 +6255,60 @@ nyteknik.se##html:style(overflow: visible !important)
     fn custom_allow_never_blocks_and_scoped_custom_block_stays_scoped() {
         // Review #6.
         let e = engine_from_config(
-            &["||cdn.shared.com^$third-party,domain=badsite.com", "||ads.example/banner.js"],
-            &["||cdn.example.com/player/ads.js", "/api/ads/", "example.com##.article-body", "@@||ads.example/banner.js"],
+            &[
+                "||cdn.shared.com^$third-party,domain=badsite.com",
+                "||ads.example/banner.js",
+            ],
+            &[
+                "||cdn.example.com/player/ads.js",
+                "/api/ads/",
+                "example.com##.article-body",
+                "@@||ads.example/banner.js",
+            ],
         );
-        assert!(!e.check_url("cdn.example.com", "https://cdn.example.com/player/ads.js").blocked);
-        assert!(!e.check_url("shop.example", "https://shop.example/api/ads/list").blocked);
-        assert!(!e.cosmetic_css("example.com").unwrap_or_default().contains(".article-body"));
+        assert!(
+            !e.check_url("cdn.example.com", "https://cdn.example.com/player/ads.js")
+                .blocked
+        );
+        assert!(
+            !e.check_url("shop.example", "https://shop.example/api/ads/list")
+                .blocked
+        );
+        assert!(!e
+            .cosmetic_css("example.com")
+            .unwrap_or_default()
+            .contains(".article-body"));
         // Allow URL entry beats the custom URL block.
-        assert!(!e.check_url("ads.example", "https://ads.example/banner.js").blocked);
+        assert!(
+            !e.check_url("ads.example", "https://ads.example/banner.js")
+                .blocked
+        );
         // Scoped custom block is not a DNS block, but applies on the scoped site.
         assert!(!e.is_domain_blocked("cdn.shared.com"));
-        assert!(e.check_https_url("cdn.shared.com", "https://cdn.shared.com/x.js", Some("www.badsite.com"), true).blocked);
-        assert!(!e.check_https_url("cdn.shared.com", "https://cdn.shared.com/x.js", Some("good.org"), true).blocked);
+        assert!(
+            e.check_https_url(
+                "cdn.shared.com",
+                "https://cdn.shared.com/x.js",
+                Some("www.badsite.com"),
+                true
+            )
+            .blocked
+        );
+        assert!(
+            !e.check_https_url(
+                "cdn.shared.com",
+                "https://cdn.shared.com/x.js",
+                Some("good.org"),
+                true
+            )
+            .blocked
+        );
         // Allow entries that are cosmetic exceptions with explicit #@# still work.
         let e2 = engine_from_config(&["example.org##.promo"], &["example.org#@#.promo"]);
-        assert!(!e2.cosmetic_css("example.org").unwrap_or_default().contains(".promo"));
+        assert!(!e2
+            .cosmetic_css("example.org")
+            .unwrap_or_default()
+            .contains(".promo"));
     }
 
     #[test]
@@ -5885,7 +6316,10 @@ nyteknik.se##html:style(overflow: visible !important)
         // Review #7.
         let e = engine_from("||example.com/ads/*.js\n||ads.example.com^*/banner/\n||trk.example/p\n|https://evil.example/x|\n/ad[0-9]+/\n/adserver/\n");
         assert!(e.is_url_blocked("example.com", "https://example.com/ads/x.js"));
-        assert!(e.is_url_blocked("www.example.com", "https://www.example.com/ads/deep/x.js?a=1"));
+        assert!(e.is_url_blocked(
+            "www.example.com",
+            "https://www.example.com/ads/deep/x.js?a=1"
+        ));
         assert!(!e.is_url_blocked("example.com", "https://example.com/ads/x.css"));
         assert!(e.is_url_blocked("ads.example.com", "https://ads.example.com/a/banner/1"));
         assert!(e.is_url_blocked("trk.example", "https://trk.example/page"));
@@ -5905,31 +6339,90 @@ nyteknik.se##html:style(overflow: visible !important)
     fn typed_third_party_rules_only_block_their_type() {
         // Review #8.
         let e = engine_from("||cdn.example.net^$third-party,image\n||s.example^$script,third-party,domain=news.site\n");
-        assert!(!e.check_https_url("cdn.example.net", "https://cdn.example.net/app.js", Some("news.site"), true).blocked);
-        assert!(e.check_https_url("cdn.example.net", "https://cdn.example.net/a.png", Some("news.site"), true).blocked);
-        assert!(!e.check_https_url("cdn.example.net", "https://cdn.example.net/api", Some("news.site"), true).blocked);
-        assert!(e.check_https_url("s.example", "https://s.example/t.js", Some("www.news.site"), true).blocked);
-        assert!(!e.check_https_url("s.example", "https://s.example/t.css", Some("www.news.site"), true).blocked);
+        assert!(
+            !e.check_https_url(
+                "cdn.example.net",
+                "https://cdn.example.net/app.js",
+                Some("news.site"),
+                true
+            )
+            .blocked
+        );
+        assert!(
+            e.check_https_url(
+                "cdn.example.net",
+                "https://cdn.example.net/a.png",
+                Some("news.site"),
+                true
+            )
+            .blocked
+        );
+        assert!(
+            !e.check_https_url(
+                "cdn.example.net",
+                "https://cdn.example.net/api",
+                Some("news.site"),
+                true
+            )
+            .blocked
+        );
+        assert!(
+            e.check_https_url(
+                "s.example",
+                "https://s.example/t.js",
+                Some("www.news.site"),
+                true
+            )
+            .blocked
+        );
+        assert!(
+            !e.check_https_url(
+                "s.example",
+                "https://s.example/t.css",
+                Some("www.news.site"),
+                true
+            )
+            .blocked
+        );
     }
 
     #[test]
     fn syntax_gaps_important_negated_generic_entity_wildcard() {
         // Review #15.
-        let e = engine_from("||tracker.example^$important\n@@||tracker.example^\n*.example.org\n||*.wild.test^\n");
+        let e = engine_from(
+            "||tracker.example^$important\n@@||tracker.example^\n*.example.org\n||*.wild.test^\n",
+        );
         assert!(e.is_domain_blocked("tracker.example"));
         assert!(!e.is_domain_blocked("example.org"));
         assert!(e.is_domain_blocked("a.example.org"));
         assert!(!e.is_domain_blocked("wild.test"));
         assert!(e.is_domain_blocked("x.wild.test"));
         let e = engine_from("~example.com##.gen-ad\n##.x-ad\n#@#.x-ad\nexample.*##.entity-ad\n");
-        assert!(e.cosmetic_css("other.org").unwrap_or_default().contains(".gen-ad"));
-        assert!(!e.cosmetic_css("example.com").unwrap_or_default().contains(".gen-ad"));
-        assert!(!e.cosmetic_css("other.org").unwrap_or_default().contains(".x-ad"));
-        assert!(e.cosmetic_css("www.example.co.uk").unwrap_or_default().contains(".entity-ad"));
-        assert!(e.cosmetic_css("example.de").unwrap_or_default().contains(".entity-ad"));
-        assert!(!e.cosmetic_css("notexample.de").unwrap_or_default().contains(".entity-ad"));
+        assert!(e
+            .cosmetic_css("other.org")
+            .unwrap_or_default()
+            .contains(".gen-ad"));
+        assert!(!e
+            .cosmetic_css("example.com")
+            .unwrap_or_default()
+            .contains(".gen-ad"));
+        assert!(!e
+            .cosmetic_css("other.org")
+            .unwrap_or_default()
+            .contains(".x-ad"));
+        assert!(e
+            .cosmetic_css("www.example.co.uk")
+            .unwrap_or_default()
+            .contains(".entity-ad"));
+        assert!(e
+            .cosmetic_css("example.de")
+            .unwrap_or_default()
+            .contains(".entity-ad"));
+        assert!(!e
+            .cosmetic_css("notexample.de")
+            .unwrap_or_default()
+            .contains(".entity-ad"));
     }
-
 
     /// Real default lists end-to-end (network): `IHATEADS_DATA_DIR=/tmp/iha_data cargo test
     /// --release real_default_lists -- --ignored --nocapture`.
@@ -5943,7 +6436,10 @@ nyteknik.se##html:style(overflow: visible !important)
             let t = Instant::now();
             let sum = e.update_lists(&shared).await.unwrap();
             for r in &sum.lists {
-                eprintln!("{} ok={} rules={} err={:?}", r.name, r.ok, r.rule_count, r.error);
+                eprintln!(
+                    "{} ok={} rules={} err={:?}",
+                    r.name, r.ok, r.rule_count, r.error
+                );
             }
             eprintln!("update took {:?}", t.elapsed());
         }
@@ -5977,30 +6473,57 @@ nyteknik.se##html:style(overflow: visible !important)
             )
         );
         let urls: Vec<String> = (0..2000)
-            .map(|i| format!("https://cdn{}.example-site.com/static/js/app.{}.chunk.js?v={}", i % 50, i, i * 7))
+            .map(|i| {
+                format!(
+                    "https://cdn{}.example-site.com/static/js/app.{}.chunk.js?v={}",
+                    i % 50,
+                    i,
+                    i * 7
+                )
+            })
             .collect();
         let t = Instant::now();
         let mut blocked = 0;
         for u in &urls {
-            if e.check_https_url("cdn.example-site.com", u, Some("www.news.site"), true).blocked {
+            if e.check_https_url("cdn.example-site.com", u, Some("www.news.site"), true)
+                .blocked
+            {
                 blocked += 1;
             }
         }
-        eprintln!("check_https_url avg {:?} (blocked {})", t.elapsed() / 2000, blocked);
+        eprintln!(
+            "check_https_url avg {:?} (blocked {})",
+            t.elapsed() / 2000,
+            blocked
+        );
         let html = br#"<html><head></head><body><div class="ad-banner advertisement"></div><ins class="adsbygoogle"></ins><div id="ad-banner"></div><div class="ad-container"></div></body></html>"#;
         let host = e.cosmetic_css("www.some-news.example");
         let t = Instant::now();
-        let css = e.page_cosmetic_css("www.some-news.example", host.as_deref(), html).unwrap();
+        let css = e
+            .page_cosmetic_css("www.some-news.example", host.as_deref(), html)
+            .unwrap();
         eprintln!("page css {:?}, {} bytes", t.elapsed(), css.len());
-        for s in [".ad-banner", ".adsbygoogle", ".advertisement", ".ad-container", "#ad-banner"] {
+        for s in [
+            ".ad-banner",
+            ".adsbygoogle",
+            ".advertisement",
+            ".ad-container",
+            "#ad-banner",
+        ] {
             eprintln!("  {} in page css: {}", s, css.contains(s));
         }
         // every injected selector passes the strict grammar
         let first = css.split(" { display: none !important; }").next().unwrap();
-        let bad: Vec<&str> = split_selector_list(first).into_iter().filter(|s| !is_safe_css_selector(s)).collect();
+        let bad: Vec<&str> = split_selector_list(first)
+            .into_iter()
+            .filter(|s| !is_safe_css_selector(s))
+            .collect();
         eprintln!("invalid selectors in page css: {:?}", bad);
         if let Ok(rss) = std::fs::read_to_string("/proc/self/status") {
-            for l in rss.lines().filter(|l| l.starts_with("VmRSS") || l.starts_with("VmHWM")) {
+            for l in rss
+                .lines()
+                .filter(|l| l.starts_with("VmRSS") || l.starts_with("VmHWM"))
+            {
                 eprintln!("{}", l);
             }
         }
@@ -6008,7 +6531,10 @@ nyteknik.se##html:style(overflow: visible !important)
         e.load_from_disk(&cfg);
         eprintln!("reload {:?}", t.elapsed());
         if let Ok(rss) = std::fs::read_to_string("/proc/self/status") {
-            for l in rss.lines().filter(|l| l.starts_with("VmRSS") || l.starts_with("VmHWM")) {
+            for l in rss
+                .lines()
+                .filter(|l| l.starts_with("VmRSS") || l.starts_with("VmHWM"))
+            {
                 eprintln!("after reload {}", l);
             }
         }
@@ -6081,7 +6607,10 @@ nyteknik.se##html:style(overflow: visible !important)
             v.request_headers(),
             "If-None-Match: \"v1\"\r\nIf-Modified-Since: Sat, 19 Dec 2026 04:00:00 GMT\r\n"
         );
-        let bad = ListValidators { etag: Some("x\ny".into()), ..Default::default() };
+        let bad = ListValidators {
+            etag: Some("x\ny".into()),
+            ..Default::default()
+        };
         assert_eq!(bad.request_headers(), "");
 
         let dir = std::env::temp_dir().join(format!("iha_validators_{}", std::process::id()));
@@ -6096,12 +6625,23 @@ nyteknik.se##html:style(overflow: visible !important)
         assert_eq!(read_validators(&cache, &v.url), None, "empty cache file");
         std::fs::write(&cache, "||a.example^\n").unwrap();
         assert_eq!(read_validators(&cache, &v.url), Some(v.clone()));
-        assert_eq!(read_validators(&cache, "https://l.example/other.txt"), None, "URL changed");
+        assert_eq!(
+            read_validators(&cache, "https://l.example/other.txt"),
+            None,
+            "URL changed"
+        );
         std::fs::write(validators_path(&cache), "not json").unwrap();
         assert_eq!(read_validators(&cache, &v.url), None);
         // A download without validators removes the old ones.
         write_validators(&cache, &v);
-        write_validators(&cache, &ListValidators { url: v.url.clone(), rules: 3, ..Default::default() });
+        write_validators(
+            &cache,
+            &ListValidators {
+                url: v.url.clone(),
+                rules: 3,
+                ..Default::default()
+            },
+        );
         assert!(!validators_path(&cache).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -6128,40 +6668,68 @@ nyteknik.se##html:style(overflow: visible !important)
         let r = fetch_list_to_file_cond(&url, &path, 5, None).await.unwrap();
         let req = h.await.unwrap();
         assert_eq!(r, ListFetch::Updated { rules: 2 });
-        assert!(!req.contains("If-None-Match") && !req.contains("If-Modified-Since"), "{req}");
+        assert!(
+            !req.contains("If-None-Match") && !req.contains("If-Modified-Since"),
+            "{req}"
+        );
         let v = read_validators(&path, &url).expect("validators stored");
         assert_eq!(v.etag.as_deref(), Some("\"v1\""));
-        assert_eq!(v.last_modified.as_deref(), Some("Sat, 19 Dec 2026 04:00:00 GMT"));
+        assert_eq!(
+            v.last_modified.as_deref(),
+            Some("Sat, 19 Dec 2026 04:00:00 GMT")
+        );
         assert_eq!(v.rules, 2);
 
         // 2) 304: request carries both validators, the cached file stays as it is.
         let l2 = l.clone();
         let h = tokio::spawn(async move {
-            serve_capture(&l2, b"HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\n\r\n".to_vec()).await
+            serve_capture(
+                &l2,
+                b"HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\n\r\n".to_vec(),
+            )
+            .await
         });
-        let r = fetch_list_to_file_cond(&url, &path, 5, Some(&v)).await.unwrap();
+        let r = fetch_list_to_file_cond(&url, &path, 5, Some(&v))
+            .await
+            .unwrap();
         let req = h.await.unwrap();
         assert_eq!(r, ListFetch::NotModified);
         assert!(req.contains("\r\nIf-None-Match: \"v1\"\r\n"), "{req}");
-        assert!(req.contains("\r\nIf-Modified-Since: Sat, 19 Dec 2026 04:00:00 GMT\r\n"), "{req}");
+        assert!(
+            req.contains("\r\nIf-Modified-Since: Sat, 19 Dec 2026 04:00:00 GMT\r\n"),
+            "{req}"
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
 
         // 3) Redirect, then 304: validators are sent on every hop, result is "not modified".
         let l3 = l.clone();
         let h = tokio::spawn(async move {
-            let a = serve_capture(&l3, b"HTTP/1.1 302 Found\r\nLocation: /l2.txt\r\nContent-Length: 0\r\n\r\n".to_vec()).await;
+            let a = serve_capture(
+                &l3,
+                b"HTTP/1.1 302 Found\r\nLocation: /l2.txt\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            )
+            .await;
             let b = serve_capture(&l3, b"HTTP/1.1 304 Not Modified\r\n\r\n".to_vec()).await;
             (a, b)
         });
-        let r = fetch_list_to_file_cond(&url, &path, 5, Some(&v)).await.unwrap();
+        let r = fetch_list_to_file_cond(&url, &path, 5, Some(&v))
+            .await
+            .unwrap();
         let (a, b) = h.await.unwrap();
         assert_eq!(r, ListFetch::NotModified);
-        assert!(a.contains("If-None-Match") && b.starts_with("GET /l2.txt ") && b.contains("If-None-Match"), "{b}");
+        assert!(
+            a.contains("If-None-Match")
+                && b.starts_with("GET /l2.txt ")
+                && b.contains("If-None-Match"),
+            "{b}"
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
 
         // 4) A 304 to an unconditional request is an error, the file is untouched.
         let l4 = l.clone();
-        let h = tokio::spawn(async move { serve_capture(&l4, b"HTTP/1.1 304 Not Modified\r\n\r\n".to_vec()).await });
+        let h = tokio::spawn(async move {
+            serve_capture(&l4, b"HTTP/1.1 304 Not Modified\r\n\r\n".to_vec()).await
+        });
         assert!(fetch_list_to_file_cond(&url, &path, 5, None).await.is_err());
         h.await.unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
@@ -6169,9 +6737,15 @@ nyteknik.se##html:style(overflow: visible !important)
         // 5) Changed upstream (200 without validators): new body, old validators dropped.
         let l5 = l.clone();
         let h = tokio::spawn(async move {
-            serve_capture(&l5, b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\n||c.example^\n".to_vec()).await
+            serve_capture(
+                &l5,
+                b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\n||c.example^\n".to_vec(),
+            )
+            .await
         });
-        let r = fetch_list_to_file_cond(&url, &path, 5, Some(&v)).await.unwrap();
+        let r = fetch_list_to_file_cond(&url, &path, 5, Some(&v))
+            .await
+            .unwrap();
         h.await.unwrap();
         assert_eq!(r, ListFetch::Updated { rules: 1 });
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "||c.example^\n");
@@ -6183,7 +6757,9 @@ nyteknik.se##html:style(overflow: visible !important)
         let h = tokio::spawn(async move {
             serve_capture(&l6, b"HTTP/1.1 200 OK\r\nETag: \"v2\"\r\nContent-Length: 22\r\n\r\n<!DOCTYPE html><p>hi\n".to_vec()).await
         });
-        assert!(fetch_list_to_file_cond(&url, &path, 5, Some(&v)).await.is_err());
+        assert!(fetch_list_to_file_cond(&url, &path, 5, Some(&v))
+            .await
+            .is_err());
         h.await.unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "||c.example^\n");
         assert_eq!(read_validators(&path, &url), Some(v.clone()));
@@ -6194,7 +6770,10 @@ nyteknik.se##html:style(overflow: visible !important)
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         names.sort();
-        assert_eq!(names, vec!["l.txt".to_string(), "l.txt.http.json".to_string()]);
+        assert_eq!(
+            names,
+            vec!["l.txt".to_string(), "l.txt.http.json".to_string()]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -6208,9 +6787,15 @@ nyteknik.se##html:style(overflow: visible !important)
             userscripts: Vec::new(),
         };
         let r = RunRecord::from_result(UpdateTrigger::Manual, 1, 2, &Ok(sum));
-        assert_eq!((r.total, r.ok, r.updated, r.unchanged, r.failed), (3, 2, 1, 1, 1));
+        assert_eq!(
+            (r.total, r.ok, r.updated, r.unchanged, r.failed),
+            (3, 2, 1, 1, 1)
+        );
         let v = serde_json::to_value(&r).unwrap();
-        assert_eq!((v["updated"].as_u64(), v["unchanged"].as_u64()), (Some(1), Some(1)));
+        assert_eq!(
+            (v["updated"].as_u64(), v["unchanged"].as_u64()),
+            (Some(1), Some(1))
+        );
         let r = RunRecord::from_result(UpdateTrigger::Auto, 1, 2, &Err("x".into()));
         assert_eq!((r.updated, r.unchanged), (0, 0));
         // Older summaries without the flag still parse.
@@ -6223,11 +6808,20 @@ nyteknik.se##html:style(overflow: visible !important)
     fn schedule_status_reports_download_concurrency() {
         let engine = FilterEngine::new();
         let mut cfg = crate::config::Config::default();
-        assert_eq!(engine.schedule_status(&cfg, 1_800_000_000)["download_concurrency"], 3);
+        assert_eq!(
+            engine.schedule_status(&cfg, 1_800_000_000)["download_concurrency"],
+            3
+        );
         cfg.list_download_concurrency = 42;
-        assert_eq!(engine.schedule_status(&cfg, 1_800_000_000)["download_concurrency"], 10);
+        assert_eq!(
+            engine.schedule_status(&cfg, 1_800_000_000)["download_concurrency"],
+            10
+        );
         cfg.list_download_concurrency = 0;
-        assert_eq!(engine.schedule_status(&cfg, 1_800_000_000)["download_concurrency"], 1);
+        assert_eq!(
+            engine.schedule_status(&cfg, 1_800_000_000)["download_concurrency"],
+            1
+        );
     }
 
     #[test]
@@ -6249,7 +6843,13 @@ nyteknik.se##html:style(overflow: visible !important)
         assert_eq!(k.other, 2, "{k:?}");
         assert_eq!(
             sample,
-            vec!["||ads.example^", "0.0.0.0 tracker.example", "example.com##.banner", "##.ad-box", "||cdn.example/ads/*.js"]
+            vec![
+                "||ads.example^",
+                "0.0.0.0 tracker.example",
+                "example.com##.banner",
+                "##.ad-box",
+                "||cdn.example/ads/*.js"
+            ]
         );
         // At most PREVIEW_SAMPLE sample lines, counts still complete.
         let many: String = (0..20).map(|i| format!("||a{}.example^\n", i)).collect();
@@ -6267,10 +6867,17 @@ nyteknik.se##html:style(overflow: visible !important)
 
     #[tokio::test]
     async fn preview_rejects_bad_urls_without_downloading() {
-        for (url, want) in [("", "url is required"), ("ftp://h.example/l.txt", "unsupported URL scheme")] {
+        for (url, want) in [
+            ("", "url is required"),
+            ("ftp://h.example/l.txt", "unsupported URL scheme"),
+        ] {
             let p = preview_list(url, "").await;
             assert!(!p.ok);
-            assert!(p.error.as_deref().unwrap_or("").contains(want), "{:?}", p.error);
+            assert!(
+                p.error.as_deref().unwrap_or("").contains(want),
+                "{:?}",
+                p.error
+            );
             assert_eq!(p.rules, RuleKinds::default());
         }
         let long = format!("https://h.example/{}", "a".repeat(3000));
@@ -6332,7 +6939,8 @@ nyteknik.se##html:style(overflow: visible !important)
     #[test]
     fn reloads_during_a_reload_are_coalesced() {
         let e = FilterEngine::new();
-        let shared: SharedConfig = Arc::new(tokio::sync::RwLock::new(crate::config::Config::default()));
+        let shared: SharedConfig =
+            Arc::new(tokio::sync::RwLock::new(crate::config::Config::default()));
         {
             let mut c = shared.blocking_write();
             c.filter_lists.clear();
@@ -6348,16 +6956,26 @@ nyteknik.se##html:style(overflow: visible !important)
         while e.reload_requested.load(AtomicOrdering::SeqCst) < 6 {
             std::thread::sleep(Duration::from_millis(5));
         }
-        shared.blocking_write().custom_block.push("last.example".to_string());
+        shared
+            .blocking_write()
+            .custom_block
+            .push("last.example".to_string());
         drop(guard);
         for h in handles {
             h.join().unwrap();
         }
-        assert_eq!(e.reload_runs.load(AtomicOrdering::SeqCst), 1, "one reload covers the burst");
+        assert_eq!(
+            e.reload_runs.load(AtomicOrdering::SeqCst),
+            1,
+            "one reload covers the burst"
+        );
         // That one reload read the newest config.
         assert!(e.check_domain("first.example").blocked && e.check_domain("last.example").blocked);
         // A request after it runs again.
-        shared.blocking_write().custom_block.push("later.example".to_string());
+        shared
+            .blocking_write()
+            .custom_block
+            .push("later.example".to_string());
         e.load_from_shared(&shared);
         assert_eq!(e.reload_runs.load(AtomicOrdering::SeqCst), 2);
         assert!(e.check_domain("later.example").blocked);
@@ -6368,7 +6986,10 @@ nyteknik.se##html:style(overflow: visible !important)
         let dir = std::env::temp_dir().join(format!(
             "iha-tmpurl-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let mut cfg = crate::config::Config::default();
@@ -6387,13 +7008,19 @@ nyteknik.se##html:style(overflow: visible !important)
         }];
         let e = FilterEngine::new();
         e.load_dns_from_dir(&cfg, &dir);
-        assert!(e.check_url("kit-host.example", "https://kit-host.example/").blocked);
+        assert!(
+            e.check_url("kit-host.example", "https://kit-host.example/")
+                .blocked
+        );
         crate::scam::allow_temporarily("kit-host.example");
         let page = e.check_url("kit-host.example", "https://kit-host.example/");
         assert!(!page.blocked);
         assert_eq!(page.reason, Some("temp_allow"));
         let kit = e.check_url("kit-host.example", "https://kit-host.example/kit.js");
-        assert!(kit.blocked, "path rules still apply while the host is allowed for now");
+        assert!(
+            kit.blocked,
+            "path rules still apply while the host is allowed for now"
+        );
         assert_eq!(kit.reason, Some("url_rule"));
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -6407,20 +7034,31 @@ mod scam_size_probe {
     #[test]
     #[ignore]
     fn scam_size_probe() {
-        let Ok(src) = std::env::var("IHA_REAL_LISTS") else { return };
+        let Ok(src) = std::env::var("IHA_REAL_LISTS") else {
+            return;
+        };
         let src = std::path::PathBuf::from(src);
         let tif = std::env::var("IHA_TIF").is_ok();
         let dir = std::env::temp_dir().join(format!("iha-probe-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut cfg = crate::config::Config::default();
-        let mut wanted = vec!["AdGuard DNS Filter", "HaGeZi Multi Ultimate", "HaGeZi Pop-Up Ads", "uBO Badware Risks"];
+        let mut wanted = vec![
+            "AdGuard DNS Filter",
+            "HaGeZi Multi Ultimate",
+            "HaGeZi Pop-Up Ads",
+            "uBO Badware Risks",
+        ];
         if tif {
             wanted.push("HaGeZi Threat Intelligence Feeds (TIF)");
         }
         for l in cfg.filter_lists.iter_mut() {
             l.enabled = wanted.contains(&l.name.as_str());
             if l.enabled {
-                let raw = if l.name.contains("TIF") { src.join("tif.raw") } else { src.join(format!("{}.raw", l.name)) };
+                let raw = if l.name.contains("TIF") {
+                    src.join("tif.raw")
+                } else {
+                    src.join(format!("{}.raw", l.name))
+                };
                 std::fs::copy(raw, list_cache_path(&dir, &l.name)).unwrap();
             }
         }

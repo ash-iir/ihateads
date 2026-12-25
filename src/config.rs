@@ -710,8 +710,12 @@ pub fn normalize_cidr(raw: &str) -> Option<String> {
 /// Comma / space separated plain DNS servers: each an IP or IP:port ([v6]:port).
 pub fn parse_dns_server_list(raw: &str) -> Option<Vec<String>> {
     let mut out = Vec::new();
-    for part in raw.split(|c: char| c == ',' || c.is_whitespace()).filter(|p| !p.is_empty()) {
-        if part.parse::<std::net::IpAddr>().is_ok() || part.parse::<std::net::SocketAddr>().is_ok() {
+    for part in raw
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|p| !p.is_empty())
+    {
+        if part.parse::<std::net::IpAddr>().is_ok() || part.parse::<std::net::SocketAddr>().is_ok()
+        {
             out.push(part.to_string());
         } else {
             return None;
@@ -722,8 +726,18 @@ pub fn parse_dns_server_list(raw: &str) -> Option<Vec<String>> {
 
 /// Lowercase domain without leading "*." / "." / trailing dot; None when it is not a name.
 pub fn normalize_domain_entry(raw: &str) -> Option<String> {
-    let d = raw.trim().trim_start_matches("*.").trim_start_matches('.').trim_end_matches('.').to_ascii_lowercase();
-    if d.is_empty() || d.len() > 253 || !d.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_') {
+    let d = raw
+        .trim()
+        .trim_start_matches("*.")
+        .trim_start_matches('.')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if d.is_empty()
+        || d.len() > 253
+        || !d
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_')
+    {
         return None;
     }
     Some(d)
@@ -747,7 +761,13 @@ pub struct TrustedWifi {
 
 impl Default for TrustedWifi {
     fn default() -> Self {
-        Self { ssids: Vec::new(), pause_dns: true, pause_https: true, pause_firewall: false, pause_vpn: false }
+        Self {
+            ssids: Vec::new(),
+            pause_dns: true,
+            pause_https: true,
+            pause_firewall: false,
+            pause_vpn: false,
+        }
     }
 }
 
@@ -1114,25 +1134,76 @@ pub fn default_filter_lists() -> Vec<FilterList> {
 /// web filter lists replace them: an untouched one is removed once, one the user switched
 /// moves to the web filters as it is (`Config::migrate_web_lists`).
 const RETIRED_PRESETS_V131: &[(&str, bool)] = &[
-    ("https://filters.adtidy.org/android/filters/11_optimized.txt", true),
-    ("https://filters.adtidy.org/android/filters/2_optimized.txt", true),
-    ("https://filters.adtidy.org/android/filters/4_optimized.txt", false),
-    ("https://filters.adtidy.org/android/filters/5_optimized.txt", false),
-    ("https://filters.adtidy.org/android/filters/18_optimized.txt", true),
+    (
+        "https://filters.adtidy.org/android/filters/11_optimized.txt",
+        true,
+    ),
+    (
+        "https://filters.adtidy.org/android/filters/2_optimized.txt",
+        true,
+    ),
+    (
+        "https://filters.adtidy.org/android/filters/4_optimized.txt",
+        false,
+    ),
+    (
+        "https://filters.adtidy.org/android/filters/5_optimized.txt",
+        false,
+    ),
+    (
+        "https://filters.adtidy.org/android/filters/18_optimized.txt",
+        true,
+    ),
     ("https://secure.fanboy.co.nz/fanboy-cookiemonster.txt", true),
-    ("https://filters.adtidy.org/android/filters/19_optimized.txt", true),
-    ("https://filters.adtidy.org/android/filters/20_optimized.txt", false),
-    ("https://filters.adtidy.org/android/filters/14_optimized.txt", true),
-    ("https://filters.adtidy.org/android/filters/3_optimized.txt", false),
-    ("https://ublockorigin.github.io/uAssets/filters/filters.txt", true),
-    ("https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt", false),
-    ("https://ublockorigin.github.io/uAssets/filters/unbreak.txt", false),
-    ("https://filters.adtidy.org/android/filters/21_optimized.txt", false),
-    ("https://filters.adtidy.org/android/filters/22_optimized.txt", false),
+    (
+        "https://filters.adtidy.org/android/filters/19_optimized.txt",
+        true,
+    ),
+    (
+        "https://filters.adtidy.org/android/filters/20_optimized.txt",
+        false,
+    ),
+    (
+        "https://filters.adtidy.org/android/filters/14_optimized.txt",
+        true,
+    ),
+    (
+        "https://filters.adtidy.org/android/filters/3_optimized.txt",
+        false,
+    ),
+    (
+        "https://ublockorigin.github.io/uAssets/filters/filters.txt",
+        true,
+    ),
+    (
+        "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt",
+        false,
+    ),
+    (
+        "https://ublockorigin.github.io/uAssets/filters/unbreak.txt",
+        false,
+    ),
+    (
+        "https://filters.adtidy.org/android/filters/21_optimized.txt",
+        false,
+    ),
+    (
+        "https://filters.adtidy.org/android/filters/22_optimized.txt",
+        false,
+    ),
     ("https://easylist.to/easylist/fanboy-annoyance.txt", false),
-    ("https://filters.adtidy.org/android/filters/17_optimized.txt", false),
-    ("https://ublockorigin.github.io/uAssets/filters/privacy.txt", true),
-    ("https://ublockorigin.github.io/uAssets/filters/badware.txt", true),
+    (
+        "https://filters.adtidy.org/android/filters/17_optimized.txt",
+        false,
+    ),
+    (
+        "https://ublockorigin.github.io/uAssets/filters/privacy.txt",
+        true,
+    ),
+    (
+        "https://ublockorigin.github.io/uAssets/filters/badware.txt",
+        true,
+    ),
 ];
 
 /// Former default-on presets and the web presets that replace them (new URLs). A user who had
@@ -1184,23 +1255,40 @@ pub fn infer_filter_category(name: &str, url: &str) -> String {
         }
     }
     let n = name.to_ascii_lowercase();
-    if n.contains("cookie") || n.contains("popup") || n.contains("banner") || n.contains("annoyance")
-        || u.contains("/filters/14_") || u.contains("/filters/18_")
-        || u.contains("/filters/19_") || u.contains("/filters/20_")
+    if n.contains("cookie")
+        || n.contains("popup")
+        || n.contains("banner")
+        || n.contains("annoyance")
+        || u.contains("/filters/14_")
+        || u.contains("/filters/18_")
+        || u.contains("/filters/19_")
+        || u.contains("/filters/20_")
     {
         "annoyances".to_string()
-    } else if n.contains("cosmetic") || n.contains("mobile") || n.contains("base filter")
-        || n.contains("social") || n.contains("experimental")
-        || u.contains("/filters/2_") || u.contains("/filters/4_")
-        || u.contains("/filters/5_") || u.contains("/filters/11_")
+    } else if n.contains("cosmetic")
+        || n.contains("mobile")
+        || n.contains("base filter")
+        || n.contains("social")
+        || n.contains("experimental")
+        || u.contains("/filters/2_")
+        || u.contains("/filters/4_")
+        || u.contains("/filters/5_")
+        || u.contains("/filters/11_")
     {
         "cosmetic".to_string()
-    } else if n.contains("tracking") || n.contains("privacy") || n.contains("threat")
-        || n.contains("tif") || n.contains("peter lowe") || u.contains("/filters/3_")
+    } else if n.contains("tracking")
+        || n.contains("privacy")
+        || n.contains("threat")
+        || n.contains("tif")
+        || n.contains("peter lowe")
+        || u.contains("/filters/3_")
     {
         "privacy".to_string()
-    } else if n.contains("dns") || n.contains("hagezi") || n.contains("oisd")
-        || n.contains("stevenblack") || n.contains("hosts")
+    } else if n.contains("dns")
+        || n.contains("hagezi")
+        || n.contains("oisd")
+        || n.contains("stevenblack")
+        || n.contains("hosts")
     {
         "dns".to_string()
     } else {
@@ -1447,17 +1535,19 @@ impl Config {
                     (c, kept)
                 }
             },
-            Err(e) if e.kind() == io::ErrorKind::NotFound => match Self::load_from(&backup_path(path)) {
-                Ok(c) => {
-                    eprintln!(
-                        "[config] {} missing; restored settings from {}",
-                        path.display(),
-                        backup_path(path).display()
-                    );
-                    (c, true)
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                match Self::load_from(&backup_path(path)) {
+                    Ok(c) => {
+                        eprintln!(
+                            "[config] {} missing; restored settings from {}",
+                            path.display(),
+                            backup_path(path).display()
+                        );
+                        (c, true)
+                    }
+                    Err(_) => (Self::default(), true),
                 }
-                Err(_) => (Self::default(), true),
-            },
+            }
             Err(e) => {
                 eprintln!(
                     "[config] !!! cannot read {} ({}); running with backup/default settings and NOT saving over it",
@@ -1488,7 +1578,11 @@ impl Config {
         }
         if persist {
             if let Err(e) = cfg.save_to(path) {
-                eprintln!("[config] could not persist config to {}: {}", path.display(), e);
+                eprintln!(
+                    "[config] could not persist config to {}: {}",
+                    path.display(),
+                    e
+                );
             }
         }
         cfg
@@ -1523,7 +1617,9 @@ impl Config {
                     }
                 }
                 l.category = crate::webfilter::WEB_CATEGORY.to_string();
-            } else if let Some((_, old_on)) = MOVED_TO_WEB_V131.iter().find(|(u, _)| same(u, &l.url)) {
+            } else if let Some((_, old_on)) =
+                MOVED_TO_WEB_V131.iter().find(|(u, _)| same(u, &l.url))
+            {
                 if l.enabled == *old_on {
                     if let Some(p) = defaults.iter().find(|p| same(&p.url, &l.url)) {
                         l.enabled = p.enabled;
@@ -1544,9 +1640,15 @@ impl Config {
                 }
             }
         }
-        const RETIRED_SCRIPTS: &[&str] = &["adguard-extra", "adguard-popup-blocker", "adguard-disable-amp"];
+        const RETIRED_SCRIPTS: &[&str] = &[
+            "adguard-extra",
+            "adguard-popup-blocker",
+            "adguard-disable-amp",
+        ];
         for us in &mut self.userscripts {
-            if RETIRED_SCRIPTS.contains(&us.id.as_str()) && us.source_url.contains("userscripts.adtidy.org/") {
+            if RETIRED_SCRIPTS.contains(&us.id.as_str())
+                && us.source_url.contains("userscripts.adtidy.org/")
+            {
                 us.enabled = false;
             }
         }
@@ -1586,8 +1688,14 @@ impl Config {
         // v1.0.103, which gets the old behaviour once (re-add missing presets).
         let first_run = self.known_preset_lists.is_empty();
         for (old, new) in MOVED {
-            if self.known_preset_lists.iter().any(|k| k.eq_ignore_ascii_case(old))
-                && !self.known_preset_lists.iter().any(|k| k.eq_ignore_ascii_case(new))
+            if self
+                .known_preset_lists
+                .iter()
+                .any(|k| k.eq_ignore_ascii_case(old))
+                && !self
+                    .known_preset_lists
+                    .iter()
+                    .any(|k| k.eq_ignore_ascii_case(new))
             {
                 self.known_preset_lists.push((*new).to_string());
                 changed = true;
@@ -1688,7 +1796,11 @@ impl Config {
             if let Some(reason) = config_save_blocked(&path) {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
-                    format!("saving {} is disabled for this run: {}", path.display(), reason),
+                    format!(
+                        "saving {} is disabled for this run: {}",
+                        path.display(),
+                        reason
+                    ),
                 ));
             }
             queue_background_save(path, self.clone());
@@ -1705,7 +1817,11 @@ impl Config {
         if let Some(reason) = config_save_blocked(path) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                format!("saving {} is disabled for this run: {}", path.display(), reason),
+                format!(
+                    "saving {} is disabled for this run: {}",
+                    path.display(),
+                    reason
+                ),
             ));
         }
         if let Some(parent) = path.parent() {
@@ -1797,7 +1913,12 @@ impl Config {
         if let Some(v) = patch.get("webui_idle_minutes") {
             match v.as_u64() {
                 Some(m) if WEBUI_IDLE_CHOICES.iter().any(|&x| x as u64 == m) => {}
-                _ => return Err(format!("webui_idle_minutes must be one of {:?}", WEBUI_IDLE_CHOICES)),
+                _ => {
+                    return Err(format!(
+                        "webui_idle_minutes must be one of {:?}",
+                        WEBUI_IDLE_CHOICES
+                    ))
+                }
             }
         }
         if let Some(v) = patch.get("list_update_time") {
@@ -1810,9 +1931,14 @@ impl Config {
             let n = match (v.as_u64(), v.as_i64()) {
                 (Some(n), _) => n,
                 (None, Some(_)) => 0,
-                _ => return Err("list_download_concurrency must be a whole number from 1 to 10".to_string()),
+                _ => {
+                    return Err(
+                        "list_download_concurrency must be a whole number from 1 to 10".to_string(),
+                    )
+                }
             };
-            current["list_download_concurrency"] = serde_json::json!(clamp_list_download_concurrency(n));
+            current["list_download_concurrency"] =
+                serde_json::json!(clamp_list_download_concurrency(n));
         }
         if let Some(v) = patch.get("block_ip4") {
             let t = v.as_str().ok_or("block_ip4 must be text")?.trim();
@@ -1829,12 +1955,15 @@ impl Config {
             current["block_ip6"] = serde_json::json!(t);
         }
         if let Some(v) = patch.get("bootstrap_dns") {
-            let list = v.as_str().and_then(parse_dns_server_list)
-                .ok_or("Bootstrap DNS must be IP addresses (optionally with :port), separated by commas")?;
+            let list = v.as_str().and_then(parse_dns_server_list).ok_or(
+                "Bootstrap DNS must be IP addresses (optionally with :port), separated by commas",
+            )?;
             current["bootstrap_dns"] = serde_json::json!(list.join(", "));
         }
         if let Some(v) = patch.get("blocked_ttl") {
-            let n = v.as_u64().ok_or("blocked_ttl must be a whole number of seconds")?;
+            let n = v
+                .as_u64()
+                .ok_or("blocked_ttl must be a whole number of seconds")?;
             current["blocked_ttl"] = serde_json::json!(n.min(86_400));
         }
         if let Some(v) = patch.get("fallback_domains") {
@@ -1843,7 +1972,9 @@ impl Config {
             for d in arr {
                 let s = d.as_str().unwrap_or("");
                 let n = normalize_domain_entry(s).ok_or_else(|| format!("Not a domain: {}", s))?;
-                if !out.contains(&n) { out.push(n); }
+                if !out.contains(&n) {
+                    out.push(n);
+                }
             }
             current["fallback_domains"] = serde_json::json!(out);
         }
@@ -1853,7 +1984,9 @@ impl Config {
             for r in arr {
                 let s = r.as_str().unwrap_or("");
                 let n = normalize_cidr(s).ok_or_else(|| format!("Not an IP range: {}", s))?;
-                if !out.contains(&n) { out.push(n); }
+                if !out.contains(&n) {
+                    out.push(n);
+                }
             }
             current["never_filter_ranges"] = serde_json::json!(out);
         }
@@ -1861,11 +1994,21 @@ impl Config {
             let arr = v.as_array().ok_or("https_extra_ports must be a list")?;
             let mut out: Vec<u16> = Vec::new();
             for p in arr {
-                let n = p.as_u64().filter(|n| (1..=65_535).contains(n)).ok_or("Ports are whole numbers from 1 to 65535")? as u16;
-                if RESERVED_EXTRA_PORTS.contains(&n) { return Err(format!("Port {} is already handled", n)); }
-                if !out.contains(&n) { out.push(n); }
+                let n = p
+                    .as_u64()
+                    .filter(|n| (1..=65_535).contains(n))
+                    .ok_or("Ports are whole numbers from 1 to 65535")?
+                    as u16;
+                if RESERVED_EXTRA_PORTS.contains(&n) {
+                    return Err(format!("Port {} is already handled", n));
+                }
+                if !out.contains(&n) {
+                    out.push(n);
+                }
             }
-            if out.len() > 16 { return Err("At most 16 extra ports".to_string()); }
+            if out.len() > 16 {
+                return Err("At most 16 extra ports".to_string());
+            }
             out.sort_unstable();
             current["https_extra_ports"] = serde_json::json!(out);
         }
@@ -1873,7 +2016,8 @@ impl Config {
             let obj = v.as_object().ok_or("trusted_wifi must be an object")?;
             if let Some(list) = obj.get("ssids") {
                 let arr = list.as_array().ok_or("trusted_wifi.ssids must be a list")?;
-                current["trusted_wifi"]["ssids"] = serde_json::json!(crate::trusted_wifi::sanitize_ssids(arr)?);
+                current["trusted_wifi"]["ssids"] =
+                    serde_json::json!(crate::trusted_wifi::sanitize_ssids(arr)?);
             }
         }
         let mut updated: Config = serde_json::from_value(current).map_err(|e| e.to_string())?;
@@ -2079,8 +2223,8 @@ fn match_browser_uids(pm_list_output: &str, extra_pkgs: &[String]) -> Vec<(Strin
             if is_gecko_browser_package(p) {
                 continue;
             }
-            let is_known = DEFAULT_BROWSER_PACKAGES.contains(&p)
-                || extra_pkgs.iter().any(|ep| ep == p);
+            let is_known =
+                DEFAULT_BROWSER_PACKAGES.contains(&p) || extra_pkgs.iter().any(|ep| ep == p);
             if is_known && seen_uids.insert(u) {
                 found.push((p.to_string(), u));
             }
@@ -2289,7 +2433,11 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
                     if dev.starts_with("rmnet_data") {
                         let mut tc = std::process::Command::new("tc");
                         tc.args(["qdisc", "replace", "dev", dev, "root", "pfifo_fast"]);
-                        let _ = crate::proc_run::blocking_output(tc, crate::proc_run::TOOL_TIMEOUT, false);
+                        let _ = crate::proc_run::blocking_output(
+                            tc,
+                            crate::proc_run::TOOL_TIMEOUT,
+                            false,
+                        );
                     }
                 }
             }
@@ -2323,17 +2471,21 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
     read_tuning_status()
 }
 
-
 // ---------------------------------------------------------------------------------------
 // Config durability helpers (code review 2026-12-12 filter #1)
 // ---------------------------------------------------------------------------------------
 
 /// Paths whose saves are refused for this run (with the reason), because the file on disk
 /// could not be read or preserved and overwriting it could lose the user's settings.
-static CONFIG_SAVE_BLOCKS: std::sync::Mutex<Vec<(PathBuf, String)>> = std::sync::Mutex::new(Vec::new());
+static CONFIG_SAVE_BLOCKS: std::sync::Mutex<Vec<(PathBuf, String)>> =
+    std::sync::Mutex::new(Vec::new());
 
 fn block_config_saves(path: &Path, reason: &str) {
-    eprintln!("[config] saves to {} disabled for this run: {}", path.display(), reason);
+    eprintln!(
+        "[config] saves to {} disabled for this run: {}",
+        path.display(),
+        reason
+    );
     if let Ok(mut v) = CONFIG_SAVE_BLOCKS.lock() {
         v.push((path.to_path_buf(), reason.to_string()));
     }
@@ -2396,11 +2548,18 @@ fn preserve_corrupt_config(path: &Path, raw: &str) -> bool {
     match res {
         Ok(()) => {
             fsync_parent_dir(&dest);
-            eprintln!("[config] kept a copy of the unparsable config at {}", dest.display());
+            eprintln!(
+                "[config] kept a copy of the unparsable config at {}",
+                dest.display()
+            );
             true
         }
         Err(e) => {
-            eprintln!("[config] could not keep a copy at {}: {}", dest.display(), e);
+            eprintln!(
+                "[config] could not keep a copy at {}: {}",
+                dest.display(),
+                e
+            );
             false
         }
     }
@@ -2416,7 +2575,10 @@ fn recover_config(path: &Path, raw: &str) -> (Config, String) {
                 if dropped.is_empty() {
                     "the original file".to_string()
                 } else {
-                    format!("the original file (dropped invalid: {})", dropped.join(", "))
+                    format!(
+                        "the original file (dropped invalid: {})",
+                        dropped.join(", ")
+                    )
                 },
             );
         }
@@ -2424,7 +2586,10 @@ fn recover_config(path: &Path, raw: &str) -> (Config, String) {
     if let Ok(cfg) = Config::load_from(&backup_path(path)) {
         return (cfg, backup_path(path).display().to_string());
     }
-    (Config::default(), "built-in defaults (no usable original or backup)".to_string())
+    (
+        Config::default(),
+        "built-in defaults (no usable original or backup)".to_string(),
+    )
 }
 
 /// Deserialize `value` key by key on top of the defaults, keeping every top-level key,
@@ -2457,7 +2622,10 @@ pub fn lenient_config_from_value(value: &serde_json::Value) -> Option<(Config, V
             base[k.as_str()] = Value::Array(kept);
             continue;
         }
-        if let (Some(sub), Some(base_sub)) = (v.as_object(), base.get(k.as_str()).and_then(|b| b.as_object()).cloned()) {
+        if let (Some(sub), Some(base_sub)) = (
+            v.as_object(),
+            base.get(k.as_str()).and_then(|b| b.as_object()).cloned(),
+        ) {
             let mut merged = base_sub;
             for (sk, sv) in sub {
                 let mut t = base.clone();
@@ -2490,10 +2658,13 @@ fn file_identity(path: &Path) -> Option<FileIdentity> {
 
 /// Config files this run knows to be valid as they are on disk (it parsed or wrote them),
 /// so the `.bak` rotation can skip re-reading and re-parsing them.
-static KNOWN_GOOD: std::sync::Mutex<Vec<(PathBuf, FileIdentity)>> = std::sync::Mutex::new(Vec::new());
+static KNOWN_GOOD: std::sync::Mutex<Vec<(PathBuf, FileIdentity)>> =
+    std::sync::Mutex::new(Vec::new());
 
 fn mark_known_good(path: &Path) {
-    let Some(id) = file_identity(path) else { return };
+    let Some(id) = file_identity(path) else {
+        return;
+    };
     if let Ok(mut v) = KNOWN_GOOD.lock() {
         v.retain(|(p, _)| p != path);
         v.push((path.to_path_buf(), id));
@@ -2501,7 +2672,9 @@ fn mark_known_good(path: &Path) {
 }
 
 fn is_known_good(path: &Path) -> bool {
-    let Some(id) = file_identity(path) else { return false };
+    let Some(id) = file_identity(path) else {
+        return false;
+    };
     KNOWN_GOOD
         .lock()
         .map(|v| v.iter().any(|(p, i)| p == path && *i == id))
@@ -2629,7 +2802,8 @@ pub async fn wait_saves() {
     if !saves_pending() {
         return;
     }
-    let _ = tokio::task::spawn_blocking(|| flush_config_saves(std::time::Duration::from_secs(10))).await;
+    let _ = tokio::task::spawn_blocking(|| flush_config_saves(std::time::Duration::from_secs(10)))
+        .await;
 }
 
 /// Wait (up to `timeout`) until every queued config save is on disk. Used on shutdown.
@@ -2653,7 +2827,11 @@ pub fn flush_config_saves(timeout: std::time::Duration) -> bool {
 /// fsync the directory holding `path` so a completed rename survives a power loss.
 pub fn fsync_parent_dir(path: &Path) {
     if let Some(parent) = path.parent() {
-        let dir = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+        let dir = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
         if let Ok(d) = std::fs::File::open(dir) {
             let _ = d.sync_all();
         }
@@ -2667,7 +2845,10 @@ mod tests {
     #[test]
     fn advanced_settings_are_checked_and_normalized() {
         let mut c = Config::default();
-        assert_eq!((c.blocked_ttl, c.local_names_to_network, c.validate_upstream), (60, true, true));
+        assert_eq!(
+            (c.blocked_ttl, c.local_names_to_network, c.validate_upstream),
+            (60, true, true)
+        );
         c.merge_json(&serde_json::json!({
             "blocked_ttl": 999999, "block_ip4": " 10.0.0.9 ", "block_ip6": "",
             "bootstrap_dns": "9.9.9.9 , [2620:fe::fe]:53", "fallback_domains": ["*.Corp.Example.", "corp.example"],
@@ -2677,7 +2858,10 @@ mod tests {
         assert_eq!(c.block_ip4, "10.0.0.9");
         assert_eq!(c.bootstrap_dns, "9.9.9.9, [2620:fe::fe]:53");
         assert_eq!(c.fallback_domains, vec!["corp.example"]);
-        assert_eq!(c.never_filter_ranges, vec!["10.8.0.0/16", "fd00::/8", "1.2.3.4/32"]);
+        assert_eq!(
+            c.never_filter_ranges,
+            vec!["10.8.0.0/16", "fd00::/8", "1.2.3.4/32"]
+        );
         assert_eq!(c.https_extra_ports, vec![8080, 8443]);
         for bad in [
             serde_json::json!({"block_ip4": "::1"}),
@@ -2694,7 +2878,10 @@ mod tests {
         }
         // Old configs without the keys load with the defaults.
         let old: Config = serde_json::from_str("{}").unwrap();
-        assert_eq!((old.blocked_ttl, old.local_names_to_network, old.block_ech), (60, true, false));
+        assert_eq!(
+            (old.blocked_ttl, old.local_names_to_network, old.block_ech),
+            (60, true, false)
+        );
     }
 
     fn tmp_cfg_dir(tag: &str) -> PathBuf {
@@ -2741,7 +2928,11 @@ mod tests {
         let corrupt: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().starts_with("config.json.corrupt-"))
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("config.json.corrupt-")
+            })
             .collect();
         assert_eq!(corrupt.len(), 1);
         assert_eq!(std::fs::read_to_string(corrupt[0].path()).unwrap(), bad);
@@ -2804,7 +2995,11 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("description=") && !text.contains("description=old"));
         update_module_prop_status_at(&path, false, false, false, 0, 0).unwrap();
-        assert_eq!(std::fs::metadata(&path).unwrap().ino(), ino, "same text: not rewritten");
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().ino(),
+            ino,
+            "same text: not rewritten"
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
         update_module_prop_status_at(&path, true, true, false, 1234, 2048).unwrap();
         assert_ne!(std::fs::read_to_string(&path).unwrap(), text);
@@ -2830,7 +3025,10 @@ mod tests {
             queue_background_save(path.clone(), cfg.clone());
         }
         assert!(flush_config_saves(std::time::Duration::from_secs(10)));
-        assert_eq!(Config::load_from(&path).unwrap().custom_block, vec!["n4.example".to_string()]);
+        assert_eq!(
+            Config::load_from(&path).unwrap().custom_block,
+            vec!["n4.example".to_string()]
+        );
         // The backup is a valid earlier config.
         assert!(Config::load_from(&backup_path(&path)).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
@@ -2867,7 +3065,10 @@ mod tests {
             Config::load_from(&backup_path(&path)).unwrap().custom_allow,
             vec!["third.example".to_string()]
         );
-        assert_eq!(Config::load_from(&path).unwrap().custom_allow, vec!["fourth.example".to_string()]);
+        assert_eq!(
+            Config::load_from(&path).unwrap().custom_allow,
+            vec!["fourth.example".to_string()]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2882,7 +3083,10 @@ mod tests {
         queue_background_save(path.clone(), cfg);
         wait_saves().await;
         assert!(!saves_pending());
-        assert_eq!(Config::load_from(&path).unwrap().custom_block, vec!["async.example".to_string()]);
+        assert_eq!(
+            Config::load_from(&path).unwrap().custom_block,
+            vec!["async.example".to_string()]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2892,14 +3096,16 @@ mod tests {
         let mut cfg = Config::default();
         assert!(cfg.merge_default_lists());
         let n = cfg.filter_lists.len();
-        cfg.filter_lists.retain(|l| l.name != "AdGuard DNS Filter" && l.name != "EasyList");
+        cfg.filter_lists
+            .retain(|l| l.name != "AdGuard DNS Filter" && l.name != "EasyList");
         assert!(!cfg.merge_default_lists());
         assert!(!cfg.merge_default_userscripts());
         assert_eq!(cfg.filter_lists.len(), n - 2);
         // A config from before the tombstones still gets missing presets once.
         let mut old = Config::default();
         old.known_preset_lists.clear();
-        old.filter_lists.retain(|l| l.name != "AdGuard DNS Filter" && l.name != "EasyList");
+        old.filter_lists
+            .retain(|l| l.name != "AdGuard DNS Filter" && l.name != "EasyList");
         assert!(old.merge_default_lists());
         assert_eq!(old.filter_lists.len(), n);
     }
@@ -2944,10 +3150,10 @@ mod tests {
         assert!(!adg[0].enabled);
 
         // New defaults (e.g. HaGeZi Multi Ultimate, the web filter lists) were added
-        assert!(cfg
-            .filter_lists
-            .iter()
-            .any(|l| l.url.contains("hagezi/dns-blocklists@latest/adblock/ultimate.txt") && l.enabled));
+        assert!(cfg.filter_lists.iter().any(|l| l
+            .url
+            .contains("hagezi/dns-blocklists@latest/adblock/ultimate.txt")
+            && l.enabled));
         for (url, on) in [
             ("uAssets/master/filters/filters.txt", true),
             ("uAssets/master/filters/quick-fixes.txt", false),
@@ -2958,19 +3164,49 @@ mod tests {
             ("brave-cookie-specific.txt", true),
             ("master/brave-unbreak.txt", true),
         ] {
-            let l = cfg.filter_lists.iter().find(|l| l.url.contains(url)).unwrap();
+            let l = cfg
+                .filter_lists
+                .iter()
+                .find(|l| l.url.contains(url))
+                .unwrap();
             assert_eq!((l.enabled, l.category.as_str()), (on, "web"), "{url}");
         }
-        assert!(!cfg.filter_lists.iter().any(|l| l.url.contains("filters/11_optimized.txt")));
+        assert!(!cfg
+            .filter_lists
+            .iter()
+            .any(|l| l.url.contains("filters/11_optimized.txt")));
     }
 
     #[test]
     fn v131_default_lists_match_the_old_defaults() {
-        let on: Vec<String> = default_filter_lists().into_iter().filter(|l| l.enabled).map(|l| l.name).collect();
-        for n in ["AdGuard DNS Filter", "HaGeZi Multi Ultimate", "HaGeZi Pop-Up Ads", "uBO Filters", "uBO Privacy", "Brave Unbreak"] {
+        let on: Vec<String> = default_filter_lists()
+            .into_iter()
+            .filter(|l| l.enabled)
+            .map(|l| l.name)
+            .collect();
+        for n in [
+            "AdGuard DNS Filter",
+            "HaGeZi Multi Ultimate",
+            "HaGeZi Pop-Up Ads",
+            "uBO Filters",
+            "uBO Privacy",
+            "Brave Unbreak",
+        ] {
             assert!(on.iter().any(|x| x == n), "{n} should be on");
         }
-        for n in ["HaGeZi Multi Normal", "HaGeZi Multi Pro", "OISD Small", "OISD Big", "StevenBlack Unified Hosts", "HaGeZi Pro++", "HaGeZi Light", "EasyList", "EasyPrivacy", "uBO Quick Fixes", "Brave Specific"] {
+        for n in [
+            "HaGeZi Multi Normal",
+            "HaGeZi Multi Pro",
+            "OISD Small",
+            "OISD Big",
+            "StevenBlack Unified Hosts",
+            "HaGeZi Pro++",
+            "HaGeZi Light",
+            "EasyList",
+            "EasyPrivacy",
+            "uBO Quick Fixes",
+            "Brave Specific",
+        ] {
             assert!(!on.iter().any(|x| x == n), "{n} should be off");
         }
     }
@@ -3019,9 +3255,17 @@ mod tests {
         };
         assert!(cfg.migrate_web_filters());
         assert!(!cfg.migrate_web_filters());
-        let get = |c: &Config, u: &str| c.filter_lists.iter().find(|l| l.url.contains(u)).map(|l| (l.enabled, l.category.clone()));
+        let get = |c: &Config, u: &str| {
+            c.filter_lists
+                .iter()
+                .find(|l| l.url.contains(u))
+                .map(|l| (l.enabled, l.category.clone()))
+        };
         assert_eq!(get(&cfg, "/2_optimized"), None);
-        assert_eq!(get(&cfg, "ublockorigin.github.io/uAssets/filters/quick-fixes"), None);
+        assert_eq!(
+            get(&cfg, "ublockorigin.github.io/uAssets/filters/quick-fixes"),
+            None
+        );
         assert_eq!(get(&cfg, "/14_optimized"), Some((false, "web".into())));
         assert_eq!(get(&cfg, "/4_optimized"), Some((true, "web".into())));
         assert_eq!(get(&cfg, "easylist.txt"), Some((false, "web".into())));
@@ -3030,11 +3274,26 @@ mod tests {
         assert_eq!(get(&cfg, "oisd"), Some((true, "dns".into())));
         assert_eq!(get(&cfg, "mine.txt"), Some((true, "custom".into())));
         // Former built-in script switched off (kept), the user's own script untouched.
-        assert!(!cfg.userscripts.iter().find(|u| u.id == "adguard-extra").unwrap().enabled);
-        assert!(cfg.userscripts.iter().find(|u| u.id == "yt-downloader").unwrap().enabled);
+        assert!(
+            !cfg.userscripts
+                .iter()
+                .find(|u| u.id == "adguard-extra")
+                .unwrap()
+                .enabled
+        );
+        assert!(
+            cfg.userscripts
+                .iter()
+                .find(|u| u.id == "yt-downloader")
+                .unwrap()
+                .enabled
+        );
         // The web filter presets are offered next.
         assert!(cfg.merge_default_lists());
-        assert!(cfg.filter_lists.iter().any(|l| l.url.contains("uAssets/master/filters/quick-fixes.txt") && !l.enabled));
+        assert!(cfg
+            .filter_lists
+            .iter()
+            .any(|l| l.url.contains("uAssets/master/filters/quick-fixes.txt") && !l.enabled));
         // A fresh config needs no move.
         assert!(!Config::default().migrate_web_filters());
     }
@@ -3068,7 +3327,12 @@ mod tests {
         let mut cfg = Config::default();
         cfg.migrate_web_filters();
         cfg.merge_default_lists();
-        let mut on: Vec<&str> = cfg.filter_lists.iter().filter(|l| l.enabled).map(|l| l.name.as_str()).collect();
+        let mut on: Vec<&str> = cfg
+            .filter_lists
+            .iter()
+            .filter(|l| l.enabled)
+            .map(|l| l.name.as_str())
+            .collect();
         on.sort_unstable();
         assert_eq!(on, want);
     }
@@ -3084,20 +3348,32 @@ mod tests {
                 last_updated: 1,
                 rule_count: 1,
             }],
-            known_preset_lists: vec!["https://ublockorigin.github.io/uAssets/filters/filters.txt".to_string()],
+            known_preset_lists: vec![
+                "https://ublockorigin.github.io/uAssets/filters/filters.txt".to_string()
+            ],
             web_filters_migrated: false,
             ..Config::default()
         };
         assert!(cfg.migrate_web_filters());
         cfg.merge_default_lists();
-        for part in ["filters.txt", "filters-2020.txt", "filters-2026.txt", "filters-general.txt"] {
-            let u = format!("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/{part}");
+        for part in [
+            "filters.txt",
+            "filters-2020.txt",
+            "filters-2026.txt",
+            "filters-general.txt",
+        ] {
+            let u = format!(
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/{part}"
+            );
             let l: Vec<&FilterList> = cfg.filter_lists.iter().filter(|l| l.url == u).collect();
             assert_eq!(l.len(), 1, "{part}");
             assert!(!l[0].enabled, "{part} must stay off");
         }
         // Lists the user had not switched off still get their default.
-        assert!(cfg.filter_lists.iter().any(|l| l.url.ends_with("master/filters/privacy.txt") && l.enabled));
+        assert!(cfg
+            .filter_lists
+            .iter()
+            .any(|l| l.url.ends_with("master/filters/privacy.txt") && l.enabled));
     }
 
     #[test]
@@ -3118,12 +3394,18 @@ mod tests {
         old.as_object_mut().unwrap().remove("web_filters_migrated");
         cfg.merge_json(&old).unwrap();
         assert!(cfg.web_filters_migrated);
-        assert!(!cfg.filter_lists.iter().any(|l| l.url.contains("2_optimized")));
+        assert!(!cfg
+            .filter_lists
+            .iter()
+            .any(|l| l.url.contains("2_optimized")));
         // A normal WebUI save with the key present is not touched.
         let mut cfg2 = Config::default();
         let v = serde_json::to_value(&cfg2).unwrap();
         cfg2.merge_json(&v).unwrap();
-        assert_eq!(cfg2.filter_lists.len(), Config::default().filter_lists.len());
+        assert_eq!(
+            cfg2.filter_lists.len(),
+            Config::default().filter_lists.len()
+        );
     }
 
     #[test]
@@ -3232,18 +3514,24 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert_eq!(d.list_update_time, "");
         assert!(!d.list_update_wifi_only);
         // A pre-1.0.125 config without the keys loads with the defaults ...
-        let old: Config = serde_json::from_str(r#"{"enabled": true, "custom_block": ["a.example"]}"#).unwrap();
+        let old: Config =
+            serde_json::from_str(r#"{"enabled": true, "custom_block": ["a.example"]}"#).unwrap();
         assert_eq!(old.list_update_interval_hours, 24);
         assert_eq!(old.list_update_time, "");
         assert!(!old.list_update_wifi_only);
         // ... and load_or_recover writes them back, normalising bad hand edits.
         let dir = tmp_cfg_dir("lsched");
         let path = dir.join("config.json");
-        std::fs::write(&path, r#"{"enabled": true, "list_update_interval_hours": 5, "list_update_time": "4:7"}"#).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"enabled": true, "list_update_interval_hours": 5, "list_update_time": "4:7"}"#,
+        )
+        .unwrap();
         let loaded = Config::load_or_recover(&path);
         assert_eq!(loaded.list_update_interval_hours, 24);
         assert_eq!(loaded.list_update_time, "");
-        let disk: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let disk: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(disk["list_update_interval_hours"], 24);
         assert_eq!(disk["list_update_wifi_only"], false);
         let _ = std::fs::remove_dir_all(&dir);
@@ -3252,7 +3540,8 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
     #[test]
     fn list_download_concurrency_default_and_clamp() {
         assert_eq!(Config::default().list_download_concurrency, 3);
-        let old: Config = serde_json::from_str(r#"{"enabled": true, "custom_block": ["a.example"]}"#).unwrap();
+        let old: Config =
+            serde_json::from_str(r#"{"enabled": true, "custom_block": ["a.example"]}"#).unwrap();
         assert_eq!(old.list_download_concurrency, 3);
         assert_eq!(clamp_list_download_concurrency(0), 1);
         assert_eq!(clamp_list_download_concurrency(1), 1);
@@ -3261,18 +3550,29 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert_eq!(clamp_list_download_concurrency(11), 10);
         assert_eq!(clamp_list_download_concurrency(u64::MAX), 10);
         let mut cfg = Config::default();
-        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": 6 })).unwrap();
+        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": 6 }))
+            .unwrap();
         assert_eq!(cfg.list_download_concurrency, 6);
-        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": 50 })).unwrap();
+        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": 50 }))
+            .unwrap();
         assert_eq!(cfg.list_download_concurrency, 10);
-        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": 0 })).unwrap();
+        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": 0 }))
+            .unwrap();
         assert_eq!(cfg.list_download_concurrency, 1);
-        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": -4 })).unwrap();
+        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": -4 }))
+            .unwrap();
         assert_eq!(cfg.list_download_concurrency, 1);
-        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": 99_999_999_999u64 })).unwrap();
+        cfg.merge_json(&serde_json::json!({ "list_download_concurrency": 99_999_999_999u64 }))
+            .unwrap();
         assert_eq!(cfg.list_download_concurrency, 10);
-        for bad in [serde_json::json!("4"), serde_json::json!(2.5), serde_json::json!(null)] {
-            assert!(cfg.merge_json(&serde_json::json!({ "list_download_concurrency": bad })).is_err());
+        for bad in [
+            serde_json::json!("4"),
+            serde_json::json!(2.5),
+            serde_json::json!(null),
+        ] {
+            assert!(cfg
+                .merge_json(&serde_json::json!({ "list_download_concurrency": bad }))
+                .is_err());
         }
         assert_eq!(cfg.list_download_concurrency, 10);
         // A bad value on disk is brought back into range.
@@ -3289,7 +3589,9 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert_eq!(parse_list_update_time("04:00"), Some(Some(240)));
         assert_eq!(parse_list_update_time("4:30"), Some(Some(270)));
         assert_eq!(parse_list_update_time("23:59"), Some(Some(1439)));
-        for bad in ["24:00", "12:60", "12", "1:2", "aa:bb", "-1:00", "12:00:00", "+1:00", "123:00"] {
+        for bad in [
+            "24:00", "12:60", "12", "1:2", "aa:bb", "-1:00", "12:00:00", "+1:00", "123:00",
+        ] {
             assert_eq!(parse_list_update_time(bad), None, "{bad}");
         }
         assert_eq!(normalize_list_update_time("4:30"), "04:30");
@@ -3308,7 +3610,10 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert_eq!(cfg.list_update_interval_hours, 6);
         assert_eq!(cfg.list_update_time, "04:05");
         assert!(cfg.list_update_wifi_only);
-        cfg.merge_json(&serde_json::json!({ "list_update_interval_hours": 0, "list_update_time": "" })).unwrap();
+        cfg.merge_json(
+            &serde_json::json!({ "list_update_interval_hours": 0, "list_update_time": "" }),
+        )
+        .unwrap();
         assert_eq!(cfg.list_update_interval_hours, 0);
         assert_eq!(cfg.list_update_time, "");
         // Invalid values are refused and leave the config untouched.
@@ -3416,14 +3721,30 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert!(Config::default().collapse_empty_ads);
         assert!(Config::default().cookie_auto_reject);
         let mut c = Config::default();
-        c.merge_json(&serde_json::json!({"focus_mode": {"uids": [10100, 99, 10100, 10200],
-            "sched_days": 255, "sched_start": 5000, "sched_end": 60, "until": u64::MAX}})).unwrap();
+        c.merge_json(
+            &serde_json::json!({"focus_mode": {"uids": [10100, 99, 10100, 10200],
+            "sched_days": 255, "sched_start": 5000, "sched_end": 60, "until": u64::MAX}}),
+        )
+        .unwrap();
         assert_eq!(c.focus_mode.uids, vec![10100, 10200]);
-        assert_eq!((c.focus_mode.sched_days, c.focus_mode.sched_start, c.focus_mode.sched_end), (127, 1439, 60));
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        assert_eq!(
+            (
+                c.focus_mode.sched_days,
+                c.focus_mode.sched_start,
+                c.focus_mode.sched_end
+            ),
+            (127, 1439, 60)
+        );
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
         assert!(c.focus_mode.until <= now + 86_400 + 5);
         let old: Config = serde_json::from_str("{}").unwrap();
-        assert!(old.cookie_auto_reject, "configs from before 1.0.147 get the default");
+        assert!(
+            old.cookie_auto_reject,
+            "configs from before 1.0.147 get the default"
+        );
         assert_eq!(old.focus_mode, FocusMode::default());
 
         let patch = serde_json::json!({
@@ -3441,11 +3762,14 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert_eq!(cfg.proxy.vpn_include_uids, vec![10189]);
 
         assert_eq!(cfg.dns_block_mode, "null_ip");
-        cfg.merge_json(&serde_json::json!({ "dns_block_mode": "NXDOMAIN" })).unwrap();
+        cfg.merge_json(&serde_json::json!({ "dns_block_mode": "NXDOMAIN" }))
+            .unwrap();
         assert_eq!(cfg.dns_block_mode, "nxdomain");
-        cfg.merge_json(&serde_json::json!({ "dns_block_mode": "invalid" })).unwrap();
+        cfg.merge_json(&serde_json::json!({ "dns_block_mode": "invalid" }))
+            .unwrap();
         assert_eq!(cfg.dns_block_mode, "null_ip");
-        cfg.merge_json(&serde_json::json!({ "dns_block_mode": "nodata" })).unwrap();
+        cfg.merge_json(&serde_json::json!({ "dns_block_mode": "nodata" }))
+            .unwrap();
         assert_eq!(cfg.dns_block_mode, "nodata");
         cfg.reset_to_defaults(true);
         assert_eq!(cfg.dns_block_mode, "null_ip");
@@ -3474,7 +3798,8 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
     #[test]
     fn test_system_ca_trust_defaults_on_for_existing_configs() {
         // A config written before #17 has no key: existing users keep CA injection + MITM.
-        let cfg: Config = serde_json::from_str(r#"{"enabled": true, "https_mitm_enabled": true}"#).unwrap();
+        let cfg: Config =
+            serde_json::from_str(r#"{"enabled": true, "https_mitm_enabled": true}"#).unwrap();
         assert!(cfg.system_ca_trust);
         assert!(cfg.https_mitm_effective());
         assert!(Config::default().system_ca_trust);
@@ -3488,14 +3813,22 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
             https_mitm_enabled: true,
             ..Config::default()
         };
-        cfg.merge_json(&serde_json::json!({ "system_ca_trust": false })).unwrap();
+        cfg.merge_json(&serde_json::json!({ "system_ca_trust": false }))
+            .unwrap();
         assert!(!cfg.system_ca_trust);
         assert!(!cfg.ca_trust_effective());
-        assert!(!cfg.https_mitm_effective(), "MITM must be off without a trusted CA");
-        assert!(cfg.https_mitm_enabled, "the user's MITM choice is kept for later");
+        assert!(
+            !cfg.https_mitm_effective(),
+            "MITM must be off without a trusted CA"
+        );
+        assert!(
+            cfg.https_mitm_enabled,
+            "the user's MITM choice is kept for later"
+        );
         // DNS / firewall settings are untouched.
         assert!(cfg.enabled);
-        cfg.merge_json(&serde_json::json!({ "system_ca_trust": true })).unwrap();
+        cfg.merge_json(&serde_json::json!({ "system_ca_trust": true }))
+            .unwrap();
         assert!(cfg.https_mitm_effective());
         cfg.https_mitm_enabled = false;
         assert!(!cfg.https_mitm_effective());
@@ -3523,14 +3856,19 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
     #[test]
     fn test_trust_user_certs_defaults_off_and_round_trips() {
         // Configs written before v1.0.127 have no key: user certificates stay untrusted.
-        let old: Config = serde_json::from_str(r#"{"enabled": true, "system_ca_trust": true}"#).unwrap();
+        let old: Config =
+            serde_json::from_str(r#"{"enabled": true, "system_ca_trust": true}"#).unwrap();
         assert!(!old.trust_user_certs);
         assert!(!Config::default().trust_user_certs);
         let mut cfg = Config::default();
-        cfg.merge_json(&serde_json::json!({ "trust_user_certs": true })).unwrap();
+        cfg.merge_json(&serde_json::json!({ "trust_user_certs": true }))
+            .unwrap();
         assert!(cfg.trust_user_certs);
         let raw = serde_json::to_string_pretty(&cfg).unwrap();
-        assert!(raw.contains("\"trust_user_certs\": true"), "top-level key for cacert.sh");
+        assert!(
+            raw.contains("\"trust_user_certs\": true"),
+            "top-level key for cacert.sh"
+        );
         let back: Config = serde_json::from_str(&raw).unwrap();
         assert!(back.trust_user_certs);
         // A reset keeps the choice either way.
@@ -3546,7 +3884,10 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
             ..Config::default()
         };
         cfg.reset_to_defaults(true);
-        assert!(!cfg.system_ca_trust, "reset must not silently re-install the CA");
+        assert!(
+            !cfg.system_ca_trust,
+            "reset must not silently re-install the CA"
+        );
         assert!(cfg.https_mitm_enabled);
         assert!(!cfg.https_mitm_effective());
     }
@@ -3554,20 +3895,26 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
     #[test]
     fn test_sni_block_defaults_off_and_round_trips() {
         // Configs written before the setting existed: off, default port.
-        let old: Config = serde_json::from_str(r#"{"enabled": true, "block_doh_bypass": true}"#).unwrap();
+        let old: Config =
+            serde_json::from_str(r#"{"enabled": true, "block_doh_bypass": true}"#).unwrap();
         assert!(!old.sni_block);
         assert_eq!(old.sni_block_port, 15356);
         assert!(!Config::default().sni_block);
         let mut cfg = Config::default();
-        cfg.merge_json(&serde_json::json!({ "sni_block": true })).unwrap();
+        cfg.merge_json(&serde_json::json!({ "sni_block": true }))
+            .unwrap();
         assert!(cfg.sni_block);
         let raw = serde_json::to_string_pretty(&cfg).unwrap();
-        assert!(raw.contains("\"sni_block\": true"), "top-level key for iptables.sh");
+        assert!(
+            raw.contains("\"sni_block\": true"),
+            "top-level key for iptables.sh"
+        );
         assert!(raw.contains("\"sni_block_port\": 15356"));
         let back: Config = serde_json::from_str(&raw).unwrap();
         assert!(back.sni_block);
         // Port 0 would leave the listener on a random port: refused back to the default.
-        cfg.merge_json(&serde_json::json!({ "sni_block_port": 0 })).unwrap();
+        cfg.merge_json(&serde_json::json!({ "sni_block_port": 0 }))
+            .unwrap();
         assert_eq!(cfg.sni_block_port, 15356);
         // A settings reset turns it off like the other opt-in protection switches.
         cfg.reset_to_defaults(true);

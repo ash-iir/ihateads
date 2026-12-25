@@ -43,12 +43,18 @@ fn bench_filter_per_request_cost() {
         }
     }
     let per = t.elapsed() / (iters * SAMPLE_URLS.len() as u32);
-    eprintln!("[bench] check_https_url: {:?}/request (blocked={})", per, blocked);
+    eprintln!(
+        "[bench] check_https_url: {:?}/request (blocked={})",
+        per, blocked
+    );
 
     let t = Instant::now();
     let mut total = 0usize;
     for _ in 0..iters {
-        total += f.cosmetic_css("www.nytimes.com").map(|s| s.len()).unwrap_or(0);
+        total += f
+            .cosmetic_css("www.nytimes.com")
+            .map(|s| s.len())
+            .unwrap_or(0);
     }
     eprintln!(
         "[bench] cosmetic_css: {:?}/call, {} bytes/call (computed for EVERY non-range GET, incl. images/js)",
@@ -59,12 +65,17 @@ fn bench_filter_per_request_cost() {
 
 fn synthetic_page(target_len: usize) -> Vec<u8> {
     let mut s = String::with_capacity(target_len + 4096);
-    s.push_str("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Bench</title>");
+    s.push_str(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Bench</title>",
+    );
     for i in 0..40 {
         if i % 8 == 0 {
             s.push_str(&format!("<script async src=\"https://securepubads.g.doubleclick.net/tag/js/gpt{}.js\"></script>", i));
         } else {
-            s.push_str(&format!("<script defer src=\"/_next/static/chunks/{}-abcdef0123456789.js\"></script>", i));
+            s.push_str(&format!(
+                "<script defer src=\"/_next/static/chunks/{}-abcdef0123456789.js\"></script>",
+                i
+            ));
         }
     }
     s.push_str("<link rel=\"stylesheet\" href=\"/static/app.css\"></head><body>");
@@ -72,7 +83,10 @@ fn synthetic_page(target_len: usize) -> Vec<u8> {
     s.push_str("<script id=\"__NEXT_DATA__\" type=\"application/json\">{\"props\":{\"items\":[");
     let mut i = 0;
     while s.len() < target_len / 2 {
-        s.push_str(&format!("{{\"id\":{},\"title\":\"Item number {} with some text\",\"url\":\"/a/{}\"}},", i, i, i));
+        s.push_str(&format!(
+            "{{\"id\":{},\"title\":\"Item number {} with some text\",\"url\":\"/a/{}\"}},",
+            i, i, i
+        ));
         i += 1;
     }
     s.push_str("{}]}}</script>");
@@ -80,7 +94,10 @@ fn synthetic_page(target_len: usize) -> Vec<u8> {
     while s.len() < target_len {
         s.push_str(&format!("<div class=\"card c{}\"><a href=\"/article/{}\"><img src=\"/img/{}.jpg\" alt=\"\"><h3>Headline {} lorem ipsum dolor sit amet</h3></a></div>\n", j % 7, j, j, j));
         if j % 50 == 0 {
-            s.push_str(&format!("<script src=\"https://cdn{}.example-cdn.com/widget.js\"></script>", j % 5));
+            s.push_str(&format!(
+                "<script src=\"https://cdn{}.example-cdn.com/widget.js\"></script>",
+                j % 5
+            ));
         }
         j += 1;
     }
@@ -120,7 +137,8 @@ fn bench_html_injection_pipeline() {
             let col = inject_collapse_scriptlet(&stripped, Some("abc"));
             t_collapse += t.elapsed();
             let t = Instant::now();
-            let inj = inject_html_payload(&col, css.as_deref(), true, true, &[], Some("abc"), false);
+            let inj =
+                inject_html_payload(&col, css.as_deref(), true, true, &[], Some("abc"), false);
             t_inject += t.elapsed();
             out_len = inj.len();
         }
@@ -194,7 +212,10 @@ fn bench_html_pipeline_as_shipped() {
     for _ in 0..iters {
         let _ = f.cosmetic_css_cached("www.nytimes.com");
     }
-    eprintln!("[bench] cosmetic_css_cached: {:?}/call", t.elapsed() / iters);
+    eprintln!(
+        "[bench] cosmetic_css_cached: {:?}/call",
+        t.elapsed() / iters
+    );
 }
 
 /// Pathological HTML: a `<script>` without a closing tag followed by many `<script` tags.
@@ -209,7 +230,11 @@ fn bench_unclosed_script_quadratic() {
     }
     let t = Instant::now();
     let _ = strip_blocked_external_scripts(s.as_bytes(), "www.example.com", &f);
-    eprintln!("[bench] unclosed-script strip on {} KiB: {:?}", s.len() / 1024, t.elapsed());
+    eprintln!(
+        "[bench] unclosed-script strip on {} KiB: {:?}",
+        s.len() / 1024,
+        t.elapsed()
+    );
 }
 
 async fn spawn_proxy(
@@ -227,7 +252,17 @@ async fn spawn_proxy(
     let h = tokio::spawn(async move {
         let mut c = ConnBuf::new(proxy_c);
         let mut u = ConnBuf::new(proxy_u);
-        proxy_http1(&mut c, &mut u, "https", Some("news.example"), None, &config, &filter, &stats).await
+        proxy_http1(
+            &mut c,
+            &mut u,
+            "https",
+            Some("news.example"),
+            None,
+            &config,
+            &filter,
+            &stats,
+        )
+        .await
     });
     (browser, server, h)
 }
@@ -255,7 +290,11 @@ async fn read_req(server: &mut tokio::io::DuplexStream) -> Vec<u8> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore]
 async fn ttfb_html_buffering() {
-    for (accept, ctype) in [("text/html,application/xhtml+xml", "text/html"), ("*/*", "text/html"), ("*/*", "text/plain")] {
+    for (accept, ctype) in [
+        ("text/html,application/xhtml+xml", "text/html"),
+        ("*/*", "text/html"),
+        ("*/*", "text/plain"),
+    ] {
         let (mut browser, mut server, _h) = spawn_proxy(test_cfg()).await;
         let ctype_s = ctype.to_string();
         let srv = tokio::spawn(async move {
@@ -264,14 +303,31 @@ async fn ttfb_html_buffering() {
             server.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{}\r\n", ctype_s, head.len(), head).as_bytes()).await.unwrap();
             tokio::time::sleep(Duration::from_millis(1500)).await; // slow backend renders the body
             let body = "<p>hello</p></body></html>";
-            server.write_all(format!("{:x}\r\n{}\r\n0\r\n\r\n", body.len(), body).as_bytes()).await.unwrap();
+            server
+                .write_all(format!("{:x}\r\n{}\r\n0\r\n\r\n", body.len(), body).as_bytes())
+                .await
+                .unwrap();
             server
         });
         let t = Instant::now();
-        browser.write_all(format!("GET / HTTP/1.1\r\nHost: news.example\r\nAccept: {}\r\n\r\n", accept).as_bytes()).await.unwrap();
+        browser
+            .write_all(
+                format!(
+                    "GET / HTTP/1.1\r\nHost: news.example\r\nAccept: {}\r\n\r\n",
+                    accept
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
         let mut b = [0u8; 1];
         browser.read_exact(&mut b).await.unwrap();
-        eprintln!("[ttfb] Accept: {:<35} resp {:<10} first byte after {:?}", accept, ctype, t.elapsed());
+        eprintln!(
+            "[ttfb] Accept: {:<35} resp {:<10} first byte after {:?}",
+            accept,
+            ctype,
+            t.elapsed()
+        );
         let _ = srv.await;
     }
 }
@@ -284,14 +340,21 @@ async fn long_poll_cut_at_30s() {
     let srv = tokio::spawn(async move {
         let _ = read_req(&mut server).await;
         tokio::time::sleep(Duration::from_secs(45)).await; // server holds the long-poll
-        let _ = server.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await;
+        let _ = server
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            .await;
     });
     let t = tokio::time::Instant::now();
     browser.write_all(b"POST /channel/bind?TYPE=xmlhttp HTTP/1.1\r\nHost: news.example\r\nContent-Length: 0\r\n\r\n").await.unwrap();
     let mut out = Vec::new();
     let _ = browser.read_to_end(&mut out).await;
     let r = h.await.unwrap();
-    eprintln!("[longpoll] browser got {} bytes after {:?} (virtual); proxy result: {:?}", out.len(), t.elapsed(), r.err());
+    eprintln!(
+        "[longpoll] browser got {} bytes after {:?} (virtual); proxy result: {:?}",
+        out.len(),
+        t.elapsed(),
+        r.err()
+    );
     srv.abort();
 }
 
@@ -305,7 +368,9 @@ async fn sse_heartbeat_cut() {
         server.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n7\r\ndata: 1\r\n").await.unwrap();
         for _ in 0..3 {
             tokio::time::sleep(Duration::from_secs(40)).await;
-            if server.write_all(b"3\r\n:\n\n\r\n").await.is_err() { break; }
+            if server.write_all(b"3\r\n:\n\n\r\n").await.is_err() {
+                break;
+            }
         }
         let _ = server.write_all(b"0\r\n\r\n").await;
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -316,7 +381,12 @@ async fn sse_heartbeat_cut() {
     let mut out = Vec::new();
     let _ = browser.read_to_end(&mut out).await;
     let r = h.await.unwrap();
-    eprintln!("[sse] stream closed after {:?} (virtual), {} bytes; proxy: {:?}", t.elapsed(), out.len(), r.err());
+    eprintln!(
+        "[sse] stream closed after {:?} (virtual), {} bytes; proxy: {:?}",
+        t.elapsed(),
+        out.len(),
+        r.err()
+    );
     srv.abort();
 }
 
@@ -328,18 +398,27 @@ async fn upstream_keepalive_close_race() {
     let (mut browser, mut server, h) = spawn_proxy(test_cfg()).await;
     let srv = tokio::spawn(async move {
         let _ = read_req(&mut server).await;
-        server.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nKeep-Alive: timeout=1\r\n\r\nok").await.unwrap();
+        server
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nKeep-Alive: timeout=1\r\n\r\nok")
+            .await
+            .unwrap();
         tokio::time::sleep(Duration::from_millis(200)).await;
         drop(server); // server idle-timeout close
     });
-    browser.write_all(b"GET /a HTTP/1.1\r\nHost: news.example\r\n\r\n").await.unwrap();
+    browser
+        .write_all(b"GET /a HTTP/1.1\r\nHost: news.example\r\n\r\n")
+        .await
+        .unwrap();
     let mut first = vec![0u8; 256];
     let n = browser.read(&mut first).await.unwrap();
     eprintln!("[keepalive] first response {} bytes", n);
     srv.await.unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
     let still_open = !h.is_finished();
-    let write_ok = browser.write_all(b"POST /submit HTTP/1.1\r\nHost: news.example\r\nContent-Length: 5\r\n\r\nhello").await.is_ok();
+    let write_ok = browser
+        .write_all(b"POST /submit HTTP/1.1\r\nHost: news.example\r\nContent-Length: 5\r\n\r\nhello")
+        .await
+        .is_ok();
     let mut out = Vec::new();
     let _ = browser.read_to_end(&mut out).await;
     eprintln!("[keepalive] browser conn still open after upstream FIN: {}; second request written: {}, got {} bytes ({:?}); proxy: {:?}", still_open, write_ok, out.len(), String::from_utf8_lossy(&out), h.await.ok().and_then(|r| r.err()));
@@ -357,13 +436,19 @@ async fn expect_100_continue_stall() {
         }
         let mut tmp = [0u8; 64];
         let _ = server.read(&mut tmp).await;
-        let _ = server.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await;
+        let _ = server
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+            .await;
     });
     let t = tokio::time::Instant::now();
     browser.write_all(b"PUT /upload HTTP/1.1\r\nHost: news.example\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\n").await.unwrap();
     let mut b = [0u8; 64];
     let n = browser.read(&mut b).await.unwrap_or(0);
-    eprintln!("[expect] browser got {:?} after {:?} (virtual)", String::from_utf8_lossy(&b[..n]), t.elapsed());
+    eprintln!(
+        "[expect] browser got {:?} after {:?} (virtual)",
+        String::from_utf8_lossy(&b[..n]),
+        t.elapsed()
+    );
     let _ = h.await;
     srv.abort();
 }
@@ -386,5 +471,8 @@ async fn websocket_tunnel_never_reaped() {
     let _ = browser.read(&mut b).await.unwrap();
     drop(browser); // tab closed
     tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
-    eprintln!("[ws] proxy task still alive 6h (virtual) after browser closed: {}", !h.is_finished());
+    eprintln!(
+        "[ws] proxy task still alive 6h (virtual) after browser closed: {}",
+        !h.is_finished()
+    );
 }

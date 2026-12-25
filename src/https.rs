@@ -37,10 +37,11 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const AUTO_PASSTHROUGH_TTL: Duration = Duration::from_secs(30 * 60);
 const AUTO_PASSTHROUGH_CAP: usize = 256;
 
-fn auto_passthrough_cache(
-) -> &'static std::sync::Mutex<std::collections::HashMap<String, Instant>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Instant>>> =
-        std::sync::OnceLock::new();
+fn auto_passthrough_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Instant>>
+{
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, Instant>>,
+    > = std::sync::OnceLock::new();
     CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
@@ -502,15 +503,31 @@ async fn handle_client(
     let client_uid = connection_uid(&client, orig_dst).await;
     // Scam warning page: a browser sent here by the DNS sinkhole answer. Never dialed upstream.
     if let Some(d) = orig_dst.filter(|d| crate::scam::is_sinkhole(d.ip())) {
-        return handle_scam_sinkhole(client, d.port(), client_uid, config, filter, stats, ca, client_tls).await;
+        return handle_scam_sinkhole(
+            client,
+            d.port(),
+            client_uid,
+            config,
+            filter,
+            stats,
+            ca,
+            client_tls,
+        )
+        .await;
     }
-    handle_client_to(client, orig_dst, None, client_uid, config, filter, stats, ca, client_tls).await
+    handle_client_to(
+        client, orig_dst, None, client_uid, config, filter, stats, ca, client_tls,
+    )
+    .await
 }
 
 /// UID of the app socket on the other end of an accepted (redirected) connection: the
 /// socket whose local address is our peer and whose remote address is the original
 /// destination (our own address for a direct connection).
-pub(crate) async fn connection_uid(client: &TcpStream, orig_dst: Option<SocketAddr>) -> Option<u32> {
+pub(crate) async fn connection_uid(
+    client: &TcpStream,
+    orig_dst: Option<SocketAddr>,
+) -> Option<u32> {
     let peer = client.peer_addr().ok()?;
     let remote = orig_dst.or_else(|| client.local_addr().ok())?;
     crate::sockdiag::tcp_uid_async(peer, remote).await
@@ -532,7 +549,12 @@ async fn handle_client_to(
 ) -> std::io::Result<()> {
     let (enabled, mitm_enabled, http_port, api_port) = {
         let cfg = config.read().await;
-        (cfg.enabled, cfg.https_mitm_effective(), cfg.http_port, cfg.api_port)
+        (
+            cfg.enabled,
+            cfg.https_mitm_effective(),
+            cfg.http_port,
+            cfg.api_port,
+        )
     };
 
     // Guard against redirect loops back into our own ports.
@@ -597,7 +619,10 @@ async fn handle_client_to(
                 tokio::time::timeout(HANDSHAKE_TIMEOUT, TcpStream::connect(proxy_addr))
                     .await
                     .map_err(|_| {
-                        std::io::Error::new(std::io::ErrorKind::TimedOut, "sni proxy connect timeout")
+                        std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "sni proxy connect timeout",
+                        )
                     })??;
             let _ = upstream.set_nodelay(true);
             set_tcp_keepalive(&upstream);
@@ -636,12 +661,29 @@ async fn handle_client_to(
         )
         .await
     } else if is_http_request(head) && enabled {
-        handle_plain_http(client, orig_dst, name_port.unwrap_or(80), client_uid, config, filter, stats).await
+        handle_plain_http(
+            client,
+            orig_dst,
+            name_port.unwrap_or(80),
+            client_uid,
+            config,
+            filter,
+            stats,
+        )
+        .await
     } else {
         if let Some(uid) = client_uid.filter(|&u| u >= 10000) {
             stats.record_app_hit(uid, false);
         }
-        passthrough_tcp(client, &config, orig_dst, None, name_port.unwrap_or(80), client_uid).await
+        passthrough_tcp(
+            client,
+            &config,
+            orig_dst,
+            None,
+            name_port.unwrap_or(80),
+            client_uid,
+        )
+        .await
     }
 }
 
@@ -718,8 +760,18 @@ async fn handle_scam_sinkhole(
     match route {
         SinkholeRoute::Normal => {
             // Dial the host by name, on the port the browser asked for.
-            handle_client_to(client, None, Some(orig_port), client_uid, config, filter, stats, ca, client_tls)
-                .await
+            handle_client_to(
+                client,
+                None,
+                Some(orig_port),
+                client_uid,
+                config,
+                filter,
+                stats,
+                ca,
+                client_tls,
+            )
+            .await
         }
         SinkholeRoute::Close => Ok(()),
         SinkholeRoute::Page => {
@@ -728,12 +780,34 @@ async fn handle_scam_sinkhole(
                     return Ok(());
                 };
                 let acceptor = TlsAcceptor::from(server_cfg);
-                let Ok(Ok(tls)) = tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(client)).await else {
+                let Ok(Ok(tls)) =
+                    tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(client)).await
+                else {
                     return Ok(());
                 };
-                serve_scam_page(ConnBuf::new(tls), "https", &host, orig_port, client_uid, &config, &filter, &stats).await
+                serve_scam_page(
+                    ConnBuf::new(tls),
+                    "https",
+                    &host,
+                    orig_port,
+                    client_uid,
+                    &config,
+                    &filter,
+                    &stats,
+                )
+                .await
             } else {
-                serve_scam_page(ConnBuf::new(client), "http", &host, orig_port, client_uid, &config, &filter, &stats).await
+                serve_scam_page(
+                    ConnBuf::new(client),
+                    "http",
+                    &host,
+                    orig_port,
+                    client_uid,
+                    &config,
+                    &filter,
+                    &stats,
+                )
+                .await
             }
         }
     }
@@ -766,7 +840,12 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
     // The Host header must name the host the connection was routed for.
     let req_host = req
         .get("host")
-        .map(|h| parse_host_header(h).0.trim_end_matches('.').to_ascii_lowercase())
+        .map(|h| {
+            parse_host_header(h)
+                .0
+                .trim_end_matches('.')
+                .to_ascii_lowercase()
+        })
         .unwrap_or_default();
     if req_host != host {
         conn.inner.write_all(b"HTTP/1.1 421 Misdirected Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await?;
@@ -806,10 +885,14 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
                 }
             })
             .filter(|_| origin_ok);
-        if let (Some(path), Some((_, crate::scam::BypassAction::CloseTab))) = (path.as_ref(), parsed.as_ref()) {
+        if let (Some(path), Some((_, crate::scam::BypassAction::CloseTab))) =
+            (path.as_ref(), parsed.as_ref())
+        {
             // "Close tab": only for the browser that asked, only while it is in front.
             let target = match client_uid {
-                Some(uid) => crate::tabclose::close_package_for(Some(uid)).await.map(|p| (uid, p)),
+                Some(uid) => crate::tabclose::close_package_for(Some(uid))
+                    .await
+                    .map(|p| (uid, p)),
                 None => None,
             };
             let ready = match &target {
@@ -818,7 +901,9 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
             };
             if ready {
                 // Answer first (the page stays as it is), then close the tab.
-                conn.inner.write_all(&crate::scam::no_content_response()).await?;
+                conn.inner
+                    .write_all(&crate::scam::no_content_response())
+                    .await?;
                 let _ = conn.inner.flush().await;
                 drop(conn);
                 if let Some((uid, pkg)) = target {
@@ -829,8 +914,13 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
                 }
             } else {
                 // Not possible right now: show the page again (fresh buttons).
-                eprintln!("[scam] close tab for {} refused (browser not in front)", host);
-                conn.inner.write_all(&crate::scam::redirect_response(path)).await?;
+                eprintln!(
+                    "[scam] close tab for {} refused (browser not in front)",
+                    host
+                );
+                conn.inner
+                    .write_all(&crate::scam::redirect_response(path))
+                    .await?;
                 let _ = conn.inner.flush().await;
             }
             return Ok(());
@@ -844,7 +934,11 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
             (Some(path), Some(crate::scam::BypassAction::AllowList)) => {
                 {
                     let mut cfg = config.write().await;
-                    if !cfg.custom_allow.iter().any(|r| r.trim().eq_ignore_ascii_case(host)) {
+                    if !cfg
+                        .custom_allow
+                        .iter()
+                        .any(|r| r.trim().eq_ignore_ascii_case(host))
+                    {
                         cfg.custom_allow.push(host.to_string());
                         let _ = cfg.save();
                     }
@@ -852,7 +946,10 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
                 let flt = filter.clone();
                 let shared = config.clone();
                 let _ = tokio::task::spawn_blocking(move || flt.load_from_shared(&shared)).await;
-                eprintln!("[scam] {} added to the allow list from the warning page", host);
+                eprintln!(
+                    "[scam] {} added to the allow list from the warning page",
+                    host
+                );
                 crate::scam::redirect_response(&path)
             }
             _ => crate::scam::html_response(
@@ -871,7 +968,9 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
     // blocked any more, so send the browser to the same URL again: its new connection gets the
     // normal handling instead of the warning page again.
     if !filter.check_domain(host).blocked {
-        conn.inner.write_all(&crate::scam::retry_response(&target)).await?;
+        conn.inner
+            .write_all(&crate::scam::retry_response(&target))
+            .await?;
         let _ = conn.inner.flush().await;
         return Ok(());
     }
@@ -881,7 +980,12 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
         crate::scam::origin_authority(scheme, host, Some(port)),
         crate::scam::safe_path(path_only)
     );
-    if crate::scam::is_speculative(req.get("sec-purpose"), req.get("purpose").or(req.get("x-purpose")).or(req.get("x-moz"))) {
+    if crate::scam::is_speculative(
+        req.get("sec-purpose"),
+        req.get("purpose")
+            .or(req.get("x-purpose"))
+            .or(req.get("x-moz")),
+    ) {
         // Prefetch / prerender: no page, no tokens, not counted. The real navigation that
         // may follow gets the page.
         conn.inner
@@ -896,15 +1000,32 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
             Some(_) => crate::scam::issue_close_token(host, &target),
             None => None,
         };
-        let page = crate::scam::render_page(lang, host, token.as_deref(), close_token.as_deref(), &nonce);
+        let page =
+            crate::scam::render_page(lang, host, token.as_deref(), close_token.as_deref(), &nonce);
         crate::scam::note_page_shown();
-        stats.record_https_for(host, Some(&redact_url_for_log(&full_url)), true, Some("scam_page"), 0, client_uid);
+        stats.record_https_for(
+            host,
+            Some(&redact_url_for_log(&full_url)),
+            true,
+            Some("scam_page"),
+            0,
+            client_uid,
+        );
         if let Some(uid) = client_uid.filter(|&u| u >= 10_000) {
             stats.record_app_hit(uid, true);
         }
-        conn.inner.write_all(&crate::scam::html_response("200 OK", &page, &nonce)).await?;
+        conn.inner
+            .write_all(&crate::scam::html_response("200 OK", &page, &nonce))
+            .await?;
     } else {
-        stats.record_https_for(host, Some(&redact_url_for_log(&full_url)), true, Some("scam_list"), 0, client_uid);
+        stats.record_https_for(
+            host,
+            Some(&redact_url_for_log(&full_url)),
+            true,
+            Some("scam_list"),
+            0,
+            client_uid,
+        );
         let r = build_blocked_response(&target, req.get("accept"), false);
         conn.inner.write_all(&r).await?;
     }
@@ -957,7 +1078,13 @@ async fn connect_upstream_tcp(
     // remote SOCKS/HTTP proxy (finding 4): the router / NAS / printer is on the phone's network.
     let local_dst = orig_dst.is_some_and(|d| is_lan_ip(d.ip()))
         || fallback_host
-            .and_then(|h| h.trim().trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().ok())
+            .and_then(|h| {
+                h.trim()
+                    .trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .parse::<IpAddr>()
+                    .ok()
+            })
             .is_some_and(is_lan_ip);
     let (proxy_cfg, direct_mark) = {
         let cfg = config.read().await;
@@ -965,7 +1092,8 @@ async fn connect_upstream_tcp(
         // Apps kept out of WireGuard (VPN off, filtering on): what IHateAds fetches for them
         // is dialed with a socket owned by the app, so it leaves the way the app's own traffic
         // does (outside the tunnel) instead of the way the daemon's traffic does.
-        let direct_mark = if wg_excluded_app(&cfg.proxy, client_uid) && crate::proxy::is_wg_active() {
+        let direct_mark = if wg_excluded_app(&cfg.proxy, client_uid) && crate::proxy::is_wg_active()
+        {
             client_uid
         } else {
             None
@@ -1024,9 +1152,14 @@ async fn connect_upstream_tcp(
             ));
         }
         let addr = format!("{}:{}", host_only, host_port.unwrap_or(default_port));
-        tokio::time::timeout(HANDSHAKE_TIMEOUT, tcp_connect_host_marked(&addr, direct_mark))
-            .await
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout"))??
+        tokio::time::timeout(
+            HANDSHAKE_TIMEOUT,
+            tcp_connect_host_marked(&addr, direct_mark),
+        )
+        .await
+        .map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream connect timeout")
+        })??
     } else {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AddrNotAvailable,
@@ -1120,7 +1253,9 @@ fn v6_marked_broken() -> bool {
 
 fn mark_v6_broken(broken: bool) {
     let v = if broken {
-        he_now_ms().saturating_add(V6_BROKEN_FOR.as_millis() as u64).max(1)
+        he_now_ms()
+            .saturating_add(V6_BROKEN_FOR.as_millis() as u64)
+            .max(1)
     } else {
         0
     };
@@ -1305,7 +1440,15 @@ async fn handle_https_mitm(
         Ok(c) => c,
         Err(_) => {
             // Cannot sign cert for this host; fall back to raw TCP passthrough.
-            return passthrough_tcp(client, &config, orig_dst, Some(&target_host), default_port, client_uid).await;
+            return passthrough_tcp(
+                client,
+                &config,
+                orig_dst,
+                Some(&target_host),
+                default_port,
+                client_uid,
+            )
+            .await;
         }
     };
 
@@ -1336,23 +1479,40 @@ async fn handle_https_mitm(
     let client_fut = async {
         tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(client))
             .await
-            .map_err(|_| (false, std::io::Error::new(std::io::ErrorKind::TimedOut, "client tls timeout")))?
+            .map_err(|_| {
+                (
+                    false,
+                    std::io::Error::new(std::io::ErrorKind::TimedOut, "client tls timeout"),
+                )
+            })?
             .map_err(|e| (false, e))
     };
     let upstream_fut = async {
-        let upstream_tcp = connect_upstream_tcp(&config, orig_dst, Some(&target_host), default_port, client_uid)
-            .await
-            .map_err(|e| (true, e))?;
+        let upstream_tcp = connect_upstream_tcp(
+            &config,
+            orig_dst,
+            Some(&target_host),
+            default_port,
+            client_uid,
+        )
+        .await
+        .map_err(|e| (true, e))?;
         tokio::time::timeout(
             HANDSHAKE_TIMEOUT,
             connector.connect(upstream_server_name, upstream_tcp),
         )
         .await
-        .map_err(|_| (true, std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream tls timeout")))?
+        .map_err(|_| {
+            (
+                true,
+                std::io::Error::new(std::io::ErrorKind::TimedOut, "upstream tls timeout"),
+            )
+        })?
         .map_err(|e| (true, e))
     };
 
-    let (client_tls_stream, upstream_tls_stream) = match tokio::try_join!(client_fut, upstream_fut) {
+    let (client_tls_stream, upstream_tls_stream) = match tokio::try_join!(client_fut, upstream_fut)
+    {
         Ok(pair) => pair,
         Err((is_upstream, e)) => {
             // A TLS failure we cannot fix by retrying the same way (upstream certificate the
@@ -1415,8 +1575,14 @@ async fn handle_plain_http(
         return Ok(());
     }
     let fallback_host = extract_host_from_raw_http(&cbuf.buf);
-    let upstream =
-        connect_upstream_tcp(&config, orig_dst, fallback_host.as_deref(), default_port, client_uid).await?;
+    let upstream = connect_upstream_tcp(
+        &config,
+        orig_dst,
+        fallback_host.as_deref(),
+        default_port,
+        client_uid,
+    )
+    .await?;
     let mut ubuf = ConnBuf::new(upstream);
 
     proxy_http1(
@@ -1569,7 +1735,11 @@ where
 }
 
 /// Copies a close-delimited body until EOF, with an idle timeout between reads.
-async fn copy_until_eof_idle<R, W>(r: &mut R, w: &mut W, idle: Option<Duration>) -> std::io::Result<()>
+async fn copy_until_eof_idle<R, W>(
+    r: &mut R,
+    w: &mut W,
+    idle: Option<Duration>,
+) -> std::io::Result<()>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -1761,7 +1931,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
     /// Result of bounded chunked body buffering for HTML injection.
     /// `Overflow` preserves `buffered` bytes and leaves `next_chunk_size` + trailing `\r\n`
     /// unread on `self` so the caller can seamlessly fall back to chunked streaming passthrough.
-    async fn read_chunked_bounded(&mut self, max_bytes: usize) -> std::io::Result<ChunkedReadResult> {
+    async fn read_chunked_bounded(
+        &mut self,
+        max_bytes: usize,
+    ) -> std::io::Result<ChunkedReadResult> {
         let mut out = Vec::new();
         loop {
             let size_line = self.read_line().await?;
@@ -1817,7 +1990,11 @@ fn redact_url_for_log(url: &str) -> String {
 fn parse_chunk_size_line(line: &[u8]) -> std::io::Result<usize> {
     let bad = || std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid chunk size");
     let text = std::str::from_utf8(line).map_err(|_| bad())?;
-    let hex = text.split(';').next().unwrap_or("").trim_matches(|c| c == ' ' || c == '\t' || c == '\r' || c == '\n');
+    let hex = text
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim_matches(|c| c == ' ' || c == '\t' || c == '\r' || c == '\n');
     if hex.is_empty() || hex.len() > 16 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(bad());
     }
@@ -1951,7 +2128,11 @@ impl ParsedHeaders {
     /// conflicting `Content-Length`, instead of guessing and desyncing the connection.
     fn request_framing_error(&self) -> Option<&'static str> {
         if self.has_transfer_encoding() {
-            if self.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-length")) {
+            if self
+                .headers
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+            {
                 return Some("Transfer-Encoding with Content-Length");
             }
             if !self.is_chunked() {
@@ -2020,8 +2201,16 @@ where
     let req_content_len = req.content_length().unwrap_or(0);
     if !origin_ok || req.is_chunked() || req_content_len > crate::gm_xhr::MAX_REQ_BYTES {
         let resp = send_json(
-            if origin_ok { "413 Payload Too Large" } else { "403 Forbidden" },
-            if origin_ok { "payload too large" } else { "forbidden" },
+            if origin_ok {
+                "413 Payload Too Large"
+            } else {
+                "403 Forbidden"
+            },
+            if origin_ok {
+                "payload too large"
+            } else {
+                "forbidden"
+            },
         );
         client.inner.write_all(resp.as_bytes()).await?;
         client.inner.flush().await?;
@@ -2055,7 +2244,10 @@ where
                     Err(e) => send_json("502 Bad Gateway", &e).into_bytes(),
                     Ok(r) => {
                         let clean = |v: &str| -> String {
-                            v.chars().filter(|c| (' '..='~').contains(c)).take(2048).collect()
+                            v.chars()
+                                .filter(|c| (' '..='~').contains(c))
+                                .take(2048)
+                                .collect()
                         };
                         let mut head = format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Iha-Status: {}\r\nX-Iha-Status-Text: {}\r\nX-Iha-Final-Url: {}\r\nX-Iha-Headers: {}\r\nConnection: {}\r\n\r\n",
@@ -2093,7 +2285,11 @@ fn us_endpoint_same_origin(req: &ParsedHeaders, domain: &str, method: &str) -> b
         .unwrap_or(true)
         && req
             .get("origin")
-            .map(|o| o.trim().trim_end_matches('/').eq_ignore_ascii_case(&page_origin))
+            .map(|o| {
+                o.trim()
+                    .trim_end_matches('/')
+                    .eq_ignore_ascii_case(&page_origin)
+            })
             .unwrap_or(!method.eq_ignore_ascii_case("POST"))
         && req
             .get("sec-fetch-dest")
@@ -2115,24 +2311,46 @@ where
     let n = req.content_length().unwrap_or(0);
     let origin_ok = req
         .get("origin")
-        .map(|o| o.trim().trim_end_matches('/').eq_ignore_ascii_case(&format!("https://{}", domain)))
+        .map(|o| {
+            o.trim()
+                .trim_end_matches('/')
+                .eq_ignore_ascii_case(&format!("https://{}", domain))
+        })
         .unwrap_or(false)
         && us_endpoint_same_origin(req, domain, method);
     let (status, body): (&str, serde_json::Value) = if !method.eq_ignore_ascii_case("POST") {
-        ("405 Method Not Allowed", serde_json::json!({"ok": false, "error": "method"}))
+        (
+            "405 Method Not Allowed",
+            serde_json::json!({"ok": false, "error": "method"}),
+        )
     } else if !origin_ok {
-        ("403 Forbidden", serde_json::json!({"ok": false, "error": "forbidden"}))
+        (
+            "403 Forbidden",
+            serde_json::json!({"ok": false, "error": "forbidden"}),
+        )
     } else if req.is_chunked() || n > 64 * 1024 {
-        ("413 Payload Too Large", serde_json::json!({"ok": false, "error": "payload too large"}))
+        (
+            "413 Payload Too Large",
+            serde_json::json!({"ok": false, "error": "payload too large"}),
+        )
     } else {
-        let bytes = if n > 0 { client.read_exact_vec(n).await? } else { Vec::new() };
+        let bytes = if n > 0 {
+            client.read_exact_vec(n).await?
+        } else {
+            Vec::new()
+        };
         match serde_json::from_slice::<crate::us_download::DlReq>(&bytes) {
-            Err(_) => ("400 Bad Request", serde_json::json!({"ok": false, "error": "invalid JSON body"})),
+            Err(_) => (
+                "400 Bad Request",
+                serde_json::json!({"ok": false, "error": "invalid JSON body"}),
+            ),
             Ok(dr) => {
                 let connects = {
                     let cfg = config.read().await;
                     let runs_here = us_key_ok(req, &dr.id, domain)
-                        && matching_userscripts(&cfg.userscripts, domain).iter().any(|s| s.id == dr.id);
+                        && matching_userscripts(&cfg.userscripts, domain)
+                            .iter()
+                            .any(|s| s.id == dr.id);
                     if runs_here && crate::userscripts::cached_can_download(&dr.id) {
                         crate::userscripts::cached_connects(&dr.id)
                     } else {
@@ -2140,14 +2358,23 @@ where
                     }
                 };
                 match connects {
-                    None => ("403 Forbidden", serde_json::json!({"ok": false, "error": "script may not download here"})),
+                    None => (
+                        "403 Forbidden",
+                        serde_json::json!({"ok": false, "error": "script may not download here"}),
+                    ),
                     Some(mut c) => {
                         // The page's own host is always allowed, as for a browser download.
                         c.push("self".into());
                         let ua = req.get("user-agent").map(|s| s.to_string());
                         match crate::us_download::save(&dr, domain, &c, ua.as_deref()).await {
-                            Ok((name, bytes)) => ("200 OK", serde_json::json!({"ok": true, "name": name, "bytes": bytes})),
-                            Err(e) => ("502 Bad Gateway", serde_json::json!({"ok": false, "error": e})),
+                            Ok((name, bytes)) => (
+                                "200 OK",
+                                serde_json::json!({"ok": true, "name": name, "bytes": bytes}),
+                            ),
+                            Err(e) => (
+                                "502 Bad Gateway",
+                                serde_json::json!({"ok": false, "error": e}),
+                            ),
                         }
                     }
                 }
@@ -2182,29 +2409,47 @@ where
         url: String,
     }
     let n = req.content_length().unwrap_or(0);
-    let (status, body): (&str, serde_json::Value) = if !method.eq_ignore_ascii_case("POST")
-        || !us_endpoint_same_origin(req, domain, method)
-    {
-        ("403 Forbidden", serde_json::json!({"ok": false, "error": "forbidden"}))
-    } else if req.is_chunked() || n > 4096 {
-        ("413 Payload Too Large", serde_json::json!({"ok": false, "error": "payload too large"}))
-    } else {
-        let bytes = if n > 0 { client.read_exact_vec(n).await? } else { Vec::new() };
-        match serde_json::from_slice::<InspectReq>(&bytes)
-            .map_err(|_| "invalid JSON body".to_string())
-            .and_then(|r| validate_userscript_install_url(&r.url).map_err(|e| e.to_string()))
-        {
-            Err(e) => ("400 Bad Request", serde_json::json!({"ok": false, "error": e})),
-            Ok(url) => match crate::filter::fetch_url_limited(&url, 5, 4 * 1024 * 1024).await {
-                Ok(src) if src.contains("==UserScript==") => {
-                    let m = crate::userscripts::parse_meta(&src);
-                    ("200 OK", userscript_meta_json(&m))
-                }
-                Ok(_) => ("422 Unprocessable Entity", serde_json::json!({"ok": false, "error": "not a userscript"})),
-                Err(e) => ("502 Bad Gateway", serde_json::json!({"ok": false, "error": e})),
-            },
-        }
-    };
+    let (status, body): (&str, serde_json::Value) =
+        if !method.eq_ignore_ascii_case("POST") || !us_endpoint_same_origin(req, domain, method) {
+            (
+                "403 Forbidden",
+                serde_json::json!({"ok": false, "error": "forbidden"}),
+            )
+        } else if req.is_chunked() || n > 4096 {
+            (
+                "413 Payload Too Large",
+                serde_json::json!({"ok": false, "error": "payload too large"}),
+            )
+        } else {
+            let bytes = if n > 0 {
+                client.read_exact_vec(n).await?
+            } else {
+                Vec::new()
+            };
+            match serde_json::from_slice::<InspectReq>(&bytes)
+                .map_err(|_| "invalid JSON body".to_string())
+                .and_then(|r| validate_userscript_install_url(&r.url).map_err(|e| e.to_string()))
+            {
+                Err(e) => (
+                    "400 Bad Request",
+                    serde_json::json!({"ok": false, "error": e}),
+                ),
+                Ok(url) => match crate::filter::fetch_url_limited(&url, 5, 4 * 1024 * 1024).await {
+                    Ok(src) if src.contains("==UserScript==") => {
+                        let m = crate::userscripts::parse_meta(&src);
+                        ("200 OK", userscript_meta_json(&m))
+                    }
+                    Ok(_) => (
+                        "422 Unprocessable Entity",
+                        serde_json::json!({"ok": false, "error": "not a userscript"}),
+                    ),
+                    Err(e) => (
+                        "502 Bad Gateway",
+                        serde_json::json!({"ok": false, "error": e}),
+                    ),
+                },
+            }
+        };
     let body = body.to_string();
     let resp = format!(
         "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n{}",
@@ -2254,7 +2499,11 @@ where
     } else if req.is_chunked() || n > crate::us_errors::MAX_BODY {
         "413 Payload Too Large"
     } else {
-        let bytes = if n > 0 { client.read_exact_vec(n).await? } else { Vec::new() };
+        let bytes = if n > 0 {
+            client.read_exact_vec(n).await?
+        } else {
+            Vec::new()
+        };
         match serde_json::from_slice::<crate::us_errors::Report>(&bytes) {
             Ok(r) => match crate::userscripts::safe_id(&r.id) {
                 Some(id) if crate::userscripts::cached_version(&id).is_some() => {
@@ -2295,12 +2544,17 @@ where
     let same_site = us_endpoint_same_origin(req, domain, method);
     let runs_here = |cfg: &crate::config::Config, id: &str| {
         crate::userscripts::safe_id(id).is_some()
-            && matching_userscripts(&cfg.userscripts, domain).iter().any(|s| s.id == id)
+            && matching_userscripts(&cfg.userscripts, domain)
+                .iter()
+                .any(|s| s.id == id)
     };
     // Only the script's own wrapper holds the page key (see `userscripts::issue_page_key`).
     let key_ok = |id: &str| us_key_ok(req, id, domain);
     let (status, body): (&str, String) = if !same_site {
-        ("403 Forbidden", "{\"ok\":false,\"error\":\"forbidden\"}".into())
+        (
+            "403 Forbidden",
+            "{\"ok\":false,\"error\":\"forbidden\"}".into(),
+        )
     } else if is_get {
         let id = target
             .split_once('?')
@@ -2310,28 +2564,53 @@ where
             .find_map(|kv| kv.strip_prefix("id="))
             .map(|v| v.replace("%2D", "-").replace("%5F", "_"))
             .unwrap_or_default();
-        let ok = key_ok(&id) && { let cfg = config.read().await; runs_here(&cfg, &id) };
+        let ok = key_ok(&id) && {
+            let cfg = config.read().await;
+            runs_here(&cfg, &id)
+        };
         if ok {
             ("200 OK", crate::gm_values::get_json(&id))
         } else {
-            ("403 Forbidden", "{\"ok\":false,\"error\":\"script does not run on this site\"}".into())
+            (
+                "403 Forbidden",
+                "{\"ok\":false,\"error\":\"script does not run on this site\"}".into(),
+            )
         }
     } else if method.eq_ignore_ascii_case("POST") {
         let n = req.content_length().unwrap_or(0);
         if req.is_chunked() || n > crate::gm_values::MAX_UPDATE_BYTES {
-            ("413 Payload Too Large", "{\"ok\":false,\"error\":\"payload too large\"}".into())
+            (
+                "413 Payload Too Large",
+                "{\"ok\":false,\"error\":\"payload too large\"}".into(),
+            )
         } else {
-            let bytes = if n > 0 { client.read_exact_vec(n).await? } else { Vec::new() };
+            let bytes = if n > 0 {
+                client.read_exact_vec(n).await?
+            } else {
+                Vec::new()
+            };
             match serde_json::from_slice::<crate::gm_values::Update>(&bytes) {
-                Err(_) => ("400 Bad Request", "{\"ok\":false,\"error\":\"invalid JSON body\"}".into()),
+                Err(_) => (
+                    "400 Bad Request",
+                    "{\"ok\":false,\"error\":\"invalid JSON body\"}".into(),
+                ),
                 Ok(up) => {
-                    let ok = key_ok(&up.id) && { let cfg = config.read().await; runs_here(&cfg, &up.id) };
+                    let ok = key_ok(&up.id) && {
+                        let cfg = config.read().await;
+                        runs_here(&cfg, &up.id)
+                    };
                     if !ok {
-                        ("403 Forbidden", "{\"ok\":false,\"error\":\"script does not run on this site\"}".into())
+                        (
+                            "403 Forbidden",
+                            "{\"ok\":false,\"error\":\"script does not run on this site\"}".into(),
+                        )
                     } else {
                         match crate::gm_values::apply(&up) {
                             Ok(()) => ("200 OK", "{\"ok\":true}".into()),
-                            Err(e) => ("507 Insufficient Storage", serde_json::json!({"ok": false, "error": e}).to_string()),
+                            Err(e) => (
+                                "507 Insufficient Storage",
+                                serde_json::json!({"ok": false, "error": e}).to_string(),
+                            ),
                         }
                     }
                 }
@@ -2434,7 +2713,9 @@ where
         // certificate minted) for; otherwise rules and same-origin endpoints would judge
         // one name while the bytes go to another (HTTP/1.1 is forced, so browsers never
         // coalesce hosts on one connection).
-        if scheme == "https" && !request_host_matches_sni(&target, host_hdr.as_deref(), default_host) {
+        if scheme == "https"
+            && !request_host_matches_sni(&target, host_hdr.as_deref(), default_host)
+        {
             client
                 .inner
                 .write_all(b"HTTP/1.1 421 Misdirected Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -2468,10 +2749,13 @@ where
             }
             None => wants_html,
         };
-        let match_html_scripts = is_get && !is_range && !is_media && wants_html && is_document_request;
+        let match_html_scripts =
+            is_get && !is_range && !is_media && wants_html && is_document_request;
         let is_frame_request = req
             .get("sec-fetch-dest")
-            .map(|d| d.trim().eq_ignore_ascii_case("iframe") || d.trim().eq_ignore_ascii_case("frame"))
+            .map(|d| {
+                d.trim().eq_ignore_ascii_case("iframe") || d.trim().eq_ignore_ascii_case("frame")
+            })
             .unwrap_or(false);
 
         let is_yt = !domain.is_empty() && is_youtube_domain(&domain);
@@ -2541,7 +2825,11 @@ where
             && (target == crate::gm_values::KV_PATH
                 || target.starts_with(&format!("{}?", crate::gm_values::KV_PATH)))
         {
-            if Box::pin(us_kv_endpoint(client, &req, &domain, &method, &target, config)).await? {
+            if Box::pin(us_kv_endpoint(
+                client, &req, &domain, &method, &target, config,
+            ))
+            .await?
+            {
                 return Ok(());
             }
             continue;
@@ -2630,16 +2918,29 @@ where
                 client.inner.flush().await?;
                 return Ok(());
             }
-            let body_bytes = if len > 0 { client.read_exact_vec(len).await? } else { Vec::new() };
+            let body_bytes = if len > 0 {
+                client.read_exact_vec(len).await?
+            } else {
+                Vec::new()
+            };
             let get_hdr = |name: &str| req.get(name).map(|v| v.to_string());
             let ok = validate_picker_request(&get_hdr, &domain).is_ok();
             if ok {
-                if let Some((url, hidden, top, errors)) = crate::debuglog::parse_report(&body_bytes) {
+                if let Some((url, hidden, top, errors)) = crate::debuglog::parse_report(&body_bytes)
+                {
                     crate::debuglog::page_report(&url, hidden, top, errors);
                 }
             }
-            let status = if ok { "204 No Content" } else { "403 Forbidden" };
-            let conn = if req.wants_close() { "close" } else { "keep-alive" };
+            let status = if ok {
+                "204 No Content"
+            } else {
+                "403 Forbidden"
+            };
+            let conn = if req.wants_close() {
+                "close"
+            } else {
+                "keep-alive"
+            };
             let resp = format!("HTTP/1.1 {}\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: {}\r\n\r\n", status, conn);
             client.inner.write_all(resp.as_bytes()).await?;
             client.inner.flush().await?;
@@ -2844,7 +3145,8 @@ where
                 url: String,
             }
 
-            let (status_line, resp_body) = match serde_json::from_slice::<UsInstallReq>(&body_bytes) {
+            let (status_line, resp_body) = match serde_json::from_slice::<UsInstallReq>(&body_bytes)
+            {
                 Ok(parsed) => match validate_userscript_install_url(&parsed.url) {
                     Ok(valid_url) => {
                         let source = userscript_source_from_url(&valid_url);
@@ -2867,8 +3169,10 @@ where
                         let mut new_id: Option<String> = None;
                         {
                             let mut cfg = config.write().await;
-                            if let Some(existing) =
-                                cfg.userscripts.iter_mut().find(|u| u.source_url == valid_url)
+                            if let Some(existing) = cfg
+                                .userscripts
+                                .iter_mut()
+                                .find(|u| u.source_url == valid_url)
                             {
                                 let changed = !existing.enabled;
                                 existing.enabled = true;
@@ -2878,11 +3182,8 @@ where
                                 }
                                 already_installed_name = Some(existing_name);
                             } else {
-                                let id = userscript_safe_id(
-                                    &display_name,
-                                    &valid_url,
-                                    &cfg.userscripts,
-                                );
+                                let id =
+                                    userscript_safe_id(&display_name, &valid_url, &cfg.userscripts);
                                 cfg.userscripts.push(crate::config::UserScript {
                                     id: id.clone(),
                                     name: display_name.clone(),
@@ -2929,9 +3230,8 @@ where
                     }
                 },
                 Err(_) => {
-                    let json =
-                        serde_json::json!({ "ok": false, "error": "invalid JSON body" })
-                            .to_string();
+                    let json = serde_json::json!({ "ok": false, "error": "invalid JSON body" })
+                        .to_string();
                     ("HTTP/1.1 400 Bad Request", json)
                 }
             };
@@ -3006,7 +3306,9 @@ where
                     .unwrap_or_else(|| full_url.clone());
                 let rtype = crate::webfilter::request_type(req.get("sec-fetch-dest"), &target);
                 if let crate::webfilter::NetDecision::Block(r) =
-                    filter.web().check_request(&full_url, &source_url, rtype, &method)
+                    filter
+                        .web()
+                        .check_request(&full_url, &source_url, rtype, &method)
                 {
                     decision = crate::filter::BlockDecision {
                         blocked: true,
@@ -3017,7 +3319,14 @@ where
             }
             if decision.blocked {
                 let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
-                stats.record_https_for(&domain, Some(&redact_url_for_log(&full_url)), true, decision.reason, latency_ms, client_uid);
+                stats.record_https_for(
+                    &domain,
+                    Some(&redact_url_for_log(&full_url)),
+                    true,
+                    decision.reason,
+                    latency_ms,
+                    client_uid,
+                );
                 if crate::debuglog::har_on() {
                     crate::debuglog::record_request(crate::debuglog::HarEntry {
                         started_ms: 0,
@@ -3053,8 +3362,7 @@ where
                 let resp = if let Some(r) = &web_redirect {
                     can_keepalive = false;
                     build_redirect_response(r)
-                } else if collapse_empty_ads
-                    && is_frame_document_request(req.get("sec-fetch-dest"))
+                } else if collapse_empty_ads && is_frame_document_request(req.get("sec-fetch-dest"))
                 {
                     can_keepalive = false;
                     build_blocked_frame_response()
@@ -3196,12 +3504,16 @@ where
             .map(|v| v.trim().eq_ignore_ascii_case("100-continue"))
             .unwrap_or(false);
         if expects_continue {
-            req.headers.retain(|(k, _)| !k.eq_ignore_ascii_case("expect"));
+            req.headers
+                .retain(|(k, _)| !k.eq_ignore_ascii_case("expect"));
             if (req_chunked || req_content_len > 0)
                 && !http_ver.eq_ignore_ascii_case("HTTP/1.0")
                 && client.buf.is_empty()
             {
-                client.inner.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").await?;
+                client
+                    .inner
+                    .write_all(b"HTTP/1.1 100 Continue\r\n\r\n")
+                    .await?;
                 client.inner.flush().await?;
             }
         }
@@ -3212,7 +3524,9 @@ where
         if req_chunked {
             client.copy_chunked_to(&mut upstream.inner).await?;
         } else if req_content_len > 0 {
-            client.copy_exact_to(req_content_len, &mut upstream.inner).await?;
+            client
+                .copy_exact_to(req_content_len, &mut upstream.inner)
+                .await?;
         }
         upstream.inner.flush().await?;
 
@@ -3248,7 +3562,14 @@ where
         }
         let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
         if !domain.is_empty() {
-            stats.record_https_for(&domain, Some(&redact_url_for_log(&full_url)), false, None, latency_ms, client_uid);
+            stats.record_https_for(
+                &domain,
+                Some(&redact_url_for_log(&full_url)),
+                false,
+                None,
+                latency_ms,
+                client_uid,
+            );
         }
         if crate::debuglog::har_on() {
             crate::debuglog::record_request(crate::debuglog::HarEntry {
@@ -3256,7 +3577,12 @@ where
                 method: method.clone(),
                 url: full_url.clone(),
                 status,
-                status_text: resp_hdrs.first_line.splitn(3, ' ').nth(2).unwrap_or("").to_string(),
+                status_text: resp_hdrs
+                    .first_line
+                    .splitn(3, ' ')
+                    .nth(2)
+                    .unwrap_or("")
+                    .to_string(),
                 req_headers: crate::debuglog::clean_headers(&req.headers),
                 resp_headers: crate::debuglog::clean_headers(&resp_hdrs.headers),
                 wait_ms: latency_ms,
@@ -3281,7 +3607,12 @@ where
                 upstream.inner.write_all(&client.buf).await?;
                 client.buf.clear();
             }
-            tunnel_bidirectional(&mut client.inner, &mut upstream.inner, UPGRADED_IDLE_TIMEOUT).await;
+            tunnel_bidirectional(
+                &mut client.inner,
+                &mut upstream.inner,
+                UPGRADED_IDLE_TIMEOUT,
+            )
+            .await;
             return Ok(());
         }
 
@@ -3295,10 +3626,11 @@ where
             match resp_hdrs.content_length_strict() {
                 Ok(v) => v,
                 // HEAD / 1xx / 204 / 304 carry no body, so their CL does not frame anything.
-                Err(()) if method.eq_ignore_ascii_case("HEAD")
-                    || status == 204
-                    || status == 304
-                    || (100..200).contains(&status) =>
+                Err(())
+                    if method.eq_ignore_ascii_case("HEAD")
+                        || status == 204
+                        || status == 304
+                        || (100..200).contains(&status) =>
                 {
                     None
                 }
@@ -3339,7 +3671,11 @@ where
         // Never rewrite a navigation that becomes a download (saved/exported HTML files), finding 12.
         let is_attachment = resp_hdrs
             .get("content-disposition")
-            .map(|v| v.trim_start().to_ascii_lowercase().starts_with("attachment"))
+            .map(|v| {
+                v.trim_start()
+                    .to_ascii_lowercase()
+                    .starts_with("attachment")
+            })
             .unwrap_or(false);
         let can_inject = should_inject_html
             && !no_body
@@ -3356,7 +3692,9 @@ where
 
         if can_inject {
             let buffered_result = if resp_chunked {
-                upstream.read_chunked_bounded(MAX_COSMETIC_HTML_BYTES).await?
+                upstream
+                    .read_chunked_bounded(MAX_COSMETIC_HTML_BYTES)
+                    .await?
             } else if let Some(len) = resp_content_len {
                 ChunkedReadResult::Complete(upstream.read_exact_vec(len).await?)
             } else {
@@ -3380,10 +3718,16 @@ where
                     let scripts_ok = csp_plan.scripts_allowed;
                     let styles_ok = csp_plan.styles_allowed;
                     let eff_picker = enabled && element_picker_enabled && scripts_ok;
-                    let pipe_css = if styles_ok { cosmetic_css.clone() } else { None };
+                    let pipe_css = if styles_ok {
+                        cosmetic_css.clone()
+                    } else {
+                        None
+                    };
                     let has_scripts = scripts_ok
                         && ((enabled
-                            && (eff_anti_adblock || privacy_shield_enabled || element_picker_enabled))
+                            && (eff_anti_adblock
+                                || privacy_shield_enabled
+                                || element_picker_enabled))
                             || eff_collapse
                             || eff_cookie
                             || eff_clean_links
@@ -3654,7 +3998,9 @@ pub fn match_sni_proxy(
     client_uid: Option<u32>,
     rules: &[SniProxyRule],
 ) -> Option<SocketAddr> {
-    let norm_host = host.map(|h| h.trim().trim_end_matches('.')).filter(|h| !h.is_empty());
+    let norm_host = host
+        .map(|h| h.trim().trim_end_matches('.'))
+        .filter(|h| !h.is_empty());
     for rule in rules {
         if !rule.enabled {
             continue;
@@ -3663,7 +4009,11 @@ pub fn match_sni_proxy(
         if raw_ip.is_empty() {
             continue;
         }
-        let port = if rule.target_port == 0 { 443 } else { rule.target_port };
+        let port = if rule.target_port == 0 {
+            443
+        } else {
+            rule.target_port
+        };
         let proxy_addr = if let Ok(ip) = raw_ip.parse::<IpAddr>() {
             SocketAddr::new(ip, port)
         } else if let Ok(sa) = raw_ip.parse::<SocketAddr>() {
@@ -3672,8 +4022,8 @@ pub fn match_sni_proxy(
             continue;
         };
 
-        let uid_ok = rule.uids.is_empty()
-            || client_uid.map(|u| rule.uids.contains(&u)).unwrap_or(false);
+        let uid_ok =
+            rule.uids.is_empty() || client_uid.map(|u| rule.uids.contains(&u)).unwrap_or(false);
         if !uid_ok {
             continue;
         }
@@ -3847,7 +4197,9 @@ pub fn validate_userscript_install_url(raw_url: &str) -> Result<String, &'static
         return Err("url must start with https://");
     }
     let after_scheme = &url["https://".len()..];
-    let authority_end = after_scheme.find(['/', '?', '#']).unwrap_or(after_scheme.len());
+    let authority_end = after_scheme
+        .find(['/', '?', '#'])
+        .unwrap_or(after_scheme.len());
     let authority = &after_scheme[..authority_end];
     let host = authority
         .split('@')
@@ -3970,9 +4322,7 @@ pub fn is_direct_passthrough_sni(sni: &str, custom_skip: &[String]) -> bool {
     DIRECT_PASSTHROUGH_DOMAINS
         .iter()
         .any(|d| host_matches_domain(norm, d))
-        || custom_skip
-            .iter()
-            .any(|d| host_matches_domain(norm, d))
+        || custom_skip.iter().any(|d| host_matches_domain(norm, d))
 }
 
 /// Returns true if `buf` begins with a TLS ClientHello record (`0x16 0x03 <minor> <len> 0x01`).
@@ -4259,9 +4609,9 @@ const DESKTOP_CHROME_UA: &str =
 /// Returns true when `facebook-web-clean` is enabled AND the request targets
 /// Facebook Messages (`/messages`, `/t/`) or `messenger.com`.
 pub fn should_rewrite_fb_desktop_ua(domain: &str, target: &str, scripts: &[UserScript]) -> bool {
-    let fb_clean_enabled = scripts.iter().any(|s| {
-        (s.id == "social-web-clean" || s.id == "facebook-web-clean") && s.enabled
-    });
+    let fb_clean_enabled = scripts
+        .iter()
+        .any(|s| (s.id == "social-web-clean" || s.id == "facebook-web-clean") && s.enabled);
     if !fb_clean_enabled {
         return false;
     }
@@ -4464,7 +4814,9 @@ pub fn userscript_may_run(s: &UserScript, url: &str) -> bool {
 /// A remote script declared `@noframes`.
 pub fn userscript_noframes(s: &UserScript) -> bool {
     crate::userscripts::is_remote(s)
-        && crate::userscripts::cached_rule(&s.id).map(|r| r.noframes).unwrap_or(false)
+        && crate::userscripts::cached_rule(&s.id)
+            .map(|r| r.noframes)
+            .unwrap_or(false)
 }
 
 /// True when an enabled script in desktop mode names this host: its sites load as the
@@ -4505,7 +4857,9 @@ pub fn matching_userscripts<'a>(scripts: &'a [UserScript], domain: &str) -> Vec<
                 } else {
                     !s.code.trim().is_empty()
                 })
-                && s.domains.iter().any(|pat| userscript_domain_matches(&norm, pat))
+                && s.domains
+                    .iter()
+                    .any(|pat| userscript_domain_matches(&norm, pat))
                 && !s
                     .disabled_sites
                     .iter()
@@ -4577,7 +4931,10 @@ fn csp_header_kind(name: &str) -> Option<bool> {
 }
 
 fn csp_directive_name(d: &str) -> String {
-    d.split_whitespace().next().unwrap_or("").to_ascii_lowercase()
+    d.split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
 }
 
 /// The directive (full text, name included) that decides whether an inline element of `kind`
@@ -4610,7 +4967,9 @@ fn csp_source_is_nonce_or_hash(tok: &str) -> bool {
 /// nonce, hash or `'strict-dynamic'` (any of which makes browsers ignore `'unsafe-inline'`).
 fn csp_directive_allows_all_inline(d: &str) -> bool {
     let sources: Vec<&str> = d.split_whitespace().skip(1).collect();
-    sources.iter().any(|t| t.eq_ignore_ascii_case("'unsafe-inline'"))
+    sources
+        .iter()
+        .any(|t| t.eq_ignore_ascii_case("'unsafe-inline'"))
         && !sources.iter().any(|t| csp_source_is_nonce_or_hash(t))
 }
 
@@ -4650,7 +5009,9 @@ pub fn extract_csp_nonce(headers: &[(String, String)]) -> Option<String> {
         if csp_header_kind(k) != Some(true) {
             continue;
         }
-        if let Some(n) = csp_effective_directive(v, CspKind::Script).and_then(find_nonce_in_directive) {
+        if let Some(n) =
+            csp_effective_directive(v, CspKind::Script).and_then(find_nonce_in_directive)
+        {
             return Some(n);
         }
     }
@@ -4728,16 +5089,17 @@ pub fn plan_csp_injection(headers: &[(String, String)]) -> CspInjectionPlan {
         .filter(|(k, _)| csp_header_kind(k) == Some(true))
         .map(|(_, v)| v.as_str())
         .collect();
-    let scripts_allowed = !enforcing.iter().any(|p| {
-        csp_effective_directive(p, CspKind::Script).is_some_and(csp_directive_is_none)
-    });
-    let styles_allowed = !enforcing.iter().any(|p| {
-        csp_effective_directive(p, CspKind::Style).is_some_and(csp_directive_is_none)
-    });
+    let scripts_allowed = !enforcing
+        .iter()
+        .any(|p| csp_effective_directive(p, CspKind::Script).is_some_and(csp_directive_is_none));
+    let styles_allowed = !enforcing
+        .iter()
+        .any(|p| csp_effective_directive(p, CspKind::Style).is_some_and(csp_directive_is_none));
     let nonce = match extract_csp_nonce(headers) {
-        Some(n) if enforcing
-            .iter()
-            .all(|p| csp_policy_allows_nonce(p, CspKind::Script, &n)) =>
+        Some(n)
+            if enforcing
+                .iter()
+                .all(|p| csp_policy_allows_nonce(p, CspKind::Script, &n)) =>
         {
             n
         }
@@ -4753,7 +5115,12 @@ pub fn plan_csp_injection(headers: &[(String, String)]) -> CspInjectionPlan {
 /// Adds `'nonce-<nonce>'` to the directive governing inline scripts and/or styles in one
 /// policy, only where that directive restricts inline elements and does not already accept the
 /// nonce. A `'none'` directive is left alone. Returns `None` when nothing changed.
-fn csp_add_nonce_to_policy(policy: &str, nonce: &str, scripts: bool, styles: bool) -> Option<String> {
+fn csp_add_nonce_to_policy(
+    policy: &str,
+    nonce: &str,
+    scripts: bool,
+    styles: bool,
+) -> Option<String> {
     let mut directives: Vec<String> = policy
         .split(';')
         .map(|d| d.trim().to_string())
@@ -4769,7 +5136,9 @@ fn csp_add_nonce_to_policy(policy: &str, nonce: &str, scripts: bool, styles: boo
     }
     for kind in kinds {
         let idx = kind.directive_order().iter().find_map(|name| {
-            directives.iter().position(|d| csp_directive_name(d) == *name)
+            directives
+                .iter()
+                .position(|d| csp_directive_name(d) == *name)
         });
         let Some(i) = idx else { continue };
         let d = &directives[i];
@@ -4803,23 +5172,41 @@ fn csp_add_userscript_needs_with(policy: &str, allow_default: bool) -> Option<St
         .map(|d| d.trim().to_string())
         .filter(|d| !d.is_empty())
         .collect();
-    let has_tok = |d: &str, t: &str| d.split_whitespace().skip(1).any(|x| x.eq_ignore_ascii_case(t));
-    let open_all = |d: &str| d.split_whitespace().skip(1).any(|x| x == "*" || x.eq_ignore_ascii_case("https:"));
+    let has_tok = |d: &str, t: &str| {
+        d.split_whitespace()
+            .skip(1)
+            .any(|x| x.eq_ignore_ascii_case(t))
+    };
+    let open_all = |d: &str| {
+        d.split_whitespace()
+            .skip(1)
+            .any(|x| x == "*" || x.eq_ignore_ascii_case("https:"))
+    };
     let mut changed = false;
-    if let Some(i) = directives.iter().position(|d| csp_directive_name(d) == "connect-src") {
+    if let Some(i) = directives
+        .iter()
+        .position(|d| csp_directive_name(d) == "connect-src")
+    {
         let d = directives[i].clone();
         if !csp_directive_is_none(&d) && !has_tok(&d, "'self'") && !open_all(&d) {
             directives[i] = format!("{} 'self'", d);
             changed = true;
         }
-    } else if let Some(d) = directives.iter().find(|d| csp_directive_name(d) == "default-src").cloned() {
+    } else if let Some(d) = directives
+        .iter()
+        .find(|d| csp_directive_name(d) == "default-src")
+        .cloned()
+    {
         if !csp_directive_is_none(&d) && !has_tok(&d, "'self'") && !open_all(&d) {
             let rest: Vec<&str> = d.split_whitespace().skip(1).collect();
             directives.push(format!("connect-src {} 'self'", rest.join(" ")).replace("  ", " "));
             changed = true;
         }
     }
-    if let Some(i) = directives.iter().position(|d| csp_directive_name(d) == "trusted-types") {
+    if let Some(i) = directives
+        .iter()
+        .position(|d| csp_directive_name(d) == "trusted-types")
+    {
         let d = directives[i].clone();
         let toks: Vec<&str> = d.split_whitespace().skip(1).collect();
         let none = toks.iter().any(|t| t.eq_ignore_ascii_case("'none'"));
@@ -4943,7 +5330,11 @@ fn parse_tag_attrs(tag: &[u8]) -> Vec<(String, usize, usize, u8)> {
             if i < tag.len() && (tag[i] == b'"' || tag[i] == b'\'') {
                 let q = tag[i];
                 let vs = i + 1;
-                let ve = tag[vs..].iter().position(|&b| b == q).map(|p| vs + p).unwrap_or(tag.len());
+                let ve = tag[vs..]
+                    .iter()
+                    .position(|&b| b == q)
+                    .map(|p| vs + p)
+                    .unwrap_or(tag.len());
                 out.push((name, vs, ve, q));
                 i = ve + 1;
             } else {
@@ -5002,7 +5393,9 @@ pub fn patch_meta_csp(html: Vec<u8>, nonce: &str, scripts: bool, styles: bool) -
             break;
         };
         let start = offset + rel;
-        let Some(end) = find_start_tag_end(&html, start) else { break };
+        let Some(end) = find_start_tag_end(&html, start) else {
+            break;
+        };
         let tag = &html[start..end];
         let attrs = parse_tag_attrs(tag);
         let is_csp = attrs.iter().any(|(n, vs, ve, _)| {
@@ -5106,9 +5499,14 @@ const PICKER_MAX_CUSTOM_RULES: usize = 2000;
 fn picker_rate_ok() -> bool {
     static LOG: std::sync::Mutex<std::collections::VecDeque<Instant>> =
         std::sync::Mutex::new(std::collections::VecDeque::new());
-    let Ok(mut log) = LOG.lock() else { return false };
+    let Ok(mut log) = LOG.lock() else {
+        return false;
+    };
     let now = Instant::now();
-    while log.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60)) {
+    while log
+        .front()
+        .is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60))
+    {
         log.pop_front();
     }
     if log.len() >= PICKER_MAX_PER_MINUTE {
@@ -5150,9 +5548,16 @@ fn validate_picker_request(
             .or_else(|| o.strip_prefix("http://"))
             .ok_or("bad origin")?;
         let o_host = after_scheme.split('/').next().unwrap_or("");
-        let o_host = o_host.rsplit_once(':').map(|(h, p)| {
-            if p.bytes().all(|b| b.is_ascii_digit()) { h } else { o_host }
-        }).unwrap_or(o_host);
+        let o_host = o_host
+            .rsplit_once(':')
+            .map(|(h, p)| {
+                if p.bytes().all(|b| b.is_ascii_digit()) {
+                    h
+                } else {
+                    o_host
+                }
+            })
+            .unwrap_or(o_host);
         if o_host.trim_end_matches('.') != host.trim_end_matches('.') {
             return Err("cross-origin request");
         }
@@ -5165,8 +5570,7 @@ fn validate_picker_request(
 /// request's Host header): no other domain, no TLD, no domain list, no exception or scriptlet /
 /// procedural syntax (finding 6).
 pub fn parse_and_validate_picker_body(body: &[u8], host: &str) -> Result<String, &'static str> {
-    let v: serde_json::Value =
-        serde_json::from_slice(body).map_err(|_| "invalid JSON body")?;
+    let v: serde_json::Value = serde_json::from_slice(body).map_err(|_| "invalid JSON body")?;
     let raw = v
         .get("rule")
         .and_then(|r| r.as_str())
@@ -5200,9 +5604,16 @@ pub fn parse_and_validate_picker_body(body: &[u8], host: &str) -> Result<String,
         || sel.starts_with('^')
         || sel.starts_with('#')
             && (sel.starts_with("#@") || sel.starts_with("#?") || sel.starts_with("#$"))
-        || [":style(", ":remove(", ":remove-attr(", ":remove-class(", ":matches-path(", ":xpath("]
-            .iter()
-            .any(|op| sel_l.contains(op))
+        || [
+            ":style(",
+            ":remove(",
+            ":remove-attr(",
+            ":remove-class(",
+            ":matches-path(",
+            ":xpath(",
+        ]
+        .iter()
+        .any(|op| sel_l.contains(op))
     {
         return Err("only plain element-hiding selectors are allowed");
     }
@@ -5265,7 +5676,9 @@ fn find_ascii_ci(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     let last = haystack.len() - needle.len();
     let mut i = from;
     while i <= last {
-        i += haystack[i..=last].iter().position(|&b| b == lo || b == up)?;
+        i += haystack[i..=last]
+            .iter()
+            .position(|&b| b == lo || b == up)?;
         if haystack[i + 1..i + needle.len()].eq_ignore_ascii_case(rest) {
             return Some(i);
         }
@@ -5423,7 +5836,10 @@ fn strip_blocked_external_scripts_checked(
             let host = host.split(':').next().unwrap_or("").trim_end_matches('.');
             (host.to_string(), format!("https:{}", src))
         } else if src.starts_with('/') {
-            (page_domain.to_string(), format!("https://{}{}", page_domain, src))
+            (
+                page_domain.to_string(),
+                format!("https://{}{}", page_domain, src),
+            )
         } else {
             return false;
         };
@@ -5596,16 +6012,33 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
     // Web filters: their stylesheet joins the page's `<style>`; their scriptlets go first.
     let mut web_payload = web
         .as_ref()
-        .map(|w| filter.web().page_payload(&w.url, &body, w.scripts, web_styles))
+        .map(|w| {
+            filter
+                .web()
+                .page_payload(&w.url, &body, w.scripts, web_styles)
+        })
         .unwrap_or_default();
     let debug_pages = crate::debuglog::pages_on() && web.is_some();
     if debug_pages {
-        let calls = web_payload.script.as_deref().map(crate::debuglog::scriptlet_calls).unwrap_or_default();
+        let calls = web_payload
+            .script
+            .as_deref()
+            .map(crate::debuglog::scriptlet_calls)
+            .unwrap_or_default();
         let url = web.as_ref().map(|w| w.url.as_str()).unwrap_or("");
-        let hide = css.as_deref().map(crate::debuglog::count_hide_rules).unwrap_or(0)
-            + web_payload.css.as_deref().map(crate::debuglog::count_hide_rules).unwrap_or(0);
+        let hide = css
+            .as_deref()
+            .map(crate::debuglog::count_hide_rules)
+            .unwrap_or(0)
+            + web_payload
+                .css
+                .as_deref()
+                .map(crate::debuglog::count_hide_rules)
+                .unwrap_or(0);
         crate::debuglog::record_page(url, calls, hide);
-        web_payload.script = web_payload.script.map(|s| crate::debuglog::debug_scriptlets(&s));
+        web_payload.script = web_payload
+            .script
+            .map(|s| crate::debuglog::debug_scriptlets(&s));
     }
     let css = match (css, web_payload.css) {
         (Some(a), Some(b)) => Some(format!("{}\n{}", a, b)),
@@ -5632,12 +6065,17 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
     };
     // Debug page log: the reporter counts what the stylesheet hid once the page settles.
     let out = if debug_pages && web.as_ref().map(|w| w.scripts).unwrap_or(false) {
-        inject_head_scriptlet_checked(&out, &crate::debuglog::reporter_script(picker_token()), csp_nonce.as_deref())
+        inject_head_scriptlet_checked(
+            &out,
+            &crate::debuglog::reporter_script(picker_token()),
+            csp_nonce.as_deref(),
+        )
     } else {
         out
     };
     // YouTube fast start goes in first of all (it must wrap `fetch` before the player loads).
-    let out = if web.as_ref().map(|w| w.scripts).unwrap_or(false) && yt_fast_start_applies(&domain) {
+    let out = if web.as_ref().map(|w| w.scripts).unwrap_or(false) && yt_fast_start_applies(&domain)
+    {
         inject_head_scriptlet_checked(&out, YT_FAST_START_SCRIPTLET, csp_nonce.as_deref())
     } else {
         out
@@ -5651,7 +6089,9 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
 
 /// Runs `run_html_pipeline` inline for small bodies and on the blocking pool (bounded by a
 /// semaphore) for bigger ones.
-async fn run_html_pipeline_offloaded(inp: HtmlPipelineInput) -> std::io::Result<HtmlPipelineOutput> {
+async fn run_html_pipeline_offloaded(
+    inp: HtmlPipelineInput,
+) -> std::io::Result<HtmlPipelineOutput> {
     if inp.raw_body.len() <= HTML_PIPELINE_INLINE_MAX {
         return Ok(run_html_pipeline(inp));
     }
@@ -5676,7 +6116,9 @@ const YT_FAST_START_SCRIPTLET: &str = concat!(
 
 /// Pages that get the YouTube fast start script (mobile site only for now).
 pub fn yt_fast_start_applies(domain: &str) -> bool {
-    domain.trim_end_matches('.').eq_ignore_ascii_case("m.youtube.com")
+    domain
+        .trim_end_matches('.')
+        .eq_ignore_ascii_case("m.youtube.com")
 }
 
 /// "Collapse Empty Ad Space" scriptlet (source: `src/collapse_ads.js`, tests: `tests/js/`).
@@ -5724,9 +6166,14 @@ fn html_esc(s: &str) -> String {
 /// page is not one (other hosts, other files, or `ihateads=raw` to see the code).
 pub fn build_userscript_install_page(domain: &str, target: &str) -> Option<String> {
     let host = domain.trim().trim_end_matches('.').to_ascii_lowercase();
-    let store = ["greasyfork.org", "sleazyfork.org", "openuserjs.org", "scriptcat.org"]
-        .iter()
-        .any(|d| host_matches_domain(&host, d));
+    let store = [
+        "greasyfork.org",
+        "sleazyfork.org",
+        "openuserjs.org",
+        "scriptcat.org",
+    ]
+    .iter()
+    .any(|d| host_matches_domain(&host, d));
     if !store || !target.starts_with('/') {
         return None;
     }
@@ -5737,7 +6184,10 @@ pub fn build_userscript_install_page(domain: &str, target: &str) -> Option<Strin
     if !path.to_ascii_lowercase().ends_with(".user.js") {
         return None;
     }
-    if query.map(|q| q.split('&').any(|kv| kv == "ihateads=raw")).unwrap_or(false) {
+    if query
+        .map(|q| q.split('&').any(|kv| kv == "ihateads=raw"))
+        .unwrap_or(false)
+    {
         return None;
     }
     let url = format!("https://{}{}", host, target);
@@ -5747,8 +6197,14 @@ pub fn build_userscript_install_page(domain: &str, target: &str) -> Option<Strin
     };
     let seg = path.rsplit('/').next().unwrap_or("UserScript");
     let name = crate::api::url_decode(seg);
-    let name = name.trim_end_matches(".user.js").trim_end_matches(".User.js");
-    let name = if name.trim().is_empty() { "UserScript" } else { name.trim() };
+    let name = name
+        .trim_end_matches(".user.js")
+        .trim_end_matches(".User.js");
+    let name = if name.trim().is_empty() {
+        "UserScript"
+    } else {
+        name.trim()
+    };
     let name: String = name.chars().take(120).collect();
     let (n, u, r) = (html_esc(&name), html_esc(&url), html_esc(&raw));
     Some(format!(
@@ -5773,7 +6229,9 @@ const BLOCKED_FRAME_HTML: &str = "<!doctype html><meta charset=\"utf-8\"><script
 /// True for `Sec-Fetch-Dest: iframe` / `frame` navigations (an ad loading into a frame).
 pub fn is_frame_document_request(sec_fetch_dest: Option<&str>) -> bool {
     matches!(
-        sec_fetch_dest.map(|d| d.trim().to_ascii_lowercase()).as_deref(),
+        sec_fetch_dest
+            .map(|d| d.trim().to_ascii_lowercase())
+            .as_deref(),
         Some("iframe") | Some("frame")
     )
 }
@@ -5802,11 +6260,7 @@ pub fn inject_collapse_scriptlet(html: &[u8], csp_nonce: Option<&str>) -> Vec<u8
 
 /// Injects a `<script>` tag right after `<head>` (fallback `</head>` / `<body` / `</html>`),
 /// carrying the page's CSP nonce when present.
-fn inject_head_scriptlet_checked(
-    html: &[u8],
-    scriptlet: &str,
-    csp_nonce: Option<&str>,
-) -> Vec<u8> {
+fn inject_head_scriptlet_checked(html: &[u8], scriptlet: &str, csp_nonce: Option<&str>) -> Vec<u8> {
     if html.is_empty() {
         return html.to_vec();
     }
@@ -5964,7 +6418,11 @@ fn inject_html_payload_checked(
                     } else {
                         crate::userscripts::parse_meta(&us.code).run_at == "document-start"
                     };
-                let bundle = if run_at_start { &mut start_bundle } else { &mut bundle };
+                let bundle = if run_at_start {
+                    &mut start_bundle
+                } else {
+                    &mut bundle
+                };
                 if crate::userscripts::is_remote(us) {
                     // Remote scripts load from a same-origin virtual path (cached by the browser).
                     let (Some(id), Some(ver)) = (
@@ -6141,11 +6599,23 @@ fn find_crlf(buf: &[u8]) -> Option<usize> {
 /// For a TLS connection with SNI `sni` (`default_host`; an IP when the client sent no SNI),
 /// the request's host (absolute-form target, else `Host`) must equal the SNI, port and
 /// trailing dot ignored, case-insensitive. No SNI or no host named: nothing to compare.
-pub(crate) fn request_host_matches_sni(target: &str, host_hdr: Option<&str>, sni: Option<&str>) -> bool {
-    let Some(sni) = sni.map(|s| s.trim().trim_end_matches('.')).filter(|s| !s.is_empty()) else {
+pub(crate) fn request_host_matches_sni(
+    target: &str,
+    host_hdr: Option<&str>,
+    sni: Option<&str>,
+) -> bool {
+    let Some(sni) = sni
+        .map(|s| s.trim().trim_end_matches('.'))
+        .filter(|s| !s.is_empty())
+    else {
         return true;
     };
-    if sni.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().is_ok() {
+    if sni
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+        .is_ok()
+    {
         return true;
     }
     let authority = target
@@ -6240,9 +6710,18 @@ mod tests {
         cli.write_all(req.as_bytes()).await.unwrap();
         cli.shutdown().await.unwrap();
         let stats = crate::stats::Stats::new();
-        serve_scam_page(ConnBuf::new(srv), "https", host, port, Some(10123), config, filter, &stats)
-            .await
-            .unwrap();
+        serve_scam_page(
+            ConnBuf::new(srv),
+            "https",
+            host,
+            port,
+            Some(10123),
+            config,
+            filter,
+            &stats,
+        )
+        .await
+        .unwrap();
         let mut out = Vec::new();
         cli.read_to_end(&mut out).await.unwrap();
         String::from_utf8_lossy(&out).into_owned()
@@ -6260,24 +6739,56 @@ mod tests {
         c.filter_lists.clear();
         let config: SharedConfig = Arc::new(tokio::sync::RwLock::new(c));
         let host = "port.scam-a.example";
-        let page = scam_request_on(&f, &config, host, 8443,
-            "GET /a HTTP/1.1\r\nHost: port.scam-a.example:8443\r\nSec-Fetch-Dest: document\r\n\r\n").await;
+        let page = scam_request_on(
+            &f,
+            &config,
+            host,
+            8443,
+            "GET /a HTTP/1.1\r\nHost: port.scam-a.example:8443\r\nSec-Fetch-Dest: document\r\n\r\n",
+        )
+        .await;
         assert!(page.starts_with("HTTP/1.1 200 OK"), "{}", page);
         let tok = token_of(&page);
-        let post = |tok: &str, origin: &str| format!(
+        let post = |tok: &str, origin: &str| {
+            format!(
             "POST {} HTTP/1.1\r\nHost: port.scam-a.example:8443\r\nOrigin: {}\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\ntoken={}&action=temp",
-            crate::scam::BYPASS_PATH, origin, 6 + tok.len() + 12, tok);
+            crate::scam::BYPASS_PATH, origin, 6 + tok.len() + 12, tok)
+        };
         // The origin without the port is not the page's origin.
-        let r = scam_request_on(&f, &config, host, 8443, &post(&tok, "https://port.scam-a.example")).await;
+        let r = scam_request_on(
+            &f,
+            &config,
+            host,
+            8443,
+            &post(&tok, "https://port.scam-a.example"),
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 403"), "{}", r);
-        let page = scam_request_on(&f, &config, host, 8443,
-            "GET /a HTTP/1.1\r\nHost: port.scam-a.example:8443\r\nSec-Fetch-Dest: document\r\n\r\n").await;
+        let page = scam_request_on(
+            &f,
+            &config,
+            host,
+            8443,
+            "GET /a HTTP/1.1\r\nHost: port.scam-a.example:8443\r\nSec-Fetch-Dest: document\r\n\r\n",
+        )
+        .await;
         let tok = token_of(&page);
-        let r = scam_request_on(&f, &config, host, 8443, &post(&tok, "https://port.scam-a.example:8443")).await;
+        let r = scam_request_on(
+            &f,
+            &config,
+            host,
+            8443,
+            &post(&tok, "https://port.scam-a.example:8443"),
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 303"), "{}", r);
 
         // Prerender / prefetch: no page and no token.
-        for (h, v) in [("Sec-Purpose", "prefetch;prerender"), ("Sec-Purpose", "prefetch"), ("Purpose", "prefetch")] {
+        for (h, v) in [
+            ("Sec-Purpose", "prefetch;prerender"),
+            ("Sec-Purpose", "prefetch"),
+            ("Purpose", "prefetch"),
+        ] {
             let r = scam_request(&f, &config, "pre.scam-a.example", &format!(
                 "GET / HTTP/1.1\r\nHost: pre.scam-a.example\r\nSec-Fetch-Dest: document\r\n{}: {}\r\n\r\n", h, v)).await;
             assert!(r.starts_with("HTTP/1.1 503"), "{}", r);
@@ -6289,16 +6800,37 @@ mod tests {
     #[test]
     fn v150_sinkhole_route_decisions() {
         let (f, dir) = crate::filter::scam_test_engine(true);
-        assert_eq!(sinkhole_route(&f, "scam-a.example", true, true, true, true), SinkholeRoute::Page);
+        assert_eq!(
+            sinkhole_route(&f, "scam-a.example", true, true, true, true),
+            SinkholeRoute::Page
+        );
         // Not a browser we filter, page off, HTTPS filtering off: closed like a blocked host.
-        assert_eq!(sinkhole_route(&f, "scam-a.example", true, true, true, false), SinkholeRoute::Close);
-        assert_eq!(sinkhole_route(&f, "scam-a.example", true, false, true, true), SinkholeRoute::Close);
-        assert_eq!(sinkhole_route(&f, "scam-a.example", true, true, false, true), SinkholeRoute::Close);
+        assert_eq!(
+            sinkhole_route(&f, "scam-a.example", true, true, true, false),
+            SinkholeRoute::Close
+        );
+        assert_eq!(
+            sinkhole_route(&f, "scam-a.example", true, false, true, true),
+            SinkholeRoute::Close
+        );
+        assert_eq!(
+            sinkhole_route(&f, "scam-a.example", true, true, false, true),
+            SinkholeRoute::Close
+        );
         // Blocked but not a security host, or no host: closed.
-        assert_eq!(sinkhole_route(&f, "ads.example", true, true, true, true), SinkholeRoute::Close);
-        assert_eq!(sinkhole_route(&f, "", true, true, true, true), SinkholeRoute::Close);
+        assert_eq!(
+            sinkhole_route(&f, "ads.example", true, true, true, true),
+            SinkholeRoute::Close
+        );
+        assert_eq!(
+            sinkhole_route(&f, "", true, true, true, true),
+            SinkholeRoute::Close
+        );
         // Not blocked any more (allowed meanwhile): normal handling, dialed by name.
-        assert_eq!(sinkhole_route(&f, "fine.example", true, true, true, true), SinkholeRoute::Normal);
+        assert_eq!(
+            sinkhole_route(&f, "fine.example", true, true, true, true),
+            SinkholeRoute::Normal
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -6323,20 +6855,42 @@ mod tests {
             let r = scam_request(&f, &config, host, &format!(
                 "GET /x.js HTTP/1.1\r\nHost: pay.scam-a.example\r\nSec-Fetch-Dest: {}\r\nAccept: text/html\r\n\r\n", dest)).await;
             assert!(!r.contains("name=\"token\""), "{}: {}", dest, r);
-            assert!(r.contains("X-Blocked-By: IHateAds") || r.starts_with("HTTP/1.1 204"), "{}: {}", dest, r);
+            assert!(
+                r.contains("X-Blocked-By: IHateAds") || r.starts_with("HTTP/1.1 204"),
+                "{}: {}",
+                dest,
+                r
+            );
         }
         // Wrong Host header for this connection.
-        let r = scam_request(&f, &config, host, "GET / HTTP/1.1\r\nHost: other.example\r\nSec-Fetch-Dest: document\r\n\r\n").await;
+        let r = scam_request(
+            &f,
+            &config,
+            host,
+            "GET / HTTP/1.1\r\nHost: other.example\r\nSec-Fetch-Dest: document\r\n\r\n",
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 421"));
 
-        let post = |tok: &str, origin: &str| format!(
+        let post = |tok: &str, origin: &str| {
+            format!(
             "POST {} HTTP/1.1\r\nHost: pay.scam-a.example\r\nOrigin: {}\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\ntoken={}&action=temp",
-            crate::scam::BYPASS_PATH, origin, 6 + tok.len() + 12, tok);
+            crate::scam::BYPASS_PATH, origin, 6 + tok.len() + 12, tok)
+        };
         // Missing token / unknown token: refused, nothing allowed.
         let r = scam_request(&f, &config, host, &format!(
             "POST {} HTTP/1.1\r\nHost: pay.scam-a.example\r\nOrigin: https://pay.scam-a.example\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 11\r\n\r\naction=temp", crate::scam::BYPASS_PATH)).await;
         assert!(r.starts_with("HTTP/1.1 403"), "{}", r);
-        let r = scam_request(&f, &config, host, &post("0123456789abcdef0123456789abcdef", "https://pay.scam-a.example")).await;
+        let r = scam_request(
+            &f,
+            &config,
+            host,
+            &post(
+                "0123456789abcdef0123456789abcdef",
+                "https://pay.scam-a.example",
+            ),
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 403"));
         assert!(f.check_domain(host).blocked);
         // Forged from another site: refused, and the token is burnt.
@@ -6344,7 +6898,11 @@ mod tests {
         assert!(r.starts_with("HTTP/1.1 403"));
         assert!(f.check_domain(host).blocked);
         let r = scam_request(&f, &config, host, &post(&tok, "https://pay.scam-a.example")).await;
-        assert!(r.starts_with("HTTP/1.1 403"), "burnt token must not work: {}", r);
+        assert!(
+            r.starts_with("HTTP/1.1 403"),
+            "burnt token must not work: {}",
+            r
+        );
 
         // A fresh page's token: "Continue anyway" once, back to the page, host allowed for now.
         let page = scam_request(&f, &config, host,
@@ -6354,7 +6912,10 @@ mod tests {
         assert!(r.starts_with("HTTP/1.1 303"), "{}", r);
         assert!(r.contains("Location: /login?next=1\r\n"));
         assert!(!f.check_domain(host).blocked);
-        assert_eq!(sinkhole_route(&f, host, true, true, true, true), SinkholeRoute::Normal);
+        assert_eq!(
+            sinkhole_route(&f, host, true, true, true, true),
+            SinkholeRoute::Normal
+        );
         // Reused token: refused.
         let r = scam_request(&f, &config, host, &post(&tok, "https://pay.scam-a.example")).await;
         assert!(r.starts_with("HTTP/1.1 403"));
@@ -6363,8 +6924,13 @@ mod tests {
 
         // "Add to allow list": permanent, through the user's allow list.
         let host2 = "shop.scam-a.example";
-        let page = scam_request(&f, &config, host2,
-            "GET / HTTP/1.1\r\nHost: shop.scam-a.example\r\nAccept: text/html\r\n\r\n").await;
+        let page = scam_request(
+            &f,
+            &config,
+            host2,
+            "GET / HTTP/1.1\r\nHost: shop.scam-a.example\r\nAccept: text/html\r\n\r\n",
+        )
+        .await;
         let tok = token_of(&page);
         let body = format!("token={}&action=perm", tok);
         let r = scam_request(&f, &config, host2, &format!(
@@ -6392,8 +6958,10 @@ mod tests {
                 "POST {} HTTP/1.1\r\nHost: {}\r\nContent-Length: {}\r\nCache-Control: max-age=0\r\nOrigin: {}\r\nContent-Type: application/x-www-form-urlencoded\r\nUpgrade-Insecure-Requests: 1\r\nUser-Agent: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36\r\nAccept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\nSec-Fetch-Site: {}\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-User: ?1\r\nSec-Fetch-Dest: document\r\nAccept-Encoding: gzip, deflate, br, zstd\r\nAccept-Language: en-US,en;q=0.9\r\n\r\n{}",
                 crate::scam::BYPASS_PATH, host, body.len(), origin, site, body)
         };
-        let open = |host: &str| format!(
-            "GET /login HTTP/1.1\r\nHost: {}\r\nSec-Fetch-Site: none\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-User: ?1\r\nSec-Fetch-Dest: document\r\nAccept: text/html\r\n\r\n", host);
+        let open = |host: &str| {
+            format!(
+            "GET /login HTTP/1.1\r\nHost: {}\r\nSec-Fetch-Site: none\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-User: ?1\r\nSec-Fetch-Dest: document\r\nAccept: text/html\r\n\r\n", host)
+        };
 
         // The page now tells the browser to send the real origin.
         let page = scam_request(&f, &config, "a.scam-a.example", &open("a.scam-a.example")).await;
@@ -6403,8 +6971,19 @@ mod tests {
 
         // Fixed page: real Chrome sends its origin + same-origin → accepted.
         let tok = token_of(&page);
-        let r = scam_request(&f, &config, "a.scam-a.example",
-            &chrome_post("a.scam-a.example", &tok, "https://a.scam-a.example", "same-origin", "temp")).await;
+        let r = scam_request(
+            &f,
+            &config,
+            "a.scam-a.example",
+            &chrome_post(
+                "a.scam-a.example",
+                &tok,
+                "https://a.scam-a.example",
+                "same-origin",
+                "temp",
+            ),
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 303"), "{}", r);
         assert!(r.contains("Location: /login\r\n"));
         assert!(!f.check_domain("a.scam-a.example").blocked);
@@ -6414,20 +6993,40 @@ mod tests {
         assert!(r.starts_with("HTTP/1.1 307"), "{}", r);
         assert!(r.contains("Location: /login\r\n") && r.contains("Connection: close\r\n"));
         assert!(!r.contains("name=\"token\""));
-        let r = scam_request(&f, &config, "a.scam-a.example",
-            "GET /x?q=1#frag HTTP/1.1\r\nHost: a.scam-a.example\r\nSec-Fetch-Dest: image\r\n\r\n").await;
-        assert!(r.starts_with("HTTP/1.1 307") && r.contains("Location: /x?q=1\r\n"), "{}", r);
+        let r = scam_request(
+            &f,
+            &config,
+            "a.scam-a.example",
+            "GET /x?q=1#frag HTTP/1.1\r\nHost: a.scam-a.example\r\nSec-Fetch-Dest: image\r\n\r\n",
+        )
+        .await;
+        assert!(
+            r.starts_with("HTTP/1.1 307") && r.contains("Location: /x?q=1\r\n"),
+            "{}",
+            r
+        );
 
         // A page still open from canary.1 (no-referrer): Origin null + same-origin → accepted.
         // (Own engine: "Add to allow list" reloads the filter from this test config.)
         {
             let (f2, dir2) = crate::filter::scam_test_engine(true);
-            let page = scam_request(&f2, &config, "b.scam-a.example", &open("b.scam-a.example")).await;
+            let page =
+                scam_request(&f2, &config, "b.scam-a.example", &open("b.scam-a.example")).await;
             let tok = token_of(&page);
-            let r = scam_request(&f2, &config, "b.scam-a.example",
-                &chrome_post("b.scam-a.example", &tok, "null", "same-origin", "perm")).await;
+            let r = scam_request(
+                &f2,
+                &config,
+                "b.scam-a.example",
+                &chrome_post("b.scam-a.example", &tok, "null", "same-origin", "perm"),
+            )
+            .await;
             assert!(r.starts_with("HTTP/1.1 303"), "{}", r);
-            assert!(config.read().await.custom_allow.iter().any(|x| x == "b.scam-a.example"));
+            assert!(config
+                .read()
+                .await
+                .custom_allow
+                .iter()
+                .any(|x| x == "b.scam-a.example"));
             let _ = std::fs::remove_dir_all(dir2);
         }
 
@@ -6435,19 +7034,65 @@ mod tests {
         let host = "c.scam-a.example";
         let page = scam_request(&f, &config, host, &open(host)).await;
         let tok = token_of(&page);
-        let r = scam_request(&f, &config, host, &chrome_post(host, &tok, "null", "cross-site", "temp")).await;
+        let r = scam_request(
+            &f,
+            &config,
+            host,
+            &chrome_post(host, &tok, "null", "cross-site", "temp"),
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 403"), "{}", r);
-        let r = scam_request(&f, &config, host, &chrome_post(host, &tok, "https://c.scam-a.example", "same-origin", "temp")).await;
-        assert!(r.starts_with("HTTP/1.1 403"), "burnt by the cross-site try: {}", r);
+        let r = scam_request(
+            &f,
+            &config,
+            host,
+            &chrome_post(
+                host,
+                &tok,
+                "https://c.scam-a.example",
+                "same-origin",
+                "temp",
+            ),
+        )
+        .await;
+        assert!(
+            r.starts_with("HTTP/1.1 403"),
+            "burnt by the cross-site try: {}",
+            r
+        );
         let page = scam_request(&f, &config, host, &open(host)).await;
         let tok = token_of(&page);
-        let r = scam_request(&f, &config, host, &chrome_post(host, &tok, "https://evil.example", "cross-site", "temp")).await;
+        let r = scam_request(
+            &f,
+            &config,
+            host,
+            &chrome_post(host, &tok, "https://evil.example", "cross-site", "temp"),
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 403"));
-        let r = scam_request(&f, &config, host, &chrome_post(host, "", "https://c.scam-a.example", "same-origin", "temp")).await;
+        let r = scam_request(
+            &f,
+            &config,
+            host,
+            &chrome_post(host, "", "https://c.scam-a.example", "same-origin", "temp"),
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 403"));
         // A token of another host.
         let other = scam_request(&f, &config, "d.scam-a.example", &open("d.scam-a.example")).await;
-        let r = scam_request(&f, &config, host, &chrome_post(host, &token_of(&other), "https://c.scam-a.example", "same-origin", "temp")).await;
+        let r = scam_request(
+            &f,
+            &config,
+            host,
+            &chrome_post(
+                host,
+                &token_of(&other),
+                "https://c.scam-a.example",
+                "same-origin",
+                "temp",
+            ),
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 403"));
         assert!(f.check_domain(host).blocked);
 
@@ -6455,22 +7100,84 @@ mod tests {
         // cannot be done (no browser in front) shows the page again and leaves it usable.
         let page = scam_request(&f, &config, host, &open(host)).await;
         let tok = token_of(&page);
-        let r = scam_request(&f, &config, host, &chrome_post(host, &tok, "https://c.scam-a.example", "same-origin", "close")).await;
+        let r = scam_request(
+            &f,
+            &config,
+            host,
+            &chrome_post(
+                host,
+                &tok,
+                "https://c.scam-a.example",
+                "same-origin",
+                "close",
+            ),
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 403"), "{}", r);
         let page = scam_request(&f, &config, host, &open(host)).await;
         let tok = token_of(&page);
         let ctok = crate::scam::issue_close_token(host, "/login").unwrap();
-        let r = scam_request(&f, &config, host, &chrome_post(host, &ctok, "https://c.scam-a.example", "same-origin", "temp")).await;
+        let r = scam_request(
+            &f,
+            &config,
+            host,
+            &chrome_post(
+                host,
+                &ctok,
+                "https://c.scam-a.example",
+                "same-origin",
+                "temp",
+            ),
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 403"), "{}", r);
         let ctok = crate::scam::issue_close_token(host, "/login").unwrap();
-        let r = scam_request(&f, &config, host, &chrome_post(host, &ctok, "https://evil.example", "cross-site", "close")).await;
+        let r = scam_request(
+            &f,
+            &config,
+            host,
+            &chrome_post(host, &ctok, "https://evil.example", "cross-site", "close"),
+        )
+        .await;
         assert!(r.starts_with("HTTP/1.1 403"), "{}", r);
         let ctok = crate::scam::issue_close_token(host, "/login").unwrap();
-        let r = scam_request(&f, &config, host, &chrome_post(host, &ctok, "https://c.scam-a.example", "same-origin", "close")).await;
-        assert!(r.starts_with("HTTP/1.1 303") && r.contains("Location: /login\r\n"), "{}", r);
+        let r = scam_request(
+            &f,
+            &config,
+            host,
+            &chrome_post(
+                host,
+                &ctok,
+                "https://c.scam-a.example",
+                "same-origin",
+                "close",
+            ),
+        )
+        .await;
+        assert!(
+            r.starts_with("HTTP/1.1 303") && r.contains("Location: /login\r\n"),
+            "{}",
+            r
+        );
         assert!(f.check_domain(host).blocked);
-        let r = scam_request(&f, &config, host, &chrome_post(host, &ctok, "https://c.scam-a.example", "same-origin", "close")).await;
-        assert!(r.starts_with("HTTP/1.1 403"), "close token is single use: {}", r);
+        let r = scam_request(
+            &f,
+            &config,
+            host,
+            &chrome_post(
+                host,
+                &ctok,
+                "https://c.scam-a.example",
+                "same-origin",
+                "close",
+            ),
+        )
+        .await;
+        assert!(
+            r.starts_with("HTTP/1.1 403"),
+            "close token is single use: {}",
+            r
+        );
         let _ = tok;
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -6480,14 +7187,34 @@ mod tests {
         use std::collections::HashMap;
         let tok = picker_token().to_string();
         let run = |h: &[(&str, &str)], host: &str| {
-            let m: HashMap<String, String> = h.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            let m: HashMap<String, String> = h
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
             validate_picker_request(&|n: &str| m.get(n).cloned(), host)
         };
         let j = ("content-type", "application/json");
         let t = ("x-ihateads-picker", tok.as_str());
         assert!(run(&[t, j], "bank.example").is_ok());
-        assert!(run(&[t, ("content-type", "application/json; charset=utf-8"), ("origin", "http://bank.example:8080")], "bank.example").is_ok());
-        assert!(run(&[t, j, ("origin", "https://bank.example"), ("sec-fetch-site", "same-origin")], "bank.example").is_ok());
+        assert!(run(
+            &[
+                t,
+                ("content-type", "application/json; charset=utf-8"),
+                ("origin", "http://bank.example:8080")
+            ],
+            "bank.example"
+        )
+        .is_ok());
+        assert!(run(
+            &[
+                t,
+                j,
+                ("origin", "https://bank.example"),
+                ("sec-fetch-site", "same-origin")
+            ],
+            "bank.example"
+        )
+        .is_ok());
         assert!(run(&[j], "bank.example").is_err());
         assert!(run(&[("x-ihateads-picker", "wrong"), j], "bank.example").is_err());
         assert!(run(&[t, ("content-type", "text/plain")], "bank.example").is_err());
@@ -6550,7 +7277,10 @@ mod tests {
             ..Default::default()
         };
         assert!(wg_excluded_app(&p, Some(10189)));
-        assert!(wg_excluded_app(&p, Some(1_010_189)), "clone / work profile copy");
+        assert!(
+            wg_excluded_app(&p, Some(1_010_189)),
+            "clone / work profile copy"
+        );
         assert!(!wg_excluded_app(&p, Some(10190)));
         assert!(!wg_excluded_app(&p, None));
         p.vpn_mode = "include".to_string();
@@ -6572,8 +7302,12 @@ mod tests {
 
     #[test]
     fn test_parse_tls_sni_non_tls_and_truncated() {
-        assert!(!is_tls_client_hello(b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"));
-        assert!(is_http_request(b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"));
+        assert!(!is_tls_client_hello(
+            b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"
+        ));
+        assert!(is_http_request(
+            b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"
+        ));
         assert_eq!(parse_tls_sni(b"GET / HTTP/1.1\r\n"), None);
         assert_eq!(parse_tls_sni(&[0x16, 0x03, 0x01, 0x00, 0x02, 0x01]), None);
     }
@@ -6584,7 +7318,9 @@ mod tests {
         let css = ".ad, #banner { display: none !important; }";
         let res = inject_cosmetic_css(html, css);
         let res_str = String::from_utf8(res).unwrap();
-        assert!(res_str.contains("<style data-ihateads=\"1\">.ad, #banner { display: none !important; }</style></HEAD>"));
+        assert!(res_str.contains(
+            "<style data-ihateads=\"1\">.ad, #banner { display: none !important; }</style></HEAD>"
+        ));
     }
 
     #[test]
@@ -6592,7 +7328,9 @@ mod tests {
         let html_no_head = b"<html><body><div class='ad'>hi</div></body></html>";
         let css = ".ad { display: none !important; }";
         let res = String::from_utf8(inject_cosmetic_css(html_no_head, css)).unwrap();
-        assert!(res.contains("<style data-ihateads=\"1\">.ad { display: none !important; }</style><body>"));
+        assert!(res.contains(
+            "<style data-ihateads=\"1\">.ad { display: none !important; }</style><body>"
+        ));
 
         let json_body = br#"{"hello":"world"}"#;
         let unchanged = inject_cosmetic_css(json_body, css);
@@ -6651,9 +7389,14 @@ mod tests {
         ))
         .unwrap();
         assert!(both.contains("<head><script data-ihateads=\"anti-adblock\">"));
-        let script_idx = both.find("<script data-ihateads=\"anti-adblock\">").unwrap();
+        let script_idx = both
+            .find("<script data-ihateads=\"anti-adblock\">")
+            .unwrap();
         let app_js_idx = both.find("<script src=\"/app.js\"></script>").unwrap();
-        assert!(script_idx < app_js_idx, "defuser must execute before page scripts");
+        assert!(
+            script_idx < app_js_idx,
+            "defuser must execute before page scripts"
+        );
         assert!(both.contains("window.canRunAds=true"));
         assert!(both.contains("window.adsbygoogle=window.adsbygoogle||[]"));
         assert!(both.contains("window.blockAdBlock=b;window.fuckAdBlock=b"));
@@ -6666,14 +7409,18 @@ mod tests {
         assert!(both.contains("window.fetch="));
         assert!(both.contains("XMLHttpRequest.prototype.open="));
         assert!(both.contains("MutationObserver"));
-        assert!(both.contains("<style data-ihateads=\"1\">.popup-promo { display: none !important; }</style></head>"));
+        assert!(both.contains(
+            "<style data-ihateads=\"1\">.popup-promo { display: none !important; }</style></head>"
+        ));
         assert!(!both.contains(".adsbox"));
         assert!(!both.contains(".ad-slot"));
         assert!(!both.contains(".pub_300x250"));
 
         // If all selectors are bait selectors, omit the <style> tag completely
         assert_eq!(
-            sanitize_cosmetic_css_for_anti_adblock(".adsbox, #ad-banner { display: none !important; }"),
+            sanitize_cosmetic_css_for_anti_adblock(
+                ".adsbox, #ad-banner { display: none !important; }"
+            ),
             None
         );
 
@@ -6684,51 +7431,91 @@ mod tests {
 
         // Anti-adblock standalone (no cosmetic rules for domain) + <header> must NOT be matched as <head>
         let no_head = b"<html><header>top</header><body><main>ok</main></body></html>";
-        let only_script = String::from_utf8(inject_html_payload(no_head, None, true, false, &[], None, false)).unwrap();
+        let only_script = String::from_utf8(inject_html_payload(
+            no_head,
+            None,
+            true,
+            false,
+            &[],
+            None,
+            false,
+        ))
+        .unwrap();
         assert!(!only_script.contains("<header><script"));
         assert!(only_script.contains("<script data-ihateads=\"anti-adblock\">"));
         assert!(only_script.contains("</script><body>"));
 
         // Non-HTML payload stays untouched
         let json = br#"{"status":"ok"}"#;
-        assert_eq!(inject_html_payload(json, None, true, true, &[], None, true), json);
+        assert_eq!(
+            inject_html_payload(json, None, true, true, &[], None, true),
+            json
+        );
     }
 
     #[test]
     fn test_privacy_shield_scriptlet_and_header_hardening() {
         let html = b"<!doctype html><html><head><script src=\"/leak.js\"></script></head><body>ok</body></html>";
-        let injected = String::from_utf8(inject_html_payload(html, None, true, true, &[], None, false)).unwrap();
+        let injected = String::from_utf8(inject_html_payload(
+            html,
+            None,
+            true,
+            true,
+            &[],
+            None,
+            false,
+        ))
+        .unwrap();
         assert!(injected.contains("<head><script data-ihateads=\"privacy-shield\">"));
         assert!(injected.contains("RTCPeerConnection"));
         assert!(injected.contains("navigator.getBattery"));
         assert!(injected.contains("removeAttribute('ping')"));
-        let shield_idx = injected.find("<script data-ihateads=\"privacy-shield\">").unwrap();
+        let shield_idx = injected
+            .find("<script data-ihateads=\"privacy-shield\">")
+            .unwrap();
         let page_js_idx = injected.find("<script src=\"/leak.js\"></script>").unwrap();
-        assert!(shield_idx < page_js_idx, "privacy shield must execute before page scripts");
+        assert!(
+            shield_idx < page_js_idx,
+            "privacy shield must execute before page scripts"
+        );
 
         // Header hardening: strip X-Client-Data & Sec-CH-UA-Full-Version-List, add Sec-GPC: 1
         let mut hdrs = vec![
             ("Host".to_string(), "example.com".to_string()),
             ("X-Client-Data".to_string(), "CIW2yQEIpbbJAQ==".to_string()),
-            ("sec-ch-ua-full-version-list".to_string(), "\"Chromium\";v=\"131.0.0.0\"".to_string()),
+            (
+                "sec-ch-ua-full-version-list".to_string(),
+                "\"Chromium\";v=\"131.0.0.0\"".to_string(),
+            ),
             ("User-Agent".to_string(), "Mozilla/5.0".to_string()),
         ];
         harden_privacy_headers(&mut hdrs);
-        assert!(!hdrs.iter().any(|(k, _)| k.eq_ignore_ascii_case("x-client-data")));
-        assert!(!hdrs.iter().any(|(k, _)| k.eq_ignore_ascii_case("sec-ch-ua-full-version-list")));
+        assert!(!hdrs
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("x-client-data")));
+        assert!(!hdrs
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("sec-ch-ua-full-version-list")));
         assert_eq!(
-            hdrs.iter().filter(|(k, _)| k.eq_ignore_ascii_case("sec-gpc")).count(),
+            hdrs.iter()
+                .filter(|(k, _)| k.eq_ignore_ascii_case("sec-gpc"))
+                .count(),
             1
         );
         assert_eq!(
-            hdrs.iter().find(|(k, _)| k.eq_ignore_ascii_case("sec-gpc")).unwrap().1,
+            hdrs.iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("sec-gpc"))
+                .unwrap()
+                .1,
             "1"
         );
 
         // Calling again must not duplicate Sec-GPC
         harden_privacy_headers(&mut hdrs);
         assert_eq!(
-            hdrs.iter().filter(|(k, _)| k.eq_ignore_ascii_case("sec-gpc")).count(),
+            hdrs.iter()
+                .filter(|(k, _)| k.eq_ignore_ascii_case("sec-gpc"))
+                .count(),
             1
         );
     }
@@ -6769,7 +7556,8 @@ mod tests {
             name: "Early".to_string(),
             enabled: true,
             domains: vec!["*".to_string()],
-            code: "// ==UserScript==\n// @run-at document-start\n// ==/UserScript==\nwindow.__e=1;".to_string(),
+            code: "// ==UserScript==\n// @run-at document-start\n// ==/UserScript==\nwindow.__e=1;"
+                .to_string(),
             ..Default::default()
         };
         let late = UserScript {
@@ -6782,12 +7570,26 @@ mod tests {
         };
         let refs = vec![&early, &late];
         let html = b"<html><head><title>t</title></head><body><p>x</p></body></html>";
-        let out = String::from_utf8(inject_html_payload(html, None, false, false, &refs, None, false)).unwrap();
-        assert!(out.starts_with("<html><head><script data-ihateads=\"userscript\" data-id=\"early\">"), "{}", out);
-        assert!(out.contains("window.__l=1;}catch(e){}})();</script></body>"), "{}", out);
+        let out = String::from_utf8(inject_html_payload(
+            html, None, false, false, &refs, None, false,
+        ))
+        .unwrap();
+        assert!(
+            out.starts_with("<html><head><script data-ihateads=\"userscript\" data-id=\"early\">"),
+            "{}",
+            out
+        );
+        assert!(
+            out.contains("window.__l=1;}catch(e){}})();</script></body>"),
+            "{}",
+            out
+        );
         // No <head>: both fall back to the end position, early first.
         let html2 = b"<p>x</p></body>";
-        let out2 = String::from_utf8(inject_html_payload(html2, None, false, false, &refs, None, false)).unwrap();
+        let out2 = String::from_utf8(inject_html_payload(
+            html2, None, false, false, &refs, None, false,
+        ))
+        .unwrap();
         let e = out2.find("data-id=\"early\"").unwrap();
         let l = out2.find("data-id=\"late\"").unwrap();
         assert!(e < l && out2.ends_with("</script></body>"), "{}", out2);
@@ -6825,22 +7627,51 @@ mod tests {
         // connect-src without 'self' gets it; trusted-types allowlist gets our policy name
         let p = "default-src 'none'; script-src 'nonce-a'; connect-src https://api.github.com; require-trusted-types-for 'script'; trusted-types github-policy";
         let out = csp_add_userscript_needs(p).unwrap();
-        assert!(out.contains("connect-src https://api.github.com 'self'"), "{}", out);
-        assert!(out.contains("trusted-types github-policy ihateads-us"), "{}", out);
+        assert!(
+            out.contains("connect-src https://api.github.com 'self'"),
+            "{}",
+            out
+        );
+        assert!(
+            out.contains("trusted-types github-policy ihateads-us"),
+            "{}",
+            out
+        );
         assert!(out.contains("default-src 'none'"));
         // no connect-src: derived from default-src
-        let out2 = csp_add_userscript_needs("default-src https://cdn.x.com; script-src 'self'").unwrap();
-        assert!(out2.contains("connect-src https://cdn.x.com 'self'"), "{}", out2);
+        let out2 =
+            csp_add_userscript_needs("default-src https://cdn.x.com; script-src 'self'").unwrap();
+        assert!(
+            out2.contains("connect-src https://cdn.x.com 'self'"),
+            "{}",
+            out2
+        );
         // nothing to do
         assert!(csp_add_userscript_needs("connect-src 'self' https:; trusted-types *").is_none());
         assert!(csp_add_userscript_needs("connect-src 'none'; trusted-types 'none'").is_none());
         assert!(csp_add_userscript_needs("default-src 'none'").is_none());
         // "Allow HTML on strict sites": the default policy name is allowed too, never on 'none'.
-        let tt = csp_add_userscript_needs_with("require-trusted-types-for 'script'; trusted-types site", true).unwrap();
-        assert!(tt.contains("trusted-types site ihateads-us default"), "{}", tt);
+        let tt = csp_add_userscript_needs_with(
+            "require-trusted-types-for 'script'; trusted-types site",
+            true,
+        )
+        .unwrap();
+        assert!(
+            tt.contains("trusted-types site ihateads-us default"),
+            "{}",
+            tt
+        );
         assert!(csp_add_userscript_needs_with("trusted-types 'none'", true).is_none());
-        assert!(!csp_add_userscript_needs("trusted-types site").unwrap().contains("default"));
-        let mut h = vec![("Content-Security-Policy".to_string(), "connect-src https://a.com".to_string()), ("X".to_string(), "connect-src https://a.com".to_string())];
+        assert!(!csp_add_userscript_needs("trusted-types site")
+            .unwrap()
+            .contains("default"));
+        let mut h = vec![
+            (
+                "Content-Security-Policy".to_string(),
+                "connect-src https://a.com".to_string(),
+            ),
+            ("X".to_string(), "connect-src https://a.com".to_string()),
+        ];
         apply_userscript_csp(&mut h);
         assert_eq!(h[0].1, "connect-src https://a.com 'self'");
         assert_eq!(h[1].1, "connect-src https://a.com");
@@ -6864,8 +7695,16 @@ mod tests {
         assert!(!userscript_may_run(&us, "https://example.com/"));
         assert!(!userscript_may_run(&us, "https://m.youtube.com/watch?v=1"));
         assert!(!userscript_noframes(&us));
-        crate::userscripts::insert_cached_for_test("v137-nf", "// ==UserScript==\n// @noframes\n// ==/UserScript==\n1;\n");
-        let nf = UserScript { id: "v137-nf".into(), enabled: true, source_url: "https://e.org/a.user.js".into(), ..Default::default() };
+        crate::userscripts::insert_cached_for_test(
+            "v137-nf",
+            "// ==UserScript==\n// @noframes\n// ==/UserScript==\n1;\n",
+        );
+        let nf = UserScript {
+            id: "v137-nf".into(),
+            enabled: true,
+            source_url: "https://e.org/a.user.js".into(),
+            ..Default::default()
+        };
         assert!(userscript_noframes(&nf));
         us.mobile_hosts = true;
         assert!(userscript_may_run(&us, "https://m.youtube.com/watch?v=1"));
@@ -6873,7 +7712,10 @@ mod tests {
         // tag carries m=1 so the in-page guard tests the desktop host too
         let html = b"<html><head></head><body></body></html>";
         let refs = vec![&us];
-        let out = String::from_utf8(inject_html_payload(html, None, false, false, &refs, None, false)).unwrap();
+        let out = String::from_utf8(inject_html_payload(
+            html, None, false, false, &refs, None, false,
+        ))
+        .unwrap();
         assert!(out.contains("v137-spot.js?v=2.w12&amp;m=1\""), "{}", out);
         // desktop mode: off by default, then only for hosts the script names
         let mut list = vec![us.clone()];
@@ -6885,13 +7727,33 @@ mod tests {
         list[0].enabled = false;
         assert!(!userscript_desktop_site(&list, "open.spotify.com"));
         // an all-sites inline script never puts every site in desktop mode
-        let all = vec![UserScript { id: "x".into(), enabled: true, desktop_mode: true, domains: vec!["*".into()], code: "1".into(), ..Default::default() }];
+        let all = vec![UserScript {
+            id: "x".into(),
+            enabled: true,
+            desktop_mode: true,
+            domains: vec!["*".into()],
+            code: "1".into(),
+            ..Default::default()
+        }];
         assert!(!userscript_desktop_site(&all, "open.spotify.com"));
-        let one = vec![UserScript { id: "y".into(), enabled: true, desktop_mode: true, domains: vec!["spotify.com".into()], code: "1".into(), ..Default::default() }];
+        let one = vec![UserScript {
+            id: "y".into(),
+            enabled: true,
+            desktop_mode: true,
+            domains: vec!["spotify.com".into()],
+            code: "1".into(),
+            ..Default::default()
+        }];
         assert!(userscript_desktop_site(&one, "open.spotify.com"));
         // the desktop scriptlet goes in right after <head>
-        let page = inject_head_scriptlet_checked(b"<html><head><title>t</title></head></html>", DESKTOP_NAV_SCRIPTLET, None);
-        assert!(String::from_utf8(page).unwrap().starts_with("<html><head><script data-ihateads=\"desktop\">"));
+        let page = inject_head_scriptlet_checked(
+            b"<html><head><title>t</title></head></html>",
+            DESKTOP_NAV_SCRIPTLET,
+            None,
+        );
+        assert!(String::from_utf8(page)
+            .unwrap()
+            .starts_with("<html><head><script data-ihateads=\"desktop\">"));
     }
 
     #[test]
@@ -6933,7 +7795,16 @@ mod tests {
         assert_eq!(matched_other[0].id, "global");
 
         let html = b"<html><head></head><body><main>hi</main></body></html>";
-        let out = String::from_utf8(inject_html_payload(html, None, false, false, &matched_yt, None, false)).unwrap();
+        let out = String::from_utf8(inject_html_payload(
+            html,
+            None,
+            false,
+            false,
+            &matched_yt,
+            None,
+            false,
+        ))
+        .unwrap();
         assert!(out.contains("<script data-ihateads=\"userscript\" data-id=\"yt-shorts\">(function(){try{console.log('<\\/script>');}catch(e){}})();</script>"));
         assert!(out.contains("<script data-ihateads=\"userscript\" data-id=\"global\">(function(){try{window.__ok=1;}catch(e){}})();</script></body>"));
         assert!(!out.contains("alert(1)"));
@@ -6952,9 +7823,15 @@ mod tests {
             crate::sockdiag::proc_tcp_uid_in(proc_tcp, "0100007F:9A10", "0100007F:3BF2"),
             Some(10189)
         );
-        assert_eq!(crate::sockdiag::proc_tcp_uid_in(proc_tcp, "0100007F:FFFF", "0100007F:3BF2"), None);
+        assert_eq!(
+            crate::sockdiag::proc_tcp_uid_in(proc_tcp, "0100007F:FFFF", "0100007F:3BF2"),
+            None
+        );
         // Same local port, other remote: not this socket.
-        assert_eq!(crate::sockdiag::proc_tcp_uid_in(proc_tcp, "0100007F:9A10", "0100007F:3BF3"), None);
+        assert_eq!(
+            crate::sockdiag::proc_tcp_uid_in(proc_tcp, "0100007F:9A10", "0100007F:3BF3"),
+            None
+        );
     }
 
     #[test]
@@ -6977,35 +7854,83 @@ mod tests {
         }];
 
         // Enabled: /messages, /t/, and messenger.com match; normal feed `/` does NOT.
-        assert!(should_rewrite_fb_desktop_ua("m.facebook.com", "/messages/t/123", &enabled_scripts));
-        assert!(should_rewrite_fb_desktop_ua("www.facebook.com", "/t/98765", &enabled_scripts));
-        assert!(should_rewrite_fb_desktop_ua("messenger.com", "/", &enabled_scripts));
-        assert!(should_rewrite_fb_desktop_ua("www.messenger.com", "/t/abc", &enabled_scripts));
-        assert!(!should_rewrite_fb_desktop_ua("m.facebook.com", "/", &enabled_scripts));
-        assert!(!should_rewrite_fb_desktop_ua("m.facebook.com", "/home.php", &enabled_scripts));
-        assert!(!should_rewrite_fb_desktop_ua("example.com", "/messages", &enabled_scripts));
+        assert!(should_rewrite_fb_desktop_ua(
+            "m.facebook.com",
+            "/messages/t/123",
+            &enabled_scripts
+        ));
+        assert!(should_rewrite_fb_desktop_ua(
+            "www.facebook.com",
+            "/t/98765",
+            &enabled_scripts
+        ));
+        assert!(should_rewrite_fb_desktop_ua(
+            "messenger.com",
+            "/",
+            &enabled_scripts
+        ));
+        assert!(should_rewrite_fb_desktop_ua(
+            "www.messenger.com",
+            "/t/abc",
+            &enabled_scripts
+        ));
+        assert!(!should_rewrite_fb_desktop_ua(
+            "m.facebook.com",
+            "/",
+            &enabled_scripts
+        ));
+        assert!(!should_rewrite_fb_desktop_ua(
+            "m.facebook.com",
+            "/home.php",
+            &enabled_scripts
+        ));
+        assert!(!should_rewrite_fb_desktop_ua(
+            "example.com",
+            "/messages",
+            &enabled_scripts
+        ));
 
         // Disabled: never rewrites
-        assert!(!should_rewrite_fb_desktop_ua("m.facebook.com", "/messages", &disabled_scripts));
-        assert!(!should_rewrite_fb_desktop_ua("messenger.com", "/", &disabled_scripts));
+        assert!(!should_rewrite_fb_desktop_ua(
+            "m.facebook.com",
+            "/messages",
+            &disabled_scripts
+        ));
+        assert!(!should_rewrite_fb_desktop_ua(
+            "messenger.com",
+            "/",
+            &disabled_scripts
+        ));
 
         // Header rewrite replaces User-Agent, Sec-CH-UA-Mobile, Sec-CH-UA-Platform
         let mut hdrs = vec![
             ("Host".to_string(), "m.facebook.com".to_string()),
-            ("User-Agent".to_string(), "Mozilla/5.0 (Linux; Android 15) Mobile".to_string()),
+            (
+                "User-Agent".to_string(),
+                "Mozilla/5.0 (Linux; Android 15) Mobile".to_string(),
+            ),
             ("sec-ch-ua-mobile".to_string(), "?1".to_string()),
         ];
         apply_desktop_ua_headers(&mut hdrs);
         assert_eq!(
-            hdrs.iter().find(|(k, _)| k.eq_ignore_ascii_case("user-agent")).unwrap().1,
+            hdrs.iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("user-agent"))
+                .unwrap()
+                .1,
             DESKTOP_CHROME_UA
         );
         assert_eq!(
-            hdrs.iter().find(|(k, _)| k.eq_ignore_ascii_case("sec-ch-ua-mobile")).unwrap().1,
+            hdrs.iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("sec-ch-ua-mobile"))
+                .unwrap()
+                .1,
             "?0"
         );
         assert_eq!(
-            hdrs.iter().find(|(k, _)| k.eq_ignore_ascii_case("sec-ch-ua-platform")).unwrap().1,
+            hdrs.iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("sec-ch-ua-platform"))
+                .unwrap()
+                .1,
             "\"Linux\""
         );
     }
@@ -7096,8 +8021,20 @@ mod tests {
 
         // Works alongside the other injected payloads (same order as proxy_http1: collapse first).
         let with_collapse = inject_collapse_scriptlet(html, Some("n1"));
-        let both = String::from_utf8(inject_html_payload(&with_collapse, Some(".ad-slot"), true, true, &[], Some("n1"), false)).unwrap();
-        assert!(both.find("data-ihateads=\"anti-adblock\"").unwrap() < both.find("data-ihateads=\"collapse-ads\"").unwrap());
+        let both = String::from_utf8(inject_html_payload(
+            &with_collapse,
+            Some(".ad-slot"),
+            true,
+            true,
+            &[],
+            Some("n1"),
+            false,
+        ))
+        .unwrap();
+        assert!(
+            both.find("data-ihateads=\"anti-adblock\"").unwrap()
+                < both.find("data-ihateads=\"collapse-ads\"").unwrap()
+        );
         assert!(both.contains("data-ihateads=\"anti-adblock\""));
         assert!(both.contains("data-ihateads=\"privacy-shield\""));
         assert!(both.contains("<style nonce=\"n1\" data-ihateads=\"1\">"));
@@ -7129,7 +8066,8 @@ mod tests {
         assert!(resp.contains("Content-Type: text/html"));
         assert!(resp.contains("Cache-Control: no-store"));
         assert!(resp.contains("X-Blocked-By: IHateAds"));
-        assert!(resp.contains("Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'"));
+        assert!(resp
+            .contains("Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'"));
         let (head, body) = resp.split_once("\r\n\r\n").unwrap();
         assert!(head.contains(&format!("Content-Length: {}", body.len())));
         assert!(body.contains(BLOCKED_FRAME_MESSAGE));
@@ -7140,16 +8078,20 @@ mod tests {
     fn test_element_picker_validation_and_injection() {
         let h = "example.com";
         assert_eq!(
-            parse_and_validate_picker_body(br##"{"rule":"Example.COM##.promo-modal"}"##, h).unwrap(),
+            parse_and_validate_picker_body(br##"{"rule":"Example.COM##.promo-modal"}"##, h)
+                .unwrap(),
             "example.com##.promo-modal"
         );
         // Child combinators from the picker's generated selectors are fine.
         assert_eq!(
-            parse_and_validate_picker_body(br##"{"rule":"example.com##div.a > span"}"##, h).unwrap(),
+            parse_and_validate_picker_body(br##"{"rule":"example.com##div.a > span"}"##, h)
+                .unwrap(),
             "example.com##div.a > span"
         );
         assert!(parse_and_validate_picker_body(br##"{"rule":"no-separator"}"##, h).is_err());
-        assert!(parse_and_validate_picker_body(br##"{"rule":"example.com##<script>"}"##, h).is_err());
+        assert!(
+            parse_and_validate_picker_body(br##"{"rule":"example.com##<script>"}"##, h).is_err()
+        );
         assert!(parse_and_validate_picker_body(br###"{"rule":"##.empty-domain"}"###, h).is_err());
         let too_long = format!("{{\"rule\":\"example.com##{}\"}}", "a".repeat(300));
         assert!(parse_and_validate_picker_body(too_long.as_bytes(), h).is_err());
@@ -7165,17 +8107,41 @@ mod tests {
             br##"{"rule":"example.com##body:style(display:none)"}"##,
             br##"{"rule":"example.com##a{x}"}"##,
         ] {
-            assert!(parse_and_validate_picker_body(bad, h).is_err(), "{}", String::from_utf8_lossy(bad));
+            assert!(
+                parse_and_validate_picker_body(bad, h).is_err(),
+                "{}",
+                String::from_utf8_lossy(bad)
+            );
         }
-        assert!(parse_and_validate_picker_body(br##"{"rule":"example.com##body"}"##, "com").is_err());
+        assert!(
+            parse_and_validate_picker_body(br##"{"rule":"example.com##body"}"##, "com").is_err()
+        );
 
         let html = b"<html><head></head><body><div>hi</div></body></html>";
         // Disabled -> not injected
-        let off = String::from_utf8(inject_html_payload(html, None, false, false, &[], Some("n123"), false)).unwrap();
+        let off = String::from_utf8(inject_html_payload(
+            html,
+            None,
+            false,
+            false,
+            &[],
+            Some("n123"),
+            false,
+        ))
+        .unwrap();
         assert!(!off.contains("element-picker"));
 
         // Enabled -> injected with CSP nonce before </body>
-        let on = String::from_utf8(inject_html_payload(html, None, false, false, &[], Some("n123"), true)).unwrap();
+        let on = String::from_utf8(inject_html_payload(
+            html,
+            None,
+            false,
+            false,
+            &[],
+            Some("n123"),
+            true,
+        ))
+        .unwrap();
         assert!(on.contains("<script nonce=\"n123\" data-ihateads=\"element-picker\">"));
         assert!(on.contains("window!==window.top"));
         assert!(on.contains("width:0;height:0;overflow:visible"));
@@ -7282,21 +8248,44 @@ mod tests {
         // Inline JS string literal must stay 100% intact!
         assert!(out.contains("var tpl=\"</head><body></body>\";</script>"));
         // Style must be injected before the real </head>, not inside the <script>
-        assert!(out.contains("</script><style data-ihateads=\"1\">.ad { display: none !important; }</style></head>"));
+        assert!(out.contains(
+            "</script><style data-ihateads=\"1\">.ad { display: none !important; }</style></head>"
+        ));
         // UserScript must be injected before the real final </body>, not inside the <script>
-        assert!(out.contains("<main>hi</main><script data-ihateads=\"userscript\" data-id=\"test-us\">"));
+        assert!(out
+            .contains("<main>hi</main><script data-ihateads=\"userscript\" data-id=\"test-us\">"));
         assert!(out.ends_with("</body></html>"));
     }
 
     #[test]
     fn test_strip_tracking_params_html_only_and_auth_exempt() {
-        assert!(should_strip_tracking_for_request("example.com", "/article?utm_source=x", true));
+        assert!(should_strip_tracking_for_request(
+            "example.com",
+            "/article?utm_source=x",
+            true
+        ));
         // Non-HTML (API/fetch/XHR) must NOT strip
-        assert!(!should_strip_tracking_for_request("example.com", "/api/data?si=123", false));
+        assert!(!should_strip_tracking_for_request(
+            "example.com",
+            "/api/data?si=123",
+            false
+        ));
         // Auth / OAuth / Google Accounts must NOT strip even when wants_html == true
-        assert!(!should_strip_tracking_for_request("accounts.google.com", "/ServiceLogin?si=1", true));
-        assert!(!should_strip_tracking_for_request("example.com", "/oauth/authorize?ref_url=abc", true));
-        assert!(!should_strip_tracking_for_request("example.com", "/auth/callback?si=xyz", true));
+        assert!(!should_strip_tracking_for_request(
+            "accounts.google.com",
+            "/ServiceLogin?si=1",
+            true
+        ));
+        assert!(!should_strip_tracking_for_request(
+            "example.com",
+            "/oauth/authorize?ref_url=abc",
+            true
+        ));
+        assert!(!should_strip_tracking_for_request(
+            "example.com",
+            "/auth/callback?si=xyz",
+            true
+        ));
     }
 
     #[test]
@@ -7322,7 +8311,10 @@ mod tests {
             hdrs[0].1,
             format!("script-src 'self' 'nonce-abc123' 'nonce-{n}'; style-src 'self' 'nonce-{n}'")
         );
-        assert_eq!(hdrs[1].1, format!("script-src 'self' 'strict-dynamic' 'nonce-{n}'"));
+        assert_eq!(
+            hdrs[1].1,
+            format!("script-src 'self' 'strict-dynamic' 'nonce-{n}'")
+        );
         // Single header with the page nonce: reused, script-src left untouched.
         let mut one = vec![(
             "Content-Security-Policy".to_string(),
@@ -7359,7 +8351,9 @@ mod tests {
             false,
         ))
         .unwrap();
-        assert!(injected.contains("<style data-ihateads=\"1\">.ad { display: none !important; }</style></head>"));
+        assert!(injected.contains(
+            "<style data-ihateads=\"1\">.ad { display: none !important; }</style></head>"
+        ));
         assert!(injected.contains("<script data-ihateads=\"anti-adblock\">"));
 
         // 2. Gzip bomb / oversized cap returns None safely (never OOMs)
@@ -7393,7 +8387,9 @@ mod tests {
             false,
         ))
         .unwrap();
-        assert!(injected.contains("<style data-ihateads=\"1\">.ad { display: none !important; }</style></head>"));
+        assert!(injected.contains(
+            "<style data-ihateads=\"1\">.ad { display: none !important; }</style></head>"
+        ));
         assert!(injected.contains("<script data-ihateads=\"anti-adblock\">"));
 
         // 2. Brotli bomb / oversized cap returns None safely
@@ -7408,8 +8404,14 @@ mod tests {
         let custom = vec!["mybank.example".to_string(), "*.corp.internal.".to_string()];
 
         // Media / Download / Upload CDNs
-        assert!(is_direct_passthrough_sni("rr3---sn-4g5e6nsz.googlevideo.com", &custom));
-        assert!(is_direct_passthrough_sni("objects.githubusercontent.com", &custom));
+        assert!(is_direct_passthrough_sni(
+            "rr3---sn-4g5e6nsz.googlevideo.com",
+            &custom
+        ));
+        assert!(is_direct_passthrough_sni(
+            "objects.githubusercontent.com",
+            &custom
+        ));
         assert!(is_direct_passthrough_sni("dl.google.com", &custom));
 
         // TLS ECH outer SNIs
@@ -7434,7 +8436,10 @@ mod tests {
         assert!(is_direct_passthrough_sni("old.reddit.com", &custom));
         assert!(is_direct_passthrough_sni("redd.it", &custom));
         assert!(is_direct_passthrough_sni("www.redditstatic.com", &custom));
-        assert!(is_direct_passthrough_sni("external-preview.redd.it", &custom));
+        assert!(is_direct_passthrough_sni(
+            "external-preview.redd.it",
+            &custom
+        ));
         assert!(is_direct_passthrough_sni("www.redditmedia.com", &custom));
 
         // Non-matching / lookalike domains still get MITM
@@ -7527,7 +8532,11 @@ mod tests {
 
         // YouTube app matching YouTube/googlevideo domains routes to 91.239.7.227:443
         assert_eq!(
-            match_sni_proxy(Some("rr3---sn-4g5e6nsz.googlevideo.com"), Some(yt_uid), &rules),
+            match_sni_proxy(
+                Some("rr3---sn-4g5e6nsz.googlevideo.com"),
+                Some(yt_uid),
+                &rules
+            ),
             Some("91.239.7.227:443".parse().unwrap())
         );
         assert_eq!(
@@ -7590,12 +8599,8 @@ mod tests {
         assert!(!is_anti_adblock_loader_domain("www.techradar.com"));
 
         // Static <script src="https://html-load.com/themeBundle/3vkz-J.js"> gets 200 OK JS stub
-        let stub = String::from_utf8(build_blocked_response(
-            "/themeBundle/3vkz-J.js",
-            None,
-            true,
-        ))
-        .unwrap();
+        let stub = String::from_utf8(build_blocked_response("/themeBundle/3vkz-J.js", None, true))
+            .unwrap();
         assert!(stub.starts_with("HTTP/1.1 200 OK"));
         assert!(stub.contains("application/javascript"));
         assert!(stub.contains("/* ihateads */"));
@@ -7615,7 +8620,8 @@ mod tests {
             "</head><body><p>Article</p></body></html>"
         );
 
-        let stripped = String::from_utf8(strip_anti_adblock_loader_scripts(html.as_bytes())).unwrap();
+        let stripped =
+            String::from_utf8(strip_anti_adblock_loader_scripts(html.as_bytes())).unwrap();
         assert!(!stripped.contains("html-load.com"));
         assert!(!stripped.contains("data-sdk=\"l/1.2.22\""));
         assert!(!stripped.contains("onload="));
@@ -7645,9 +8651,10 @@ mod tests {
             "<script>console.log('keep inline');</script>",
             "</head><body>ok</body></html>"
         );
-        let stripped_inline =
-            String::from_utf8(strip_anti_adblock_loader_scripts(inline_adshield.as_bytes()))
-                .unwrap();
+        let stripped_inline = String::from_utf8(strip_anti_adblock_loader_scripts(
+            inline_adshield.as_bytes(),
+        ))
+        .unwrap();
         assert!(!stripped_inline.contains("nowprocket"));
         assert!(!stripped_inline.contains("r.alert('adblock')"));
         assert!(stripped_inline.contains("<script>console.log('keep inline');</script>"));
@@ -7663,7 +8670,8 @@ mod tests {
             "<script src=\"/main.js\"></script>",
             "</head><body>ok</body></html>"
         );
-        let stripped = String::from_utf8(strip_anti_adblock_loader_scripts(html.as_bytes())).unwrap();
+        let stripped =
+            String::from_utf8(strip_anti_adblock_loader_scripts(html.as_bytes())).unwrap();
         assert!(!stripped.contains("cdn.privacy-mgmt.com"));
         assert!(!stripped.contains("cdn.cookielaw.org"));
         assert!(!stripped.contains("consent.cookiebot.com"));
@@ -7834,7 +8842,11 @@ mod tests {
             Some("www.example.co.uk"),
             None,
         ));
-        assert!(!compute_is_third_party("web.cmp.usercentrics.eu", None, None));
+        assert!(!compute_is_third_party(
+            "web.cmp.usercentrics.eu",
+            None,
+            None
+        ));
 
         assert_eq!(extract_origin_host("null"), None);
         assert_eq!(
@@ -7876,7 +8888,10 @@ mod tests {
     fn v147_cookie_reject_scriptlet_injected_with_nonce() {
         let js = include_str!("cookie_reject.js");
         assert!(js.contains("__ihaCookie"));
-        assert!(!js.contains("</script"), "scriptlet must not close its own tag");
+        assert!(
+            !js.contains("</script"),
+            "scriptlet must not close its own tag"
+        );
         let filter = FilterEngine::new();
         let html = b"<html><head><title>x</title></head><body>ok</body></html>";
         let mk = |on: bool| HtmlPipelineInput {
@@ -7922,12 +8937,17 @@ mod tests {
         assert!(!js.contains("</script"));
         let start = js.find("var P=[").expect("param list") + "var P=[".len();
         let end = start + js[start..].find("];").unwrap();
-        let mut js_params: Vec<String> =
-            js[start..end].split(',').map(|s| s.trim().trim_matches('\'').to_string()).collect();
+        let mut js_params: Vec<String> = js[start..end]
+            .split(',')
+            .map(|s| s.trim().trim_matches('\'').to_string())
+            .collect();
         let mut rs_params: Vec<String> = TRACKING_PARAMS.iter().map(|s| s.to_string()).collect();
         js_params.sort();
         rs_params.sort();
-        assert_eq!(js_params, rs_params, "src/clean_links.js and TRACKING_PARAMS must list the same params");
+        assert_eq!(
+            js_params, rs_params,
+            "src/clean_links.js and TRACKING_PARAMS must list the same params"
+        );
         assert_eq!(
             strip_tracking_params_from_target("/p/abc/?igsh=MWQ1&x=1"),
             "/p/abc/?x=1"
@@ -7965,7 +8985,15 @@ mod tests {
     #[test]
     fn test_scroll_unlock_injected_with_css_and_nonce() {
         let html = b"<html><head><title>x</title></head><body><p>hi</p></body></html>";
-        let out = inject_html_payload(html, Some(".promo{display:none!important}"), false, false, &[], Some("abc123"), false);
+        let out = inject_html_payload(
+            html,
+            Some(".promo{display:none!important}"),
+            false,
+            false,
+            &[],
+            Some("abc123"),
+            false,
+        );
         let s = String::from_utf8(out).unwrap();
         assert!(s.contains("<script nonce=\"abc123\" data-ihateads=\"scroll-unlock\">"));
         assert!(s.find("scroll-unlock").unwrap() < s.find("</head>").unwrap());
@@ -8006,8 +9034,17 @@ mod tests {
         assert!(YT_FAST_START_SCRIPTLET.ends_with("</script>"));
         assert_eq!(YT_FAST_START_SCRIPTLET.matches("</script").count(), 1);
         let html = b"<html><head><title>x</title></head><body></body></html>";
-        let out = String::from_utf8(inject_head_scriptlet_checked(html, YT_FAST_START_SCRIPTLET, Some("n0nce"))).unwrap();
-        assert!(out.starts_with("<html><head><script nonce=\"n0nce\" data-ihateads=\"yt-fast-start\">"), "{}", &out[..80]);
+        let out = String::from_utf8(inject_head_scriptlet_checked(
+            html,
+            YT_FAST_START_SCRIPTLET,
+            Some("n0nce"),
+        ))
+        .unwrap();
+        assert!(
+            out.starts_with("<html><head><script nonce=\"n0nce\" data-ihateads=\"yt-fast-start\">"),
+            "{}",
+            &out[..80]
+        );
     }
 
     #[test]
@@ -8110,14 +9147,11 @@ mod tests {
             "https://raw.githubusercontent.com/user/repo/main/script.js"
         )
         .is_ok());
-        assert!(validate_userscript_install_url(
-            "http://greasyfork.org/scripts/1/test.user.js"
-        )
-        .is_err());
-        assert!(validate_userscript_install_url(
-            "https://evil.example.com/payload.js"
-        )
-        .is_err());
+        assert!(
+            validate_userscript_install_url("http://greasyfork.org/scripts/1/test.user.js")
+                .is_err()
+        );
+        assert!(validate_userscript_install_url("https://evil.example.com/payload.js").is_err());
         assert!(validate_userscript_install_url(
             "https://greasyfork.org/scripts/1/bad space.user.js"
         )
@@ -8260,14 +9294,22 @@ mod tests {
         assert!(p.contains("class=\"install-link\" href=\"https://update.greasyfork.org/scripts/1/Free%20All%20%3Cx%3E.user.js\""));
         assert!(p.contains("?ihateads=raw"));
         assert!(p.contains("data-ihateads=\"us-installer\""));
-        assert!(build_userscript_install_page("update.greasyfork.org", "/scripts/1/a.user.js?ihateads=raw").is_none());
-        assert!(build_userscript_install_page("update.greasyfork.org", "/scripts/1/a.js").is_none());
+        assert!(build_userscript_install_page(
+            "update.greasyfork.org",
+            "/scripts/1/a.user.js?ihateads=raw"
+        )
+        .is_none());
+        assert!(
+            build_userscript_install_page("update.greasyfork.org", "/scripts/1/a.js").is_none()
+        );
         assert!(build_userscript_install_page("example.com", "/a.user.js").is_none());
-        assert!(build_userscript_install_page("raw.githubusercontent.com", "/a/b/a.user.js").is_none());
-        let q = build_userscript_install_page("openuserjs.org", "/install/u/a.user.js?x=1").unwrap();
+        assert!(
+            build_userscript_install_page("raw.githubusercontent.com", "/a/b/a.user.js").is_none()
+        );
+        let q =
+            build_userscript_install_page("openuserjs.org", "/install/u/a.user.js?x=1").unwrap();
         assert!(q.contains("?x=1&amp;ihateads=raw"));
     }
-
 }
 
 #[cfg(test)]

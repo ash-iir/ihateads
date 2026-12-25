@@ -100,12 +100,19 @@ fn v4_mapped(a: SocketAddr) -> SocketAddr {
 /// `addr:port` the way `/proc/net/{tcp,udp}{,6}` prints it (32-bit words in host order).
 pub fn proc_net_addr_hex(addr: SocketAddr) -> String {
     match addr.ip() {
-        IpAddr::V4(v4) => format!("{:08X}:{:04X}", u32::from_ne_bytes(v4.octets()), addr.port()),
+        IpAddr::V4(v4) => format!(
+            "{:08X}:{:04X}",
+            u32::from_ne_bytes(v4.octets()),
+            addr.port()
+        ),
         IpAddr::V6(v6) => {
             let o = v6.octets();
             let mut s = String::with_capacity(37);
             for w in o.as_chunks::<4>().0 {
-                s.push_str(&format!("{:08X}", u32::from_ne_bytes([w[0], w[1], w[2], w[3]])));
+                s.push_str(&format!(
+                    "{:08X}",
+                    u32::from_ne_bytes([w[0], w[1], w[2], w[3]])
+                ));
             }
             s.push_str(&format!(":{:04X}", addr.port()));
             s
@@ -192,14 +199,18 @@ pub(crate) fn udp_uid_in(
             continue;
         };
         let tier = if l.eq_ignore_ascii_case(&local_hex) {
-            if remote_hex.as_deref().is_some_and(|rh| r.eq_ignore_ascii_case(rh)) {
+            if remote_hex
+                .as_deref()
+                .is_some_and(|rh| r.eq_ignore_ascii_case(rh))
+            {
                 0
             } else if r.eq_ignore_ascii_case(&unconnected_hex) {
                 1
             } else {
                 continue;
             }
-        } else if l.eq_ignore_ascii_case(&wildcard_hex) && r.eq_ignore_ascii_case(&unconnected_hex) {
+        } else if l.eq_ignore_ascii_case(&wildcard_hex) && r.eq_ignore_ascii_case(&unconnected_hex)
+        {
             2
         } else {
             continue;
@@ -236,7 +247,11 @@ pub(crate) fn build_diag_request(local: SocketAddr, remote: SocketAddr, seq: u32
     b.extend_from_slice(&(libc::NLM_F_REQUEST as u16).to_ne_bytes());
     b.extend_from_slice(&seq.to_ne_bytes());
     b.extend_from_slice(&0u32.to_ne_bytes());
-    let family = if local.is_ipv4() { libc::AF_INET } else { libc::AF_INET6 };
+    let family = if local.is_ipv4() {
+        libc::AF_INET
+    } else {
+        libc::AF_INET6
+    };
     b.push(family as u8);
     b.push(libc::IPPROTO_TCP as u8);
     b.push(0); // idiag_ext
@@ -275,7 +290,12 @@ pub(crate) enum DiagReply {
 
 /// Parses the reply datagram(s) to request `seq`, checking that the socket returned is the
 /// one asked for.
-pub(crate) fn parse_diag_reply(buf: &[u8], seq: u32, local: SocketAddr, remote: SocketAddr) -> DiagReply {
+pub(crate) fn parse_diag_reply(
+    buf: &[u8],
+    seq: u32,
+    local: SocketAddr,
+    remote: SocketAddr,
+) -> DiagReply {
     let mut off = 0usize;
     while off + NLMSG_HDR_LEN <= buf.len() {
         let h = &buf[off..];
@@ -301,7 +321,10 @@ pub(crate) fn parse_diag_reply(buf: &[u8], seq: u32, local: SocketAddr, remote: 
                 let dst_ok = id[20..20 + alen] == addr16(remote.ip())[..alen];
                 if sport == local.port() && dport == remote.port() && src_ok && dst_ok {
                     let uid = u32::from_ne_bytes([body[64], body[65], body[66], body[67]]);
-                    return DiagReply::Found { state: body[1], uid };
+                    return DiagReply::Found {
+                        state: body[1],
+                        uid,
+                    };
                 }
                 return DiagReply::Unknown;
             }
@@ -368,7 +391,12 @@ fn netlink_tcp_uid(local: SocketAddr, remote: SocketAddr) -> std::io::Result<Opt
     for _ in 0..4 {
         // SAFETY: `buf` is valid for `buf.len()` bytes.
         let n = unsafe {
-            libc::recv(fd.as_raw_fd(), buf.as_mut_ptr() as *mut libc::c_void, buf.len(), 0)
+            libc::recv(
+                fd.as_raw_fd(),
+                buf.as_mut_ptr() as *mut libc::c_void,
+                buf.len(),
+                0,
+            )
         };
         if n < 0 {
             let e = std::io::Error::last_os_error();
@@ -386,7 +414,10 @@ fn netlink_tcp_uid(local: SocketAddr, remote: SocketAddr) -> std::io::Result<Opt
             DiagReply::Unknown => continue,
         }
     }
-    Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "no sock_diag answer"))
+    Err(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        "no sock_diag answer",
+    ))
 }
 
 #[cfg(test)]
@@ -425,9 +456,18 @@ mod tests {
             row(a_local, sa("2.2.2.2:443"), "01", 10200, 12)
         );
         let l = proc_net_addr_hex(a_local);
-        assert_eq!(proc_tcp_uid_in(&table, &l, &proc_net_addr_hex(sa("2.2.2.2:443"))), Some(10200));
-        assert_eq!(proc_tcp_uid_in(&table, &l, &proc_net_addr_hex(sa("1.1.1.1:443"))), Some(10150));
-        assert_eq!(proc_tcp_uid_in(&table, &l, &proc_net_addr_hex(sa("3.3.3.3:443"))), None);
+        assert_eq!(
+            proc_tcp_uid_in(&table, &l, &proc_net_addr_hex(sa("2.2.2.2:443"))),
+            Some(10200)
+        );
+        assert_eq!(
+            proc_tcp_uid_in(&table, &l, &proc_net_addr_hex(sa("1.1.1.1:443"))),
+            Some(10150)
+        );
+        assert_eq!(
+            proc_tcp_uid_in(&table, &l, &proc_net_addr_hex(sa("3.3.3.3:443"))),
+            None
+        );
     }
 
     #[test]
@@ -442,7 +482,11 @@ mod tests {
         assert_eq!(proc_tcp_uid_in(&orphan, &lh, &rh), None);
         let half_closed = format!("{HDR}{}", row(l, r, "04", 10150, 5));
         assert_eq!(proc_tcp_uid_in(&half_closed, &lh, &rh), Some(10150));
-        let ambiguous = format!("{HDR}{}{}", row(l, r, "01", 10150, 5), row(l, r, "01", 10151, 6));
+        let ambiguous = format!(
+            "{HDR}{}{}",
+            row(l, r, "01", 10150, 5),
+            row(l, r, "01", 10151, 6)
+        );
         assert_eq!(proc_tcp_uid_in(&ambiguous, &lh, &rh), None);
     }
 
@@ -470,7 +514,10 @@ mod tests {
             row(l, r, "01", 10200, 3)
         );
         assert_eq!(udp_uid_in(&t, l, Some(r), false), Some(10200));
-        assert_eq!(udp_uid_in(&t, l, Some(sa("1.1.1.1:53")), false), Some(10100));
+        assert_eq!(
+            udp_uid_in(&t, l, Some(sa("1.1.1.1:53")), false),
+            Some(10100)
+        );
         let t2 = format!("{HDR}{}", row(sa("0.0.0.0:5353"), any, "07", 1000, 1));
         assert_eq!(udp_uid_in(&t2, l, None, false), Some(1000));
         // Same local port, other local address, connected elsewhere: not ours.
@@ -501,17 +548,29 @@ mod tests {
         msg[17] = 1;
         msg[20..68].copy_from_slice(&req[24..72]);
         msg[16 + 64..16 + 68].copy_from_slice(&10150u32.to_ne_bytes());
-        assert_eq!(parse_diag_reply(&msg, 7, l, r), DiagReply::Found { state: 1, uid: 10150 });
+        assert_eq!(
+            parse_diag_reply(&msg, 7, l, r),
+            DiagReply::Found {
+                state: 1,
+                uid: 10150
+            }
+        );
         assert_eq!(parse_diag_reply(&msg, 8, l, r), DiagReply::Unknown);
         // A socket other than the one asked for is never accepted.
-        assert_eq!(parse_diag_reply(&msg, 7, l, sa("1.1.1.2:443")), DiagReply::Unknown);
+        assert_eq!(
+            parse_diag_reply(&msg, 7, l, sa("1.1.1.2:443")),
+            DiagReply::Unknown
+        );
 
         let mut err = vec![0u8; 36];
         err[0..4].copy_from_slice(&36u32.to_ne_bytes());
         err[4..6].copy_from_slice(&NLMSG_ERROR.to_ne_bytes());
         err[8..12].copy_from_slice(&7u32.to_ne_bytes());
         err[16..20].copy_from_slice(&(-libc::ENOENT).to_ne_bytes());
-        assert_eq!(parse_diag_reply(&err, 7, l, r), DiagReply::Error(-libc::ENOENT));
+        assert_eq!(
+            parse_diag_reply(&err, 7, l, r),
+            DiagReply::Error(-libc::ENOENT)
+        );
         assert_eq!(parse_diag_reply(&err[..10], 7, l, r), DiagReply::Unknown);
     }
 

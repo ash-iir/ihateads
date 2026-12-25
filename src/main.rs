@@ -6,15 +6,15 @@ mod ca;
 mod certparse;
 mod certs_api;
 mod config;
+mod debuglog;
 mod dns;
 mod dnsadv;
-mod debuglog;
 mod filter;
+#[cfg(test)]
+mod fuzz_smoke_tests;
 mod fw_newapps;
 mod gm_values;
 mod gm_xhr;
-#[cfg(test)]
-mod fuzz_smoke_tests;
 mod https;
 mod icon_helper;
 mod list_schedule;
@@ -26,13 +26,13 @@ mod requester;
 mod scam;
 mod sniblock;
 mod sockdiag;
+mod stats;
 mod tabclose;
 mod trusted_wifi;
-mod stats;
-mod userscripts;
-mod us_match;
-mod us_errors;
 mod us_download;
+mod us_errors;
+mod us_match;
+mod userscripts;
 mod web_resources;
 mod webfilter;
 
@@ -117,7 +117,10 @@ fn main() {
                     std::io::Error::last_os_error()
                 );
             } else {
-                eprintln!("[ihateadsd] process GID set to {} for iptables bypass", BYPASS_GID);
+                eprintln!(
+                    "[ihateadsd] process GID set to {} for iptables bypass",
+                    BYPASS_GID
+                );
             }
         }
     }
@@ -207,9 +210,13 @@ pub(crate) fn request_iptables_sync() {
 /// `iptables.sh sync`: re-checks listeners, Private DNS mode, config and every hook jump,
 /// and re-applies on drift. Returns the script's exit code (0 ok, 3 re-applied, 2 busy).
 async fn run_iptables_sync() -> Option<i32> {
-    crate::proc_run::output(crate::proc_run::cmd("sh", [IPTABLES_SCRIPT, "sync"]), crate::proc_run::SCRIPT_TIMEOUT).await
-        .ok()
-        .and_then(|o| o.status.code())
+    crate::proc_run::output(
+        crate::proc_run::cmd("sh", [IPTABLES_SCRIPT, "sync"]),
+        crate::proc_run::SCRIPT_TIMEOUT,
+    )
+    .await
+    .ok()
+    .and_then(|o| o.status.code())
 }
 
 /// Protect daemon from LMKD/OPLUS throttling & re-home out of ALL app cgroups
@@ -297,10 +304,7 @@ async fn async_main() {
     let tstatus = crate::config::apply_network_tuning(&cfg.tuning);
     eprintln!(
         "[tuning] cc={} (bbr_avail={}) tfo={} wg_mtu={}",
-        tstatus.congestion_control,
-        tstatus.bbr_available,
-        tstatus.tcp_fastopen,
-        cfg.tuning.wg_mtu
+        tstatus.congestion_control, tstatus.bbr_available, tstatus.tcp_fastopen, cfg.tuning.wg_mtu
     );
     let filter = FilterEngine::new();
     let fstats = filter.load_from_disk(&cfg);
@@ -339,7 +343,10 @@ async fn async_main() {
             Some(ca)
         }
         Err(e) => {
-            eprintln!("[ca] warning: failed to init Root CA ({}); HTTPS MITM disabled", e);
+            eprintln!(
+                "[ca] warning: failed to init Root CA ({}); HTTPS MITM disabled",
+                e
+            );
             None
         }
     };
@@ -548,20 +555,27 @@ async fn async_main() {
                     Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
                     _ => continue,
                 };
-                let Some(mode) = normalize_pdns_mode(&raw) else { continue };
+                let Some(mode) = normalize_pdns_mode(&raw) else {
+                    continue;
+                };
                 // Private DNS hostname, so the opt-in DoH bypass block never NXDOMAINs it.
                 spec_tick = spec_tick.wrapping_add(1);
                 if pdns_cfg.read().await.block_doh_bypass
                     && (spec_tick % 10 == 1 || pdns_mode_needs_sync(last, mode))
                 {
                     if let Ok(o) = proc_run::output(
-                        proc_run::cmd("cmd", ["settings", "get", "global", "private_dns_specifier"]),
+                        proc_run::cmd(
+                            "cmd",
+                            ["settings", "get", "global", "private_dns_specifier"],
+                        ),
                         std::time::Duration::from_secs(3),
                     )
                     .await
                     {
                         if o.status.success() {
-                            crate::dns::set_private_dns_specifier(&String::from_utf8_lossy(&o.stdout));
+                            crate::dns::set_private_dns_specifier(&String::from_utf8_lossy(
+                                &o.stdout,
+                            ));
                         }
                     }
                 }
@@ -611,7 +625,11 @@ async fn async_main() {
                     false
                 }
             };
-            let fp_poll = if netlink { NET_FALLBACK_POLL } else { NET_POLL_NO_NETLINK };
+            let fp_poll = if netlink {
+                NET_FALLBACK_POLL
+            } else {
+                NET_POLL_NO_NETLINK
+            };
             let mut saved = crate::config::config_saved_events();
             saved.borrow_and_update();
             let mut saved_open = true;
@@ -675,11 +693,20 @@ async fn async_main() {
                                     prev, curr_fp, gen
                                 );
                                 if wg_active_cfg && proxy::is_wg_active() {
-                                    eprintln!("[net] refreshing WireGuard routes after network change");
-                                    let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [
-                                            "/data/adb/modules/ihateads/scripts/wireguard.sh",
-                                            "reload-exclude",
-                                        ]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
+                                    eprintln!(
+                                        "[net] refreshing WireGuard routes after network change"
+                                    );
+                                    let _ = crate::proc_run::output(
+                                        crate::proc_run::cmd(
+                                            "sh",
+                                            [
+                                                "/data/adb/modules/ihateads/scripts/wireguard.sh",
+                                                "reload-exclude",
+                                            ],
+                                        ),
+                                        crate::proc_run::WG_SCRIPT_TIMEOUT,
+                                    )
+                                    .await;
                                 }
                             }
                         }
@@ -687,8 +714,8 @@ async fn async_main() {
                     }
                 }
 
-                let housekeeping = last_housekeeping
-                    .is_none_or(|t| now.duration_since(t) >= HOUSEKEEPING_EVERY);
+                let housekeeping =
+                    last_housekeeping.is_none_or(|t| now.duration_since(t) >= HOUSEKEEPING_EVERY);
                 if housekeeping {
                     last_housekeeping = Some(now);
                 }
@@ -704,7 +731,8 @@ async fn async_main() {
                         crate::trusted_wifi::current_ssid().await
                     };
                     let parts = crate::trusted_wifi::paused_parts(&trusted, ssid.as_deref());
-                    let (rules_changed, vpn_changed) = crate::trusted_wifi::apply(ssid, parts.clone());
+                    let (rules_changed, vpn_changed) =
+                        crate::trusted_wifi::apply(ssid, parts.clone());
                     if rules_changed || vpn_changed {
                         eprintln!("[net] trusted Wi-Fi: paused [{}]", parts.join(" "));
                     }
@@ -740,7 +768,12 @@ async fn async_main() {
                 //  - config / user changes.
                 if unsafe { libc::geteuid() } == 0
                     && std::path::Path::new(IPTABLES_SCRIPT).exists()
-                    && should_run_sync(enabled, net_changed, config_changed, now.duration_since(last_sync))
+                    && should_run_sync(
+                        enabled,
+                        net_changed,
+                        config_changed,
+                        now.duration_since(last_sync),
+                    )
                 {
                     last_sync = now;
                     match run_iptables_sync().await {
@@ -749,7 +782,9 @@ async fn async_main() {
                             eprintln!("[net] iptables lock busy; sync retried shortly");
                             // Retry after ~one housekeeping period instead of a full interval.
                             last_sync = now
-                                .checked_sub(sync_interval(enabled).saturating_sub(HOUSEKEEPING_EVERY))
+                                .checked_sub(
+                                    sync_interval(enabled).saturating_sub(HOUSEKEEPING_EVERY),
+                                )
                                 .unwrap_or(now);
                         }
                         _ => {}
@@ -856,7 +891,12 @@ fn sync_interval(enabled: bool) -> std::time::Duration {
 
 /// When the watcher runs `iptables.sh sync`: right after a network or config change, and
 /// otherwise once per `sync_interval`.
-fn should_run_sync(enabled: bool, net_changed: bool, config_changed: bool, since_last: std::time::Duration) -> bool {
+fn should_run_sync(
+    enabled: bool,
+    net_changed: bool,
+    config_changed: bool,
+    since_last: std::time::Duration,
+) -> bool {
     net_changed || config_changed || since_last >= sync_interval(enabled)
 }
 
@@ -875,7 +915,10 @@ const PDNS_FAST_POLL: std::time::Duration = std::time::Duration::from_secs(3);
 const PDNS_SLOW_POLL: std::time::Duration = std::time::Duration::from_secs(30);
 const PDNS_FAST_AFTER_NET_CHANGE: std::time::Duration = std::time::Duration::from_secs(120);
 
-fn pdns_poll_interval(state: Option<&RedirectState>, since_net_change: Option<std::time::Duration>) -> std::time::Duration {
+fn pdns_poll_interval(
+    state: Option<&RedirectState>,
+    since_net_change: Option<std::time::Duration>,
+) -> std::time::Duration {
     let recent_change = since_net_change.is_some_and(|d| d < PDNS_FAST_AFTER_NET_CHANGE);
     // Unknown state (file missing or unreadable): assume the reject may be live.
     let reject_live = state.is_none_or(|s| s.dot);
@@ -907,7 +950,10 @@ fn mark_net_changed() {
 }
 
 fn net_change_age() -> Option<std::time::Duration> {
-    LAST_NET_CHANGE.lock().ok().and_then(|g| g.map(|t| t.elapsed()))
+    LAST_NET_CHANGE
+        .lock()
+        .ok()
+        .and_then(|g| g.map(|t| t.elapsed()))
 }
 
 /// Non-blocking NETLINK_ROUTE socket subscribed to link, address and route changes.
@@ -931,7 +977,11 @@ fn open_route_netlink() -> std::io::Result<std::os::fd::OwnedFd> {
     let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) };
     let mut addr: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
     addr.nl_family = libc::AF_NETLINK as libc::sa_family_t;
-    addr.nl_groups = RTMGRP_LINK | RTMGRP_IPV4_IFADDR | RTMGRP_IPV4_ROUTE | RTMGRP_IPV6_IFADDR | RTMGRP_IPV6_ROUTE;
+    addr.nl_groups = RTMGRP_LINK
+        | RTMGRP_IPV4_IFADDR
+        | RTMGRP_IPV4_ROUTE
+        | RTMGRP_IPV6_IFADDR
+        | RTMGRP_IPV6_ROUTE;
     let rc = unsafe {
         use std::os::fd::AsRawFd;
         libc::bind(
@@ -956,14 +1006,22 @@ async fn run_netlink_listener(afd: tokio::io::unix::AsyncFd<std::os::fd::OwnedFd
         let mut guard = match afd.readable().await {
             Ok(g) => g,
             Err(e) => {
-                eprintln!("[net] netlink watch stopped ({}); relying on the fallback poll", e);
+                eprintln!(
+                    "[net] netlink watch stopped ({}); relying on the fallback poll",
+                    e
+                );
                 return;
             }
         };
         let mut got = false;
         loop {
             let n = unsafe {
-                libc::recv(afd.get_ref().as_raw_fd(), buf.as_mut_ptr() as *mut libc::c_void, buf.len(), libc::MSG_DONTWAIT)
+                libc::recv(
+                    afd.get_ref().as_raw_fd(),
+                    buf.as_mut_ptr() as *mut libc::c_void,
+                    buf.len(),
+                    libc::MSG_DONTWAIT,
+                )
             };
             if n > 0 {
                 got = true;
@@ -1012,9 +1070,7 @@ fn read_proc_net_fingerprint() -> Option<String> {
     if let Ok(raw) = std::fs::read_to_string("/proc/net/ipv6_route") {
         for line in raw.lines() {
             let cols: Vec<&str> = line.split_whitespace().collect();
-            if cols.len() >= 10
-                && cols[0] == "00000000000000000000000000000000"
-                && cols[1] == "00"
+            if cols.len() >= 10 && cols[0] == "00000000000000000000000000000000" && cols[1] == "00"
             {
                 let iface = cols[9];
                 if iface != "lo" && iface != "dummy0" {
@@ -1094,14 +1150,20 @@ fn cli_health() -> i32 {
     let mut alive = false;
     if redirects.dns {
         if !probe_dns_answers(dns_port, Duration::from_secs(4)) {
-            println!("! dns 127.0.0.1:{} did not answer while DNS is redirected to it", dns_port);
+            println!(
+                "! dns 127.0.0.1:{} did not answer while DNS is redirected to it",
+                dns_port
+            );
             return 1;
         }
         alive = true;
     }
     if redirects.https {
         if !probe_tcp_accepts(http_port, Duration::from_secs(3)) {
-            println!("! https proxy 127.0.0.1:{} refused while browsers are redirected to it", http_port);
+            println!(
+                "! https proxy 127.0.0.1:{} refused while browsers are redirected to it",
+                http_port
+            );
             return 1;
         }
         alive = true;
@@ -1124,7 +1186,10 @@ fn cli_health() -> i32 {
         println!("ok: dns 127.0.0.1:{} answered (api did not)", dns_port);
         return 0;
     }
-    println!("! daemon unresponsive: no answer on api :{} nor dns :{}", api_port, dns_port);
+    println!(
+        "! daemon unresponsive: no answer on api :{} nor dns :{}",
+        api_port, dns_port
+    );
     1
 }
 
@@ -1153,16 +1218,19 @@ fn read_redirect_state(path: &std::path::Path) -> RedirectState {
 /// None when the state file is missing or has no `SIG` line.
 fn read_redirect_state_opt(path: &std::path::Path) -> Option<RedirectState> {
     let raw = std::fs::read_to_string(path).ok()?;
-    raw.lines().any(|l| l.trim().starts_with("SIG=\"")).then(|| parse_redirect_state(&raw))
+    raw.lines()
+        .any(|l| l.trim().starts_with("SIG=\""))
+        .then(|| parse_redirect_state(&raw))
 }
 
 /// Parse the `SIG="..."` line: `d4u=1 d4t=1 d6u=1 d6t=1` are the DNS redirects,
 /// `h4=1 h6=1` the HTTPS proxy redirects. A missing or unknown file means none.
 fn parse_redirect_state(raw: &str) -> RedirectState {
-    let Some(sig) = raw
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("SIG=\"").map(|r| r.trim_end_matches('"')))
-    else {
+    let Some(sig) = raw.lines().find_map(|l| {
+        l.trim()
+            .strip_prefix("SIG=\"")
+            .map(|r| r.trim_end_matches('"'))
+    }) else {
         return RedirectState::default();
     };
     let on = |key: &str| sig.split_whitespace().any(|kv| kv == format!("{}=1", key));
@@ -1295,12 +1363,18 @@ fn cli_update_lists() -> i32 {
     let v: serde_json::Value = match serde_json::from_str(body.trim()) {
         Ok(v) => v,
         Err(_) => {
-            println!("! Unexpected response: {}", text.lines().next().unwrap_or(""));
+            println!(
+                "! Unexpected response: {}",
+                text.lines().next().unwrap_or("")
+            );
             return 1;
         }
     };
     if v.get("ok").and_then(|o| o.as_bool()) != Some(true) {
-        let err = v.get("error").and_then(|e| e.as_str()).unwrap_or("unknown error");
+        let err = v
+            .get("error")
+            .and_then(|e| e.as_str())
+            .unwrap_or("unknown error");
         println!("! Update failed: {}", err);
         return 1;
     }
@@ -1312,10 +1386,18 @@ fn cli_update_lists() -> i32 {
             let name = l["name"].as_str().unwrap_or("?");
             if l["ok"].as_bool() == Some(true) {
                 ok_n += 1;
-                println!("  \u{2713} {} ({} rules)", name, l["rule_count"].as_u64().unwrap_or(0));
+                println!(
+                    "  \u{2713} {} ({} rules)",
+                    name,
+                    l["rule_count"].as_u64().unwrap_or(0)
+                );
             } else {
                 fail_n += 1;
-                println!("  \u{2717} {}: {}", name, l["error"].as_str().unwrap_or("failed"));
+                println!(
+                    "  \u{2717} {}: {}",
+                    name,
+                    l["error"].as_str().unwrap_or("failed")
+                );
             }
         }
     }
@@ -1323,15 +1405,30 @@ fn cli_update_lists() -> i32 {
         for u in scripts {
             let name = u["name"].as_str().unwrap_or("?");
             if u["ok"].as_bool() == Some(true) {
-                println!("  \u{2713} UserScript {} v{}", name, u["version"].as_str().unwrap_or("?"));
+                println!(
+                    "  \u{2713} UserScript {} v{}",
+                    name,
+                    u["version"].as_str().unwrap_or("?")
+                );
             } else {
-                println!("  \u{2717} UserScript {}: {}", name, u["error"].as_str().unwrap_or("failed"));
+                println!(
+                    "  \u{2717} UserScript {}: {}",
+                    name,
+                    u["error"].as_str().unwrap_or("failed")
+                );
             }
         }
     }
     let total = summary["stats"]["total_rules"].as_u64().unwrap_or(0);
-    println!("- {} updated, {} failed. Active rules: {}", ok_n, fail_n, total);
-    if ok_n == 0 && fail_n > 0 { 1 } else { 0 }
+    println!(
+        "- {} updated, {} failed. Active rules: {}",
+        ok_n, fail_n, total
+    );
+    if ok_n == 0 && fail_n > 0 {
+        1
+    } else {
+        0
+    }
 }
 
 #[cfg(test)]
@@ -1353,7 +1450,10 @@ mod module_fix_tests {
     #[test]
     fn dns_response_check_requires_id_and_qr() {
         let mut r = build_health_query(0xbeef);
-        assert!(!is_dns_response_for(&r, 0xbeef), "a query is not a response");
+        assert!(
+            !is_dns_response_for(&r, 0xbeef),
+            "a query is not a response"
+        );
         r[2] |= 0x80;
         assert!(is_dns_response_for(&r, 0xbeef));
         assert!(!is_dns_response_for(&r, 0xbeee), "wrong id");
@@ -1393,7 +1493,10 @@ mod module_fix_tests {
     #[test]
     fn pdns_mode_syncs_only_on_change() {
         assert!(!pdns_mode_needs_sync(None, "hostname"));
-        assert!(!pdns_mode_needs_sync(Some("opportunistic"), "opportunistic"));
+        assert!(!pdns_mode_needs_sync(
+            Some("opportunistic"),
+            "opportunistic"
+        ));
         assert!(pdns_mode_needs_sync(Some("opportunistic"), "hostname"));
         assert!(pdns_mode_needs_sync(Some("hostname"), "off"));
     }
@@ -1406,31 +1509,72 @@ mod module_fix_tests {
         assert!(should_run_sync(false, true, false, Duration::ZERO));
         assert!(should_run_sync(true, false, true, Duration::ZERO));
         // Enabled: every 2 min.
-        assert!(should_run_sync(true, false, false, Duration::from_secs(120)));
-        assert!(!should_run_sync(true, false, false, Duration::from_secs(119)));
+        assert!(should_run_sync(
+            true,
+            false,
+            false,
+            Duration::from_secs(120)
+        ));
+        assert!(!should_run_sync(
+            true,
+            false,
+            false,
+            Duration::from_secs(119)
+        ));
         // Disabled: every 5 min.
-        assert!(!should_run_sync(false, false, false, Duration::from_secs(120)));
-        assert!(should_run_sync(false, false, false, Duration::from_secs(300)));
+        assert!(!should_run_sync(
+            false,
+            false,
+            false,
+            Duration::from_secs(120)
+        ));
+        assert!(should_run_sync(
+            false,
+            false,
+            false,
+            Duration::from_secs(300)
+        ));
     }
 
     #[test]
     fn pdns_poll_is_fast_only_when_dns_could_break() {
         use std::time::Duration;
-        let reject = RedirectState { dns: true, https: false, dot: true };
-        let no_reject = RedirectState { dns: true, https: false, dot: false };
+        let reject = RedirectState {
+            dns: true,
+            https: false,
+            dot: true,
+        };
+        let no_reject = RedirectState {
+            dns: true,
+            https: false,
+            dot: false,
+        };
         // Unknown state: fast (safe side).
         assert_eq!(pdns_poll_interval(None, None), PDNS_FAST_POLL);
         assert_eq!(pdns_poll_interval(Some(&reject), None), PDNS_FAST_POLL);
         assert_eq!(pdns_poll_interval(Some(&no_reject), None), PDNS_SLOW_POLL);
-        assert_eq!(pdns_poll_interval(Some(&no_reject), Some(Duration::from_secs(30))), PDNS_FAST_POLL);
-        assert_eq!(pdns_poll_interval(Some(&no_reject), Some(Duration::from_secs(121))), PDNS_SLOW_POLL);
+        assert_eq!(
+            pdns_poll_interval(Some(&no_reject), Some(Duration::from_secs(30))),
+            PDNS_FAST_POLL
+        );
+        assert_eq!(
+            pdns_poll_interval(Some(&no_reject), Some(Duration::from_secs(121))),
+            PDNS_SLOW_POLL
+        );
         let dir = std::env::temp_dir().join(format!("iha-ipt-state-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join(".ihateads_ipt.state");
         std::fs::write(&f, "HOOKS=\"\"\n").unwrap();
         assert_eq!(read_redirect_state_opt(&f), None, "no SIG line = unknown");
         std::fs::write(&f, "SIG=\"e=true d4u=1 dot=1\"\n").unwrap();
-        assert_eq!(read_redirect_state_opt(&f), Some(RedirectState { dns: true, https: false, dot: true }));
+        assert_eq!(
+            read_redirect_state_opt(&f),
+            Some(RedirectState {
+                dns: true,
+                https: false,
+                dot: true
+            })
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1464,7 +1608,10 @@ mod module_fix_tests {
         // HTTP: a listener that accepts but never answers (wedged runtime) = no answer.
         let l2 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port2 = l2.local_addr().unwrap().port();
-        assert!(!probe_http_answers(port2, std::time::Duration::from_millis(300)));
+        assert!(!probe_http_answers(
+            port2,
+            std::time::Duration::from_millis(300)
+        ));
         drop(l2);
 
         // DNS: echo the query back with QR set.
@@ -1484,14 +1631,31 @@ mod module_fix_tests {
         let dead = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let dead_port = dead.local_addr().unwrap().port();
         drop(dead);
-        assert!(!probe_dns_answers(dead_port, std::time::Duration::from_millis(300)));
+        assert!(!probe_dns_answers(
+            dead_port,
+            std::time::Duration::from_millis(300)
+        ));
     }
     #[test]
     fn redirect_state_from_applied_sig() {
         let raw = "SIG=\"e=true tw=000 d4u=1 d4t=1 d6u=0 d6t=0 h4=0 h6=0 dot=1\"\nHOOKS=\"x\"\n";
-        assert_eq!(parse_redirect_state(raw), RedirectState { dns: true, https: false, dot: true });
+        assert_eq!(
+            parse_redirect_state(raw),
+            RedirectState {
+                dns: true,
+                https: false,
+                dot: true
+            }
+        );
         let raw = "SIG=\"e=true tw=000 d4u=0 d4t=0 d6u=0 d6t=0 h4=1 h6=1\"\n";
-        assert_eq!(parse_redirect_state(raw), RedirectState { dns: false, https: true, dot: false });
+        assert_eq!(
+            parse_redirect_state(raw),
+            RedirectState {
+                dns: false,
+                https: true,
+                dot: false
+            }
+        );
         let raw = "SIG=\"e=false d4u=0 h4=0 sni=11\"\n";
         assert_eq!(parse_redirect_state(raw), RedirectState::default());
         assert_eq!(parse_redirect_state(""), RedirectState::default());
@@ -1519,7 +1683,10 @@ mod module_fix_tests {
         let port = l.local_addr().unwrap().port();
         assert!(probe_tcp_accepts(port, std::time::Duration::from_secs(1)));
         drop(l);
-        assert!(!probe_tcp_accepts(port, std::time::Duration::from_millis(300)));
+        assert!(!probe_tcp_accepts(
+            port,
+            std::time::Duration::from_millis(300)
+        ));
     }
 
     #[test]
@@ -1530,5 +1697,4 @@ mod module_fix_tests {
         assert_eq!(p.matches("/system/bin").count(), 1);
         assert!(super::system_first_path(None).starts_with("/system/bin"));
     }
-
 }

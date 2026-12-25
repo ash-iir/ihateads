@@ -153,7 +153,17 @@ pub enum NetType {
 /// wlan*/eth* = Wi-Fi (unmetered), rmnet*/ccmni*/... = mobile data.
 pub fn classify_iface(dev: &str) -> NetType {
     let d = dev.trim();
-    const MOBILE: &[&str] = &["rmnet", "rev_rmnet", "v4-rmnet", "ccmni", "v4-ccmni", "seth_lte", "sipa", "wwan", "pdp"];
+    const MOBILE: &[&str] = &[
+        "rmnet",
+        "rev_rmnet",
+        "v4-rmnet",
+        "ccmni",
+        "v4-ccmni",
+        "seth_lte",
+        "sipa",
+        "wwan",
+        "pdp",
+    ];
     if d.starts_with("wlan") || d.starts_with("v4-wlan") || d.starts_with("eth") {
         NetType::Wifi
     } else if MOBILE.iter().any(|p| d.starts_with(p)) {
@@ -182,7 +192,10 @@ pub fn default_table_from_rules(rules: &str) -> Option<String> {
 
 /// `dev` of the first `default` route in `ip route show` output.
 pub fn default_dev(routes: &str) -> Option<String> {
-    routes.lines().find(|l| l.trim_start().starts_with("default ")).and_then(dev_of)
+    routes
+        .lines()
+        .find(|l| l.trim_start().starts_with("default "))
+        .and_then(dev_of)
 }
 
 /// `dev` of the first `default via ... dev wlan|rmnet|ccmni|eth...` route in `ip route show table all`.
@@ -205,9 +218,12 @@ fn dev_of(line: &str) -> Option<String> {
 }
 
 async fn ip_out(args: &[&str]) -> Option<String> {
-    let out = crate::proc_run::output(crate::proc_run::cmd("ip", args), std::time::Duration::from_secs(5))
-        .await
-        .ok()?;
+    let out = crate::proc_run::output(
+        crate::proc_run::cmd("ip", args),
+        std::time::Duration::from_secs(5),
+    )
+    .await
+    .ok()?;
     if !out.status.success() {
         return None;
     }
@@ -227,7 +243,9 @@ pub async fn active_net_type() -> NetType {
         }
     }
     match ip_out(&["route", "show", "table", "all"]).await {
-        Some(all) => default_dev_any(&all).map(|d| classify_iface(&d)).unwrap_or(NetType::Unknown),
+        Some(all) => default_dev_any(&all)
+            .map(|d| classify_iface(&d))
+            .unwrap_or(NetType::Unknown),
         None => NetType::Unknown,
     }
 }
@@ -244,7 +262,10 @@ mod tests {
     const D0: u64 = 1_797_638_400;
 
     fn sched(hours: u64, tod: Option<u32>) -> Schedule {
-        Schedule { interval_secs: hours * HOUR, time_of_day: tod }
+        Schedule {
+            interval_secs: hours * HOUR,
+            time_of_day: tod,
+        }
     }
 
     #[test]
@@ -261,7 +282,10 @@ mod tests {
     #[test]
     fn plain_interval_adds_to_last_update() {
         for h in [6u64, 12, 24, 72, 168] {
-            assert_eq!(next_due_for(D0 + 123, &sched(h, None), UTC), Some(D0 + 123 + h * HOUR));
+            assert_eq!(
+                next_due_for(D0 + 123, &sched(h, None), UTC),
+                Some(D0 + 123 + h * HOUR)
+            );
         }
     }
 
@@ -269,34 +293,58 @@ mod tests {
     fn daily_at_preferred_time() {
         // Updated 04:05 -> next 04:00 the next day (not two days later).
         let last = D0 + 4 * HOUR + 5 * 60;
-        assert_eq!(next_due_for(last, &sched(24, Some(240)), UTC), Some(D0 + DAY + 4 * HOUR));
+        assert_eq!(
+            next_due_for(last, &sched(24, Some(240)), UTC),
+            Some(D0 + DAY + 4 * HOUR)
+        );
         // Manual update at 20:00: 04:00 two days later is 8 h after last + 24 h, 04:00 the
         // next day would be 16 h early, so the later slot wins.
         let last = D0 + 20 * HOUR;
-        assert_eq!(next_due_for(last, &sched(24, Some(240)), UTC), Some(D0 + 2 * DAY + 4 * HOUR));
+        assert_eq!(
+            next_due_for(last, &sched(24, Some(240)), UTC),
+            Some(D0 + 2 * DAY + 4 * HOUR)
+        );
         // Updated 15:00 -> threshold 03:00 next day -> 04:00 next day.
         let last = D0 + 15 * HOUR;
-        assert_eq!(next_due_for(last, &sched(24, Some(240)), UTC), Some(D0 + DAY + 4 * HOUR));
+        assert_eq!(
+            next_due_for(last, &sched(24, Some(240)), UTC),
+            Some(D0 + DAY + 4 * HOUR)
+        );
     }
 
     #[test]
     fn six_hours_uses_slots_around_the_preferred_time() {
         // Slots 04:00, 10:00, 16:00, 22:00. Updated 04:02 -> 10:00.
         let last = D0 + 4 * HOUR + 2 * 60;
-        assert_eq!(next_due_for(last, &sched(6, Some(240)), UTC), Some(D0 + 10 * HOUR));
+        assert_eq!(
+            next_due_for(last, &sched(6, Some(240)), UTC),
+            Some(D0 + 10 * HOUR)
+        );
         // Updated 23:30 -> threshold 02:30 -> 04:00.
         let last = D0 + 23 * HOUR + 30 * 60;
-        assert_eq!(next_due_for(last, &sched(6, Some(240)), UTC), Some(D0 + DAY + 4 * HOUR));
+        assert_eq!(
+            next_due_for(last, &sched(6, Some(240)), UTC),
+            Some(D0 + DAY + 4 * HOUR)
+        );
         // 12 h, slots 04:00 / 16:00. Updated 09:00 -> threshold 15:00 -> 16:00.
         let last = D0 + 9 * HOUR;
-        assert_eq!(next_due_for(last, &sched(12, Some(240)), UTC), Some(D0 + 16 * HOUR));
+        assert_eq!(
+            next_due_for(last, &sched(12, Some(240)), UTC),
+            Some(D0 + 16 * HOUR)
+        );
     }
 
     #[test]
     fn multi_day_uses_daily_slot() {
         let last = D0 + 4 * HOUR + 10 * 60;
-        assert_eq!(next_due_for(last, &sched(72, Some(240)), UTC), Some(D0 + 3 * DAY + 4 * HOUR));
-        assert_eq!(next_due_for(last, &sched(168, Some(240)), UTC), Some(D0 + 7 * DAY + 4 * HOUR));
+        assert_eq!(
+            next_due_for(last, &sched(72, Some(240)), UTC),
+            Some(D0 + 3 * DAY + 4 * HOUR)
+        );
+        assert_eq!(
+            next_due_for(last, &sched(168, Some(240)), UTC),
+            Some(D0 + 7 * DAY + 4 * HOUR)
+        );
     }
 
     #[test]
@@ -304,11 +352,17 @@ mod tests {
         // UTC+8 (China): 04:00 local = 20:00 UTC the previous day.
         let cst: &dyn Fn(i64) -> i64 = &|_| 8 * 3600;
         let last = D0 - 4 * HOUR; // 2026-12-18 20:00 UTC = 12-19 04:00 local
-        assert_eq!(next_due_for(last, &sched(24, Some(240)), cst), Some(D0 + DAY - 4 * HOUR));
+        assert_eq!(
+            next_due_for(last, &sched(24, Some(240)), cst),
+            Some(D0 + DAY - 4 * HOUR)
+        );
         // UTC-5: 04:00 local = 09:00 UTC.
         let est: &dyn Fn(i64) -> i64 = &|_| -5 * 3600;
         let last = D0 + 9 * HOUR;
-        assert_eq!(next_due_for(last, &sched(24, Some(240)), est), Some(D0 + DAY + 9 * HOUR));
+        assert_eq!(
+            next_due_for(last, &sched(24, Some(240)), est),
+            Some(D0 + DAY + 9 * HOUR)
+        );
     }
 
     #[test]
@@ -323,7 +377,11 @@ mod tests {
                     assert!(due + step / 2 >= last + h * HOUR, "h={h} tod={tod} k={k}");
                     assert!(due <= last + h * HOUR + step / 2, "h={h} tod={tod} k={k}");
                     let local_min = (due % DAY) / 60;
-                    assert_eq!(local_min % (step / 60), tod as u64 % (step / 60), "h={h} tod={tod}");
+                    assert_eq!(
+                        local_min % (step / 60),
+                        tod as u64 % (step / 60),
+                        "h={h} tod={tod}"
+                    );
                 }
             }
         }
@@ -387,8 +445,14 @@ mod tests {
             32000:\tfrom all unreachable\n";
         assert_eq!(default_table_from_rules(rules).as_deref(), Some("wlan0"));
         let rules_mobile = "31000:\tfrom all fwmark 0x0/0xffff iif lo lookup 1021\n";
-        assert_eq!(default_table_from_rules(rules_mobile).as_deref(), Some("1021"));
-        assert_eq!(default_table_from_rules("31000: from all fwmark 0x0/0xffff iif lo lookup 198\n"), None);
+        assert_eq!(
+            default_table_from_rules(rules_mobile).as_deref(),
+            Some("1021")
+        );
+        assert_eq!(
+            default_table_from_rules("31000: from all fwmark 0x0/0xffff iif lo lookup 198\n"),
+            None
+        );
         let routes = "default via 192.168.1.1 dev wlan0 proto static\n192.168.1.0/24 dev wlan0 proto kernel scope link src 192.168.1.5\n";
         assert_eq!(default_dev(routes).as_deref(), Some("wlan0"));
         let all = "default dev wg_ihateads table 198 scope link\ndefault via 10.0.0.1 dev rmnet_data0 table 1021 proto static\n";
