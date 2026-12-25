@@ -99,32 +99,30 @@ impl CaAuthority {
         let ca_pem_path = dir.join("ca.pem");
         let ca_key_path = dir.join("ca.key");
 
-        let (ca_cert, ca_key, ca_der, ca_pem) = if ca_pem_path.exists() && ca_key_path.exists() {
+        let existing = if ca_pem_path.exists() && ca_key_path.exists() {
             let pem_str = std::fs::read_to_string(&ca_pem_path)
                 .map_err(|e| format!("failed to read {}: {}", ca_pem_path.display(), e))?;
             let key_str = std::fs::read_to_string(&ca_key_path)
                 .map_err(|e| format!("failed to read {}: {}", ca_key_path.display(), e))?;
-
-            let key_pair = KeyPair::from_pem(&key_str)
-                .map_err(|e| format!("failed to parse CA private key: {}", e))?;
-
-            let mut reader = std::io::Cursor::new(pem_str.as_bytes());
-            let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut reader)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| format!("failed to parse CA PEM cert: {}", e))?;
-            let ca_der = certs
-                .into_iter()
-                .next()
-                .ok_or_else(|| "ca.pem contains no certificate".to_string())?;
-
-            // Reconstruct rcgen::Certificate with identical Subject DN + KeyPair for leaf signing.
-            let params = build_ca_params(is_legacy_ca(ca_der.as_ref()));
-            let signer_cert = params
-                .self_signed(&key_pair)
-                .map_err(|e| format!("failed to rebuild CA signer: {}", e))?;
-
-            (signer_cert, key_pair, ca_der, pem_str)
+            match parse_ca_pair(&pem_str, &key_str) {
+                Ok(pair) => Some(pair),
+                Err(e) => {
+                    // Files that can be read but do not form a working CA (cut write, disk
+                    // error, key and certificate from different runs) would disable HTTPS
+                    // filtering for good. Keep them as `*.corrupt` and make a new CA; the
+                    // trust store is synced to the new certificate by the module scripts.
+                    eprintln!("[ca] warning: Root CA files are damaged ({}); making a new Root CA", e);
+                    set_aside_corrupt(&ca_key_path)?;
+                    set_aside_corrupt(&ca_pem_path)?;
+                    None
+                }
+            }
         } else {
+            None
+        };
+        let (ca_cert, ca_key, ca_der, ca_pem) = match existing {
+            Some(pair) => pair,
+            None => {
             let key_pair =
                 KeyPair::generate().map_err(|e| format!("failed to generate CA key: {}", e))?;
             let params = build_ca_params(false);
@@ -142,6 +140,7 @@ impl CaAuthority {
             write_atomic(&ca_pem_path, pem_str.as_bytes(), 0o644)?;
 
             (cert, key_pair, ca_der, pem_str)
+            }
         };
 
         let subject_hash_old = x509_subject_hash_old(ca_der.as_ref())
@@ -441,6 +440,45 @@ fn md5_digest(data: &[u8]) -> [u8; 16] {
     out
 }
 
+type CaPair = (Certificate, KeyPair, CertificateDer<'static>, String);
+
+/// Parses a Root CA pair read from disk. Any error means the files do not form a working CA.
+fn parse_ca_pair(pem_str: &str, key_str: &str) -> Result<CaPair, String> {
+    let key_pair =
+        KeyPair::from_pem(key_str).map_err(|e| format!("failed to parse CA private key: {}", e))?;
+
+    let mut reader = std::io::Cursor::new(pem_str.as_bytes());
+    let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut reader)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("failed to parse CA PEM cert: {}", e))?;
+    let ca_der = certs
+        .into_iter()
+        .next()
+        .ok_or_else(|| "ca.pem contains no certificate".to_string())?;
+    // The key must belong to the certificate: leaves signed with another key would not
+    // chain to the CA that devices trust.
+    let spki = key_pair.public_key_der();
+    if spki.is_empty() || !ca_der.as_ref().windows(spki.len()).any(|w| w == spki.as_slice()) {
+        return Err("CA private key does not match ca.pem".to_string());
+    }
+
+    // Reconstruct rcgen::Certificate with identical Subject DN + KeyPair for leaf signing.
+    let params = build_ca_params(is_legacy_ca(ca_der.as_ref()));
+    let signer_cert = params
+        .self_signed(&key_pair)
+        .map_err(|e| format!("failed to rebuild CA signer: {}", e))?;
+
+    Ok((signer_cert, key_pair, ca_der, pem_str.to_string()))
+}
+
+/// Renames a damaged CA file to `<name>.corrupt` (replacing an older one).
+fn set_aside_corrupt(path: &Path) -> Result<(), String> {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".corrupt");
+    std::fs::rename(path, path.with_file_name(name))
+        .map_err(|e| format!("failed to move aside {}: {}", path.display(), e))
+}
+
 /// Writes `bytes` to `path` via `path.tmp`: write, fsync, set the mode, rename, fsync the dir.
 fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
     use std::io::Write;
@@ -702,6 +740,43 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn damaged_ca_files_are_set_aside_and_replaced() {
+        let dir = temp_dir("corrupt");
+        let ca1 = CaAuthority::load_or_generate_in(&dir).unwrap();
+        let good_pem = ca1.ca_pem().to_string();
+        drop(ca1);
+        // A working pair is kept as it is.
+        let ca2 = CaAuthority::load_or_generate_in(&dir).unwrap();
+        assert_eq!(ca2.ca_pem(), good_pem);
+        assert!(!dir.join("ca.pem.corrupt").exists());
+        drop(ca2);
+        // Truncated key → set aside, new CA.
+        let key = std::fs::read_to_string(dir.join("ca.key")).unwrap();
+        std::fs::write(dir.join("ca.key"), &key[..key.len() / 2]).unwrap();
+        let ca3 = CaAuthority::load_or_generate_in(&dir).unwrap();
+        assert_ne!(ca3.ca_pem(), good_pem);
+        assert!(dir.join("ca.key.corrupt").exists() && dir.join("ca.pem.corrupt").exists());
+        assert_eq!(std::fs::read_to_string(dir.join("ca.pem.corrupt")).unwrap(), good_pem);
+        assert!(ca3.server_config_for_host("example.com").is_ok());
+        let new_pem = ca3.ca_pem().to_string();
+        drop(ca3);
+        // The new pair loads again unchanged.
+        assert_eq!(CaAuthority::load_or_generate_in(&dir).unwrap().ca_pem(), new_pem);
+        // Key of another CA → mismatch → replaced.
+        let other = KeyPair::generate().unwrap();
+        std::fs::write(dir.join("ca.key"), other.serialize_pem()).unwrap();
+        let ca4 = CaAuthority::load_or_generate_in(&dir).unwrap();
+        assert_ne!(ca4.ca_pem(), new_pem);
+        drop(ca4);
+        // Empty / garbage certificate → replaced.
+        std::fs::write(dir.join("ca.pem"), "not a pem").unwrap();
+        assert!(CaAuthority::load_or_generate_in(&dir).is_ok());
+        assert!(parse_ca_pair(&std::fs::read_to_string(dir.join("ca.pem")).unwrap(),
+            &std::fs::read_to_string(dir.join("ca.key")).unwrap()).is_ok());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
