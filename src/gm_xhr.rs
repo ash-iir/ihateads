@@ -30,6 +30,12 @@ fn big_slot() -> &'static tokio::sync::Semaphore {
     static S: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
     S.get_or_init(|| tokio::sync::Semaphore::new(1))
 }
+/// Text / JSON requests in flight at once (each may hold up to MAX_RESP_BYTES): the daemon
+/// runs at oom_score_adj -1000, so a burst must not push memory pressure onto the apps.
+fn text_slots() -> &'static tokio::sync::Semaphore {
+    static S: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
+    S.get_or_init(|| tokio::sync::Semaphore::new(6))
+}
 const MAX_REDIRECTS: usize = 5;
 
 #[derive(Debug, serde::Deserialize)]
@@ -281,10 +287,14 @@ pub async fn perform(
         .await
         .map_err(|_| "request timed out".to_string())?;
     }
-    tokio::time::timeout(
-        TOTAL_TIMEOUT,
-        perform_inner(req, page_host, connects, browser_ua, MAX_RESP_BYTES),
-    )
+    // The wait for a slot counts against the request's own timeout.
+    tokio::time::timeout(TOTAL_TIMEOUT, async {
+        let _permit = text_slots()
+            .acquire()
+            .await
+            .map_err(|_| "busy".to_string())?;
+        perform_inner(req, page_host, connects, browser_ua, MAX_RESP_BYTES).await
+    })
     .await
     .map_err(|_| "request timed out".to_string())?
 }
