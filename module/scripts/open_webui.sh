@@ -13,7 +13,7 @@ sleep 1
 MODID="ihateads"
 NAME="IHateAds"
 
-top="$(dumpsys activity activities 2>/dev/null | grep -m 1 -E 'topResumedActivity|mResumedActivity')"
+top="$(dumpsys activity activities 2>/dev/null | awk '/^Display #/ { d = $2 } /topResumedActivity|mResumedActivity/ { if (d == "#0") { print; f = 1; exit } if (a == "") a = $0 } END { if (!f && a != "") print a }')"
 pkg="$(printf '%s' "$top" | grep -o '[A-Za-z][A-Za-z0-9_.]*/[A-Za-z0-9_.$]*' | head -n 1)"
 pkg="${pkg%%/*}"
 [ -n "$pkg" ] || exit 0
@@ -42,7 +42,7 @@ while [ "$i" -lt 40 ]; do
 done
 
 # Still on that manager? If the user moved on to another app meanwhile, open nothing.
-top="$(dumpsys activity activities 2>/dev/null | grep -m 1 -E 'topResumedActivity|mResumedActivity')"
+top="$(dumpsys activity activities 2>/dev/null | awk '/^Display #/ { d = $2 } /topResumedActivity|mResumedActivity/ { if (d == "#0") { print; f = 1; exit } if (a == "") a = $0 } END { if (!f && a != "") print a }')"
 case "$top" in
     *" ${pkg}/"*) ;;
     *) exit 0 ;;
