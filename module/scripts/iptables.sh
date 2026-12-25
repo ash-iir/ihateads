@@ -609,6 +609,11 @@ load_config() {
 # /system/etc/security/cacerts). Read-only. IHATEADS_CA_REF_ROOTS overrides the roots to look
 # in (off-device tests only).
 ca_in_trust_store() {
+    # Conscrypt reads the APEX store only on Android 14+ (SDK 34); 11-13 with an updated
+    # Conscrypt module have the folder but keep reading /system. Unknown SDK -> APEX if present.
+    _sdk="${IHATEADS_SDK:-$(getprop ro.build.version.sdk 2>/dev/null)}"
+    _apex_ok=1
+    case "$_sdk" in ''|*[!0-9]*) ;; *) [ "$_sdk" -ge 34 ] || _apex_ok=0 ;; esac
     _roots="${IHATEADS_CA_REF_ROOTS:-}"
     if [ -z "$_roots" ]; then
         for _zp in $(pidof zygote64 2>/dev/null) $(pidof zygote 2>/dev/null); do
@@ -622,7 +627,7 @@ ca_in_trust_store() {
         [ -f "$_cert" ] || continue
         _cn="${_cert##*/}"
         for _r in $_roots; do
-            if [ -d "$_r/apex/com.android.conscrypt/cacerts" ]; then
+            if [ "$_apex_ok" -eq 1 ] && [ -d "$_r/apex/com.android.conscrypt/cacerts" ]; then
                 _store="$_r/apex/com.android.conscrypt/cacerts"
             else
                 _store="$_r/system/etc/security/cacerts"

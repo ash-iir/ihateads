@@ -719,6 +719,14 @@ fi
 #    - the IHateAds CA(s) (ours win on a name clash).
 #    At injection time each namespace's own current files are kept too (union again), so a
 #    namespace never ends up trusting fewer roots than before.
+# 0 when this Android reads the Conscrypt APEX CA store: SDK >= 34. Unknown SDK -> 0 (old
+# behaviour). IHATEADS_SDK overrides getprop (off-device tests).
+apex_store_used() {
+    _sdk="${IHATEADS_SDK:-$(getprop ro.build.version.sdk 2>/dev/null)}"
+    case "$_sdk" in ''|*[!0-9]*) return 0 ;; esac
+    [ "$_sdk" -ge 34 ]
+}
+
 count_dir() {
     ls -1 "$1" 2>/dev/null | wc -l | tr -d ' '
 }
@@ -727,7 +735,11 @@ if [ "$PHASE2" -eq 0 ]; then
     mkdir -p "$TMP_STAGE/apex" "$TMP_STAGE/system"
 
     APEX_SOURCE=""
-    for candidate in /apex/com.android.conscrypt@*/cacerts; do
+    # Conscrypt reads its APEX store only on Android 14+ (TrustedCertificateStore.shouldUseApex):
+    # an updated Conscrypt module on Android 11-13 ships the folder, but nothing reads it there.
+    APEX_OK=1
+    apex_store_used || APEX_OK=0
+    [ "$APEX_OK" -eq 1 ] && for candidate in /apex/com.android.conscrypt@*/cacerts; do
         [ -d "$candidate" ] || continue
         cnt="$(count_dir "$candidate")"
         if [ "${cnt:-0}" -ge 50 ] 2>/dev/null; then
@@ -740,7 +752,7 @@ if [ "$PHASE2" -eq 0 ]; then
     if [ -n "$APEX_SOURCE" ] && [ -d "$APEX_SOURCE" ]; then
         cp -a "$APEX_SOURCE"/. "$TMP_STAGE/apex/" 2>/dev/null || cp -f "$APEX_SOURCE"/* "$TMP_STAGE/apex/" 2>/dev/null
         HAS_APEX=1
-    elif [ -d "$APEX_CACERTS" ]; then
+    elif [ "$APEX_OK" -eq 1 ] && [ -d "$APEX_CACERTS" ]; then
         apex_cnt="$(count_dir "$APEX_CACERTS")"
         if [ "${apex_cnt:-0}" -ge 50 ] 2>/dev/null; then
             cp -a "$APEX_CACERTS"/. "$TMP_STAGE/apex/" 2>/dev/null || cp -f "$APEX_CACERTS"/* "$TMP_STAGE/apex/" 2>/dev/null

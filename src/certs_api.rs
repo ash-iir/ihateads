@@ -72,7 +72,7 @@ fn own_ca_ders() -> Vec<Vec<u8>> {
 fn live_injected_ders() -> Vec<Vec<u8>> {
     let names = injected_names();
     let mut out = Vec::new();
-    for dir in [APEX_CACERTS, SYSTEM_CACERTS] {
+    for &dir in trust_store_dirs(android_sdk()) {
         let in_init = PathBuf::from(format!("/proc/1/root{}", dir));
         let listed = certparse::list_dir(if in_init.is_dir() {
             &in_init
@@ -84,6 +84,28 @@ fn live_injected_ders() -> Vec<Vec<u8>> {
         }
     }
     out
+}
+
+/// The system CA stores Android reads: Conscrypt uses its APEX store only on SDK >= 34
+/// (an updated Conscrypt module on 11-13 ships the folder but nothing reads it). Unknown SDK:
+/// both, as before.
+fn trust_store_dirs(sdk: Option<u32>) -> &'static [&'static str] {
+    match sdk {
+        Some(s) if s < 34 => &[SYSTEM_CACERTS],
+        _ => &[APEX_CACERTS, SYSTEM_CACERTS],
+    }
+}
+
+/// `ro.build.version.sdk`, read once.
+fn android_sdk() -> Option<u32> {
+    static SDK: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    *SDK.get_or_init(|| {
+        std::process::Command::new("getprop")
+            .arg("ro.build.version.sdk")
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
+    })
 }
 
 fn now() -> u64 {
@@ -421,6 +443,21 @@ pub(crate) async fn watch_loop(config: SharedConfig) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn apex_store_only_counts_on_android_14_and_later() {
+        assert_eq!(super::trust_store_dirs(Some(33)), &[super::SYSTEM_CACERTS]);
+        assert_eq!(super::trust_store_dirs(Some(30)), &[super::SYSTEM_CACERTS]);
+        assert_eq!(
+            super::trust_store_dirs(Some(34)),
+            &[super::APEX_CACERTS, super::SYSTEM_CACERTS]
+        );
+        assert_eq!(
+            super::trust_store_dirs(None),
+            &[super::APEX_CACERTS, super::SYSTEM_CACERTS]
+        );
+    }
+
     use super::parse_progress;
 
     #[test]
