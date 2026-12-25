@@ -139,9 +139,21 @@ pub fn parse_network_dns(dump: &str) -> Vec<String> {
         let is_wifi = iface.starts_with("wlan") || iface.starts_with("eth");
         for a in list.split(',') {
             let ip = a.trim().trim_start_matches('/');
+            // Link-local router DNS (`fe80::1%wlan0`): needs the interface index as scope.
+            let (ip, scope) = match ip.split_once('%') {
+                Some((ip, sc)) => (ip, Some(sc)),
+                None => (ip, None),
+            };
             if let Ok(addr) = ip.parse::<std::net::IpAddr>() {
                 let s = match addr {
                     std::net::IpAddr::V4(v) => format!("{}:53", v),
+                    std::net::IpAddr::V6(v) if (v.segments()[0] & 0xffc0) == 0xfe80 => {
+                        let name = scope.unwrap_or(iface);
+                        let Some(idx) = scope_index(name) else {
+                            continue;
+                        };
+                        format!("[{}%{}]:53", v, idx)
+                    }
                     std::net::IpAddr::V6(v) => format!("[{}]:53", v),
                 };
                 if !wifi.contains(&s) && !other.contains(&s) {
@@ -156,6 +168,21 @@ pub fn parse_network_dns(dump: &str) -> Vec<String> {
     }
     wifi.extend(other);
     wifi
+}
+
+/// Interface index for a scope given as a number or an interface name.
+fn scope_index(scope: &str) -> Option<u32> {
+    if let Ok(n) = scope.parse::<u32>() {
+        return (n > 0).then_some(n);
+    }
+    if scope.is_empty() || scope.contains('/') || scope.contains("..") {
+        return None;
+    }
+    std::fs::read_to_string(format!("/sys/class/net/{}/ifindex", scope))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 /// One `dumpsys connectivity` at a time, whatever the number of waiting queries.
@@ -450,6 +477,14 @@ mod tests {
             parse_network_dns(d),
             vec!["192.168.43.1:53", "80.251.201.178:53", "[2a02:aa0::56]:53"]
         );
+    }
+
+    #[test]
+    fn link_local_router_dns_keeps_its_interface() {
+        let d = "InterfaceName: wlan0 LinkAddresses: [ ] DnsAddresses: [ /fe80::1%7,/fe80::2%no_such_if9,/192.168.1.1 ]";
+        let got = parse_network_dns(d);
+        assert_eq!(got, vec!["[fe80::1%7]:53", "192.168.1.1:53"]);
+        assert!(got[0].parse::<std::net::SocketAddr>().is_ok());
     }
 
     #[test]
