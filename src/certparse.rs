@@ -1835,7 +1835,7 @@ mod tests {
 
     macro_rules! fixture {
         ($name:literal) => {
-            include_bytes!(concat!("../tests/fixtures/certs/", $name)).as_slice()
+            include_bytes!(concat!("testdata/certs/", $name)).as_slice()
         };
     }
 

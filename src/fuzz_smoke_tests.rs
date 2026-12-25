@@ -1103,7 +1103,7 @@ fn chunked_roundtrip(scale: usize) {
 
 macro_rules! cert_fixture {
     ($name:literal) => {
-        include_bytes!(concat!("../tests/fixtures/certs/", $name)).as_slice()
+        include_bytes!(concat!("testdata/certs/", $name)).as_slice()
     };
 }
 

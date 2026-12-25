@@ -34,7 +34,7 @@ if [ -n "${ANDROID_JAR:-}" ] && [ -n "${D8:-}" ] && command -v javac >/dev/null 
     echo "==> Building bin/ihateads-icons.jar"
     ICON_TMP="$(mktemp -d)"
     javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 -bootclasspath "$ANDROID_JAR" \
-        -d "$ICON_TMP" $(find "${SCRIPT_DIR}/tools/iconhelper/src" -name '*.java')
+        -d "$ICON_TMP" $(find "${SCRIPT_DIR}/iconhelper/src" -name '*.java')
     "$D8" --release --min-api 24 --lib "$ANDROID_JAR" --output "${MODULE_DIR}/bin/ihateads-icons.jar" \
         $(find "$ICON_TMP" -name '*.class')
     rm -rf "$ICON_TMP"
