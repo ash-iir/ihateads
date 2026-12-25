@@ -559,3 +559,64 @@ async fn issue19_allowlist_beats_doh_bypass_and_dns_direct_is_unfiltered() {
     let r = c.handle_query_with_uid(&q(4, "ads.example", QTYPE_A, None), false, Some(10123)).await.unwrap();
     assert_eq!(first_a(&r), Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
 }
+
+// ---- rust-bugs #3: a '.' inside one label must not alias the dotted name ----
+
+#[tokio::test]
+async fn dotted_label_gets_formerr_and_never_touches_the_cache() {
+    // Upstream would answer anything; the weird query must never reach it.
+    let hits = Arc::new(AtomicUsize::new(0));
+    let h = hits.clone();
+    let (port, _) = udp_server(Arc::new(move |qq: &[u8]| {
+        h.fetch_add(1, Ordering::SeqCst);
+        Some(resp(qq, None, [93, 184, 216, 34], 0))
+    }))
+    .await;
+    let c = ctx(plain_cfg(port, "127.0.0.1:9"));
+    let mut weird = Vec::new();
+    weird.extend_from_slice(&0x4242u16.to_be_bytes());
+    weird.extend_from_slice(&FLAG_RD.to_be_bytes());
+    weird.extend_from_slice(&[0, 1, 0, 0, 0, 0, 0, 0]);
+    weird.push(12);
+    weird.extend_from_slice(b"www.bank.com");
+    weird.push(0);
+    weird.extend_from_slice(&QTYPE_A.to_be_bytes());
+    weird.extend_from_slice(&QCLASS_IN.to_be_bytes());
+    assert_eq!(parse_dns_query(&weird).err(), Some(ERR_DOT_IN_LABEL));
+    let r = c.handle_query(&weird, false).await.expect("FORMERR reply");
+    assert_eq!(r.len(), DNS_HEADER_LEN);
+    assert_eq!(&r[0..2], &[0x42, 0x42]);
+    assert_eq!(r[2] & 0x80, 0x80, "QR set");
+    assert_eq!(r[3] & 0x0f, 1, "FORMERR");
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "never forwarded");
+    // The real name still resolves normally.
+    let r = c.handle_query(&q(7, "www.bank.com", QTYPE_A, None), false).await.unwrap();
+    assert_eq!(first_a(&r), Some(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))));
+    assert!(build_formerr_header(&[0u8; 5]).is_none());
+}
+
+// ---- perf #2: attribution only when needed, netd uid cache ----
+
+#[test]
+fn app_attribution_only_when_a_feature_needs_it() {
+    use crate::config::AppRule;
+    assert!(!needs_app_attribution(&[], &[], false));
+    assert!(needs_app_attribution(&[10123], &[], false));
+    let rule = AppRule { uid: 10123, domain: "x.example".into(), action: "block".into() };
+    assert!(needs_app_attribution(&[], &[rule], false));
+    assert!(needs_app_attribution(&[], &[], true));
+}
+
+#[test]
+fn netd_uid_cache_keeps_only_netd_and_expires() {
+    let now = Instant::now();
+    let netd: SocketAddr = "127.0.0.1:40001".parse().unwrap();
+    let app: SocketAddr = "127.0.0.1:40002".parse().unwrap();
+    netd_uid_cache_put(netd, crate::requester::AID_DNS, now);
+    netd_uid_cache_put(app, 10123, now);
+    assert_eq!(netd_uid_cache_get(netd, now), Some(crate::requester::AID_DNS));
+    assert_eq!(netd_uid_cache_get(app, now), None, "app sockets are never cached");
+    let v6: SocketAddr = "[::1]:40001".parse().unwrap();
+    assert_eq!(netd_uid_cache_get(v6, now), None, "family is part of the key");
+    assert_eq!(netd_uid_cache_get(netd, now + NETD_UID_CACHE_TTL), None, "expired");
+}

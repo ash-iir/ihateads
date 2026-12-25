@@ -170,6 +170,25 @@ pub fn parse_dns_query(packet: &[u8]) -> Result<DnsQuestion, &'static str> {
     })
 }
 
+/// `decode_dns_name` error for a label that contains a '.' byte (answered with FORMERR).
+pub const ERR_DOT_IN_LABEL: &str = "DNS label contains '.'";
+
+/// Header-only FORMERR reply (no question section) for a query that cannot be parsed
+/// safely. None when the packet is too short to carry an id.
+pub fn build_formerr_header(query: &[u8]) -> Option<Vec<u8>> {
+    if query.len() < DNS_HEADER_LEN {
+        return None;
+    }
+    let flags = u16::from_be_bytes([query[2], query[3]]);
+    let opcode = flags & 0x7800;
+    let resp_flags = FLAG_QR | opcode | (flags & FLAG_RD) | FLAG_RA | 1;
+    let mut out = Vec::with_capacity(DNS_HEADER_LEN);
+    out.extend_from_slice(&query[0..2]);
+    out.extend_from_slice(&resp_flags.to_be_bytes());
+    out.extend_from_slice(&[0u8; 8]);
+    Some(out)
+}
+
 /// Decode a DNS domain name starting at `start`, supporting RFC 1035 compression pointers.
 /// Returns `(normalized_lowercase_domain, next_offset_after_name_in_packet)`.
 pub fn decode_dns_name(packet: &[u8], start: usize) -> Result<(String, usize), &'static str> {
@@ -221,6 +240,12 @@ pub fn decode_dns_name(packet: &[u8], start: usize) -> Result<(String, usize), &
         pos += 1;
         if pos + label_len > packet.len() {
             return Err("truncated DNS label");
+        }
+        // A '.' inside one label would decode to the same text as several labels
+        // (`\x0cwww.bank.com` == `www` `bank` `com`) and could poison the cache entry of
+        // the real name (rust-bugs #3). No real host name has one.
+        if packet[pos..pos + label_len].contains(&b'.') {
+            return Err(ERR_DOT_IN_LABEL);
         }
 
         total_len += label_len + 1;
@@ -2047,8 +2072,16 @@ impl DnsContext {
         // lookups netd has in progress. With several apps waiting at once it stays unknown.
         let (bypass, uid) = match client_uid {
             Some(u) if is_bypassed(u) => (true, Some(u)),
-            Some(u) if enabled && (u == crate::requester::AID_ROOT || u == crate::requester::AID_DNS) => {
-                let pending = crate::requester::pending_lookup_uids();
+            Some(u)
+                if enabled
+                    && (u == crate::requester::AID_ROOT || u == crate::requester::AID_DNS)
+                    && needs_app_attribution(&excluded_apps, &app_rules, self.stats.is_logging_enabled()) =>
+            {
+                // A dump of every unix socket on the phone: only when a feature needs the app,
+                // and off the async workers.
+                let pending = tokio::task::spawn_blocking(crate::requester::pending_lookup_uids)
+                    .await
+                    .unwrap_or_default();
                 let apps: Vec<u32> = pending.into_iter().filter(|p| *p >= 10_000).collect();
                 if !excluded_apps.is_empty() && !apps.is_empty() && apps.iter().all(|p| is_bypassed(*p)) {
                     (true, Some(apps[0]))
@@ -2112,6 +2145,7 @@ impl DnsContext {
         let started = Instant::now();
         let parsed = match parse_dns_query(query) {
             Ok(q) => q,
+            Err(e) if e == ERR_DOT_IN_LABEL => return build_formerr_header(query),
             Err(_) => return None,
         };
         // Carrier (IMS / MMS / NAT64) and reverse-lookup names are never filtered (review module #7):
@@ -3908,6 +3942,54 @@ fn parse_proc_net_udp_uid(contents: &str, port_hex: &str) -> Option<u32> {
     None
 }
 
+/// Whether a lookup sent by netd must be attributed to the app waiting on it: only for
+/// Bypass / Direct DNS apps, per-app rules, or the per-app query log.
+fn needs_app_attribution(excluded_apps: &[u32], app_rules: &[crate::config::AppRule], per_app_log: bool) -> bool {
+    !excluded_apps.is_empty() || !app_rules.is_empty() || per_app_log
+}
+
+/// How long the uid of netd's (root / AID_DNS) query socket is remembered by source port.
+const NETD_UID_CACHE_TTL: Duration = Duration::from_secs(2);
+const NETD_UID_CACHE_MAX: usize = 1024;
+
+static NETD_UID_CACHE: std::sync::Mutex<Option<HashMap<(bool, u16), (u32, Instant)>>> =
+    std::sync::Mutex::new(None);
+
+fn netd_uid_cache_get(peer: SocketAddr, now: Instant) -> Option<u32> {
+    let guard = NETD_UID_CACHE.lock().ok()?;
+    let (uid, at) = guard.as_ref()?.get(&(peer.is_ipv6(), peer.port()))?;
+    (now.duration_since(*at) < NETD_UID_CACHE_TTL).then_some(*uid)
+}
+
+fn netd_uid_cache_put(peer: SocketAddr, uid: u32, now: Instant) {
+    // Only netd's own sockets: an app's port can be reused by another app.
+    if uid != crate::requester::AID_ROOT && uid != crate::requester::AID_DNS {
+        return;
+    }
+    if let Ok(mut guard) = NETD_UID_CACHE.lock() {
+        let map = guard.get_or_insert_with(HashMap::new);
+        if map.len() >= NETD_UID_CACHE_MAX {
+            map.retain(|_, (_, at)| now.duration_since(*at) < NETD_UID_CACHE_TTL);
+            if map.len() >= NETD_UID_CACHE_MAX {
+                map.clear();
+            }
+        }
+        map.insert((peer.is_ipv6(), peer.port()), (uid, now));
+    }
+}
+
+/// `lookup_local_udp_uid` off the async workers, with a short cache for netd's sockets.
+pub async fn lookup_local_udp_uid_async(peer: SocketAddr) -> Option<u32> {
+    if let Some(uid) = netd_uid_cache_get(peer, Instant::now()) {
+        return Some(uid);
+    }
+    let uid = tokio::task::spawn_blocking(move || lookup_local_udp_uid(peer)).await.ok().flatten();
+    if let Some(u) = uid {
+        netd_uid_cache_put(peer, u, Instant::now());
+    }
+    uid
+}
+
 /// Best-effort lookup of the local app UID for a UDP DNS peer by scanning `/proc/net/udp{,6}`.
 pub fn lookup_local_udp_uid(peer: SocketAddr) -> Option<u32> {
     let port_hex = format!(":{:04X}", peer.port());
@@ -3943,7 +4025,7 @@ async fn run_udp_loop(sock: Arc<UdpSocket>, ctx: Arc<DnsContext>) {
                 let ctx_c = ctx.clone();
                 tokio::spawn(async move {
                     let _slot = slot;
-                    let uid = lookup_local_udp_uid(peer);
+                    let uid = lookup_local_udp_uid_async(peer).await;
                     if let Some(resp) = ctx_c.handle_query_with_uid(&packet, false, uid).await {
                         let _ = sock_c.send_to(&resp, peer).await;
                     }
@@ -4385,7 +4467,7 @@ async fn run_udp_tproxy_v6_loop(
                 let ctx_c = ctx.clone();
                 tokio::spawn(async move {
                     let _slot = slot;
-                    let uid = lookup_local_udp_uid(SocketAddr::V6(src_addr));
+                    let uid = lookup_local_udp_uid_async(SocketAddr::V6(src_addr)).await;
                     if let Some(resp) = ctx_c.handle_query_with_uid(&packet, false, uid).await {
                         let use_tproxy_reply = match orig_dst {
                             Some(dst) => !(dst.ip().is_loopback() && dst.port() == listen_port),
