@@ -866,6 +866,15 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
         return Ok(());
     }
 
+    // The browser can send this request on a connection it opened before "Continue anyway" /
+    // "Add to allow list" took effect (a spare connection opened on the tap). The host is not
+    // blocked any more, so send the browser to the same URL again: its new connection gets the
+    // normal handling instead of the warning page again.
+    if !filter.check_domain(host).blocked {
+        conn.inner.write_all(&crate::scam::retry_response(&target)).await?;
+        let _ = conn.inner.flush().await;
+        return Ok(());
+    }
     let full_url = format!(
         "{}://{}{}",
         scheme,
@@ -6398,6 +6407,15 @@ mod tests {
         assert!(r.starts_with("HTTP/1.1 303"), "{}", r);
         assert!(r.contains("Location: /login\r\n"));
         assert!(!f.check_domain("a.scam-a.example").blocked);
+        // The GET after the 303 on a connection the browser opened before the allow (a spare
+        // connection from the tap): sent to the same URL again, never the page again.
+        let r = scam_request(&f, &config, "a.scam-a.example", &open("a.scam-a.example")).await;
+        assert!(r.starts_with("HTTP/1.1 307"), "{}", r);
+        assert!(r.contains("Location: /login\r\n") && r.contains("Connection: close\r\n"));
+        assert!(!r.contains("name=\"token\""));
+        let r = scam_request(&f, &config, "a.scam-a.example",
+            "GET /x?q=1#frag HTTP/1.1\r\nHost: a.scam-a.example\r\nSec-Fetch-Dest: image\r\n\r\n").await;
+        assert!(r.starts_with("HTTP/1.1 307") && r.contains("Location: /x?q=1\r\n"), "{}", r);
 
         // A page still open from canary.1 (no-referrer): Origin null + same-origin → accepted.
         // (Own engine: "Add to allow list" reloads the filter from this test config.)

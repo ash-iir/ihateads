@@ -822,6 +822,16 @@ pub fn no_content_response() -> Vec<u8> {
     b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".to_vec()
 }
 
+/// `307 Temporary Redirect` to the same URL: a request that reached the sinkhole on a
+/// connection opened before the host was allowed is sent again on a new connection.
+pub fn retry_response(target: &str) -> Vec<u8> {
+    format!(
+        "HTTP/1.1 307 Temporary Redirect\r\nLocation: {}\r\nContent-Length: 0\r\nCache-Control: no-store\r\nReferrer-Policy: same-origin\r\nConnection: close\r\n\r\n",
+        safe_path(target.split('#').next().unwrap_or("/"))
+    )
+    .into_bytes()
+}
+
 /// `303 See Other` back to the page after a bypass.
 pub fn redirect_response(path: &str) -> Vec<u8> {
     format!(
