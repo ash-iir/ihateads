@@ -610,6 +610,7 @@ async fn async_main() {
     // entries are dropped right after a SIM switch or ERR_NETWORK_CHANGED.
     {
         let net_cfg = shared_config.clone();
+        let net_filter = filter.clone();
         tokio::spawn(async move {
             let netlink = match open_route_netlink() {
                 // SAFETY: the fd was just created here and is owned by the AsyncFd from now on.
@@ -691,6 +692,8 @@ async fn async_main() {
                                 net_changed = true;
                                 mark_net_changed();
                                 let gen = dns::on_network_changed();
+                                // A list download that failed while offline retries now.
+                                net_filter.wake_after_network_change();
                                 eprintln!(
                                     "[net] network changed ({} -> {}); flushed DNS TLS pool + cache (gen={})",
                                     prev, curr_fp, gen

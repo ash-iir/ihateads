@@ -13,6 +13,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
+/// A list download fails when no byte arrives for this long (connect + headers keep 60 s).
+const LIST_BODY_IDLE: Duration = Duration::from_secs(30);
+/// Hard limit for one list body, however slowly it arrives.
+const LIST_BODY_MAX: Duration = Duration::from_secs(15 * 60);
+
 /// Always-on cosmetic selectors for the biggest consent-management platforms (CMPs).
 /// Applied first in cosmetic_css() so cookie / privacy dialogs are never crowded out
 /// by the bounded generic selector cap, and keep working even if every list is
@@ -1593,6 +1598,20 @@ impl FilterEngine {
         self.auto_wake.notify_one();
     }
 
+    /// The network changed: a list update that failed (typically offline after install) is
+    /// retried now instead of after its back-off. The usual minimum gaps still apply.
+    pub fn wake_after_network_change(&self) {
+        let failed = self
+            .auto
+            .lock()
+            .map(|a| a.retry_after > 0 && a.last_failed > 0)
+            .unwrap_or(false);
+        if failed {
+            self.with_auto_state(|a| a.retry_after = 0);
+            self.auto_wake.notify_one();
+        }
+    }
+
     fn auto_state(&self) -> AutoUpdateState {
         self.auto.lock().map(|a| a.clone()).unwrap_or_default()
     }
@@ -1688,6 +1707,7 @@ impl FilterEngine {
         const RETRY_MIN: u64 = 15 * 60;
         const RETRY_MIN_MISSING: u64 = 60;
         const RETRY_MAX: u64 = 12 * 60 * 60;
+        const RETRY_MAX_MISSING: u64 = 15 * 60;
         let mut retry_backoff: u64 = 0;
         let mut first = true;
         loop {
@@ -1818,7 +1838,13 @@ impl FilterEngine {
                 } else {
                     RETRY_MIN
                 };
-                retry_backoff = (retry_backoff * 2).clamp(min, RETRY_MAX);
+                // Missing lists never wait more than 15 min (until then only built-in rules).
+                let max = if missing {
+                    RETRY_MAX_MISSING
+                } else {
+                    RETRY_MAX
+                };
+                retry_backoff = (retry_backoff * 2).clamp(min, max);
                 let until = unix_now() + retry_backoff;
                 self.with_auto_state(|a| {
                     a.retry_after = until;
@@ -4946,6 +4972,9 @@ async fn fetch_list_to_tmp(
         };
         let first = buf[header_end + 4..have].to_vec();
         feed(&first, &mut body, &mut chunked, &mut raw_seen)?;
+        // Body: an idle timeout instead of the 60 s total, so a large list still finishes on a
+        // slow link (throttled data, weak 3G) as long as bytes keep coming; hard cap 15 min.
+        let body_cap = tokio::time::Instant::now() + LIST_BODY_MAX;
         loop {
             if chunked.as_ref().is_some_and(|c| c.done()) {
                 break;
@@ -4955,7 +4984,8 @@ async fn fetch_list_to_tmp(
                     break;
                 }
             }
-            let n = tokio::time::timeout_at(deadline, stream.read(&mut buf))
+            let until = (tokio::time::Instant::now() + LIST_BODY_IDLE).min(body_cap);
+            let n = tokio::time::timeout_at(until, stream.read(&mut buf))
                 .await
                 .map_err(|_| format!("timeout fetching {}", current))?
                 .map_err(|e| format!("read: {}", e))?;
