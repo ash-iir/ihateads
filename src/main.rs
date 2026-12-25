@@ -768,6 +768,7 @@ async fn async_main() {
                 // Periodically ensure OPLUS/Android hasn't moved us back into an app cgroup.
                 if housekeeping {
                     ensure_root_cgroups_quiet();
+                    ensure_supervisor_running();
                 }
 
                 // Rule survival + fail-open sync on a network change, a config change and
@@ -1207,6 +1208,54 @@ fn sweep_stale_temp_files(own_pid: u32) {
                 let _ = std::fs::remove_file(e.path());
             }
         }
+    }
+}
+
+const SUPERVISOR_SCRIPT: &str = "/data/adb/modules/ihateads/scripts/supervise.sh";
+
+/// True if `/proc/<pid>/cmdline` contains `needle` (NULs dropped, like the scripts' check).
+fn pid_cmdline_has(pid: &str, needle: &str) -> bool {
+    std::fs::read(format!("/proc/{}/cmdline", pid.trim()))
+        .map(|b| {
+            let s: String = b.iter().filter(|&&c| c != 0).map(|&c| c as char).collect();
+            s.contains(needle)
+        })
+        .unwrap_or(false)
+}
+
+/// The fail-open supervisor is a plain shell; if an OEM task killer removed it, start it again
+/// (it exits at once when another one is alive). Not during a service restart or while the
+/// module is turned off.
+fn ensure_supervisor_running() {
+    use std::path::Path;
+    if !Path::new(SUPERVISOR_SCRIPT).is_file()
+        || Path::new("/dev/.ihateads_restarting").exists()
+        || Path::new("/dev/.ihateads_svc.lock").exists()
+        || Path::new("/dev/.ihateads_deactivated").exists()
+    {
+        return;
+    }
+    if let Ok(pid) = std::fs::read_to_string("/dev/.ihateads_supervisor.pid") {
+        let pid = pid.trim();
+        if !pid.is_empty() && pid_cmdline_has(pid, "supervise") {
+            return;
+        }
+    }
+    eprintln!("[supervisor] not running, starting it again");
+    match std::process::Command::new("setsid")
+        .args(["sh", SUPERVISOR_SCRIPT])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        // Reap it whenever it exits, so no zombie is left behind.
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+        Err(e) => eprintln!("[supervisor] could not start: {}", e),
     }
 }
 
