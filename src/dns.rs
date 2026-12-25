@@ -30,6 +30,57 @@ const MAX_CACHE_TTL: u32 = 3600;
 const DEFAULT_NEGATIVE_TTL: u32 = 60;
 /// Default whole-lookup budget; overridden at runtime by `tuning.dns_timeout_ms`.
 const UPSTREAM_TIMEOUT: Duration = Duration::from_millis(2500);
+
+/// Upstream lookups always end (answer, error or timeout) within a few seconds, so lookups still
+/// open with none ending for this long mean the upstream path is stuck, not that the network is
+/// down (a real outage ends every lookup with a timeout).
+pub const UPSTREAM_WEDGED_AFTER: Duration = Duration::from_secs(60);
+static UP_INFLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static UP_PROGRESS_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Monotonic milliseconds (does not run while the phone sleeps).
+fn mono_ms() -> u64 {
+    static BASE: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    BASE.get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
+}
+
+/// Counts one upstream lookup while it is open; starting the first one or ending any one is progress.
+struct UpstreamTrack;
+
+impl UpstreamTrack {
+    fn start() -> Self {
+        use std::sync::atomic::Ordering;
+        if UP_INFLIGHT.fetch_add(1, Ordering::AcqRel) == 0 {
+            UP_PROGRESS_MS.store(mono_ms(), Ordering::Release);
+        }
+        UpstreamTrack
+    }
+}
+
+impl Drop for UpstreamTrack {
+    fn drop(&mut self) {
+        use std::sync::atomic::Ordering;
+        UP_PROGRESS_MS.store(mono_ms(), Ordering::Release);
+        UP_INFLIGHT.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// True when upstream lookups are open and none started from idle or ended for
+/// `UPSTREAM_WEDGED_AFTER`.
+pub fn upstream_wedged() -> bool {
+    use std::sync::atomic::Ordering;
+    upstream_wedged_at(
+        UP_INFLIGHT.load(Ordering::Acquire),
+        UP_PROGRESS_MS.load(Ordering::Acquire),
+        mono_ms(),
+    )
+}
+
+fn upstream_wedged_at(inflight: usize, progress_ms: u64, now_ms: u64) -> bool {
+    inflight > 0 && now_ms.saturating_sub(progress_ms) > UPSTREAM_WEDGED_AFTER.as_millis() as u64
+}
 /// Budget for one exchange on an already-open pooled connection (1 RTT). Scaled up with a larger
 /// `dns_timeout_ms` (28% of it) so satellite/2G users don't discard healthy-but-slow sockets.
 const POOLED_ATTEMPT_TIMEOUT: Duration = Duration::from_millis(700);
@@ -2836,6 +2887,7 @@ impl DnsContext {
         fallback: &str,
         proxy: &ProxyConfig,
     ) -> Result<(Vec<u8>, bool), String> {
+        let _track = UpstreamTrack::start();
         let tcp_proxy = active_tcp_proxy(proxy);
         let mode_lower = mode.to_ascii_lowercase();
         let encrypted = mode_lower == "doh" || mode_lower == "dot";
@@ -4940,6 +4992,25 @@ pub(crate) mod fuzz_hooks {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn upstream_wedge_needs_open_lookups_and_no_progress() {
+        assert!(!upstream_wedged_at(0, 0, 10_000_000));
+        assert!(!upstream_wedged_at(3, 100_000, 130_000));
+        assert!(!upstream_wedged_at(3, 100_000, 160_000));
+        assert!(upstream_wedged_at(3, 100_000, 160_001));
+        assert!(!upstream_wedged_at(1, 200_000, 100_000));
+    }
+
+    #[tokio::test]
+    async fn upstream_track_counts_and_marks_progress() {
+        use std::sync::atomic::Ordering;
+        let before = UP_INFLIGHT.load(Ordering::Acquire);
+        let t = UpstreamTrack::start();
+        assert!(UP_INFLIGHT.load(Ordering::Acquire) > before);
+        assert!(!upstream_wedged());
+        drop(t);
+        assert!(!upstream_wedged());
+    }
 
     #[test]
     fn network_dns_last_resort_rules_and_probe_names() {

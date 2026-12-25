@@ -1427,6 +1427,12 @@ fn cli_health() -> i32 {
             );
             return 1;
         }
+        // The listener answers, but are lookups to the upstream stuck? Only a definite yes
+        // counts; no answer from the daemon is unknown and keeps the probe healthy.
+        if api::cli_dns_wedged(Duration::from_secs(2)) == Some(true) {
+            println!("! dns upstream lookups stuck for over a minute");
+            return 1;
+        }
         alive = true;
     }
     if redirects.https {

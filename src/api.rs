@@ -276,18 +276,23 @@ pub async fn run_api_server(
 }
 
 /// `ping` on the wake socket is the supervisor's liveness probe while the port is closed:
-/// answered with `pong` from the API task itself, and it opens nothing. Returns true for a ping.
+/// answered with `pong` from the API task itself, and it opens nothing. `dnsq` asks whether the
+/// DNS upstream path is stuck (`wedged` / `ok`). Returns true for either probe.
 async fn answer_ping(
     w: &tokio::net::UnixDatagram,
     buf: &[u8],
     r: std::io::Result<(usize, tokio::net::unix::SocketAddr)>,
 ) -> bool {
     let Ok((n, from)) = r else { return false };
-    if &buf[..n.min(buf.len())] != b"ping" {
-        return false;
-    }
+    let reply: &[u8] = match &buf[..n.min(buf.len())] {
+        b"ping" => b"pong",
+        // `dnsq`: is the DNS upstream path stuck (lookups open, none ending for a minute)?
+        b"dnsq" if crate::dns::upstream_wedged() => b"wedged",
+        b"dnsq" => b"ok",
+        _ => return false,
+    };
     if let Some(path) = from.as_pathname() {
-        let _ = w.send_to(b"pong", path).await;
+        let _ = w.send_to(reply, path).await;
     }
     true
 }
@@ -306,6 +311,27 @@ pub fn cli_ping_api(timeout: Duration) -> bool {
     };
     let _ = std::fs::remove_file(&me);
     ok
+}
+
+/// Asks the running daemon whether its DNS upstream path is stuck. `None` when it does not
+/// answer (an older build, or the API task is busy): unknown, never a reason to fail open.
+pub fn cli_dns_wedged(timeout: Duration) -> Option<bool> {
+    let me = crate::config::data_dir().join(format!("api.dnsq.{}", std::process::id()));
+    let _ = std::fs::remove_file(&me);
+    let sock = std::os::unix::net::UnixDatagram::bind(&me).ok()?;
+    let _ = sock.set_read_timeout(Some(timeout));
+    let res = if sock.send_to(b"dnsq", api_wake_socket_path()).is_ok() {
+        let mut buf = [0u8; 16];
+        match sock.recv(&mut buf) {
+            Ok(n) if &buf[..n] == b"wedged" => Some(true),
+            Ok(n) if &buf[..n] == b"ok" => Some(false),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let _ = std::fs::remove_file(&me);
+    res
 }
 
 /// `ihateadsd --wake-api`: open the WebUI port of the running daemon (if it is closed) and
@@ -5772,6 +5798,14 @@ mod tests {
         client.send_to(b"wake", dir.join("srv")).await.unwrap();
         let r = server.recv_from(&mut buf).await;
         assert!(!answer_ping(&server, &buf, r).await, "wake is not a ping");
+        client.send_to(b"dnsq", dir.join("srv")).await.unwrap();
+        let r = server.recv_from(&mut buf).await;
+        assert!(
+            answer_ping(&server, &buf, r).await,
+            "dnsq is a probe, not a wake"
+        );
+        let n = client.recv(&mut got).await.unwrap();
+        assert_eq!(&got[..n], b"ok");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
