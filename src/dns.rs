@@ -3978,7 +3978,9 @@ fn needs_app_attribution(excluded_apps: &[u32], app_rules: &[crate::config::AppR
 const NETD_UID_CACHE_TTL: Duration = Duration::from_secs(2);
 const NETD_UID_CACHE_MAX: usize = 1024;
 
-static NETD_UID_CACHE: std::sync::Mutex<Option<HashMap<(bool, u16), (u32, Instant)>>> =
+/// (is_v6, local port) -> (uid, cached at).
+type NetdUidMap = HashMap<(bool, u16), (u32, Instant)>;
+static NETD_UID_CACHE: std::sync::Mutex<Option<NetdUidMap>> =
     std::sync::Mutex::new(None);
 
 fn netd_uid_cache_get(peer: SocketAddr, now: Instant) -> Option<u32> {

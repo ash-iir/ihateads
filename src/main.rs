@@ -25,6 +25,7 @@ mod proxy;
 mod requester;
 mod scam;
 mod sniblock;
+mod sockdiag;
 mod tabclose;
 mod trusted_wifi;
 mod stats;
@@ -508,12 +509,15 @@ async fn async_main() {
     // when trusted, the certificates the user installs or removes in Android Settings).
     tokio::spawn(certs_api::watch_loop(shared_config.clone()));
 
-    // Private DNS mode watcher (3 s poll, `cmd settings` over binder, ~10 ms, no JVM).
+    // Private DNS mode watcher (`cmd settings` over binder, ~10 ms, no JVM).
     // Device test 2026-12-12 (v1.0.105): switching Android Private DNS to strict while the
     // 853 reject was live left the whole phone without DNS ("Private DNS server cannot be
-    // accessed") until the 30 s sync + 20 s mode cache caught up. Now a mode change refreshes
-    // the script's mode cache and runs `iptables.sh sync` within ~3 s (fail open: strict mode
-    // drops the 853 reject; Automatic / Off puts it back).
+    // accessed") until the 30 s sync + 20 s mode cache caught up. A mode change refreshes the
+    // script's mode cache and runs `iptables.sh sync` at once (fail open: strict mode drops
+    // the 853 reject; Automatic / Off puts it back).
+    // Poll every 3 s only while that 853 reject is installed (or its state is unknown) and for
+    // 2 min after a network change, else every 30 s; a network change also re-reads at once
+    // (perf #6). Without the 853 reject a strict-mode switch cannot cut DNS.
     {
         let pdns_cfg = shared_config.clone();
         tokio::spawn(async move {
@@ -523,7 +527,12 @@ async fn async_main() {
             let mut last: Option<&'static str> = None;
             let mut spec_tick: u32 = 0;
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                let state = read_redirect_state_opt(&redirect_state_path());
+                let wait = pdns_poll_interval(state.as_ref(), net_change_age());
+                tokio::select! {
+                    _ = tokio::time::sleep(wait) => {}
+                    _ = net_changed_notify().notified() => {}
+                }
                 let enabled = pdns_cfg.read().await.enabled;
                 if !enabled || !std::path::Path::new(IPTABLES_SCRIPT).exists() {
                     last = None;
@@ -577,17 +586,67 @@ async fn async_main() {
         });
     }
 
-    // Background Dual-SIM / VoLTE / 5G / Wi-Fi network-change & firewall survival watcher (2s poll).
-    // Runs continuously whether WireGuard is ON or OFF so stale DoH/DoT/HTTPS sockets and ISP-bound
-    // DNS CDN cache entries are dropped within <= 2s on SIM switch or ERR_NETWORK_CHANGED.
+    // Dual-SIM / VoLTE / 5G / Wi-Fi network-change & firewall survival watcher (perf #5).
+    // Woken by NETLINK_ROUTE events (link, address and route changes), debounced by 500 ms,
+    // with a slow fallback poll (60 s; 2 s when the netlink socket is not available). Runs
+    // whether WireGuard is on or off so stale DoH/DoT/HTTPS sockets and ISP-bound DNS cache
+    // entries are dropped right after a SIM switch or ERR_NETWORK_CHANGED.
     {
         let net_cfg = shared_config.clone();
         tokio::spawn(async move {
+            let netlink = match open_route_netlink() {
+                // SAFETY: the fd was just created here and is owned by the AsyncFd from now on.
+                Ok(fd) => match unsafe { tokio::io::unix::AsyncFd::register(fd) } {
+                    Ok(afd) => {
+                        tokio::spawn(run_netlink_listener(afd));
+                        true
+                    }
+                    Err(e) => {
+                        eprintln!("[net] netlink watch unavailable ({}); polling every 2 s", e);
+                        false
+                    }
+                },
+                Err(e) => {
+                    eprintln!("[net] netlink watch unavailable ({}); polling every 2 s", e);
+                    false
+                }
+            };
+            let fp_poll = if netlink { NET_FALLBACK_POLL } else { NET_POLL_NO_NETLINK };
+            let mut saved = crate::config::config_saved_events();
+            saved.borrow_and_update();
+            let mut saved_open = true;
             let mut last_fp: Option<String> = None;
-            let mut ticks: u32 = 0;
+            let mut last_fp_check: Option<std::time::Instant> = None;
+            let mut last_sync = std::time::Instant::now();
+            let mut last_housekeeping: Option<std::time::Instant> = None;
+            let mut first = true;
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-                ticks = ticks.wrapping_add(1);
+                let mut event = false;
+                let mut config_changed = false;
+                if !first {
+                    let wait = fp_poll.min(HOUSEKEEPING_EVERY);
+                    tokio::select! {
+                        _ = net_event_notify().notified() => {
+                            event = true;
+                            // Debounce: one fingerprint for a burst of netlink messages.
+                            tokio::time::sleep(NET_DEBOUNCE).await;
+                            let _ = tokio::time::timeout(
+                                std::time::Duration::ZERO,
+                                net_event_notify().notified(),
+                            )
+                            .await;
+                        }
+                        r = saved.changed(), if saved_open => {
+                            match r {
+                                Ok(()) => config_changed = true,
+                                Err(_) => saved_open = false,
+                            }
+                        }
+                        _ = tokio::time::sleep(wait) => {}
+                    }
+                }
+                first = false;
+                let now = std::time::Instant::now();
 
                 let (enabled, wg_active_cfg) = {
                     let c = net_cfg.read().await;
@@ -598,32 +657,47 @@ async fn async_main() {
                 };
 
                 let mut net_changed = false;
-                if let Some(curr_fp) = read_proc_net_fingerprint() {
-                    if let Some(ref prev) = last_fp {
-                        if prev != &curr_fp {
-                            net_changed = true;
-                            let gen = dns::on_network_changed();
-                            eprintln!(
-                                "[net] network changed ({} -> {}); flushed DNS TLS pool + cache (gen={})",
-                                prev, curr_fp, gen
-                            );
-                            if wg_active_cfg && proxy::is_wg_active() {
-                                eprintln!("[net] refreshing WireGuard routes after network change");
-                                let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [
-                                        "/data/adb/modules/ihateads/scripts/wireguard.sh",
-                                        "reload-exclude",
-                                    ]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
+                let fp_due = last_fp_check.is_none_or(|t| now.duration_since(t) >= fp_poll);
+                if event || fp_due {
+                    last_fp_check = Some(now);
+                    if let Some(curr_fp) = tokio::task::spawn_blocking(read_proc_net_fingerprint)
+                        .await
+                        .ok()
+                        .flatten()
+                    {
+                        if let Some(ref prev) = last_fp {
+                            if prev != &curr_fp {
+                                net_changed = true;
+                                mark_net_changed();
+                                let gen = dns::on_network_changed();
+                                eprintln!(
+                                    "[net] network changed ({} -> {}); flushed DNS TLS pool + cache (gen={})",
+                                    prev, curr_fp, gen
+                                );
+                                if wg_active_cfg && proxy::is_wg_active() {
+                                    eprintln!("[net] refreshing WireGuard routes after network change");
+                                    let _ = crate::proc_run::output(crate::proc_run::cmd("sh", [
+                                            "/data/adb/modules/ihateads/scripts/wireguard.sh",
+                                            "reload-exclude",
+                                        ]), crate::proc_run::WG_SCRIPT_TIMEOUT).await;
+                                }
                             }
                         }
+                        last_fp = Some(curr_fp);
                     }
-                    last_fp = Some(curr_fp);
+                }
+
+                let housekeeping = last_housekeeping
+                    .is_none_or(|t| now.duration_since(t) >= HOUSEKEEPING_EVERY);
+                if housekeeping {
+                    last_housekeeping = Some(now);
                 }
 
                 // Trusted Wi-Fi: read the network only when networks are saved (on a network
                 // change, every 30 s, or right after the settings changed).
                 let trusted = net_cfg.read().await.trusted_wifi.clone();
                 let recheck = crate::trusted_wifi::take_recheck();
-                if recheck || (!trusted.ssids.is_empty() && (net_changed || ticks.is_multiple_of(15))) {
+                if recheck || (!trusted.ssids.is_empty() && (net_changed || housekeeping)) {
                     let ssid = if trusted.ssids.is_empty() {
                         None
                     } else {
@@ -639,6 +713,7 @@ async fn async_main() {
                     }
                     if vpn_changed {
                         let proxy_cfg = net_cfg.read().await.proxy.clone();
+                        proxy::wake_watchdogs();
                         tokio::spawn(async move {
                             if let Err(e) = proxy::sync_wireguard(&proxy_cfg).await {
                                 eprintln!("[net] trusted Wi-Fi: VPN change failed: {}", e);
@@ -647,28 +722,36 @@ async fn async_main() {
                     }
                 }
 
-                // Periodically ensure OPLUS/Android hasn't moved us back into an app cgroup (every 30s)
-                if ticks.is_multiple_of(15) {
+                // Periodically ensure OPLUS/Android hasn't moved us back into an app cgroup.
+                if housekeeping {
                     ensure_root_cgroups_quiet();
                 }
 
-                // Rule survival + fail-open sync on network change or every 30 s (2 ticks).
-                // `iptables.sh sync` (under the script lock, `iptables -w`) re-checks:
+                // Rule survival + fail-open sync on a network change, a config change and
+                // every 2 min (5 min while protection is off). `iptables.sh sync` (under the
+                // script lock, `iptables -w`) re-checks:
                 //  - every hook jump it installed, v4 + v6, and the `ip -6 rule` netd may
-                //    flush (was: only the v4 nat jump, without -w, so xtables-lock
-                //    contention on network switches read as "missing" -> full rebuild);
+                //    flush;
                 //  - that each redirect target listener is still bound by this daemon
-                //    (removes the redirect when it is not: fail open);
+                //    (removes the redirect when it is not: fail open; a listener task that
+                //    ends also asks for a sync at once);
                 //  - Android's Private DNS mode (strict hostname mode = no 853 reject,
                 //    otherwise DNS would be dead for the whole phone);
                 //  - config / user changes.
                 if unsafe { libc::geteuid() } == 0
                     && std::path::Path::new(IPTABLES_SCRIPT).exists()
-                    && should_run_sync(enabled, net_changed, ticks)
+                    && should_run_sync(enabled, net_changed, config_changed, now.duration_since(last_sync))
                 {
+                    last_sync = now;
                     match run_iptables_sync().await {
                         Some(3) => eprintln!("[net] iptables state drifted; rules re-applied"),
-                        Some(2) => eprintln!("[net] iptables lock busy; sync retried next tick"),
+                        Some(2) => {
+                            eprintln!("[net] iptables lock busy; sync retried shortly");
+                            // Retry after ~one housekeeping period instead of a full interval.
+                            last_sync = now
+                                .checked_sub(sync_interval(enabled).saturating_sub(HOUSEKEEPING_EVERY))
+                                .unwrap_or(now);
+                        }
                         _ => {}
                     }
                 }
@@ -745,9 +828,6 @@ fn remove_redirect_rules_on_shutdown() {
     }
 }
 
-/// When the watcher runs `iptables.sh sync`: every 30 s while protection is on (fast
-/// fail-open reaction), every 5 min while it is off (only the IPv6 input guard is kept),
-/// and always right after a network change.
 /// Same cache file `iptables.sh` reads (`private_dns_mode`, format "t <mode> <unix_secs>").
 const PDNS_CACHE: &str = "/dev/.ihateads_pdns.cache";
 
@@ -768,8 +848,146 @@ fn pdns_mode_needs_sync(last: Option<&str>, now: &str) -> bool {
     matches!(last, Some(prev) if prev != now)
 }
 
-fn should_run_sync(enabled: bool, net_changed: bool, ticks: u32) -> bool {
-    net_changed || if enabled { ticks.is_multiple_of(15) } else { ticks.is_multiple_of(150) }
+/// Periodic `iptables.sh sync` interval: 2 min while protection is on, 5 min while it is off
+/// (only the IPv6 input guard is kept then).
+fn sync_interval(enabled: bool) -> std::time::Duration {
+    std::time::Duration::from_secs(if enabled { 120 } else { 300 })
+}
+
+/// When the watcher runs `iptables.sh sync`: right after a network or config change, and
+/// otherwise once per `sync_interval`.
+fn should_run_sync(enabled: bool, net_changed: bool, config_changed: bool, since_last: std::time::Duration) -> bool {
+    net_changed || config_changed || since_last >= sync_interval(enabled)
+}
+
+/// Debounce for bursts of netlink route / address / link messages.
+const NET_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(500);
+/// Fallback network fingerprint poll while netlink events are received.
+const NET_FALLBACK_POLL: std::time::Duration = std::time::Duration::from_secs(60);
+/// Fingerprint poll when no netlink socket could be opened (old behaviour).
+const NET_POLL_NO_NETLINK: std::time::Duration = std::time::Duration::from_secs(2);
+/// Trusted Wi-Fi re-read and cgroup check period.
+const HOUSEKEEPING_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Private DNS mode poll: fast while the 853 reject is (or may be) installed and shortly
+/// after a network change, slow otherwise.
+const PDNS_FAST_POLL: std::time::Duration = std::time::Duration::from_secs(3);
+const PDNS_SLOW_POLL: std::time::Duration = std::time::Duration::from_secs(30);
+const PDNS_FAST_AFTER_NET_CHANGE: std::time::Duration = std::time::Duration::from_secs(120);
+
+fn pdns_poll_interval(state: Option<&RedirectState>, since_net_change: Option<std::time::Duration>) -> std::time::Duration {
+    let recent_change = since_net_change.is_some_and(|d| d < PDNS_FAST_AFTER_NET_CHANGE);
+    // Unknown state (file missing or unreadable): assume the reject may be live.
+    let reject_live = state.is_none_or(|s| s.dot);
+    if reject_live || recent_change {
+        PDNS_FAST_POLL
+    } else {
+        PDNS_SLOW_POLL
+    }
+}
+
+fn net_event_notify() -> &'static tokio::sync::Notify {
+    static N: std::sync::OnceLock<tokio::sync::Notify> = std::sync::OnceLock::new();
+    N.get_or_init(tokio::sync::Notify::new)
+}
+
+fn net_changed_notify() -> &'static tokio::sync::Notify {
+    static N: std::sync::OnceLock<tokio::sync::Notify> = std::sync::OnceLock::new();
+    N.get_or_init(tokio::sync::Notify::new)
+}
+
+static LAST_NET_CHANGE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// A confirmed network change: remember when, and wake the Private DNS watcher.
+fn mark_net_changed() {
+    if let Ok(mut g) = LAST_NET_CHANGE.lock() {
+        *g = Some(std::time::Instant::now());
+    }
+    net_changed_notify().notify_one();
+}
+
+fn net_change_age() -> Option<std::time::Duration> {
+    LAST_NET_CHANGE.lock().ok().and_then(|g| g.map(|t| t.elapsed()))
+}
+
+/// Non-blocking NETLINK_ROUTE socket subscribed to link, address and route changes.
+fn open_route_netlink() -> std::io::Result<std::os::fd::OwnedFd> {
+    use std::os::fd::FromRawFd;
+    const RTMGRP_LINK: u32 = 0x1;
+    const RTMGRP_IPV4_IFADDR: u32 = 0x10;
+    const RTMGRP_IPV4_ROUTE: u32 = 0x40;
+    const RTMGRP_IPV6_IFADDR: u32 = 0x100;
+    const RTMGRP_IPV6_ROUTE: u32 = 0x400;
+    let raw = unsafe {
+        libc::socket(
+            libc::AF_NETLINK,
+            libc::SOCK_RAW | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
+            libc::NETLINK_ROUTE,
+        )
+    };
+    if raw < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) };
+    let mut addr: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
+    addr.nl_family = libc::AF_NETLINK as libc::sa_family_t;
+    addr.nl_groups = RTMGRP_LINK | RTMGRP_IPV4_IFADDR | RTMGRP_IPV4_ROUTE | RTMGRP_IPV6_IFADDR | RTMGRP_IPV6_ROUTE;
+    let rc = unsafe {
+        use std::os::fd::AsRawFd;
+        libc::bind(
+            fd.as_raw_fd(),
+            &addr as *const libc::sockaddr_nl as *const libc::sockaddr,
+            std::mem::size_of::<libc::sockaddr_nl>() as libc::socklen_t,
+        )
+    };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(fd)
+}
+
+/// Drain netlink messages and wake the network watcher (contents are not needed: the
+/// watcher compares fingerprints). A read error such as ENOBUFS (messages lost) also counts
+/// as an event.
+async fn run_netlink_listener(afd: tokio::io::unix::AsyncFd<std::os::fd::OwnedFd>) {
+    use std::os::fd::AsRawFd;
+    let mut buf = vec![0u8; 16 * 1024];
+    loop {
+        let mut guard = match afd.readable().await {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("[net] netlink watch stopped ({}); relying on the fallback poll", e);
+                return;
+            }
+        };
+        let mut got = false;
+        loop {
+            let n = unsafe {
+                libc::recv(afd.get_ref().as_raw_fd(), buf.as_mut_ptr() as *mut libc::c_void, buf.len(), libc::MSG_DONTWAIT)
+            };
+            if n > 0 {
+                got = true;
+                continue;
+            }
+            let err = std::io::Error::last_os_error();
+            if n < 0 && err.kind() == std::io::ErrorKind::WouldBlock {
+                guard.clear_ready();
+                break;
+            }
+            if n < 0 && err.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            // ENOBUFS (overflow) or anything else: treat as a change and keep listening.
+            got = true;
+            if n == 0 {
+                guard.clear_ready();
+            }
+            break;
+        }
+        if got {
+            net_event_notify().notify_one();
+        }
+    }
 }
 
 /// Pure-Rust network fingerprint from `/proc/net/route`, `/proc/net/ipv6_route`,
@@ -915,6 +1133,8 @@ fn cli_health() -> i32 {
 struct RedirectState {
     dns: bool,
     https: bool,
+    /// The port-853 (DoT) reject is installed.
+    dot: bool,
 }
 
 /// `iptables.sh` keeps its applied state in `$RUN_DIR/.ihateads_ipt.state` (RAM only).
@@ -927,9 +1147,13 @@ fn redirect_state_path() -> std::path::PathBuf {
 }
 
 fn read_redirect_state(path: &std::path::Path) -> RedirectState {
-    std::fs::read_to_string(path)
-        .map(|raw| parse_redirect_state(&raw))
-        .unwrap_or_default()
+    read_redirect_state_opt(path).unwrap_or_default()
+}
+
+/// None when the state file is missing or has no `SIG` line.
+fn read_redirect_state_opt(path: &std::path::Path) -> Option<RedirectState> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    raw.lines().any(|l| l.trim().starts_with("SIG=\"")).then(|| parse_redirect_state(&raw))
 }
 
 /// Parse the `SIG="..."` line: `d4u=1 d4t=1 d6u=1 d6t=1` are the DNS redirects,
@@ -945,6 +1169,7 @@ fn parse_redirect_state(raw: &str) -> RedirectState {
     RedirectState {
         dns: ["d4u", "d4t", "d6u", "d6t"].iter().any(|k| on(k)),
         https: on("h4") || on("h6"),
+        dot: on("dot"),
     }
 }
 
@@ -1175,15 +1400,49 @@ mod module_fix_tests {
 
     #[test]
     fn sync_cadence() {
-        // Network change always syncs.
-        assert!(should_run_sync(true, true, 1));
-        assert!(should_run_sync(false, true, 1));
-        // Enabled: every 15 ticks (30 s at 2 s poll).
-        assert!(should_run_sync(true, false, 15));
-        assert!(!should_run_sync(true, false, 3));
-        // Disabled: every 150 ticks (5 min at 2 s poll).
-        assert!(!should_run_sync(false, false, 15));
-        assert!(should_run_sync(false, false, 150));
+        use std::time::Duration;
+        // Network or config change always syncs.
+        assert!(should_run_sync(true, true, false, Duration::ZERO));
+        assert!(should_run_sync(false, true, false, Duration::ZERO));
+        assert!(should_run_sync(true, false, true, Duration::ZERO));
+        // Enabled: every 2 min.
+        assert!(should_run_sync(true, false, false, Duration::from_secs(120)));
+        assert!(!should_run_sync(true, false, false, Duration::from_secs(119)));
+        // Disabled: every 5 min.
+        assert!(!should_run_sync(false, false, false, Duration::from_secs(120)));
+        assert!(should_run_sync(false, false, false, Duration::from_secs(300)));
+    }
+
+    #[test]
+    fn pdns_poll_is_fast_only_when_dns_could_break() {
+        use std::time::Duration;
+        let reject = RedirectState { dns: true, https: false, dot: true };
+        let no_reject = RedirectState { dns: true, https: false, dot: false };
+        // Unknown state: fast (safe side).
+        assert_eq!(pdns_poll_interval(None, None), PDNS_FAST_POLL);
+        assert_eq!(pdns_poll_interval(Some(&reject), None), PDNS_FAST_POLL);
+        assert_eq!(pdns_poll_interval(Some(&no_reject), None), PDNS_SLOW_POLL);
+        assert_eq!(pdns_poll_interval(Some(&no_reject), Some(Duration::from_secs(30))), PDNS_FAST_POLL);
+        assert_eq!(pdns_poll_interval(Some(&no_reject), Some(Duration::from_secs(121))), PDNS_SLOW_POLL);
+        let dir = std::env::temp_dir().join(format!("iha-ipt-state-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join(".ihateads_ipt.state");
+        std::fs::write(&f, "HOOKS=\"\"\n").unwrap();
+        assert_eq!(read_redirect_state_opt(&f), None, "no SIG line = unknown");
+        std::fs::write(&f, "SIG=\"e=true d4u=1 dot=1\"\n").unwrap();
+        assert_eq!(read_redirect_state_opt(&f), Some(RedirectState { dns: true, https: false, dot: true }));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn netlink_route_socket_opens_and_listens() {
+        // Opening needs no privileges; on a sandbox without netlink this is skipped.
+        let Ok(fd) = open_route_netlink() else { return };
+        let afd = unsafe { tokio::io::unix::AsyncFd::register(fd) }.unwrap();
+        let task = tokio::spawn(run_netlink_listener(afd));
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(!task.is_finished());
+        task.abort();
     }
 
     #[test]
@@ -1230,9 +1489,9 @@ mod module_fix_tests {
     #[test]
     fn redirect_state_from_applied_sig() {
         let raw = "SIG=\"e=true tw=000 d4u=1 d4t=1 d6u=0 d6t=0 h4=0 h6=0 dot=1\"\nHOOKS=\"x\"\n";
-        assert_eq!(parse_redirect_state(raw), RedirectState { dns: true, https: false });
+        assert_eq!(parse_redirect_state(raw), RedirectState { dns: true, https: false, dot: true });
         let raw = "SIG=\"e=true tw=000 d4u=0 d4t=0 d6u=0 d6t=0 h4=1 h6=1\"\n";
-        assert_eq!(parse_redirect_state(raw), RedirectState { dns: false, https: true });
+        assert_eq!(parse_redirect_state(raw), RedirectState { dns: false, https: true, dot: false });
         let raw = "SIG=\"e=false d4u=0 h4=0 sni=11\"\n";
         assert_eq!(parse_redirect_state(raw), RedirectState::default());
         assert_eq!(parse_redirect_state(""), RedirectState::default());

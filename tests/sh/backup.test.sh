@@ -73,10 +73,27 @@ PATH="$T:$PATH" sh "$B" backup >/dev/null 2>&1
 check "backup with failing tar: exit 1" "$?" "1"
 rm -f "$T/tar"
 
-# rotation: only the 2 newest stay
-for s in 20260101-000001 20260101-000002; do : > "$K/ihateads-backup-$s.tar.gz"; touch -d "2026-01-01" "$K/ihateads-backup-$s.tar.gz"; done
+# rotation: only the newest stays (the archive holds private keys)
+for s in 20260101-000001 20260101-000002; do : > "$K/ihateads-backup-$s.tar.gz"; touch -d "2 days ago" "$K/ihateads-backup-$s.tar.gz"; done
 sh "$B" backup >/dev/null 2>&1
-check "rotation: 2 backups kept" "$(ls -1 "$K"/ihateads-backup-*.tar.gz | wc -l | tr -d ' ')" "2"
+check "rotation: 1 backup kept" "$(ls -1 "$K"/ihateads-backup-*.tar.gz | wc -l | tr -d ' ')" "1"
+check "rotation: the new one is kept" "$(ls -1t "$K"/ihateads-backup-*.tar.gz | head -n 1 | grep -c 20260101-00000)" "0"
+
+# expiry: a backup older than 30 days is deleted, never restored
+rm -f "$K"/ihateads-backup-*.tar.gz
+sh "$B" backup >/dev/null 2>&1
+touch -d "31 days ago" "$K"/ihateads-backup-*.tar.gz
+rm -rf "$D"; mkdir -p "$D"
+sh "$B" restore >/dev/null 2>&1
+check "expiry: old backup not restored" "$([ -e "$D/config.json" ] && echo restored || echo no)" "no"
+check "expiry: old backup deleted" "$(ls -1 "$K"/ihateads-backup-*.tar.gz 2>/dev/null | wc -l | tr -d ' ')" "0"
+mkdir -p "$T/fresh/ihateads"; echo '{"f":1}' > "$T/fresh/ihateads/config.json"
+(cd "$T/fresh" && tar -czf "$K/ihateads-backup-20261201-000000.tar.gz" ihateads/config.json)
+touch -d "29 days ago" "$K/ihateads-backup-20261201-000000.tar.gz"
+sh "$B" prune >/dev/null 2>&1
+check "expiry: 29 days old backup kept" "$(ls -1 "$K"/ihateads-backup-*.tar.gz 2>/dev/null | wc -l | tr -d ' ')" "1"
+sh "$B" restore >/dev/null 2>&1
+check "expiry: 29 days old backup restored" "$(cat "$D/config.json" 2>/dev/null)" '{"f":1}'
 
 # uninstall.sh wiring: rm -rf of the data dir only after a verified backup
 U="$ROOT/module/uninstall.sh"

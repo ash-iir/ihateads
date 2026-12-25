@@ -975,7 +975,8 @@
         init.body = JSON.stringify(opts.body);
       }
       const res = await fetch(API_BASE + path, init);
-      const data = await res.json().catch(() => ({}));
+      let parsed = true;
+      const data = await res.json().catch(() => { parsed = false; return {}; });
       if (res.status === 403 && data.error === 'unauthorized') {
         // Stale token (e.g. regenerated after reinstall): drop it and try once more.
         if (!opts._retried) {
@@ -998,6 +999,9 @@
         }
         throw new Error(data.error || `HTTP ${res.status}`);
       }
+      // A 2xx that is not JSON (a proxy or captive page, a cut-off body) is not an answer from
+      // ihateadsd: never report it as success or show the daemon as online because of it.
+      if (!parsed && res.status !== 204) throw new Error('Bad response');
       setOnline(true);
       return data;
     } catch (err) {

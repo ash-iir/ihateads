@@ -136,16 +136,10 @@ impl CaAuthority {
             let key_str = key_pair.serialize_pem();
             let ca_der = cert.der().clone();
 
-            std::fs::write(&ca_pem_path, pem_str.as_bytes())
-                .map_err(|e| format!("failed to write {}: {}", ca_pem_path.display(), e))?;
-            std::fs::write(&ca_key_path, key_str.as_bytes())
-                .map_err(|e| format!("failed to write {}: {}", ca_key_path.display(), e))?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&ca_key_path, std::fs::Permissions::from_mode(0o600));
-                let _ = std::fs::set_permissions(&ca_pem_path, std::fs::Permissions::from_mode(0o644));
-            }
+            // Key first, then the certificate, each through a temp file + fsync + rename: a cut
+            // write never leaves a truncated pair behind (a missing file regenerates both).
+            write_atomic(&ca_key_path, key_str.as_bytes(), 0o600)?;
+            write_atomic(&ca_pem_path, pem_str.as_bytes(), 0o644)?;
 
             (cert, key_pair, ca_der, pem_str)
         };
@@ -447,6 +441,39 @@ fn md5_digest(data: &[u8]) -> [u8; 16] {
     out
 }
 
+/// Writes `bytes` to `path` via `path.tmp`: write, fsync, set the mode, rename, fsync the dir.
+fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
+    use std::io::Write;
+    let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
+    tmp_name.push(".tmp");
+    let tmp = path.with_file_name(tmp_name);
+    let res = (|| -> std::io::Result<()> {
+        let _ = std::fs::remove_file(&tmp);
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            f.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        }
+        #[cfg(not(unix))]
+        let _ = mode;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)?;
+        if let Some(dir) = path.parent() {
+            if let Ok(d) = std::fs::File::open(dir) {
+                let _ = d.sync_all();
+            }
+        }
+        Ok(())
+    })();
+    res.map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("failed to write {}: {}", path.display(), e)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -674,6 +701,23 @@ mod tests {
             "leaf certificate must include AuthorityKeyIdentifier (2.5.29.35)"
         );
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ca_files_are_written_atomically() {
+        let dir = std::env::temp_dir().join(format!("iha-ca-atomic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let a = CaAuthority::load_or_generate_in(&dir).unwrap();
+        assert!(!dir.join("ca.key.tmp").exists() && !dir.join("ca.pem.tmp").exists());
+        let b = CaAuthority::load_or_generate_in(&dir).unwrap();
+        assert_eq!(a.ca_der().as_ref(), b.ca_der().as_ref());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let m = std::fs::metadata(dir.join("ca.key")).unwrap().permissions().mode() & 0o777;
+            assert_eq!(m, 0o600);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

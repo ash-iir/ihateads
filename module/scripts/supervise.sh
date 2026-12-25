@@ -5,8 +5,10 @@ export PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap
 # The daemon's own watchdog cannot run when the daemon is dead (abort, OEM task killer,
 # kill -9) or wedged (frozen cgroup, deadlocked runtime). Then the redirect rules would
 # point DNS / browsers at closed or silent ports until reboot. This loop:
-#   - fails open (removes the redirect rules) when the daemon is gone or unresponsive,
-#     then respawns it (at most 3 times per 10 minutes);
+#   - fails open (removes the redirect rules, and the WireGuard routing while the kill switch
+#     is off) when the daemon is gone or unresponsive, then respawns it (at most 3 times per
+#     10 minutes); copies of the scripts on tmpfs keep this working when the module files
+#     are gone;
 #   - probes the daemon's health every 30 s (`ihateadsd --health`: API + DNS answer);
 #   - ignores a stale restart marker (older than 2 min, same rule as the daemon);
 #   - writes an honest module.prop description when it gives up;
@@ -26,6 +28,12 @@ PID_FILE="${DATA_DIR}/ihateadsd.pid"
 BOOT_FILE="${DATA_DIR}/ihateadsd.boot"
 DAEMON="${MODDIR}/bin/ihateadsd"
 RUN_DIR="${IHATEADS_RUN_DIR:-/dev}"   # overridable for off-device tests only
+# Daemon pid on tmpfs (service.sh writes it next to the legacy file on /data, whose write can
+# fail on a full /data and leave it empty).
+RUN_PID_FILE="${RUN_DIR}/.ihateads_daemon.pid"
+# Fail-open copies of iptables.sh / wireguard.sh on tmpfs, so the redirect and tunnel rules can
+# still be removed when the module files are gone (failed update, module dir deleted).
+FAILOPEN_DIR="${RUN_DIR}/ihateads"
 RESTART_MARKER="${RUN_DIR}/.ihateads_restarting"
 START_FAILED_MARKER="${RUN_DIR}/.ihateads_start_failed"
 DEACTIVATED_MARKER="${RUN_DIR}/.ihateads_deactivated"
@@ -97,12 +105,41 @@ run_bounded() {
     wait "$_rb_p" 2>/dev/null
 }
 
-ipt() {
-    [ -f "$MODDIR/scripts/iptables.sh" ] && run_bounded 120 sh "$MODDIR/scripts/iptables.sh" "$@"
+# Copy the scripts the fail-open path needs to tmpfs (once per supervisor start: a zero-reboot
+# update restarts the supervisor, so the copies always match the installed version).
+cache_failopen_scripts() {
+    mkdir -p "$FAILOPEN_DIR" 2>/dev/null || return 0
+    chmod 0700 "$FAILOPEN_DIR" 2>/dev/null
+    for _cf in iptables.sh wireguard.sh; do
+        [ -s "$MODDIR/scripts/$_cf" ] || continue
+        cp -f "$MODDIR/scripts/$_cf" "$FAILOPEN_DIR/.$_cf.tmp" 2>/dev/null \
+            && mv -f "$FAILOPEN_DIR/.$_cf.tmp" "$FAILOPEN_DIR/$_cf" 2>/dev/null
+        rm -f "$FAILOPEN_DIR/.$_cf.tmp" 2>/dev/null
+    done
 }
 
+# script_path <name>: the module's copy, else the tmpfs copy (empty when neither exists).
+script_path() {
+    if [ -f "$MODDIR/scripts/$1" ]; then
+        echo "$MODDIR/scripts/$1"
+    elif [ -f "$FAILOPEN_DIR/$1" ]; then
+        echo "$FAILOPEN_DIR/$1"
+    fi
+}
+
+ipt() {
+    _ipt_sh="$(script_path iptables.sh)"
+    [ -n "$_ipt_sh" ] && run_bounded 120 sh "$_ipt_sh" "$@"
+}
+
+# Fail open: remove the redirect rules, and the WireGuard policy routing unless the kill switch
+# is on (wireguard.sh failopen decides; with nobody left to follow network changes, a tunnel
+# pinned to the old network would cut the internet).
 fail_open() {
     ipt stop
+    _wg_sh="$(script_path wireguard.sh)"
+    [ -n "$_wg_sh" ] && run_bounded 90 sh "$_wg_sh" failopen
+    return 0
 }
 
 # A PID from the pid file is ours only if it is alive, not a zombie and is ihateadsd
@@ -124,6 +161,30 @@ thaw_pid() {
     done
     kill -CONT "$1" 2>/dev/null
 }
+
+# PID of the running daemon: the tmpfs pid file, else the one on /data, else (empty or failed
+# pid write) the process name. Only a plain `ihateadsd` process counts (no `--health` & co.).
+daemon_pid() {
+    _dp_rec=""
+    for _dpf in "$RUN_PID_FILE" "$PID_FILE"; do
+        _dp=""
+        [ -r "$_dpf" ] && read -r _dp < "$_dpf" 2>/dev/null
+        [ -n "$_dp" ] || continue
+        [ -n "$_dp_rec" ] || _dp_rec="$_dp"
+        daemon_alive "$_dp" && { echo "$_dp"; return 0; }
+    done
+    for _dp in $(pidof ihateadsd 2>/dev/null); do
+        daemon_alive "$_dp" || continue
+        pid_cmdline_has "$_dp" "--" && continue
+        echo "$_dp"
+        return 0
+    done
+    # Nothing alive: report the recorded pid, or the last one supervised, so the caller sees
+    # "died" rather than "stopped on purpose".
+    [ -n "$_dp_rec" ] || _dp_rec="$LAST_DAEMON_PID"
+    echo "$_dp_rec"
+}
+LAST_DAEMON_PID=""
 
 stop_daemon() {
     _p="$1"
@@ -189,10 +250,12 @@ module_off() {
 deactivate() {
     log "module disabled/removed: stopping daemon, removing rules, CA and CT changes"
     touch "$DEACTIVATED_MARKER" 2>/dev/null
-    stop_daemon "$(cat "$PID_FILE" 2>/dev/null)"
-    rm -f "$PID_FILE" "$BOOT_FILE" 2>/dev/null
-    fail_open
-    [ -f "$MODDIR/scripts/wireguard.sh" ] && run_bounded 90 sh "$MODDIR/scripts/wireguard.sh" stop
+    stop_daemon "$(daemon_pid)"
+    rm -f "$PID_FILE" "$BOOT_FILE" "$RUN_PID_FILE" 2>/dev/null
+    LAST_DAEMON_PID=""
+    ipt stop
+    _wg_sh="$(script_path wireguard.sh)"
+    [ -n "$_wg_sh" ] && run_bounded 90 sh "$_wg_sh" stop
     if [ -d "$DATA_DIR/cacerts" ] && [ -d "$USER_CACERTS" ]; then
         for cert in "$DATA_DIR"/cacerts/*.0; do
             [ -f "$cert" ] || continue
@@ -344,6 +407,7 @@ if [ -n "$old" ] && [ "$old" != "$$" ] && pid_cmdline_has "$old" supervise; then
     exit 0
 fi
 echo $$ > "$SUPERVISOR_PID_FILE"
+cache_failopen_scripts
 trap 'if [ "$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null)" = "$$" ]; then rm -f "$SUPERVISOR_PID_FILE" 2>/dev/null; fi' EXIT
 trap 'exit 0' INT TERM HUP
 
@@ -352,14 +416,26 @@ window_start=$(date +%s)
 ticks=0
 health_fails=0
 off_seen=0
+gone_seen=0
 gave_up=0
 
 while true; do
     sleep "$TICK"
     ticks=$((ticks + 1))
 
-    # Module files gone (uninstalled while running): stop supervising.
-    [ -f "$MODDIR/service.sh" ] || [ -f "$MODDIR/scripts/supervise.sh" ] || break
+    # Module files gone (uninstalled while running, failed update): fail open with the tmpfs
+    # copies, then stop supervising. Two ticks in a row, so the instant a zero-reboot update
+    # swaps the directories never triggers it.
+    if [ ! -f "$MODDIR/service.sh" ] && [ ! -f "$MODDIR/scripts/supervise.sh" ]; then
+        gone_seen=$((gone_seen + 1))
+        if [ "$gone_seen" -ge 2 ]; then
+            log "module files are gone: removing redirect rules (fail open) and exiting"
+            fail_open
+            break
+        fi
+        continue
+    fi
+    gone_seen=0
 
     # Disabled / marked for removal (two ticks in a row, so a transient state during an
     # update never triggers it).
@@ -379,12 +455,13 @@ while true; do
     # A deliberate restart is in progress (service.sh re-run, self-update): leave it alone.
     marker_fresh "$RESTART_MARKER" && continue
 
-    pid="$(cat "$PID_FILE" 2>/dev/null)"
+    pid="$(daemon_pid)"
     if [ -z "$pid" ]; then
         # No pid file = stopped on purpose (uninstall / user stop) unless the last start
         # failed: then keep retrying within the respawn budget.
         [ -e "$START_FAILED_MARKER" ] || continue
     elif daemon_alive "$pid"; then
+        LAST_DAEMON_PID="$pid"
         if [ $((ticks % HEALTH_EVERY)) -eq 0 ]; then
             if probe_health; then
                 health_fails=0
@@ -410,7 +487,8 @@ while true; do
 
     # Daemon died / is wedged / never started: fail open first so the phone keeps internet.
     fail_open
-    rm -f "$PID_FILE" "$BOOT_FILE"
+    rm -f "$PID_FILE" "$BOOT_FILE" "$RUN_PID_FILE"
+    LAST_DAEMON_PID=""
     if [ "$respawns" -lt "$RESPAWN_MAX" ]; then
         respawns=$((respawns + 1))
         log "respawning daemon (${respawns}/${RESPAWN_MAX})"
@@ -423,6 +501,8 @@ while true; do
         set_prop_desc "[🔴 Stopped] Daemon failed, filtering off (fail open, internet OK). Retrying in 10 min | Ultra-lightweight Rust AdBlocker with WebUI"
     fi
 done
+# Only reached when the module files are gone: the tmpfs copies are not needed any more.
+rm -rf "$FAILOPEN_DIR" 2>/dev/null
 if [ "$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null)" = "$$" ]; then
     rm -f "$SUPERVISOR_PID_FILE" 2>/dev/null
 fi

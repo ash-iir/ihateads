@@ -635,7 +635,8 @@ fn cap_response_ttls_lowers_only_long_ttls() {
     cap_response_ttls(&mut r, TEMP_ALLOW_MAX_TTL);
     assert_eq!(extract_response_ttl(&r), Some(20));
     zero_response_ttls(&mut r);
-    assert_eq!(extract_response_ttl(&r), Some(0));
+    assert_eq!(&r[ttl_at..ttl_at + 4], &0u32.to_be_bytes());
+    assert_eq!(extract_response_ttl(&r), None, "TTL 0 is never cached");
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@ export PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap
 # - MASQUERADE SNAT + TCPMSS PMTU clamping + src_valid_mark/rp_filter sysctls
 # - IPv6 leak block on IPv4-only tunnels (preserving the TPROXY mark / port 53 IPv6 DNS TPROXY)
 # - Per-UID split-tunneling (`excluded_uids`)
-# Usage: wireguard.sh {up|reload-exclude|rules|stop|status|check}
+# Usage: wireguard.sh {up|reload-exclude|rules|stop|failopen|status|check}
 
 DATA_DIR="${IHATEADS_DATA_DIR:-/data/adb/ihateads}"   # overridable for off-device tests only
 CONFIG_FILE="${DATA_DIR}/config.json"
@@ -1034,6 +1034,30 @@ reload_exclude() {
     echo "[ihateads-wg] Reloaded WireGuard policy & firewall rules (net=$(get_active_net_table), ep=${EP_HOST})."
 }
 
+# Something IHateAds set up for the tunnel is still in place (interface, policy rules or the
+# mark chain). Read-only.
+wg_rules_present() {
+    command -v ip >/dev/null 2>&1 || return 1
+    ip link show dev "$WG_IF" >/dev/null 2>&1 && return 0
+    ip rule show 2>/dev/null | grep -Eq "^(${WG_EXCL_PREF}|${WG_EP_PREF}|${WG_SELF_PREF}|${WG_PREF}):" && return 0
+    ip -6 rule show 2>/dev/null | grep -Eq "^(${WG_EXCL_PREF}|${WG_EP_PREF}|${WG_SELF_PREF}|${WG_PREF}):" && return 0
+    iptables $IPT_WAIT -t mangle -S "$WG_CHAIN" >/dev/null 2>&1
+}
+
+# failopen: the daemon is gone or wedged (supervisor). Nothing re-points the tunnel's outer
+# route on a network change any more, so with the kill switch OFF the policy routing and mark
+# chains come off and apps use the normal network (fail open). With the kill switch ON
+# everything stays as it is: the user asked for no traffic outside the tunnel.
+failopen_wg() {
+    load_json_cache
+    if [ "$(json_get_kill_switch)" = "true" ]; then
+        echo "[ihateads-wg] fail open: kill switch is on, tunnel routing kept."
+        return 0
+    fi
+    wg_rules_present || return 0
+    stop_wg
+}
+
 show_status() {
     if ip link show dev "$WG_IF" >/dev/null 2>&1; then
         echo "status=active"
@@ -1050,20 +1074,41 @@ if [ -n "${IHATEADS_WG_LIB:-}" ]; then
     return 0 2>/dev/null || exit 0
 fi
 
+# 0 when <pid> is alive and still a shell running this script (not a reused pid).
+wg_lock_owner_alive() {
+    kill -0 "$1" 2>/dev/null || return 1
+    [ -r "/proc/$1/cmdline" ] || return 0
+    case "$(cat "/proc/$1/cmdline" 2>/dev/null)" in *wireguard*) return 0 ;; esac
+    return 1
+}
+
+# wg_lock_older_than <dir> <seconds>: 0 when <dir> was created more than <seconds> ago.
+wg_lock_older_than() {
+    _lt_m="$(stat -c %Y "$1" 2>/dev/null)"
+    _lt_n="$(date +%s 2>/dev/null)"
+    case "$_lt_m:$_lt_n" in
+        :*|*:|*[!0-9:]*)
+            [ -n "$(find "$1" -maxdepth 0 -mmin +$(( $2 / 60 )) 2>/dev/null)" ]
+            return $?
+            ;;
+    esac
+    [ $((_lt_n - _lt_m)) -gt "$2" ]
+}
+
 # Serialize runs (finding 9 / NET #10): `reload-exclude` from the daemon's network watcher
 # used to tear down and rebuild the kill switch concurrently with `up` from the API.
 WG_LOCK_DIR="/dev/.ihateads_wg.lock"
 wg_acquire_lock() {
     n=0
     while ! mkdir "$WG_LOCK_DIR" 2>/dev/null; do
-        # Break a stale lock: its owner (pid in $WG_LOCK_DIR.pid, v1.0.123) is gone, or it is older
-        # than 60 s (killed run / pre-1.0.123 owner). `continue` only when the break really
-        # happened, so a lock that cannot be removed waits (and times out) instead of
-        # spinning without sleep.
+        # Break a stale lock only when its owner (pid in $WG_LOCK_DIR.pid, v1.0.123) is gone, or
+        # when the lock is older than 120 s (a run that old has been killed by its caller's
+        # deadline). `continue` only when the break really happened, so a lock that cannot be
+        # removed waits (and times out) instead of spinning without sleep.
         _lo="$(cat "$WG_LOCK_DIR.pid" 2>/dev/null)"
         case "$_lo" in ''|*[!0-9]*) _lo="" ;; esac
-        if { [ -n "$_lo" ] && [ "$_lo" != "$$" ] && ! kill -0 "$_lo" 2>/dev/null; } \
-            || [ -n "$(find "$WG_LOCK_DIR" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+        if { [ -n "$_lo" ] && [ "$_lo" != "$$" ] && ! wg_lock_owner_alive "$_lo"; } \
+            || wg_lock_older_than "$WG_LOCK_DIR" 120; then
             rmdir "$WG_LOCK_DIR" 2>/dev/null && continue
         fi
         n=$((n + 1))
@@ -1087,7 +1132,7 @@ wg_acquire_lock_release() {
 }
 
 case "${1:-status}" in
-    stop)
+    stop|failopen)
         # Fail-open path: never skip a stop because of lock contention.
         wg_acquire_lock || echo "[ihateads-wg] WARNING: lock busy for 30s, stopping anyway" >&2
         ;;
@@ -1109,6 +1154,9 @@ case "${1:-status}" in
     stop)
         stop_wg "${2:-}"
         ;;
+    failopen)
+        failopen_wg
+        ;;
     status)
         show_status
         ;;
@@ -1122,7 +1170,7 @@ case "${1:-status}" in
         fi
         ;;
     *)
-        echo "Usage: $0 {up|reload-exclude|rules|stop|status|check}" >&2
+        echo "Usage: $0 {up|reload-exclude|rules|stop|failopen|status|check}" >&2
         exit 1
         ;;
 esac

@@ -12,6 +12,9 @@ DAEMON="${MODDIR}/bin/ihateadsd"
 BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo 'unknown')"
 RESTART_MARKER="/dev/.ihateads_restarting"
 SUPERVISOR_PID_FILE="/dev/.ihateads_supervisor.pid"
+# Daemon pid on tmpfs: always writable (a full /data can leave the file above empty) and gone
+# after a reboot, so it can never name a process of an earlier boot.
+RUN_PID_FILE="/dev/.ihateads_daemon.pid"
 
 START_FAILED_MARKER="/dev/.ihateads_start_failed"
 DEACTIVATED_MARKER="/dev/.ihateads_deactivated"
@@ -144,7 +147,17 @@ if [ -f "$MODDIR/scripts/iptables.sh" ]; then
 fi
 
 # Stop any running ihateadsd instance from this boot (boot_id guard prevents killing unrelated
-# processes if Android reused an old PID across reboots).
+# processes if Android reused an old PID across reboots; the tmpfs pid file is per boot).
+OLD_PID="$(cat "$RUN_PID_FILE" 2>/dev/null)"
+if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null && pid_cmdline_has "$OLD_PID" ihateadsd; then
+    kill "$OLD_PID" 2>/dev/null || true
+    sleep 1
+    kill -9 "$OLD_PID" 2>/dev/null || true
+    if [ -f "$MODDIR/scripts/iptables.sh" ]; then
+        sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
+    fi
+fi
+rm -f "$RUN_PID_FILE" 2>/dev/null
 if [ -f "$PID_FILE" ]; then
     OLD_PID="$(cat "$PID_FILE" 2>/dev/null)"
     OLD_BOOT="$(cat "$BOOT_FILE" 2>/dev/null)"
@@ -184,8 +197,14 @@ else
     nohup "$DAEMON" </dev/null >/dev/null 2>&1 &
 fi
 DAEMON_PID=$!
-echo "$DAEMON_PID" > "$PID_FILE"
-echo "$BOOT_ID" > "$BOOT_FILE"
+echo "$DAEMON_PID" > "$RUN_PID_FILE" 2>/dev/null
+# Legacy copy on /data (older scripts read it). Written via a temp file so a failed write
+# never leaves an empty pid file behind.
+if echo "$DAEMON_PID" > "$PID_FILE.tmp" 2>/dev/null && [ -s "$PID_FILE.tmp" ]; then
+    mv -f "$PID_FILE.tmp" "$PID_FILE" 2>/dev/null
+fi
+rm -f "$PID_FILE.tmp" 2>/dev/null
+echo "$BOOT_ID" > "$BOOT_FILE" 2>/dev/null
 
 # Belt-and-suspenders: protect daemon from LMKD and move out of any app/top-app cgroups
 echo -1000 > "/proc/${DAEMON_PID}/oom_score_adj" 2>/dev/null || true
@@ -203,8 +222,26 @@ done
 # 15353 = 0x3BF9 in /proc/net/udp (port read from config when set).
 # iptables.sh itself only redirects to listeners it verifies are owned by the daemon,
 # so this wait is about timing; correctness (fail open) does not depend on it.
-DNS_PORT_CFG="$(grep -o '"dns_port"[[:space:]]*:[[:space:]]*[0-9]*' "${DATA_DIR}/config.json" 2>/dev/null | head -n 1 | grep -o '[0-9]*$')"
-DNS_PORT_HEX="$(printf '%04X' "${DNS_PORT_CFG:-15353}")"
+# Ports from config.json with the same depth-aware reader iptables.sh uses (a nested key of
+# the same name, e.g. in a proxy profile, never counts), range checked.
+CFG_PORTS=""
+if [ -f "${DATA_DIR}/config.json" ] && [ -f "$MODDIR/scripts/iptables.sh" ]; then
+    CFG_PORTS="$(IHATEADS_IPT_LIB=1 IHATEADS_DATA_DIR="$DATA_DIR" sh -c '. "$1"; shift; json_get_top_scalars "$@"' \
+        _ "$MODDIR/scripts/iptables.sh" dns_port dns6_port </dev/null 2>/dev/null)"
+fi
+# cfg_port <key> <default>: the port, or <default> when missing / not in 1-65535.
+cfg_port() {
+    _cp="$(printf '%s\n' "$CFG_PORTS" | sed -n "s/^$1=//p" | head -n 1)"
+    case "$_cp" in ''|*[!0-9]*) echo "$2"; return 0 ;; esac
+    _cp="${_cp#"${_cp%%[!0]*}"}"
+    if [ -z "$_cp" ] || [ "${#_cp}" -gt 5 ] || [ "$_cp" -gt 65535 ]; then
+        echo "$2"
+    else
+        echo "$_cp"
+    fi
+}
+DNS_PORT_CFG="$(cfg_port dns_port 15353)"
+DNS_PORT_HEX="$(printf '%04X' "$DNS_PORT_CFG")"
 i=0
 while [ $i -lt 60 ]; do
     kill -0 "$DAEMON_PID" 2>/dev/null || break
@@ -214,8 +251,8 @@ while [ $i -lt 60 ]; do
 done
 # Then give the IPv6 DNS listener (TPROXY target) up to 10 s more; if it is still not
 # bound, iptables.sh leaves IPv6 DNS untouched and the daemon's 30 s sync adds it later.
-DNS6_PORT_CFG="$(grep -o '"dns6_port"[[:space:]]*:[[:space:]]*[0-9]*' "${DATA_DIR}/config.json" 2>/dev/null | head -n 1 | grep -o '[0-9]*$')"
-DNS6_PORT_HEX="$(printf '%04X' "${DNS6_PORT_CFG:-15355}")"
+DNS6_PORT_CFG="$(cfg_port dns6_port 15355)"
+DNS6_PORT_HEX="$(printf '%04X' "$DNS6_PORT_CFG")"
 i=0
 while [ $i -lt 20 ] && [ -r /proc/net/udp6 ]; do
     kill -0 "$DAEMON_PID" 2>/dev/null || break
@@ -226,7 +263,7 @@ done
 
 if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
     echo "[ihateads-service] ERROR: ihateadsd exited prematurely (PID ${DAEMON_PID}); removing redirect rules (fail open)" >&2
-    rm -f "$PID_FILE" "$BOOT_FILE"
+    rm -f "$PID_FILE" "$BOOT_FILE" "$RUN_PID_FILE"
     # Tell the supervisor this was a failure, not a deliberate stop (it retries within budget).
     touch "$START_FAILED_MARKER" 2>/dev/null
     set_prop_desc "[🔴 Stopped] Daemon failed to start, filtering off (fail open, internet OK) | Ultra-lightweight Rust AdBlocker with WebUI"

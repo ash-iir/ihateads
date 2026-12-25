@@ -1741,6 +1741,7 @@ impl Config {
         }
         fsync_parent_dir(path);
         mark_known_good(path);
+        config_saved_tx().send_modify(|g| *g = g.wrapping_add(1));
         Ok(())
     }
 
@@ -2541,6 +2542,17 @@ fn backup_current_config(path: &Path) {
     if res.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
+}
+
+fn config_saved_tx() -> &'static tokio::sync::watch::Sender<u64> {
+    static TX: std::sync::OnceLock<tokio::sync::watch::Sender<u64>> = std::sync::OnceLock::new();
+    TX.get_or_init(|| tokio::sync::watch::channel(0).0)
+}
+
+/// Changes after every config file written to disk: background loops (iptables sync,
+/// proxy watchdogs) wake on it instead of polling the config.
+pub fn config_saved_events() -> tokio::sync::watch::Receiver<u64> {
+    config_saved_tx().subscribe()
 }
 
 /// Pending background saves: the newest snapshot per path, and whether the saver runs.

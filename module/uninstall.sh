@@ -5,12 +5,18 @@ export PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap
 MODDIR="${0%/*}"
 DATA_DIR="/data/adb/ihateads"
 PID_FILE="${DATA_DIR}/ihateadsd.pid"
+RUN_PID_FILE="/dev/.ihateads_daemon.pid"
 
 # 0. Back up user data (settings, custom rules / list URLs, WireGuard profiles incl. private
 # keys, installed site scripts, the Root CA and user switches) so uninstalling never silently
 # destroys credentials or customizations. scripts/backup.sh writes a verified, 0600 archive
-# /data/adb/ihateads-backup-<time>.tar.gz (2 newest kept); service.sh restores it on the first
-# start after a reinstall. The data dir is deleted at the end ONLY when that backup succeeded.
+# /data/adb/ihateads-backup-<time>.tar.gz; service.sh restores it on the first start after a
+# reinstall. The data dir is deleted at the end ONLY when that backup succeeded.
+# The archive holds private keys (ca.key of the Root CA, WireGuard keys). They are kept on
+# purpose: leaving ca.key out would make a reinstall generate a new CA, and every place the
+# user trusted the old one would break. To bound how long they stay on disk, only the newest
+# backup is kept and a backup older than 30 days is deleted instead of restored (backup.sh
+# prune, run on every backup, restore and install).
 BACKUP_OK=0
 
 # True if /proc/<pid>/cmdline contains <text>. Uses `cat` in a command substitution
@@ -39,14 +45,17 @@ rm -f /dev/.ihateads_supervisor.pid /dev/.ihateads_start_failed /dev/.ihateads_d
     /dev/.ihateads_ipt.state /dev/.ihateads_pdns.cache 2>/dev/null
 
 # 1. Stop ihateadsd daemon cleanly
-if [ -f "$PID_FILE" ]; then
-    PID="$(cat "$PID_FILE" 2>/dev/null)"
-    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+for _pf in "$RUN_PID_FILE" "$PID_FILE"; do
+    [ -f "$_pf" ] || continue
+    PID="$(cat "$_pf" 2>/dev/null)"
+    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && pid_cmdline_has "$PID" ihateadsd; then
         kill "$PID" 2>/dev/null || true
         sleep 1
         kill -9 "$PID" 2>/dev/null || true
     fi
-fi
+done
+rm -f "$RUN_PID_FILE" 2>/dev/null
+rm -rf /dev/ihateads 2>/dev/null
 pkill -x ihateadsd 2>/dev/null || killall ihateadsd 2>/dev/null || true
 
 # 2. Stop WireGuard tunnel & flush all IHateAds iptables/ip6tables rules
@@ -57,37 +66,42 @@ if [ -f "$MODDIR/scripts/iptables.sh" ]; then
     sh "$MODDIR/scripts/iptables.sh" stop 2>/dev/null || true
 fi
 
-# Fallback inline teardown in case scripts/ were already removed
-for cmd in iptables ip6tables; do
-    command -v "$cmd" >/dev/null 2>&1 || continue
-    for table in nat filter; do
-        for chain in IHATEADS_DNS IHATEADS_HTTP IHATEADS_SNI IHATEADS_DOT IHATEADS_QUIC IHATEADS_FW IHATEADS_DNS6_BLK IHATEADS_WG_KS; do
-            while "$cmd" -w 5 -t "$table" -D OUTPUT -j "$chain" 2>/dev/null; do :; done
-            "$cmd" -w 5 -t "$table" -F "$chain" 2>/dev/null || true
-            "$cmd" -w 5 -t "$table" -X "$chain" 2>/dev/null || true
+# Fallback inline teardown in case scripts/ were already removed (or are from an older version).
+# Every chain name scripts/iptables.sh and scripts/wireguard.sh create (tests/sh/uninstall.test.sh
+# checks that this list stays complete), plus any other IHATEADS_* chain found in the tables
+# (e.g. the *_O copies a reload keeps for a moment).
+IHA_CHAINS="IHATEADS_DNS IHATEADS_HTTP IHATEADS_DOT IHATEADS_QUIC IHATEADS_SNI IHATEADS_FW IHATEADS_API \
+IHATEADS_DNS6M IHATEADS_DNS6T IHATEADS_DNS6IN IHATEADS_DNS6_BLK IHATEADS_MSS IHATEADS_TTL \
+IHATEADS_WG IHATEADS_WG_NAT IHATEADS_WG_MSS IHATEADS_WG6_BLK IHATEADS_WG_KS IHATEADS_WG_KS2"
+# shellcheck disable=SC2086
+iha_teardown_chains() {
+    for cmd in iptables ip6tables; do
+        command -v "$cmd" >/dev/null 2>&1 || continue
+        _w="-w 5"
+        "$cmd" -w 5 -L -n >/dev/null 2>&1 || _w=""
+        for table in nat filter mangle; do
+            _rules="$("$cmd" $_w -t "$table" -S 2>/dev/null)" || continue
+            _chains="$IHA_CHAINS"
+            for _c in $IHA_CHAINS; do _chains="$_chains ${_c}_O"; done
+            for _c in $(printf '%s\n' "$_rules" | grep -o 'IHATEADS_[A-Za-z0-9_]*' | sort -u); do
+                case " $_chains " in *" $_c "*) ;; *) _chains="$_chains $_c" ;; esac
+            done
+            # Jumps from the built-in hooks: "-A <HOOK> ... -j IHATEADS_x" (hook = not one of ours).
+            printf '%s\n' "$_rules" | awk '$1 == "-A" && $2 !~ /^IHATEADS_/ {
+                for (i = 3; i < NF; i++) if ($i == "-j" && $(i + 1) ~ /^IHATEADS_/) print $2, $(i + 1)
+            }' | sort -u | while read -r _hook _c; do
+                while "$cmd" $_w -t "$table" -D "$_hook" -j "$_c" 2>/dev/null; do :; done
+            done
+            for _c in $_chains; do
+                case "$_rules" in *"-N $_c"*) "$cmd" $_w -t "$table" -F "$_c" 2>/dev/null || true ;; esac
+            done
+            for _c in $_chains; do
+                case "$_rules" in *"-N $_c"*) "$cmd" $_w -t "$table" -X "$_c" 2>/dev/null || true ;; esac
+            done
         done
     done
-    while "$cmd" -w 5 -t mangle -D OUTPUT -j IHATEADS_WG 2>/dev/null; do :; done
-    "$cmd" -w 5 -t mangle -F IHATEADS_WG 2>/dev/null || true
-    "$cmd" -w 5 -t mangle -X IHATEADS_WG 2>/dev/null || true
-    while "$cmd" -w 5 -t mangle -D POSTROUTING -j IHATEADS_WG_MSS 2>/dev/null; do :; done
-    "$cmd" -w 5 -t mangle -F IHATEADS_WG_MSS 2>/dev/null || true
-    "$cmd" -w 5 -t mangle -X IHATEADS_WG_MSS 2>/dev/null || true
-    while "$cmd" -w 5 -t nat -D POSTROUTING -j IHATEADS_WG_NAT 2>/dev/null; do :; done
-    "$cmd" -w 5 -t nat -F IHATEADS_WG_NAT 2>/dev/null || true
-    "$cmd" -w 5 -t nat -X IHATEADS_WG_NAT 2>/dev/null || true
-    while "$cmd" -w 5 -t filter -D OUTPUT -j IHATEADS_WG6_BLK 2>/dev/null; do :; done
-    "$cmd" -w 5 -t filter -F IHATEADS_WG6_BLK 2>/dev/null || true
-    "$cmd" -w 5 -t filter -X IHATEADS_WG6_BLK 2>/dev/null || true
-done
-if command -v ip6tables >/dev/null 2>&1; then
-    while ip6tables -w 5 -t mangle -D OUTPUT -j IHATEADS_DNS6M 2>/dev/null; do :; done
-    ip6tables -w 5 -t mangle -F IHATEADS_DNS6M 2>/dev/null || true
-    ip6tables -w 5 -t mangle -X IHATEADS_DNS6M 2>/dev/null || true
-    while ip6tables -w 5 -t mangle -D PREROUTING -j IHATEADS_DNS6T 2>/dev/null; do :; done
-    ip6tables -w 5 -t mangle -F IHATEADS_DNS6T 2>/dev/null || true
-    ip6tables -w 5 -t mangle -X IHATEADS_DNS6T 2>/dev/null || true
-fi
+}
+iha_teardown_chains
 if command -v ip >/dev/null 2>&1; then
     for p in 9995 9996 9997 9998; do
         while ip rule del pref "$p" 2>/dev/null; do :; done
@@ -109,11 +123,38 @@ if [ -d "${DATA_DIR}/cacerts" ] && [ -d "/data/misc/user/0/cacerts-added" ]; the
     done
 fi
 
-# 3b. Restore default Android Conscrypt Certificate Transparency settings & unmount tmpfs overlays
-if command -v device_config >/dev/null 2>&1; then
-    device_config delete network_security com.android.org.conscrypt.net.flags.certificate_transparency_default_enabled 2>/dev/null || true
-    device_config delete network_security CertificateTransparencyLogList__service_enabled 2>/dev/null || true
-fi
+# 3b. Restore default Android Conscrypt Certificate Transparency settings & unmount tmpfs overlays.
+# device_config needs system_server. Managers usually run this script while removing the module
+# at boot (post-fs-data), before system_server is up, where a delete silently does nothing and
+# CT would stay off for every app. So: right away when booted, else from a detached job that
+# waits for the boot to complete (at most 30 min). Like cacert.sh, only flags that read
+# "false" (the value IHateAds sets) are deleted.
+# shellcheck disable=SC2016
+iha_restore_ct() {
+    CT_RESTORE='for f in com.android.org.conscrypt.net.flags.certificate_transparency_default_enabled CertificateTransparencyLogList__service_enabled; do
+    if [ "$(device_config get network_security "$f" 2>/dev/null)" = "false" ]; then
+        device_config delete network_security "$f" >/dev/null 2>&1 || true
+    fi
+done'
+    if [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
+        command -v device_config >/dev/null 2>&1 && sh -c "$CT_RESTORE" 2>/dev/null
+        return 0
+    fi
+    CT_WAIT='i=0
+while [ "$(getprop sys.boot_completed 2>/dev/null)" != "1" ]; do
+    i=$((i + 1)); [ "$i" -gt 900 ] && exit 0
+    sleep 2
+done
+sleep 5
+command -v device_config >/dev/null 2>&1 || exit 0
+'"$CT_RESTORE"
+    if command -v setsid >/dev/null 2>&1; then
+        setsid sh -c "$CT_WAIT" </dev/null >/dev/null 2>&1 &
+    else
+        nohup sh -c "$CT_WAIT" </dev/null >/dev/null 2>&1 &
+    fi
+}
+iha_restore_ct
 _iha_certs="5047564e.0"
 if [ -d "${DATA_DIR}/cacerts" ]; then
     for _c in "${DATA_DIR}/cacerts"/*.0; do

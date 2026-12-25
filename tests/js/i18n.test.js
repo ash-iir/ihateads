@@ -129,6 +129,14 @@ check('numbers via Intl (de)', w.I18N.num(12345) === '12.345');
 const html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
 check('index.html: i18n.js before app.js', html.indexOf('i18n.js') > 0 && html.indexOf('i18n.js') < html.indexOf('app.js?v='));
 check('index.html: language selector present', html.includes('id="set-ui-lang"'));
+// i18n.js?v= must follow I18N_VERSION: a WebUI host that cached an older i18n.js keeps asking
+// for locales/*.js with the old version, so new strings would stay in English.
+{
+  const i18nSrc = fs.readFileSync(path.join(WEB, 'i18n.js'), 'utf8');
+  const ver = (i18nSrc.match(/I18N_VERSION\s*=\s*'([^']+)'/) || [])[1];
+  const tag = (html.match(/<script src="i18n\.js\?v=([^"]+)"/) || [])[1];
+  check(`index.html: i18n.js?v=${tag} matches I18N_VERSION ${ver}`, !!ver && tag === ver);
+}
 
 if (failed) { console.error(`\n${failed} i18n check(s) failed`); process.exit(1); }
 console.log('\nall i18n checks passed');

@@ -8,15 +8,17 @@ export PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap
 MODDIR="${0%/*}"
 DATA_DIR="/data/adb/ihateads"
 PID_FILE="${DATA_DIR}/ihateadsd.pid"
+RUN_PID_FILE="/dev/.ihateads_daemon.pid"
 DAEMON="${MODDIR}/bin/ihateadsd"
 T0="$(date +%s 2>/dev/null)"
 step() { echo "- [+$(( $(date +%s 2>/dev/null) - T0 ))s] $*"; }
 
 daemon_running() {
-    if [ -f "$PID_FILE" ]; then
-        PID="$(cat "$PID_FILE" 2>/dev/null)"
+    for _pf in "$RUN_PID_FILE" "$PID_FILE"; do
+        [ -f "$_pf" ] || continue
+        PID="$(cat "$_pf" 2>/dev/null)"
         [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && return 0
-    fi
+    done
     # PID file can be stale (e.g. after an in-app update); fall back to the process name.
     pidof ihateadsd >/dev/null 2>&1
 }
@@ -51,12 +53,34 @@ if [ ! -x "$DAEMON" ]; then
     chmod 0755 "$DAEMON" 2>/dev/null
 fi
 
+# The manager that runs this script says who it is in the environment (KernelSU: KSU=true,
+# APatch: APATCH=true, Magisk: MAGISK_VER). Folders are only a fallback when none is set:
+# /data/adb/ksu or /data/adb/ap are often left behind after switching managers.
 is_magisk() {
-    [ "$KSU" = "true" ] && return 1
-    [ "$APATCH" = "true" ] && return 1
+    [ "${KSU:-}" = "true" ] && return 1
+    [ "${APATCH:-}" = "true" ] && return 1
+    [ -n "${MAGISK_VER:-}" ] && return 0
+    command -v magisk >/dev/null 2>&1 && magisk -v >/dev/null 2>&1 && return 0
     [ -d /data/adb/ksu ] && return 1
     [ -d /data/adb/ap ] && return 1
-    [ -n "$MAGISK_VER" ] || [ -d /data/adb/magisk ] || command -v magisk >/dev/null 2>&1
+    [ -d /data/adb/magisk ]
+}
+
+# Top-level "api_port" from config.json, read with iptables.sh's depth-aware reader (a nested
+# key of the same name never counts); 15380 when missing or not in 1-65535.
+api_port() {
+    _ap=""
+    if [ -f "${DATA_DIR}/config.json" ] && [ -f "$MODDIR/scripts/iptables.sh" ]; then
+        _ap="$(IHATEADS_IPT_LIB=1 IHATEADS_DATA_DIR="$DATA_DIR" sh -c '. "$1"; json_get_top_scalar api_port' \
+            _ "$MODDIR/scripts/iptables.sh" </dev/null 2>/dev/null)"
+    fi
+    case "$_ap" in ''|*[!0-9]*) echo 15380; return 0 ;; esac
+    _ap="${_ap#"${_ap%%[!0]*}"}"
+    if [ -z "$_ap" ] || [ "${#_ap}" -gt 5 ] || [ "$_ap" -gt 65535 ]; then
+        echo 15380
+    else
+        echo "$_ap"
+    fi
 }
 
 open_webui_magisk() {
@@ -74,8 +98,7 @@ open_webui_magisk() {
         i=$((i + 1))
     done
     TOKEN="$(cat "$TOKEN_FILE" 2>/dev/null | tr -dc '0-9a-fA-F')"
-    PORT="$(sed -n 's/.*"api_port"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "${DATA_DIR}/config.json" 2>/dev/null | head -n 1)"
-    [ -n "$PORT" ] || PORT=15380
+    PORT="$(api_port)"
     if [ -z "$TOKEN" ]; then
         step "Could not read the WebUI token; open http://127.0.0.1:${PORT} after the daemon starts."
         return 1

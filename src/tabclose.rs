@@ -27,8 +27,9 @@ const FOCUS_RETRY_GAP: Duration = Duration::from_millis(150);
 const PKG_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
 const PKG_CACHE_MAX: usize = 32;
 
-/// `package:<name> uid:<uid>` lines of `cmd package list packages --uid <uid>` → package names
-/// whose uid matches exactly.
+/// `package:<name> uid:<uid>` lines of `cmd package list packages --uid <uid> --user <user>`
+/// → package names whose uid matches. The listing is for the uid's own Android user, so a row
+/// that shows only the app id (`uid % 100000`) counts as well.
 pub fn parse_uid_packages(out: &str, uid: u32) -> Vec<String> {
     let mut pkgs = Vec::new();
     for line in out.lines() {
@@ -42,7 +43,7 @@ pub fn parse_uid_packages(out: &str, uid: u32) -> Vec<String> {
             }
         }
         if let (Some(n), Some(u)) = (name, line_uid) {
-            if u == uid && !n.is_empty() && !pkgs.iter().any(|p: &String| p == n) {
+            if (u == uid || u == uid % 100_000) && !n.is_empty() && !pkgs.iter().any(|p: &String| p == n) {
                 pkgs.push(n.to_string());
             }
         }
@@ -152,7 +153,10 @@ async fn packages_for_uid(uid: u32) -> Vec<String> {
         }
     }
     let uid_s = uid.to_string();
-    let Some(out) = tool_stdout("cmd", &["package", "list", "packages", "--uid", &uid_s]).await else {
+    // Without `--user` the listing is for user 0 only, so a work-profile or secondary-user
+    // browser (uid 10xxxxx and up) would never be found.
+    let user_s = (uid / 100_000).to_string();
+    let Some(out) = tool_stdout("cmd", &package_list_args(&uid_s, &user_s)).await else {
         return Vec::new();
     };
     let pkgs = parse_uid_packages(&out, uid);
@@ -164,6 +168,11 @@ async fn packages_for_uid(uid: u32) -> Vec<String> {
         cache.push((uid, pkgs.clone(), now));
     }
     pkgs
+}
+
+/// Arguments of the package listing for one uid of one Android user.
+fn package_list_args<'a>(uid: &'a str, user: &'a str) -> [&'a str; 7] {
+    ["package", "list", "packages", "--uid", uid, "--user", user]
 }
 
 /// The browser package "Close tab" may act for, when the page is shown to `uid`.
@@ -204,9 +213,17 @@ pub async fn check_focus(uid: u32, pkg: &str) -> Result<(), CloseRefused> {
     Err(CloseRefused::NotFocused)
 }
 
-/// Re-checks focus and sends Ctrl+W to the built-in screen.
+/// Sends Ctrl+W to the built-in screen, only if the browser still has focus right now. One
+/// look, no retries, and the keys follow at once: the shorter the gap, the smaller the chance
+/// that the user switched tabs or apps in between.
 pub async fn send_close_keys(uid: u32, pkg: &str) -> Result<(), CloseRefused> {
-    check_focus(uid, pkg).await?;
+    if !CLOSE_TAB_PACKAGES.contains(&pkg) {
+        return Err(CloseRefused::Unsupported);
+    }
+    match tool_stdout("dumpsys", &["window", "displays"]).await {
+        Some(dump) if browser_has_focus(&dump, uid, pkg) => {}
+        _ => return Err(CloseRefused::NotFocused),
+    }
     let st = crate::proc_run::status(
         crate::proc_run::cmd("input", ["-d", "0", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_W"]),
         TOOL_LIMIT,
@@ -247,6 +264,20 @@ mod tests {
         assert_eq!(supported_package(&["com.android.chrome".into(), "com.x".into()]), None);
         assert_eq!(supported_package(&["org.mozilla.firefox".into()]), None);
         assert_eq!(supported_package(&[]), None);
+    }
+
+    #[test]
+    fn package_listing_names_the_android_user() {
+        assert_eq!(
+            package_list_args("1010189", "10"),
+            ["package", "list", "packages", "--uid", "1010189", "--user", "10"]
+        );
+        // Work profile: the row may carry the full uid or only the app id.
+        let full = "package:com.android.chrome uid:1010189\n";
+        let short = "package:com.android.chrome uid:10189\n";
+        assert_eq!(parse_uid_packages(full, 1_010_189), vec!["com.android.chrome".to_string()]);
+        assert_eq!(parse_uid_packages(short, 1_010_189), vec!["com.android.chrome".to_string()]);
+        assert!(parse_uid_packages("package:com.x uid:10190\n", 1_010_189).is_empty());
     }
 
     #[test]

@@ -113,6 +113,8 @@ ok "ihateadsd for ${ABI} · $(( BIN_KB / 1024 )).$(( (BIN_KB % 1024) * 10 / 1024
 
 # 4. Ensure persistent data directory exists
 step "Your settings"
+# Backups hold private keys: drop expired ones (older than 30 days) before one could be restored.
+[ -f "$MODPATH/scripts/backup.sh" ] && sh "$MODPATH/scripts/backup.sh" prune >/dev/null 2>&1
 if [ -s "${DATA_DIR}/config.json" ]; then
     ok "Kept as they are"
 else
@@ -153,31 +155,91 @@ apply_module_perms() {
 # 5. Set permissions on staged $MODPATH
 apply_module_perms "$MODPATH"
 
+# Files a running install cannot do without (service start, supervisor, fail-open teardown).
+LIVE_REQUIRED="service.sh module.prop scripts/supervise.sh scripts/iptables.sh bin/ihateadsd"
+
+# live_swap: put the new files into the live module dir without ever leaving it incomplete.
+# 1. Copy $MODPATH into a stage dir INSIDE the live dir (same filesystem, so the swap below is
+#    a rename, also when /data/adb/modules is a loop-mounted image) and verify it.
+# 2. Only then move each old top-level entry aside and the new one in (rename: a running shell
+#    keeps reading its old, unlinked file; nothing is rewritten in place, finding 15).
+# A failed copy or verify deletes the stage and leaves the old files untouched. Returns 1 then.
+live_swap() {
+    _stage="${LIVE_MOD}/.iha_stage"
+    _old="${LIVE_MOD}/.iha_old"
+    mkdir -p "$LIVE_MOD" || return 1
+    rm -rf "$_stage" "$_old"
+    mkdir -p "$_stage" "$_old" || { rm -rf "$_stage" "$_old"; return 1; }
+    if ! cp -af "$MODPATH"/. "$_stage"/ 2>/dev/null; then
+        rm -rf "${_stage:?}"/* "${_stage:?}"/.[!.]* 2>/dev/null
+        cp -Rf "$MODPATH"/. "$_stage"/ 2>/dev/null || { rm -rf "$_stage" "$_old"; return 1; }
+    fi
+    rm -f "$_stage/customize.sh" "$_stage/disable" "$_stage/remove" "$_stage/update"
+    # Verify: every required file non-empty and identical, and as many files as the source.
+    for _f in $LIVE_REQUIRED; do
+        [ -s "$_stage/$_f" ] || { rm -rf "$_stage" "$_old"; return 1; }
+        if command -v cmp >/dev/null 2>&1; then
+            cmp -s "$MODPATH/$_f" "$_stage/$_f" || { rm -rf "$_stage" "$_old"; return 1; }
+        fi
+    done
+    _n_src="$(find "$MODPATH" -type f ! -name customize.sh ! -name disable ! -name remove ! -name update 2>/dev/null | wc -l | tr -d ' ')"
+    _n_stg="$(find "$_stage" -type f 2>/dev/null | wc -l | tr -d ' ')"
+    [ -n "$_n_src" ] && [ "$_n_src" = "$_n_stg" ] || { rm -rf "$_stage" "$_old"; return 1; }
+    apply_module_perms "$_stage"
+    # Swap, entry by entry. If a rename fails, every entry swapped so far goes back, so the
+    # live dir is either all old or all new.
+    _swapped=""
+    for _e in "$_stage"/* "$_stage"/.[!.]*; do
+        [ -e "$_e" ] || continue
+        _b="${_e##*/}"
+        if [ -e "${LIVE_MOD}/$_b" ]; then
+            mv -f "${LIVE_MOD}/$_b" "$_old/$_b" || { live_swap_back "$_swapped"; return 1; }
+        fi
+        if ! mv -f "$_e" "${LIVE_MOD}/$_b"; then
+            [ -e "$_old/$_b" ] && mv -f "$_old/$_b" "${LIVE_MOD}/$_b"
+            live_swap_back "$_swapped"
+            return 1
+        fi
+        _swapped="$_swapped $_b"
+    done
+    # Top-level scripts the new version no longer ships (the old installer removed every *.sh).
+    for _e in "${LIVE_MOD}"/*.sh; do
+        [ -f "$_e" ] || continue
+        [ -e "$MODPATH/${_e##*/}" ] || mv -f "$_e" "$_old/" 2>/dev/null
+    done
+    rm -f "${LIVE_MOD}/disable" "${LIVE_MOD}/remove" "${LIVE_MOD}/customize.sh"
+    rm -rf "$_stage" "$_old"
+    return 0
+}
+
+# live_swap_back "<entries>": undo a partial swap (new entries out, old ones back in).
+live_swap_back() {
+    for _b in $1; do
+        rm -rf "${LIVE_MOD:?}/$_b"
+        [ -e "${LIVE_MOD}/.iha_old/$_b" ] && mv -f "${LIVE_MOD}/.iha_old/$_b" "${LIVE_MOD}/$_b"
+    done
+    rm -rf "${LIVE_MOD}/.iha_stage" "${LIVE_MOD}/.iha_old"
+}
+
 # 6. Zero-reboot live activation (when flashing inside booted Android, not recovery)
 if [ "${BOOTMODE:-false}" = "true" ] && [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
     step "Going live, no reboot"
 
     # Sync $MODPATH (usually /data/adb/modules_update/ihateads) -> /data/adb/modules/ihateads
     # so KSU/APatch WebUI, action.sh, bin/ihateadsd, and scripts are live immediately.
+    LIVE_OK=1
     if [ "$MODPATH" != "$LIVE_MOD" ]; then
-        mkdir -p "$LIVE_MOD"
-        # Remove (not overwrite) every file a running shell may be reading: cp onto an
-        # existing *.sh rewrites the same inode under a live mksh (finding 15).
-        rm -rf "${LIVE_MOD}/bin" "${LIVE_MOD}/scripts" "${LIVE_MOD}/webroot"
-        rm -f "${LIVE_MOD}"/*.sh
-        cp -af "$MODPATH"/. "$LIVE_MOD"/ 2>/dev/null || cp -rf "$MODPATH"/* "$LIVE_MOD"/
-        rm -f "${LIVE_MOD}/disable" "${LIVE_MOD}/remove" "${LIVE_MOD}/customize.sh"
-        apply_module_perms "$LIVE_MOD"
+        live_swap || LIVE_OK=0
     fi
 
     # Only go live (and later delete the staged copy) when the live copy is complete.
     # A failed/partial copy (e.g. /data full) keeps modules_update + the manager's update
-    # marker, so the normal reboot path still installs the module instead of a broken one.
-    LIVE_OK=1
-    for f in service.sh module.prop scripts/supervise.sh scripts/iptables.sh bin/ihateadsd; do
+    # marker, so the normal reboot path still installs the module instead of a broken one;
+    # the running install keeps its old, complete files (its fail-open scripts included).
+    for f in $LIVE_REQUIRED; do
         [ -s "${LIVE_MOD}/$f" ] || LIVE_OK=0
     done
-    if [ "$MODPATH" != "$LIVE_MOD" ] && command -v cmp >/dev/null 2>&1; then
+    if [ "$MODPATH" != "$LIVE_MOD" ] && [ "$LIVE_OK" = "1" ] && command -v cmp >/dev/null 2>&1; then
         cmp -s "$MODPATH/bin/ihateadsd" "${LIVE_MOD}/bin/ihateadsd" || LIVE_OK=0
     fi
     if [ "$LIVE_OK" != "1" ]; then

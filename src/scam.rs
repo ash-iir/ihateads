@@ -34,7 +34,10 @@ pub const TOKEN_TTL: Duration = Duration::from_secs(10 * 60);
 /// Path of the bypass endpoint (served only on the sinkhole connection, never forwarded).
 pub const BYPASS_PATH: &str = "/__ihateads_scam__/allow";
 
-const MAX_TOKENS: usize = 64;
+const MAX_TOKENS: usize = 1024;
+/// Live tokens of one kind per host: a page that keeps loading warning pages for one host
+/// only replaces that host's oldest tokens, never another host's.
+const MAX_TOKENS_PER_HOST: usize = 8;
 const MAX_TEMP_ALLOWS: usize = 256;
 
 pub fn is_sinkhole(ip: IpAddr) -> bool {
@@ -261,14 +264,21 @@ fn issue_token_at(host: &str, path: &str, now: Instant) -> Option<String> {
 
 fn issue_kind_at(host: &str, path: &str, now: Instant, close: bool) -> Option<String> {
     let value = random_hex(16)?;
+    let host = host.to_ascii_lowercase();
     let mut list = TOKENS.lock().ok()?;
     list.retain(|t| t.expires > now);
+    // The list is in issue order, so the first match is the oldest.
+    if list.iter().filter(|t| t.host == host && t.close == close).count() >= MAX_TOKENS_PER_HOST {
+        if let Some(i) = list.iter().position(|t| t.host == host && t.close == close) {
+            list.remove(i);
+        }
+    }
     if list.len() >= MAX_TOKENS {
         list.remove(0);
     }
     list.push(Token {
         value: value.clone(),
-        host: host.to_ascii_lowercase(),
+        host,
         path: safe_path(path),
         expires: now + TOKEN_TTL,
         close,
@@ -339,8 +349,28 @@ pub fn is_document_request(method: &str, dest: Option<&str>, accept: Option<&str
     }
 }
 
+/// A speculative load (prefetch / prerender: `Sec-Purpose`, or the older `Purpose` /
+/// `X-Purpose` / `X-Moz` headers). It gets no warning page, no tokens and no count: any site
+/// could trigger many of them.
+pub fn is_speculative(sec_purpose: Option<&str>, purpose: Option<&str>) -> bool {
+    [sec_purpose, purpose].into_iter().flatten().any(|v| {
+        let v = v.to_ascii_lowercase();
+        v.contains("prefetch") || v.contains("prerender") || v.contains("preview")
+    })
+}
+
+/// The `host[:port]` part of the page's origin: the port only when it is not the scheme's
+/// default (that is how browsers write `Origin`).
+pub fn origin_authority(scheme: &str, host: &str, port: Option<u16>) -> String {
+    let default = if scheme.eq_ignore_ascii_case("http") { 80 } else { 443 };
+    match port {
+        Some(p) if p != default && p != 0 => format!("{}:{}", host, p),
+        _ => host.to_string(),
+    }
+}
+
 /// Origin / fetch-metadata checks for the bypass POST: a form on the warning page itself
-/// (`scheme://host`) only. The token is checked separately.
+/// (`scheme://authority`, see `origin_authority`) only. The token is checked separately.
 ///
 /// `Origin: null` is what a browser sends for a same-origin form POST from a page whose referrer
 /// policy is `no-referrer` (Chrome does; v1.0.150-canary.1 served the page that way, so every real
@@ -915,6 +945,39 @@ mod tests {
         assert!(!temp_allowed_at("example", now));
         assert!(!temp_allowed_at("temp.example", now + Duration::from_secs(3601)));
         assert!(temp_allowed("temp.example"));
+    }
+
+    #[test]
+    fn speculative_loads_and_origin_authority() {
+        assert!(is_speculative(Some("prefetch;prerender"), None));
+        assert!(is_speculative(Some("prefetch"), None));
+        assert!(is_speculative(None, Some("prefetch")));
+        assert!(!is_speculative(None, None));
+        assert!(!is_speculative(Some(""), Some("")));
+        assert_eq!(origin_authority("https", "a.example", Some(443)), "a.example");
+        assert_eq!(origin_authority("https", "a.example", Some(8443)), "a.example:8443");
+        assert_eq!(origin_authority("http", "a.example", Some(80)), "a.example");
+        assert_eq!(origin_authority("http", "a.example", Some(443)), "a.example:443");
+        assert_eq!(origin_authority("https", "a.example", None), "a.example");
+        assert!(bypass_request_ok("https", "a.example:8443", Some("https://a.example:8443"), Some("same-origin"), Some("application/x-www-form-urlencoded")));
+        assert!(!bypass_request_ok("https", "a.example:8443", Some("https://a.example"), Some("same-origin"), Some("application/x-www-form-urlencoded")));
+    }
+
+    #[test]
+    fn token_flood_for_one_host_never_evicts_another_hosts_token() {
+        let now = Instant::now();
+        let keep = issue_token_at("victim-cap.example", "/", now).unwrap();
+        for _ in 0..(MAX_TOKENS_PER_HOST * 10) {
+            issue_token_at("flood-cap.example", "/", now);
+        }
+        let flood = TOKENS
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|t| t.host == "flood-cap.example")
+            .count();
+        assert!(flood <= MAX_TOKENS_PER_HOST, "{}", flood);
+        assert_eq!(take_token_at(&keep, "victim-cap.example", now).as_deref(), Some("/"));
     }
 
     #[test]

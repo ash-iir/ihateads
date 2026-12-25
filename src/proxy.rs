@@ -882,6 +882,33 @@ const WG_PRE_RESOLVE_TIMEOUT: Duration = Duration::from_secs(6);
 /// config wants WireGuard but `wg_ihateads` is missing (boot before the network is up, a failed
 /// reconnect, an interface removed behind our back). Replaces the single boot attempt, which
 /// left the phone without tunnel *and* kill switch for the whole session (finding 2).
+/// Wakes the idle proxy watchdogs (a trusted Wi-Fi change can turn the VPN on or off
+/// without a config save).
+pub fn wake_watchdogs() {
+    watchdog_wake().notify_waiters();
+}
+
+fn watchdog_wake() -> &'static tokio::sync::Notify {
+    static WAKE: std::sync::OnceLock<tokio::sync::Notify> = std::sync::OnceLock::new();
+    WAKE.get_or_init(tokio::sync::Notify::new)
+}
+
+/// Longest sleep of a watchdog whose feature is not configured (a safety net; it normally
+/// wakes on the next config save or `wake_watchdogs`).
+const IDLE_WATCHDOG_MAX: Duration = Duration::from_secs(600);
+
+/// Park an idle watchdog until the config is saved, `wake_watchdogs` is called or `max`
+/// passes (perf #11: no 30 s wakeups while WireGuard / a public proxy is not configured).
+async fn idle_until_change(rx: &mut tokio::sync::watch::Receiver<u64>, max: Duration) {
+    let wake = watchdog_wake().notified();
+    tokio::pin!(wake);
+    tokio::select! {
+        _ = rx.changed() => {}
+        _ = &mut wake => {}
+        _ = tokio::time::sleep(max) => {}
+    }
+}
+
 pub fn spawn_wireguard_watchdog(config: crate::config::SharedConfig) {
     tokio::spawn(async move {
         const MIN_BACKOFF: Duration = Duration::from_secs(10);
@@ -889,6 +916,7 @@ pub fn spawn_wireguard_watchdog(config: crate::config::SharedConfig) {
         const HEALTHY_POLL: Duration = Duration::from_secs(30);
         let mut backoff = MIN_BACKOFF;
         let mut first = true;
+        let mut saved = crate::config::config_saved_events();
         loop {
             let delay = if first { Duration::ZERO } else { backoff };
             first = false;
@@ -904,7 +932,15 @@ pub fn spawn_wireguard_watchdog(config: crate::config::SharedConfig) {
             // The boot attempt always (re)applies the config, as before, even if a tunnel from
             // the previous daemon run is still up; later rounds only act when it is missing.
             let boot_round = delay.is_zero();
-            if !want || (!boot_round && is_wg_active()) {
+            if !want {
+                // Not configured (or paused on trusted Wi-Fi): sleep until something changes,
+                // then look again after MIN_BACKOFF (the API brings a new tunnel up itself).
+                backoff = MIN_BACKOFF;
+                saved.borrow_and_update();
+                idle_until_change(&mut saved, IDLE_WATCHDOG_MAX).await;
+                continue;
+            }
+            if !boot_round && is_wg_active() {
                 backoff = MIN_BACKOFF;
                 if want && wg_stalled_secs() >= WG_STALL_SECS {
                     let nord = config.read().await.active_proxy_id == crate::nordvpn::PROFILE_ID;
@@ -3352,6 +3388,7 @@ pub fn spawn_public_proxy_watchdog(config: crate::config::SharedConfig) {
         let mut failures: u32 = 0;
         let mut last_search: Option<Instant> = None;
         let mut delay = Duration::from_secs(30);
+        let mut saved = crate::config::config_saved_events();
         loop {
             tokio::time::sleep(delay).await;
             delay = PUBLIC_CHECK_INTERVAL;
@@ -3361,6 +3398,10 @@ pub fn spawn_public_proxy_watchdog(config: crate::config::SharedConfig) {
             };
             let Some(active) = active else {
                 failures = 0;
+                // No public proxy in use: park until the settings change.
+                saved.borrow_and_update();
+                idle_until_change(&mut saved, IDLE_WATCHDOG_MAX).await;
+                delay = Duration::from_secs(1);
                 continue;
             };
             let latency = check_proxy_alive(&pcfg, LIVENESS_LIMIT).await;

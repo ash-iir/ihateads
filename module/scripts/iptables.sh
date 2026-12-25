@@ -98,6 +98,8 @@ BYPASS_GID="${IHATEADS_BYPASS_GID:-19999}"
 PID_FILE="${DATA_DIR}/ihateadsd.pid"
 # RAM-only runtime files (overridable for off-device tests only).
 RUN_DIR="${IHATEADS_RUN_DIR:-/dev}"
+# Daemon pid on tmpfs (written by service.sh next to the legacy file on /data).
+RUN_PID_FILE="${RUN_DIR}/.ihateads_daemon.pid"
 # Temporary API grants, one "<uid> <expiry epoch s>" per line (RAM only, gone on reboot).
 API_GRANTS_FILE="${RUN_DIR}/.ihateads_api_grants"
 PACKAGES_LIST="${IHATEADS_PACKAGES_LIST:-/data/system/packages.list}"
@@ -226,8 +228,77 @@ json_get_top_scalar() {
     }' "$CONFIG_FILE" 2>/dev/null
 }
 
+# json_get_top_scalars <key>...: like json_get_top_scalar for several keys in ONE pass over the
+# config (the char-by-char walk is the expensive part). Prints "<key>=<value>" for the first
+# top-level occurrence of each key that is present; missing keys print nothing.
+json_get_top_scalars() {
+    [ -f "$CONFIG_FILE" ] || return 0
+    awk -v targets="$*" '
+    BEGIN {
+        nt = split(targets, tl, " ");
+        for (t = 1; t <= nt; t++) want[tl[t]] = 1;
+        seen = 0; depth = 0; in_str = 0; esc = 0;
+        content = "";
+    }
+    { content = content $0 " "; }
+    END {
+        n = length(content);
+        i = 1;
+        while (i <= n) {
+            c = substr(content, i, 1);
+            if (in_str) {
+                if (esc) { esc = 0; }
+                else if (c == "\\") { esc = 1; }
+                else if (c == "\"") { in_str = 0; }
+                i++;
+                continue;
+            }
+            if (c == "\"") {
+                j = i + 1;
+                s = "";
+                while (j <= n) {
+                    cj = substr(content, j, 1);
+                    if (cj == "\\") { j += 2; continue; }
+                    if (cj == "\"") { break; }
+                    s = s cj;
+                    j++;
+                }
+                i = j + 1;
+                if (depth == 1 && (s in want) && !(s in got)) {
+                    while (i <= n && substr(content, i, 1) ~ /[ \t\r\n]/) i++;
+                    if (substr(content, i, 1) == ":") {
+                        i++;
+                        while (i <= n && substr(content, i, 1) ~ /[ \t\r\n]/) i++;
+                        val = "";
+                        while (i <= n && substr(content, i, 1) ~ /[A-Za-z0-9_.-]/) {
+                            val = val substr(content, i, 1);
+                            i++;
+                        }
+                        print s "=" val;
+                        got[s] = 1;
+                        if (++seen >= nt) exit 0;
+                    }
+                }
+                continue;
+            }
+            if (c == "{") depth++;
+            else if (c == "}") depth--;
+            i++;
+        }
+    }' "$CONFIG_FILE" 2>/dev/null
+}
+
+# Stripped config of the current run (set by load_config): the json_get_* readers below share
+# one read + strip instead of each running cat | tr | awk over the whole file.
+IPT_JSON_CACHE=""
+IPT_JSON_CACHED=0
+
 # Strip "userscripts":[...] from single-line JSON so embedded JS/strings cannot shadow top-level keys.
 json_strip_userscripts() {
+    if [ "$IPT_JSON_CACHED" = 1 ]; then
+        printf '%s\n' "$IPT_JSON_CACHE"
+        return 0
+    fi
     [ -f "$CONFIG_FILE" ] || return 0
     cat "$CONFIG_FILE" 2>/dev/null | tr -d '\r\n' | awk '
     {
@@ -454,36 +525,34 @@ json_get_sni_proxy_uids() {
 }
 
 load_config() {
+    IPT_JSON_CACHED=0
+    IPT_JSON_CACHE=""
     if [ -f "$CONFIG_FILE" ]; then
-        val="$(json_get_top_scalar enabled)"
-        [ -n "$val" ] && ENABLED="$val"
-
-        val="$(json_get_top_scalar dns_port)"
-        [ -n "$val" ] && DNS_PORT="$val"
-
-        val="$(json_get_top_scalar dns6_port)"
-        [ -n "$val" ] && DNS6_PORT="$val"
-
-        val="$(json_get_top_scalar http_port)"
-        [ -n "$val" ] && HTTP_PORT="$val"
-
-        val="$(json_get_top_scalar https_mitm_enabled)"
-        [ -n "$val" ] && HTTPS_MITM_ENABLED="$val"
-
-        val="$(json_get_top_scalar system_ca_trust)"
-        [ -n "$val" ] && CA_TRUST="$val"
-
-        val="$(json_get_top_scalar block_doh_bypass)"
-        [ -n "$val" ] && BLOCK_DOH_BYPASS="$val"
-
-        val="$(json_get_top_scalar sni_block)"
-        [ -n "$val" ] && SNI_BLOCK="$val"
-
-        val="$(json_get_top_scalar sni_block_port)"
-        case "$val" in ''|0|*[!0-9]*) ;; *) SNI_PORT="$val" ;; esac
-
-        val="$(json_get_top_scalar api_port)"
-        case "$val" in ''|0|*[!0-9]*) ;; *) API_PORT="$val" ;; esac
+        IPT_JSON_CACHE="$(json_strip_userscripts)"
+        IPT_JSON_CACHED=1
+        # Every top-level scalar in one pass (same first-occurrence, depth-1 rule as
+        # json_get_top_scalar). Values only ever contain [A-Za-z0-9_.-].
+        _lc_out="$(json_get_top_scalars enabled dns_port dns6_port http_port https_mitm_enabled \
+            system_ca_trust block_doh_bypass sni_block sni_block_port api_port)"
+        _lc_ifs="$IFS"
+        IFS='
+'
+        for _lc_line in $_lc_out; do
+            val="${_lc_line#*=}"
+            case "$_lc_line" in
+                enabled=*) [ -n "$val" ] && ENABLED="$val" ;;
+                dns_port=*) [ -n "$val" ] && DNS_PORT="$val" ;;
+                dns6_port=*) [ -n "$val" ] && DNS6_PORT="$val" ;;
+                http_port=*) [ -n "$val" ] && HTTP_PORT="$val" ;;
+                https_mitm_enabled=*) [ -n "$val" ] && HTTPS_MITM_ENABLED="$val" ;;
+                system_ca_trust=*) [ -n "$val" ] && CA_TRUST="$val" ;;
+                block_doh_bypass=*) [ -n "$val" ] && BLOCK_DOH_BYPASS="$val" ;;
+                sni_block=*) [ -n "$val" ] && SNI_BLOCK="$val" ;;
+                sni_block_port=*) case "$val" in ''|0|*[!0-9]*) ;; *) SNI_PORT="$val" ;; esac ;;
+                api_port=*) case "$val" in ''|0|*[!0-9]*) ;; *) API_PORT="$val" ;; esac ;;
+            esac
+        done
+        IFS="$_lc_ifs"
 
         HTTPS_UIDS="$(json_get_uint_array https_uids)"
         SNI_PROXY_UIDS="$(json_get_sni_proxy_uids)"
@@ -826,8 +895,10 @@ collect_daemon_sockets() {
     DAEMON_ALIVE=0
     SOCK_INODES=" "
     _pids=""
-    _pf="$(cat "$PID_FILE" 2>/dev/null)"
-    is_daemon_pid "$_pf" && _pids="$_pf"
+    for _pf in "$(cat "$RUN_PID_FILE" 2>/dev/null)" "$(cat "$PID_FILE" 2>/dev/null)"; do
+        case " $_pids " in *" $_pf "*) continue ;; esac
+        is_daemon_pid "$_pf" && _pids="$_pids $_pf"
+    done
     for _p in $(pidof ihateadsd 2>/dev/null); do
         case " $_pids " in *" $_p "*) continue ;; esac
         is_daemon_pid "$_p" && _pids="$_pids $_p"
@@ -967,10 +1038,6 @@ private_dns_server_ips() {
     done
 }
 
-file_mtime() {
-    stat -c %Y "$1" 2>/dev/null || echo 0
-}
-
 # Decide what may be applied right now. Sets W_* (want) flags and DESIRED_SIG.
 compute_desired() {
     collect_daemon_sockets
@@ -1057,7 +1124,15 @@ compute_desired() {
         API_ALLOW_UIDS="$(printf '%s\n' $(api_trusted_uids) $(api_grant_uids) | grep -E '^[0-9]+$' | sort -un | tr '\n' ' ')"
     fi
 
-    DESIRED_SIG="e=${ENABLED} tw=${TW_DNS}${TW_HTTPS}${TW_FW} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} adv=$(printf "%s|%s|%s" "$QUIC_OK_UIDS" "$EXTRA_PORTS" "$NEVER_RANGES" | cksum | cut -d" " -f1) fwr=$(printf '%s' "$FIREWALL_RULES" | cksum | cut -d' ' -f1) ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} cfg=$(file_mtime "$CONFIG_FILE") users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
+    # Every config value start_rules turns into a rule, hashed. The config file's mtime is not
+    # part of the signature any more: a save that changes nothing the rules use (list updates,
+    # stats, UI settings) no longer forces a full rebuild on the next sync.
+    _cfgv="$(printf '%s|' "$DNS_PORT" "$DNS6_PORT" "$HTTP_PORT" "$SNI_PORT" "$TARGET_UIDS" \
+        "$EXCLUDED_UIDS" "$DNS_DIRECT_UIDS" "$GAMING_UIDS" "$QUIC_OK_UIDS" "$EXTRA_PORTS" \
+        "$NEVER_RANGES" "$FIREWALL_RULES" "$SNI_FW_UIDS" "$SNI_BLOCK" "$PROXY_ROUTE_HTTPS" \
+        "$PROXY_VPN_MODE" "$BLOCK_DOH_BYPASS" | cksum)"
+    _cfgv="${_cfgv%% *}"
+    DESIRED_SIG="e=${ENABLED} tw=${TW_DNS}${TW_HTTPS}${TW_FW} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} cfgv=${_cfgv} ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
 }
 
 start_input_guard_v6() {
@@ -1849,6 +1924,27 @@ if [ -n "${IHATEADS_IPT_LIB:-}" ]; then
     return 0 2>/dev/null || exit 0
 fi
 
+# 0 when <pid> is alive and still a shell running this script (not a reused pid).
+lock_owner_alive() {
+    kill -0 "$1" 2>/dev/null || return 1
+    [ -r "/proc/$1/cmdline" ] || return 0
+    pid_cmdline_has "$1" iptables
+}
+
+# lock_older_than <dir> <seconds>: 0 when <dir> was created more than <seconds> ago.
+lock_older_than() {
+    _lt_m="$(stat -c %Y "$1" 2>/dev/null)"
+    _lt_n="$(date +%s 2>/dev/null)"
+    case "$_lt_m:$_lt_n" in
+        :*|*:|*[!0-9:]*)
+            # No stat / date: whole minutes only (find -mmin +N means more than N minutes).
+            [ -n "$(find "$1" -maxdepth 0 -mmin +$(( $2 / 60 )) 2>/dev/null)" ]
+            return $?
+            ;;
+    esac
+    [ $((_lt_n - _lt_m)) -gt "$2" ]
+}
+
 # Serialize concurrent runs (watchdog, config reload, service.sh, daemon shutdown,
 # uninstall). Without this, a stop interleaved with a start can leave a chain with no
 # OUTPUT jump (filtering silently off) or a jump to a half-built chain.
@@ -1856,14 +1952,15 @@ LOCK_DIR="${RUN_DIR}/.ihateads_ipt.lock"
 acquire_lock() {
     n=0
     while ! mkdir "$LOCK_DIR" 2>/dev/null; do
-        # Break a stale lock: its owner (pid in $LOCK_DIR.pid, v1.0.123) is gone, or it is older
-        # than 60 s (killed run / pre-1.0.123 owner). `continue` only when the break really
-        # happened, so a lock that cannot be removed waits (and times out) instead of
-        # spinning without sleep.
+        # Break a stale lock only when its owner (pid in $LOCK_DIR.pid, v1.0.123) is gone, or when
+        # the lock is older than 120 s (the daemon's and the supervisor's deadline for one run, so
+        # a run that old has been killed). A slow but live start / reload (xtables lock waits,
+        # many users and rules) keeps its lock. `continue` only when the break really happened,
+        # so a lock that cannot be removed waits (and times out) instead of spinning.
         _lo="$(cat "$LOCK_DIR.pid" 2>/dev/null)"
         case "$_lo" in ''|*[!0-9]*) _lo="" ;; esac
-        if { [ -n "$_lo" ] && [ "$_lo" != "$$" ] && ! kill -0 "$_lo" 2>/dev/null; } \
-            || [ -n "$(find "$LOCK_DIR" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+        if { [ -n "$_lo" ] && [ "$_lo" != "$$" ] && ! lock_owner_alive "$_lo"; } \
+            || lock_older_than "$LOCK_DIR" 120; then
             rmdir "$LOCK_DIR" 2>/dev/null && continue
         fi
         n=$((n + 1))

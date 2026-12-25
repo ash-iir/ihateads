@@ -731,9 +731,9 @@ async fn handle_scam_sinkhole(
                 let Ok(Ok(tls)) = tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(client)).await else {
                     return Ok(());
                 };
-                serve_scam_page(ConnBuf::new(tls), "https", &host, client_uid, &config, &filter, &stats).await
+                serve_scam_page(ConnBuf::new(tls), "https", &host, orig_port, client_uid, &config, &filter, &stats).await
             } else {
-                serve_scam_page(ConnBuf::new(client), "http", &host, client_uid, &config, &filter, &stats).await
+                serve_scam_page(ConnBuf::new(client), "http", &host, orig_port, client_uid, &config, &filter, &stats).await
             }
         }
     }
@@ -742,10 +742,12 @@ async fn handle_scam_sinkhole(
 /// One request on the sinkhole connection, answered by the daemon itself (never forwarded):
 /// the warning page for a top-level page load, the bypass endpoint, a blocked response for
 /// everything else. The connection closes after the answer.
+#[allow(clippy::too_many_arguments)]
 async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
     mut conn: ConnBuf<S>,
     scheme: &str,
     host: &str,
+    port: u16,
     client_uid: Option<u32>,
     config: &SharedConfig,
     filter: &Arc<FilterEngine>,
@@ -784,9 +786,10 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
         } else {
             Vec::new()
         };
+        // A site on a non-default port has that port in its Origin.
         let origin_ok = crate::scam::bypass_request_ok(
             scheme,
-            host,
+            &crate::scam::origin_authority(scheme, host, Some(port)),
             req.get("origin"),
             req.get("sec-fetch-site"),
             req.get("content-type"),
@@ -863,7 +866,21 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
         return Ok(());
     }
 
-    let full_url = format!("{}://{}{}", scheme, host, crate::scam::safe_path(path_only));
+    let full_url = format!(
+        "{}://{}{}",
+        scheme,
+        crate::scam::origin_authority(scheme, host, Some(port)),
+        crate::scam::safe_path(path_only)
+    );
+    if crate::scam::is_speculative(req.get("sec-purpose"), req.get("purpose").or(req.get("x-purpose")).or(req.get("x-moz"))) {
+        // Prefetch / prerender: no page, no tokens, not counted. The real navigation that
+        // may follow gets the page.
+        conn.inner
+            .write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
+            .await?;
+        let _ = conn.inner.flush().await;
+        return Ok(());
+    }
     if crate::scam::is_document_request(&method, req.get("sec-fetch-dest"), req.get("accept")) {
         let token = crate::scam::issue_token(host, &target);
         let close_token = match crate::tabclose::close_package_for(client_uid).await {
@@ -6199,11 +6216,21 @@ mod tests {
         host: &str,
         req: &str,
     ) -> String {
+        scam_request_on(filter, config, host, 443, req).await
+    }
+
+    async fn scam_request_on(
+        filter: &Arc<FilterEngine>,
+        config: &SharedConfig,
+        host: &str,
+        port: u16,
+        req: &str,
+    ) -> String {
         let (mut cli, srv) = tokio::io::duplex(256 * 1024);
         cli.write_all(req.as_bytes()).await.unwrap();
         cli.shutdown().await.unwrap();
         let stats = crate::stats::Stats::new();
-        serve_scam_page(ConnBuf::new(srv), "https", host, Some(10123), config, filter, &stats)
+        serve_scam_page(ConnBuf::new(srv), "https", host, port, Some(10123), config, filter, &stats)
             .await
             .unwrap();
         let mut out = Vec::new();
@@ -6214,6 +6241,39 @@ mod tests {
     fn token_of(page: &str) -> String {
         let at = page.find("name=\"token\" value=\"").expect("token field") + 20;
         page[at..at + 32].to_string()
+    }
+
+    #[tokio::test]
+    async fn scam_page_on_a_non_default_port_and_speculative_loads() {
+        let (f, dir) = crate::filter::scam_test_engine(true);
+        let mut c = crate::config::Config::default();
+        c.filter_lists.clear();
+        let config: SharedConfig = Arc::new(tokio::sync::RwLock::new(c));
+        let host = "port.scam-a.example";
+        let page = scam_request_on(&f, &config, host, 8443,
+            "GET /a HTTP/1.1\r\nHost: port.scam-a.example:8443\r\nSec-Fetch-Dest: document\r\n\r\n").await;
+        assert!(page.starts_with("HTTP/1.1 200 OK"), "{}", page);
+        let tok = token_of(&page);
+        let post = |tok: &str, origin: &str| format!(
+            "POST {} HTTP/1.1\r\nHost: port.scam-a.example:8443\r\nOrigin: {}\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\ntoken={}&action=temp",
+            crate::scam::BYPASS_PATH, origin, 6 + tok.len() + 12, tok);
+        // The origin without the port is not the page's origin.
+        let r = scam_request_on(&f, &config, host, 8443, &post(&tok, "https://port.scam-a.example")).await;
+        assert!(r.starts_with("HTTP/1.1 403"), "{}", r);
+        let page = scam_request_on(&f, &config, host, 8443,
+            "GET /a HTTP/1.1\r\nHost: port.scam-a.example:8443\r\nSec-Fetch-Dest: document\r\n\r\n").await;
+        let tok = token_of(&page);
+        let r = scam_request_on(&f, &config, host, 8443, &post(&tok, "https://port.scam-a.example:8443")).await;
+        assert!(r.starts_with("HTTP/1.1 303"), "{}", r);
+
+        // Prerender / prefetch: no page and no token.
+        for (h, v) in [("Sec-Purpose", "prefetch;prerender"), ("Sec-Purpose", "prefetch"), ("Purpose", "prefetch")] {
+            let r = scam_request(&f, &config, "pre.scam-a.example", &format!(
+                "GET / HTTP/1.1\r\nHost: pre.scam-a.example\r\nSec-Fetch-Dest: document\r\n{}: {}\r\n\r\n", h, v)).await;
+            assert!(r.starts_with("HTTP/1.1 503"), "{}", r);
+            assert!(!r.contains("name=\"token\""));
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

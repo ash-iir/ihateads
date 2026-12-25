@@ -93,21 +93,114 @@ pub fn safe_name(name: &str, url: &str) -> Option<String> {
     Some(clean)
 }
 
-/// `name.ext`, `name (1).ext`, … : the first that does not exist yet.
-fn unique_path(dir: &Path, name: &str) -> PathBuf {
-    let p = dir.join(name);
-    if !p.exists() {
-        return p;
-    }
+/// The names tried for `name`, in order: `name.ext`, `name (1).ext`, …, `name (999).ext`.
+fn candidate_names(name: &str) -> impl Iterator<Item = String> + '_ {
     let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
-    for i in 1..1000 {
-        let n = if ext.is_empty() { format!("{} ({})", stem, i) } else { format!("{} ({}).{}", stem, i, ext) };
-        let q = dir.join(n);
-        if !q.exists() {
-            return q;
+    std::iter::once(name.to_string()).chain((1..1000).map(move |i| {
+        if ext.is_empty() {
+            format!("{} ({})", stem, i)
+        } else {
+            format!("{} ({}).{}", stem, i, ext)
+        }
+    }))
+}
+
+/// `name.ext`, `name (1).ext`, … : the first name that is free (a symlink, even a dangling
+/// one, counts as taken). Only a hint: `write_new_file` claims the name atomically.
+#[cfg(test)]
+fn unique_path(dir: &Path, name: &str) -> PathBuf {
+    candidate_names(name)
+        .map(|n| dir.join(n))
+        .find(|p| std::fs::symlink_metadata(p).is_err())
+        .unwrap_or_else(|| dir.join(format!("{}-{}", random_hex(4), name)))
+}
+
+fn random_hex(n: usize) -> String {
+    use ring::rand::SecureRandom;
+    let mut buf = vec![0u8; n];
+    if ring::rand::SystemRandom::new().fill(&mut buf).is_err() {
+        // Still unique enough for a temp name next to `O_EXCL`; never predictable alone.
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        return format!("{:x}{:x}", t, std::process::id());
+    }
+    buf.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// Writes `bytes` to a new file in `dir` named `name` (or `name (n).ext` when taken) and
+/// returns its path. Never follows a symlink and never replaces anything: the data goes to a
+/// fresh random temp file opened with `O_CREAT|O_EXCL|O_NOFOLLOW`, gets its mode and owner on
+/// the open descriptor, and is then hard-linked under the final name (which fails if the name
+/// exists, symlinks included). Blocking.
+fn write_new_file(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let tmp = dir.join(format!(".ihateads-{}.part", random_hex(12)));
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o664)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(&tmp)?;
+    let res = (|| {
+        f.write_all(bytes)?;
+        set_owner_on_fd(&f)?;
+        f.sync_all()
+    })();
+    drop(f);
+    if let Err(e) = res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    let mut last = std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free file name");
+    let names = candidate_names(name).chain(std::iter::once(format!("{}-{}", random_hex(4), name)));
+    for n in names {
+        let path = dir.join(n);
+        match std::fs::hard_link(&tmp, &path) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = e,
+            // A file system without hard links: rename onto a name that was free a moment
+            // ago (rename never follows a symlink at the target, it would replace the link).
+            Err(_) if std::fs::symlink_metadata(&path).is_err() => match std::fs::rename(&tmp, &path) {
+                Ok(()) => return Ok(path),
+                Err(e) => {
+                    last = e;
+                    break;
+                }
+            },
+            Err(e) => last = e,
         }
     }
-    dir.join(format!("{}-{}", crate::stats::unix_now(), name))
+    let _ = std::fs::remove_file(&tmp);
+    Err(last)
+}
+
+/// Mode 0664 and the media storage owner (media_rw, 1023), set on the open file so nothing
+/// a path could point elsewhere is touched.
+fn set_owner_on_fd(f: &std::fs::File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: `f` is an open file for the duration of both calls.
+    unsafe {
+        if libc::fchmod(f.as_raw_fd(), 0o664) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if libc::geteuid() == 0 && !cfg!(test) {
+            libc::fchown(f.as_raw_fd(), 1023, 1023);
+        }
+    }
+    Ok(())
+}
+
+async fn write_new_file_async(dir: PathBuf, name: String, bytes: Vec<u8>) -> Result<PathBuf, String> {
+    tokio::task::spawn_blocking(move || write_new_file(&dir, &name, &bytes))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 /// Fetch `req.url` (rules of `gm_xhr`) and save it. Returns (file name, bytes).
@@ -142,36 +235,26 @@ pub async fn save(
         .ok_or_else(|| "file type not allowed".to_string())?;
     let dir = downloads_dir();
     tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
-    let path = unique_path(&dir, &name);
-    let tmp = dir.join(format!(".ihateads-{}.part", crate::stats::unix_now()));
-    tokio::fs::write(&tmp, &r.body).await.map_err(|e| e.to_string())?;
-    if let Err(e) = tokio::fs::rename(&tmp, &path).await {
-        let _ = tokio::fs::remove_file(&tmp).await;
-        return Err(e.to_string());
-    }
+    let len = r.body.len();
+    let path = write_new_file_async(dir, name.clone(), r.body).await?;
     finish_file(&path).await;
     let saved = path.file_name().and_then(|n| n.to_str()).unwrap_or(&name).to_string();
-    Ok((saved, r.body.len()))
+    Ok((saved, len))
 }
 
 /// Save `bytes` as `name` in the Download folder (a new name when one exists). Returns the
 /// path as the Files app shows it.
 pub async fn save_bytes(name: &str, bytes: &[u8]) -> Result<String, String> {
     let dir = downloads_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = unique_path(&dir, name);
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
+    let path = write_new_file_async(dir, name.to_string(), bytes.to_vec()).await?;
     finish_file(&path).await;
     Ok(path.to_string_lossy().replace("/data/media/0/", "/storage/emulated/0/"))
 }
 
-/// Give the file to the media storage owner and let the gallery / Files app see it.
+/// Let the gallery / Files app see the file (its mode and owner were set when it was written).
 #[cfg(not(test))]
 async fn finish_file(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o664));
-    // media_rw (1023): the owner of files in /data/media.
-    let _ = std::os::unix::fs::chown(path, Some(1023), Some(1023));
     let shown = path.to_string_lossy().replace("/data/media/0/", "/storage/emulated/0/");
     let mut cmd = tokio::process::Command::new("am");
     cmd.args([
@@ -218,6 +301,39 @@ mod tests {
         assert_eq!(unique_path(&d, "a.mp4"), d.join("a (1).mp4"));
         std::fs::write(d.join("a (1).mp4"), b"1").unwrap();
         assert_eq!(unique_path(&d, "a.mp4"), d.join("a (2).mp4"));
+        std::os::unix::fs::symlink(d.join("gone"), d.join("a (2).mp4")).unwrap();
+        assert_eq!(unique_path(&d, "a.mp4"), d.join("a (3).mp4"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn writes_never_follow_or_replace() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("ihateads-test-newfile-{}", random_hex(4)));
+        std::fs::create_dir_all(&d).unwrap();
+        let victim = d.join("victim.txt");
+        std::fs::write(&victim, b"keep").unwrap();
+        // A dangling and a live symlink under the wanted names.
+        std::os::unix::fs::symlink(d.join("nowhere"), d.join("a.png")).unwrap();
+        std::os::unix::fs::symlink(&victim, d.join("a (1).png")).unwrap();
+        let p = write_new_file(&d, "a.png", b"PNG").unwrap();
+        assert_eq!(p, d.join("a (2).png"));
+        assert_eq!(std::fs::read(&p).unwrap(), b"PNG");
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        assert!(!d.join("nowhere").exists());
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o664);
+        // An existing regular file is never replaced either.
+        let q = write_new_file(&d, "victim.txt", b"new").unwrap();
+        assert_eq!(q, d.join("victim (1).txt"));
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        // No temp files left behind; temp names are random.
+        let leftovers: Vec<_> = std::fs::read_dir(&d)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".part"))
+            .collect();
+        assert!(leftovers.is_empty());
+        assert_ne!(random_hex(12), random_hex(12));
         let _ = std::fs::remove_dir_all(&d);
     }
 
