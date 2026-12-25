@@ -1,5 +1,9 @@
 #!/system/bin/sh
 export PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH"; unset LD_PRELOAD LD_LIBRARY_PATH
+# A zero-reboot install starts this script from the installer: drop the installer's
+# variables (TMPDIR points at a removed dir, ZIPFILE names the flashed zip) so the daemon,
+# the supervisor and every script they run see the same environment as after a boot.
+unset TMPDIR ZIPFILE OUTFD MODPATH BOOTMODE ASH_STANDALONE MODID ZIP INSTALLER 2>/dev/null
 # IHateAds service script (Magisk / KernelSU / APatch)
 # Runs on late_start boot AND can be invoked immediately (IHATEADS_IMMEDIATE=1)
 # from customize.sh for zero-reboot activation.

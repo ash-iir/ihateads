@@ -119,7 +119,11 @@ VPN_IFACES="tun+ ppp+ ipsec+"
 
 # Detect iptables wait flag support
 IPT_WAIT=""
-if iptables -w 5 -L -n >/dev/null 2>&1; then
+# From the help text, not from a list command: that one fails when netd holds the xtables lock
+# for over 5 s at boot and would drop -w for the whole run.
+if iptables --help 2>&1 | grep -q -- '--wait'; then
+    IPT_WAIT="-w 5"
+elif iptables -w 5 -L -n >/dev/null 2>&1; then
     IPT_WAIT="-w 5"
 fi
 
