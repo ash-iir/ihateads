@@ -1,6 +1,6 @@
 ## [1.0.150]
 
-- **Scam warning page** (Filters → Shields, on by default): when a filtered browser opens a blocked site that a security list marks as scam or phishing, it now shows a clear warning page instead of a connection error. Choose **Go back**, **Continue anyway** (the site is allowed for 1 hour) or **Add to allow list**. The site itself is never contacted. Works with HTTPS filtering on; other apps and DNS-only mode block these sites as before.
+- **Scam warning page** (Filters → Shields, on by default): when a filtered browser opens a blocked site that a security list marks as scam or phishing, it now shows a clear warning page instead of a connection error. Choose **Close tab** (a large button at the bottom, in Chrome), **Go back**, **Continue anyway** (the site is allowed for 1 hour) or **Add to allow list**. The site itself is never contacted. Works with HTTPS filtering on; other apps and DNS-only mode block these sites as before.
 
 ## [1.0.149]
 

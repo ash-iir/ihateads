@@ -231,6 +231,8 @@ struct Token {
     host: String,
     path: String,
     expires: Instant,
+    /// A "Close tab" token: never accepted for a bypass, and a bypass token never closes.
+    close: bool,
 }
 
 static TOKENS: Mutex<Vec<Token>> = Mutex::new(Vec::new());
@@ -248,7 +250,16 @@ pub fn issue_token(host: &str, path: &str) -> Option<String> {
     issue_token_at(host, path, Instant::now())
 }
 
+/// A separate single-use token for the page's "Close tab" button (same rules as the bypass token).
+pub fn issue_close_token(host: &str, path: &str) -> Option<String> {
+    issue_kind_at(host, path, Instant::now(), true)
+}
+
 fn issue_token_at(host: &str, path: &str, now: Instant) -> Option<String> {
+    issue_kind_at(host, path, now, false)
+}
+
+fn issue_kind_at(host: &str, path: &str, now: Instant, close: bool) -> Option<String> {
     let value = random_hex(16)?;
     let mut list = TOKENS.lock().ok()?;
     list.retain(|t| t.expires > now);
@@ -260,6 +271,7 @@ fn issue_token_at(host: &str, path: &str, now: Instant) -> Option<String> {
         host: host.to_ascii_lowercase(),
         path: safe_path(path),
         expires: now + TOKEN_TTL,
+        close,
     });
     Some(value)
 }
@@ -275,15 +287,27 @@ pub fn take_token(token: &str, host: &str) -> Option<String> {
     take_token_at(token, host, Instant::now())
 }
 
+/// Uses up a "Close tab" token (single use, host-bound, same expiry). A close does not burn the
+/// page's bypass token, so the page stays usable when the tab could not be closed.
+pub fn take_close_token(token: &str, host: &str) -> Option<String> {
+    take_kind_at(token, host, Instant::now(), true)
+}
+
 fn take_token_at(token: &str, host: &str, now: Instant) -> Option<String> {
+    take_kind_at(token, host, now, false)
+}
+
+fn take_kind_at(token: &str, host: &str, now: Instant, close: bool) -> Option<String> {
     let host = host.to_ascii_lowercase();
     let mut list = TOKENS.lock().ok()?;
     let idx = list.iter().position(|t| ct_eq(t.value.as_bytes(), token.as_bytes()))?;
     let t = list.remove(idx);
-    if t.expires <= now || t.host != host {
+    if t.expires <= now || t.host != host || t.close != close {
         return None;
     }
-    list.retain(|x| x.host != host);
+    if !close {
+        list.retain(|x| x.host != host);
+    }
     Some(t.path)
 }
 
@@ -317,6 +341,13 @@ pub fn is_document_request(method: &str, dest: Option<&str>, accept: Option<&str
 
 /// Origin / fetch-metadata checks for the bypass POST: a form on the warning page itself
 /// (`scheme://host`) only. The token is checked separately.
+///
+/// `Origin: null` is what a browser sends for a same-origin form POST from a page whose referrer
+/// policy is `no-referrer` (Chrome does; v1.0.150-canary.1 served the page that way, so every real
+/// press failed). The page now uses `same-origin`, so the browser sends the real origin; `null` is
+/// still accepted, but only together with `Sec-Fetch-Site: same-origin`, which a page cannot set
+/// or fake (forbidden header): a cross-site form or a sandboxed frame says `cross-site` /
+/// `same-site` there and is refused. Without fetch metadata `null` proves nothing and is refused.
 pub fn bypass_request_ok(
     scheme: &str,
     host: &str,
@@ -334,6 +365,7 @@ pub fn bypass_request_ok(
         }
     }
     match origin {
+        Some(o) if o.trim() == "null" => sec_fetch_site.is_some_and(|s| s.trim().eq_ignore_ascii_case("same-origin")),
         Some(o) => {
             let o = o.trim().to_ascii_lowercase();
             o == format!("{}://{}", scheme, host.to_ascii_lowercase())
@@ -383,6 +415,7 @@ pub fn parse_bypass_body(body: &[u8]) -> Option<(String, BypassAction)> {
                 action = match pct_decode(v).as_str() {
                     "temp" => Some(BypassAction::Temporary),
                     "perm" => Some(BypassAction::AllowList),
+                    "close" => Some(BypassAction::CloseTab),
                     _ => None,
                 }
             }
@@ -397,6 +430,8 @@ pub fn parse_bypass_body(body: &[u8]) -> Option<(String, BypassAction)> {
 pub enum BypassAction {
     Temporary,
     AllowList,
+    /// Close the browser tab (root, see `tabclose.rs`); needs a close token.
+    CloseTab,
 }
 
 // ------------------------------------------------------------------ counters
@@ -418,6 +453,7 @@ struct Strings {
     lead: &'static str,
     body: &'static str,
     back: &'static str,
+    close: &'static str,
     cont: &'static str,
     hint: &'static str,
     allow: &'static str,
@@ -430,6 +466,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "This site is on a scam or phishing list.",
         body: "Sites like this try to steal passwords, money or personal data. IHateAds stopped it before anything loaded.",
         back: "Go back",
+        close: "Close tab",
         cont: "Continue anyway",
         hint: "Continue allows this site for 1 hour.",
         allow: "Add to allow list",
@@ -440,6 +477,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "此网站在诈骗或钓鱼网站列表中。",
         body: "这类网站会试图窃取密码、钱财或个人信息。IHateAds 已在加载任何内容前将其拦截。",
         back: "返回",
+        close: "关闭标签页",
         cont: "仍要继续",
         hint: "继续后此网站将被允许 1 小时。",
         allow: "添加到允许列表",
@@ -450,6 +488,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "此網站在詐騙或網路釣魚清單中。",
         body: "這類網站會試圖竊取密碼、金錢或個人資料。IHateAds 已在載入任何內容前將其封鎖。",
         back: "返回",
+        close: "關閉分頁",
         cont: "仍要繼續",
         hint: "繼續後此網站將獲准 1 小時。",
         allow: "加入允許清單",
@@ -460,6 +499,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "यह साइट स्कैम या फ़िशिंग सूची में है।",
         body: "ऐसी साइटें पासवर्ड, पैसे या निजी जानकारी चुराने की कोशिश करती हैं। IHateAds ने कुछ भी लोड होने से पहले इसे रोक दिया।",
         back: "वापस जाएँ",
+        close: "टैब बंद करें",
         cont: "फिर भी जारी रखें",
         hint: "जारी रखने पर यह साइट 1 घंटे के लिए अनुमत रहेगी।",
         allow: "अनुमति सूची में जोड़ें",
@@ -470,6 +510,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "یہ سائٹ اسکیم یا فشنگ کی فہرست میں ہے۔",
         body: "ایسی سائٹیں پاس ورڈ، پیسے یا ذاتی معلومات چرانے کی کوشش کرتی ہیں۔ IHateAds نے کچھ بھی لوڈ ہونے سے پہلے اسے روک دیا۔",
         back: "واپس جائیں",
+        close: "ٹیب بند کریں",
         cont: "پھر بھی جاری رکھیں",
         hint: "جاری رکھنے پر یہ سائٹ 1 گھنٹے کے لیے کھلی رہے گی۔",
         allow: "اجازت کی فہرست میں شامل کریں",
@@ -480,6 +521,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "هذا الموقع مدرج في قائمة مواقع الاحتيال أو التصيّد.",
         body: "تحاول مواقع كهذه سرقة كلمات المرور أو الأموال أو البيانات الشخصية. أوقفه IHateAds قبل تحميل أي شيء.",
         back: "رجوع",
+        close: "إغلاق علامة التبويب",
         cont: "المتابعة على أي حال",
         hint: "المتابعة تسمح بهذا الموقع لمدة ساعة واحدة.",
         allow: "إضافة إلى قائمة السماح",
@@ -490,6 +532,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "Este sitio está en una lista de estafas o phishing.",
         body: "Sitios como este intentan robar contraseñas, dinero o datos personales. IHateAds lo detuvo antes de que se cargara nada.",
         back: "Volver",
+        close: "Cerrar pestaña",
         cont: "Continuar de todos modos",
         hint: "Continuar permite este sitio durante 1 hora.",
         allow: "Añadir a la lista de permitidos",
@@ -500,6 +543,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "Este site está em uma lista de golpes ou phishing.",
         body: "Sites como este tentam roubar senhas, dinheiro ou dados pessoais. O IHateAds o bloqueou antes de carregar qualquer coisa.",
         back: "Voltar",
+        close: "Fechar guia",
         cont: "Continuar mesmo assim",
         hint: "Continuar libera este site por 1 hora.",
         allow: "Adicionar à lista de permitidos",
@@ -510,6 +554,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "Этот сайт есть в списке мошеннических или фишинговых сайтов.",
         body: "Такие сайты пытаются украсть пароли, деньги или личные данные. IHateAds остановил его до загрузки.",
         back: "Назад",
+        close: "Закрыть вкладку",
         cont: "Всё равно продолжить",
         hint: "Продолжение разрешит этот сайт на 1 час.",
         allow: "Добавить в список разрешённых",
@@ -520,6 +565,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "Situs ini ada di daftar penipuan atau phishing.",
         body: "Situs seperti ini mencoba mencuri kata sandi, uang, atau data pribadi. IHateAds menghentikannya sebelum apa pun dimuat.",
         back: "Kembali",
+        close: "Tutup tab",
         cont: "Tetap lanjutkan",
         hint: "Melanjutkan mengizinkan situs ini selama 1 jam.",
         allow: "Tambahkan ke daftar izin",
@@ -530,6 +576,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "Bu site bir dolandırıcılık veya kimlik avı listesinde.",
         body: "Bu tür siteler şifreleri, parayı veya kişisel verileri çalmaya çalışır. IHateAds hiçbir şey yüklenmeden onu durdurdu.",
         back: "Geri dön",
+        close: "Sekmeyi kapat",
         cont: "Yine de devam et",
         hint: "Devam etmek bu siteye 1 saat izin verir.",
         allow: "İzin listesine ekle",
@@ -540,6 +587,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "Ce site figure sur une liste d’arnaques ou d’hameçonnage.",
         body: "Ce type de site tente de voler des mots de passe, de l’argent ou des données personnelles. IHateAds l’a arrêté avant tout chargement.",
         back: "Retour",
+        close: "Fermer l’onglet",
         cont: "Continuer quand même",
         hint: "Continuer autorise ce site pendant 1 heure.",
         allow: "Ajouter à la liste d’autorisation",
@@ -550,6 +598,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "Diese Website steht auf einer Betrugs- oder Phishing-Liste.",
         body: "Solche Websites versuchen, Passwörter, Geld oder persönliche Daten zu stehlen. IHateAds hat sie gestoppt, bevor etwas geladen wurde.",
         back: "Zurück",
+        close: "Tab schließen",
         cont: "Trotzdem fortfahren",
         hint: "Fortfahren erlaubt diese Website für 1 Stunde.",
         allow: "Zur Zulassungsliste hinzufügen",
@@ -560,6 +609,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "このサイトは詐欺・フィッシングのリストに載っています。",
         body: "このようなサイトはパスワード、お金、個人情報を盗もうとします。IHateAds は何も読み込まれる前に停止しました。",
         back: "戻る",
+        close: "タブを閉じる",
         cont: "このまま続行",
         hint: "続行すると、このサイトを 1 時間許可します。",
         allow: "許可リストに追加",
@@ -570,6 +620,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "이 사이트는 사기 또는 피싱 목록에 있습니다.",
         body: "이런 사이트는 비밀번호, 돈 또는 개인 정보를 훔치려고 합니다. IHateAds가 아무것도 로드되기 전에 차단했습니다.",
         back: "뒤로 가기",
+        close: "탭 닫기",
         cont: "그래도 계속",
         hint: "계속하면 이 사이트가 1시간 동안 허용됩니다.",
         allow: "허용 목록에 추가",
@@ -580,6 +631,7 @@ const LANGS: &[(&str, bool, Strings)] = &[
         lead: "Trang này nằm trong danh sách lừa đảo hoặc giả mạo (phishing).",
         body: "Những trang như thế này cố đánh cắp mật khẩu, tiền hoặc dữ liệu cá nhân. IHateAds đã chặn nó trước khi bất cứ thứ gì được tải.",
         back: "Quay lại",
+        close: "Đóng thẻ",
         cont: "Vẫn tiếp tục",
         hint: "Tiếp tục sẽ cho phép trang này trong 1 giờ.",
         allow: "Thêm vào danh sách cho phép",
@@ -639,12 +691,14 @@ fn html_escape(s: &str) -> String {
     o
 }
 
-const PAGE_CSS: &str = "*{box-sizing:border-box}html{color-scheme:light dark}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:28px 20px;background:#f6f6f3;color:#111113;font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans',sans-serif;-webkit-text-size-adjust:100%}main{width:100%;max-width:520px}.mark{width:44px;height:44px;border-radius:12px;background:#e11d48;display:flex;align-items:center;justify-content:center;margin-bottom:22px}.mark svg{width:24px;height:24px}.k{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#e11d48;margin:0 0 8px}h1{font-size:28px;line-height:1.15;font-weight:750;letter-spacing:-.02em;margin:0 0 16px}.dom{display:inline-block;max-width:100%;overflow-wrap:anywhere;direction:ltr;unicode-bidi:isolate;font:600 15px/1.4 ui-monospace,'SF Mono',Menlo,Consolas,monospace;padding:6px 10px;border-radius:8px;background:#fff;border:1px solid #e4e4e0;margin:0 0 16px}p{margin:0 0 12px;color:#3f3f46}.lead{color:#111113;font-weight:600}.act{display:flex;flex-direction:column;gap:10px;margin-top:26px}button{appearance:none;width:100%;min-height:48px;border-radius:12px;font:600 16px/1.2 inherit;font-family:inherit;padding:12px 16px;cursor:pointer;border:1px solid #d4d4cf;background:#fff;color:#111113}button.pri{background:#111113;border-color:#111113;color:#fff}button:focus-visible{outline:3px solid #e11d48;outline-offset:2px}form{margin:0}.hint{font-size:13px;color:#5f5f68;margin:2px 0 0}.foot{margin-top:28px;font-size:12px;color:#71717a;letter-spacing:.02em}@media (prefers-color-scheme:dark){body{background:#000;color:#f4f4f5}p{color:#a1a1aa}.lead{color:#f4f4f5}.dom{background:#0c0c0e;border-color:#27272a}button{background:#0c0c0e;border-color:#2e2e33;color:#f4f4f5}button.pri{background:#f4f4f5;border-color:#f4f4f5;color:#000}.k{color:#fb7185}.mark{background:#e11d48}.hint{color:#8b8b94}.foot{color:#71717a}}@media (prefers-reduced-motion:no-preference){button{transition:transform .12s ease}button:active{transform:scale(.98)}}";
+const PAGE_CSS: &str = "*{box-sizing:border-box}html{color-scheme:light dark}body{margin:0;min-height:100vh;padding:max(24px,env(safe-area-inset-top)) 20px 28px;background:#f6f6f3;color:#111113;font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans',sans-serif;-webkit-text-size-adjust:100%}main{width:100%;max-width:520px;margin:0 auto}body.has-bar{padding-bottom:calc(120px + env(safe-area-inset-bottom))}.bar{position:fixed;left:0;right:0;bottom:0;padding:16px 20px calc(16px + env(safe-area-inset-bottom));background:linear-gradient(rgba(246,246,243,0),#f6f6f3 22%)}.bar form{max-width:520px;margin:0 auto}.bar button{min-height:58px;font-size:17px;border-radius:14px}.mark{width:44px;height:44px;border-radius:12px;background:#e11d48;display:flex;align-items:center;justify-content:center;margin-bottom:22px}.mark svg{width:24px;height:24px}.k{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#e11d48;margin:0 0 8px}h1{font-size:28px;line-height:1.15;font-weight:750;letter-spacing:-.02em;margin:0 0 16px}.dom{display:inline-block;max-width:100%;overflow-wrap:anywhere;direction:ltr;unicode-bidi:isolate;font:600 15px/1.4 ui-monospace,'SF Mono',Menlo,Consolas,monospace;padding:6px 10px;border-radius:8px;background:#fff;border:1px solid #e4e4e0;margin:0 0 16px}p{margin:0 0 12px;color:#3f3f46}.lead{color:#111113;font-weight:600}.act{display:flex;flex-direction:column;gap:10px;margin-top:26px}button{appearance:none;width:100%;min-height:48px;border-radius:12px;font:600 16px/1.2 inherit;font-family:inherit;padding:12px 16px;cursor:pointer;border:1px solid #d4d4cf;background:#fff;color:#111113}button.pri{background:#111113;border-color:#111113;color:#fff}button.sec{border-color:#a1a1aa}button:focus-visible{outline:3px solid #e11d48;outline-offset:2px}form{margin:0}.hint{font-size:13px;color:#5f5f68;margin:2px 0 0}.foot{margin-top:28px;font-size:12px;color:#71717a;letter-spacing:.02em}@media (prefers-color-scheme:dark){body{background:#000;color:#f4f4f5}p{color:#a1a1aa}.lead{color:#f4f4f5}.dom{background:#0c0c0e;border-color:#27272a}button{background:#0c0c0e;border-color:#2e2e33;color:#f4f4f5}button.pri{background:#f4f4f5;border-color:#f4f4f5;color:#000}button.sec{border-color:#52525b}.bar{background:linear-gradient(rgba(0,0,0,0),#000 22%)}.k{color:#fb7185}.mark{background:#e11d48}.hint{color:#8b8b94}.foot{color:#71717a}}@media (prefers-reduced-motion:no-preference){button{transition:transform .12s ease}button:active{transform:scale(.98)}}";
 
 const MARK_SVG: &str = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3 2.5 20h19z\"/><path d=\"M12 10v4.5\"/><path d=\"M12 17.5h.01\"/></svg>";
 
-/// The warning page. `token` = `None` renders it without the bypass buttons.
-pub fn render_page(lang: usize, host: &str, token: Option<&str>, nonce: &str) -> String {
+/// The warning page. `token` = `None` renders it without the bypass buttons; `close_token`
+/// adds the sticky "Close tab" button (only for browsers the daemon can close a tab in, see
+/// `tabclose.rs`), which then is the main button and "Go back" a secondary one.
+pub fn render_page(lang: usize, host: &str, token: Option<&str>, close_token: Option<&str>, nonce: &str) -> String {
     let (code, rtl, s) = match LANGS.get(lang) {
         Some((c, r, s)) => (*c, *r, s),
         None => (LANGS[0].0, LANGS[0].1, &LANGS[0].2),
@@ -662,8 +716,21 @@ pub fn render_page(lang: usize, host: &str, token: Option<&str>, nonce: &str) ->
             a = html_escape(s.allow),
         ));
     }
+    let (body_class, back_class, bar) = match close_token {
+        Some(ct) => (
+            " class=\"has-bar\"",
+            "sec",
+            format!(
+                "<div class=\"bar\"><form method=\"post\" action=\"{p}\"><input type=\"hidden\" name=\"token\" value=\"{t}\"><input type=\"hidden\" name=\"action\" value=\"close\"><button type=\"submit\" class=\"pri\" id=\"iha-close\">{c}</button></form></div>",
+                p = BYPASS_PATH,
+                t = html_escape(ct),
+                c = html_escape(s.close),
+            ),
+        ),
+        None => ("", "pri", String::new()),
+    };
     format!(
-        "<!doctype html><html lang=\"{code}\" dir=\"{dir}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><meta name=\"referrer\" content=\"no-referrer\"><title>{title}</title><style nonce=\"{nonce}\">{css}</style></head><body><main><div class=\"mark\">{svg}</div><p class=\"k\">IHateAds</p><h1>{title}</h1><div class=\"dom\">{host}</div><p class=\"lead\">{lead}</p><p>{body}</p><div class=\"act\"><button type=\"button\" class=\"pri\" id=\"iha-back\">{back}</button>{forms}</div></main><script nonce=\"{nonce}\">document.getElementById('iha-back').addEventListener('click',function(){{if(history.length>1){{history.back();}}else{{location.replace('about:blank');}}}});</script></body></html>",
+        "<!doctype html><html lang=\"{code}\" dir=\"{dir}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=\"color-scheme\" content=\"light dark\"><meta name=\"referrer\" content=\"same-origin\"><title>{title}</title><style nonce=\"{nonce}\">{css}</style></head><body{body_class}><main><div class=\"mark\">{svg}</div><p class=\"k\">IHateAds</p><h1>{title}</h1><div class=\"dom\">{host}</div><p class=\"lead\">{lead}</p><p>{body}</p><div class=\"act\"><button type=\"button\" class=\"{back_class}\" id=\"iha-back\">{back}</button>{forms}</div></main>{bar}<script nonce=\"{nonce}\">document.getElementById('iha-back').addEventListener('click',function(){{if(history.length>1){{history.back();}}else{{location.replace('about:blank');}}}});</script></body></html>",
         code = code,
         dir = if rtl { "rtl" } else { "ltr" },
         title = html_escape(s.title),
@@ -675,6 +742,9 @@ pub fn render_page(lang: usize, host: &str, token: Option<&str>, nonce: &str) ->
         body = html_escape(s.body),
         back = html_escape(s.back),
         forms = forms,
+        body_class = body_class,
+        back_class = back_class,
+        bar = bar,
     )
 }
 
@@ -685,7 +755,7 @@ pub fn render_expired(lang: usize, host: &str, nonce: &str) -> String {
         None => (LANGS[0].0, LANGS[0].1, &LANGS[0].2),
     };
     format!(
-        "<!doctype html><html lang=\"{code}\" dir=\"{dir}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title><style nonce=\"{nonce}\">{css}</style></head><body><main><div class=\"mark\">{svg}</div><p class=\"k\">IHateAds</p><h1>{title}</h1><div class=\"dom\">{host}</div><p class=\"lead\">{expired}</p><div class=\"act\"><button type=\"button\" class=\"pri\" id=\"iha-back\">{back}</button></div></main><script nonce=\"{nonce}\">document.getElementById('iha-back').addEventListener('click',function(){{if(history.length>1){{history.back();}}else{{location.replace('about:blank');}}}});</script></body></html>",
+        "<!doctype html><html lang=\"{code}\" dir=\"{dir}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title><style nonce=\"{nonce}\">{css}</style></head><body><main><div class=\"mark\">{svg}</div><p class=\"k\">IHateAds</p><h1>{title}</h1><div class=\"dom\">{host}</div><p class=\"lead\">{expired}</p><div class=\"act\"><button type=\"button\" class=\"pri\" id=\"iha-back\">{back}</button></div></main><script nonce=\"{nonce}\">document.getElementById('iha-back').addEventListener('click',function(){{if(history.length>1){{history.back();}}else{{location.replace('about:blank');}}}});</script></body></html>",
         code = code,
         dir = if rtl { "rtl" } else { "ltr" },
         title = html_escape(s.title),
@@ -701,7 +771,7 @@ pub fn render_expired(lang: usize, host: &str, nonce: &str) -> String {
 /// Full HTTP response for an HTML body served by the daemon on the sinkhole connection.
 pub fn html_response(status: &str, body: &str, nonce: &str) -> Vec<u8> {
     format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {len}\r\nCache-Control: no-store\r\nPragma: no-cache\r\nContent-Security-Policy: default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nX-Blocked-By: IHateAds\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {len}\r\nCache-Control: no-store\r\nPragma: no-cache\r\nContent-Security-Policy: default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nX-Blocked-By: IHateAds\r\nConnection: close\r\n\r\n{body}",
         status = status,
         len = body.len(),
         nonce = nonce,
@@ -710,10 +780,16 @@ pub fn html_response(status: &str, body: &str, nonce: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+/// `204 No Content`: the browser stays on the page (answer to a "Close tab" press; the tab is
+/// closed right after it).
+pub fn no_content_response() -> Vec<u8> {
+    b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".to_vec()
+}
+
 /// `303 See Other` back to the page after a bypass.
 pub fn redirect_response(path: &str) -> Vec<u8> {
     format!(
-        "HTTP/1.1 303 See Other\r\nLocation: {}\r\nContent-Length: 0\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 303 See Other\r\nLocation: {}\r\nContent-Length: 0\r\nCache-Control: no-store\r\nReferrer-Policy: same-origin\r\nConnection: close\r\n\r\n",
         safe_path(path)
     )
     .into_bytes()
@@ -804,6 +880,26 @@ mod tests {
     }
 
     #[test]
+    fn v150_close_tokens_are_separate() {
+        let now = Instant::now();
+        let bypass = issue_token_at("close.example", "/p", now).unwrap();
+        let close = issue_kind_at("close.example", "/p", now, true).unwrap();
+        // A close token never allows the site, a bypass token never closes.
+        assert_eq!(take_token_at(&close, "close.example", now), None);
+        let close2 = issue_kind_at("close.example", "/p", now, true).unwrap();
+        assert_eq!(take_kind_at(&bypass, "close.example", now, true), None);
+        // Close: single use, host-bound, expiring, and it leaves the page's bypass token alone.
+        let bypass2 = issue_token_at("close.example", "/p", now).unwrap();
+        assert_eq!(take_kind_at(&close2, "other.example", now, true), None);
+        let close3 = issue_kind_at("close.example", "/p", now, true).unwrap();
+        assert_eq!(take_kind_at(&close3, "close.example", now, true).as_deref(), Some("/p"));
+        assert_eq!(take_kind_at(&close3, "close.example", now, true), None);
+        let close4 = issue_kind_at("close.example", "/p", now, true).unwrap();
+        assert_eq!(take_kind_at(&close4, "close.example", now + TOKEN_TTL + Duration::from_secs(1), true), None);
+        assert_eq!(take_token_at(&bypass2, "close.example", now).as_deref(), Some("/p"));
+    }
+
+    #[test]
     fn temp_allow_expires() {
         let now = Instant::now();
         allow_temporarily_at("temp.example", now, Duration::from_secs(3600));
@@ -836,6 +932,15 @@ mod tests {
         assert!(!bypass_request_ok("https", "bad.example", None, None, form));
         assert!(!bypass_request_ok("https", "bad.example", Some("https://evil.example"), None, form));
         assert!(!bypass_request_ok("https", "bad.example", Some("null"), None, form));
+        // Real Chrome on a page with referrer policy no-referrer: `Origin: null` with
+        // `Sec-Fetch-Site: same-origin` (captured from Chromium 131). Accepted only with that
+        // header; a cross-site / same-site form with an opaque origin is refused.
+        assert!(bypass_request_ok("https", "bad.example", Some("null"), Some("same-origin"), form));
+        assert!(!bypass_request_ok("https", "bad.example", Some("null"), Some("cross-site"), form));
+        assert!(!bypass_request_ok("https", "bad.example", Some("null"), Some("same-site"), form));
+        assert!(!bypass_request_ok("https", "bad.example", Some("null"), Some("none"), form));
+        // Real Chrome on the fixed page (referrer policy same-origin).
+        assert!(bypass_request_ok("https", "bad.example", Some("https://bad.example"), Some("same-origin"), Some("application/x-www-form-urlencoded")));
         assert!(!bypass_request_ok("https", "bad.example", Some("http://bad.example"), None, form));
         assert!(!bypass_request_ok("https", "bad.example", Some("https://bad.example"), Some("cross-site"), form));
         assert!(!bypass_request_ok("https", "bad.example", Some("https://bad.example"), Some("same-site"), form));
@@ -848,6 +953,7 @@ mod tests {
         let tok = "0123456789abcdef0123456789abcdef";
         assert_eq!(parse_bypass_body(format!("token={}&action=temp", tok).as_bytes()), Some((tok.to_string(), BypassAction::Temporary)));
         assert_eq!(parse_bypass_body(format!("action=perm&token={}", tok).as_bytes()), Some((tok.to_string(), BypassAction::AllowList)));
+        assert_eq!(parse_bypass_body(format!("token={}&action=close", tok).as_bytes()), Some((tok.to_string(), BypassAction::CloseTab)));
         assert_eq!(parse_bypass_body(b"token=abc&action=temp"), None);
         assert_eq!(parse_bypass_body(format!("token={}&action=all", tok).as_bytes()), None);
         assert_eq!(parse_bypass_body(format!("token={}", tok).as_bytes()), None);
@@ -874,24 +980,56 @@ mod tests {
         assert_eq!(lang_code(pick_lang(Some("xx, ur;q=0.5"))), "ur");
         assert_eq!(lang_code(pick_lang(None)), "en");
         assert_eq!(LANGS.len(), 16);
-        let p = render_page(pick_lang(Some("ur")), "bad.example<script>", Some("ab\"cd"), "N0NCE");
+        let p = render_page(pick_lang(Some("ur")), "bad.example<script>", Some("ab\"cd"), None, "N0NCE");
         assert!(p.contains("dir=\"rtl\""));
         assert!(p.contains("bad.example&lt;script&gt;"));
         assert!(!p.contains("bad.example<script>"));
         assert!(p.contains("ab&quot;cd"));
         assert!(p.contains(BYPASS_PATH));
         assert!(!p.contains("http://") && !p.contains("https://"), "no external resources");
-        let no_btn = render_page(0, "bad.example", None, "N");
+        let no_btn = render_page(0, "bad.example", None, None, "N");
         assert!(!no_btn.contains(BYPASS_PATH));
+        // Without a close token: no Close tab bar, Go back is the main button.
+        assert!(!p.contains("iha-close") && !p.contains("class=\"bar\""));
+        assert!(p.contains("class=\"pri\" id=\"iha-back\""));
+        // With one: sticky bar with the close form, Go back becomes secondary.
+        let c = render_page(0, "bad.example", Some("t1"), Some("c2"), "N");
+        assert!(c.contains("<body class=\"has-bar\">"));
+        assert!(c.contains("class=\"bar\""));
+        assert!(c.contains("name=\"action\" value=\"close\""));
+        assert!(c.contains("value=\"c2\""));
+        assert!(c.contains(">Close tab</button>"));
+        assert!(c.contains("class=\"sec\" id=\"iha-back\""));
+        assert!(c.contains("viewport-fit=cover") && PAGE_CSS.contains("env(safe-area-inset-bottom)"));
+        // Content starts at the top (not vertically centred).
+        assert!(!PAGE_CSS.contains("align-items:center;justify-content:center;padding"));
+        // Same-origin referrer policy, so the browser sends the real Origin on the form POST.
+        assert!(p.contains("content=\"same-origin\"") && !p.contains("no-referrer"));
         for (code, _, s) in LANGS {
-            for v in [s.title, s.lead, s.body, s.back, s.cont, s.hint, s.allow, s.expired] {
+            for v in [s.title, s.lead, s.body, s.back, s.close, s.cont, s.hint, s.allow, s.expired] {
                 assert!(!v.trim().is_empty(), "{} has an empty string", code);
             }
         }
         let r = String::from_utf8(html_response("200 OK", &p, "N0NCE")).unwrap();
         assert!(r.contains("frame-ancestors 'none'"));
         assert!(r.contains("Cache-Control: no-store"));
+        assert!(r.contains("Referrer-Policy: same-origin"));
         assert!(r.contains(&format!("Content-Length: {}", p.len())));
+    }
+
+    /// Writes the page in a few languages for screenshots:
+    /// `IHA_PAGE_DUMP=/dir cargo test scam_page_dump -- --ignored`.
+    #[test]
+    #[ignore]
+    fn scam_page_dump() {
+        let Ok(dir) = std::env::var("IHA_PAGE_DUMP") else { return };
+        for code in ["en", "de", "ur"] {
+            let lang = pick_lang(Some(code));
+            let tok = "0123456789abcdef0123456789abcdef";
+            let _ = std::fs::write(format!("{}/{}-close.html", dir, code), render_page(lang, "microsoft-winupdate.com", Some(tok), Some(tok), "N"));
+            let _ = std::fs::write(format!("{}/{}-noclose.html", dir, code), render_page(lang, "microsoft-winupdate.com", Some(tok), None, "N"));
+            let _ = std::fs::write(format!("{}/{}-expired.html", dir, code), render_expired(lang, "microsoft-winupdate.com", "N"));
+        }
     }
 
     #[test]

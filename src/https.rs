@@ -716,8 +716,43 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
         // The token is used up even when the origin check fails.
         let path = parsed
             .as_ref()
-            .and_then(|(tok, _)| crate::scam::take_token(tok, host))
+            .and_then(|(tok, action)| {
+                if *action == crate::scam::BypassAction::CloseTab {
+                    crate::scam::take_close_token(tok, host)
+                } else {
+                    crate::scam::take_token(tok, host)
+                }
+            })
             .filter(|_| origin_ok);
+        if let (Some(path), Some((_, crate::scam::BypassAction::CloseTab))) = (path.as_ref(), parsed.as_ref()) {
+            // "Close tab": only for the browser that asked, only while it is in front.
+            let target = match client_uid {
+                Some(uid) => crate::tabclose::close_package_for(Some(uid)).await.map(|p| (uid, p)),
+                None => None,
+            };
+            let ready = match &target {
+                Some((uid, pkg)) => crate::tabclose::check_focus(*uid, pkg).await.is_ok(),
+                None => false,
+            };
+            if ready {
+                // Answer first (the page stays as it is), then close the tab.
+                conn.inner.write_all(&crate::scam::no_content_response()).await?;
+                let _ = conn.inner.flush().await;
+                drop(conn);
+                if let Some((uid, pkg)) = target {
+                    match crate::tabclose::send_close_keys(uid, &pkg).await {
+                        Ok(()) => eprintln!("[scam] closed the warning page tab for {}", host),
+                        Err(e) => eprintln!("[scam] close tab for {} not done: {:?}", host, e),
+                    }
+                }
+            } else {
+                // Not possible right now: show the page again (fresh buttons).
+                eprintln!("[scam] close tab for {} refused (browser not in front)", host);
+                conn.inner.write_all(&crate::scam::redirect_response(path)).await?;
+                let _ = conn.inner.flush().await;
+            }
+            return Ok(());
+        }
         let resp = match (path, parsed.map(|(_, a)| a)) {
             (Some(path), Some(crate::scam::BypassAction::Temporary)) => {
                 crate::scam::allow_temporarily(host);
@@ -752,7 +787,11 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
     let full_url = format!("{}://{}{}", scheme, host, crate::scam::safe_path(path_only));
     if crate::scam::is_document_request(&method, req.get("sec-fetch-dest"), req.get("accept")) {
         let token = crate::scam::issue_token(host, &target);
-        let page = crate::scam::render_page(lang, host, token.as_deref(), &nonce);
+        let close_token = match crate::tabclose::close_package_for(client_uid).await {
+            Some(_) => crate::scam::issue_close_token(host, &target),
+            None => None,
+        };
+        let page = crate::scam::render_page(lang, host, token.as_deref(), close_token.as_deref(), &nonce);
         crate::scam::note_page_shown();
         stats.record_https_for(host, Some(&redact_url_for_log(&full_url)), true, Some("scam_page"), 0, client_uid);
         if let Some(uid) = client_uid.filter(|&u| u >= 10_000) {
@@ -6164,6 +6203,97 @@ mod tests {
             crate::scam::BYPASS_PATH, body.len(), body)).await;
         assert!(r.starts_with("HTTP/1.1 303"), "{}", r);
         assert!(config.read().await.custom_allow.iter().any(|x| x == host2));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// v1.0.150-canary.1 bug: every real press of "Continue anyway" / "Add to allow list" in Chrome
+    /// got the "button has expired" page. The page had referrer policy `no-referrer`, so Chrome
+    /// sent `Origin: null` on the same-origin form POST (captured from Chromium 131). Both header
+    /// sets real Chrome sends (old page: null; fixed page: real origin) must now work; foreign,
+    /// cross-site and reused tokens still must not.
+    #[tokio::test]
+    async fn v150_bypass_accepts_real_chrome_headers() {
+        let (f, dir) = crate::filter::scam_test_engine(true);
+        let mut c = crate::config::Config::default();
+        c.filter_lists.clear();
+        let config: SharedConfig = Arc::new(tokio::sync::RwLock::new(c));
+        let chrome_post = |host: &str, tok: &str, origin: &str, site: &str, action: &str| {
+            let body = format!("token={}&action={}", tok, action);
+            format!(
+                "POST {} HTTP/1.1\r\nHost: {}\r\nContent-Length: {}\r\nCache-Control: max-age=0\r\nOrigin: {}\r\nContent-Type: application/x-www-form-urlencoded\r\nUpgrade-Insecure-Requests: 1\r\nUser-Agent: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36\r\nAccept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\nSec-Fetch-Site: {}\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-User: ?1\r\nSec-Fetch-Dest: document\r\nAccept-Encoding: gzip, deflate, br, zstd\r\nAccept-Language: en-US,en;q=0.9\r\n\r\n{}",
+                crate::scam::BYPASS_PATH, host, body.len(), origin, site, body)
+        };
+        let open = |host: &str| format!(
+            "GET /login HTTP/1.1\r\nHost: {}\r\nSec-Fetch-Site: none\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-User: ?1\r\nSec-Fetch-Dest: document\r\nAccept: text/html\r\n\r\n", host);
+
+        // The page now tells the browser to send the real origin.
+        let page = scam_request(&f, &config, "a.scam-a.example", &open("a.scam-a.example")).await;
+        assert!(page.contains("Referrer-Policy: same-origin") && !page.contains("no-referrer"));
+        // No root close possible here (not on a phone): no Close tab button.
+        assert!(!page.contains("value=\"close\""));
+
+        // Fixed page: real Chrome sends its origin + same-origin → accepted.
+        let tok = token_of(&page);
+        let r = scam_request(&f, &config, "a.scam-a.example",
+            &chrome_post("a.scam-a.example", &tok, "https://a.scam-a.example", "same-origin", "temp")).await;
+        assert!(r.starts_with("HTTP/1.1 303"), "{}", r);
+        assert!(r.contains("Location: /login\r\n"));
+        assert!(!f.check_domain("a.scam-a.example").blocked);
+
+        // A page still open from canary.1 (no-referrer): Origin null + same-origin → accepted.
+        // (Own engine: "Add to allow list" reloads the filter from this test config.)
+        {
+            let (f2, dir2) = crate::filter::scam_test_engine(true);
+            let page = scam_request(&f2, &config, "b.scam-a.example", &open("b.scam-a.example")).await;
+            let tok = token_of(&page);
+            let r = scam_request(&f2, &config, "b.scam-a.example",
+                &chrome_post("b.scam-a.example", &tok, "null", "same-origin", "perm")).await;
+            assert!(r.starts_with("HTTP/1.1 303"), "{}", r);
+            assert!(config.read().await.custom_allow.iter().any(|x| x == "b.scam-a.example"));
+            let _ = std::fs::remove_dir_all(dir2);
+        }
+
+        // Still refused: opaque origin from another site, foreign origin, missing token, reuse.
+        let host = "c.scam-a.example";
+        let page = scam_request(&f, &config, host, &open(host)).await;
+        let tok = token_of(&page);
+        let r = scam_request(&f, &config, host, &chrome_post(host, &tok, "null", "cross-site", "temp")).await;
+        assert!(r.starts_with("HTTP/1.1 403"), "{}", r);
+        let r = scam_request(&f, &config, host, &chrome_post(host, &tok, "https://c.scam-a.example", "same-origin", "temp")).await;
+        assert!(r.starts_with("HTTP/1.1 403"), "burnt by the cross-site try: {}", r);
+        let page = scam_request(&f, &config, host, &open(host)).await;
+        let tok = token_of(&page);
+        let r = scam_request(&f, &config, host, &chrome_post(host, &tok, "https://evil.example", "cross-site", "temp")).await;
+        assert!(r.starts_with("HTTP/1.1 403"));
+        let r = scam_request(&f, &config, host, &chrome_post(host, "", "https://c.scam-a.example", "same-origin", "temp")).await;
+        assert!(r.starts_with("HTTP/1.1 403"));
+        // A token of another host.
+        let other = scam_request(&f, &config, "d.scam-a.example", &open("d.scam-a.example")).await;
+        let r = scam_request(&f, &config, host, &chrome_post(host, &token_of(&other), "https://c.scam-a.example", "same-origin", "temp")).await;
+        assert!(r.starts_with("HTTP/1.1 403"));
+        assert!(f.check_domain(host).blocked);
+
+        // Close tab: a bypass token never closes; a close token never allows; a close that
+        // cannot be done (no browser in front) shows the page again and leaves it usable.
+        let page = scam_request(&f, &config, host, &open(host)).await;
+        let tok = token_of(&page);
+        let r = scam_request(&f, &config, host, &chrome_post(host, &tok, "https://c.scam-a.example", "same-origin", "close")).await;
+        assert!(r.starts_with("HTTP/1.1 403"), "{}", r);
+        let page = scam_request(&f, &config, host, &open(host)).await;
+        let tok = token_of(&page);
+        let ctok = crate::scam::issue_close_token(host, "/login").unwrap();
+        let r = scam_request(&f, &config, host, &chrome_post(host, &ctok, "https://c.scam-a.example", "same-origin", "temp")).await;
+        assert!(r.starts_with("HTTP/1.1 403"), "{}", r);
+        let ctok = crate::scam::issue_close_token(host, "/login").unwrap();
+        let r = scam_request(&f, &config, host, &chrome_post(host, &ctok, "https://evil.example", "cross-site", "close")).await;
+        assert!(r.starts_with("HTTP/1.1 403"), "{}", r);
+        let ctok = crate::scam::issue_close_token(host, "/login").unwrap();
+        let r = scam_request(&f, &config, host, &chrome_post(host, &ctok, "https://c.scam-a.example", "same-origin", "close")).await;
+        assert!(r.starts_with("HTTP/1.1 303") && r.contains("Location: /login\r\n"), "{}", r);
+        assert!(f.check_domain(host).blocked);
+        let r = scam_request(&f, &config, host, &chrome_post(host, &ctok, "https://c.scam-a.example", "same-origin", "close")).await;
+        assert!(r.starts_with("HTTP/1.1 403"), "close token is single use: {}", r);
+        let _ = tok;
         let _ = std::fs::remove_dir_all(dir);
     }
 

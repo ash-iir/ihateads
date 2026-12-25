@@ -72,7 +72,7 @@
 - 為已過濾的瀏覽器提供過濾引擎（adblock-rust）：使用網頁過濾清單中的網路規則、元素隱藏過濾器和 scriptlet（uBlock filters 及其 quick fixes、unbreak、privacy 和 badware 清單，EasyList、EasyPrivacy、Fanboy、URLhaus、Brave 清單以及一份地區清單）。可移除 YouTube 廣告、Cookie 同意橫幅和追蹤器請求；scriptlet 函式庫會像過濾清單一樣在執行時下載。
 - 還能隱藏反廣告攔截牆，並摺疊空白的廣告容器。
 - **Auto-reject cookie banners**（Filters → Shields，預設開啟）：以 **Reject all** 或 **Only necessary** 回應 Cookie 彈出視窗，讓網站記住你的拒絕。它從不輕觸「接受」按鈕，也從不開啟其他頁面。
-- **Scam warning page**（Filters → Shields，預設開啟）：受過濾的瀏覽器開啟被安全清單標為詐騙或網路釣魚的網站時，會顯示清楚的警告頁，而不是連線錯誤，並提供 **Go back**、**Continue anyway**（允許 1 小時）和 **Add to allow list**。絕不會連線到該網站本身。使用你已開啟的安全清單（預設 uBO Badware Risks；開啟後也包括 HaGeZi TIF 和 Badware Hoster）。
+- **Scam warning page**（Filters → Shields，預設開啟）：受過濾的瀏覽器開啟被安全清單標為詐騙或網路釣魚的網站時，會顯示清楚的警告頁，而不是連線錯誤，並提供 **Close tab**（Chrome）、**Go back**、**Continue anyway**（允許 1 小時）和 **Add to allow list**。絕不會連線到該網站本身。使用你已開啟的安全清單（預設 uBO Badware Risks；開啟後也包括 HaGeZi TIF 和 Badware Hoster）。
 - 頁面內元素選擇器：輕觸橫幅即可永久隱藏；用 **Parent** 和 **Child** 微調選取的範圍。
 - 以標準 `GM_*` 腳本 API 執行你自己的 UserScripts：從腳本商店一鍵安裝（安裝前顯示腳本所需權限），跨站請求僅限腳本的 `@connect` 主機，選單指令，下載到 Download 資料夾，更新檢查，最近錯誤，以及每個腳本的選項：在指定網站關閉、在行動版（`m.`）網站執行，或以桌面版載入其網站。
 - 不干擾 CAPTCHA（Cloudflare Turnstile、hCaptcha、reCAPTCHA）、登入/OAuth 對話方塊和搜尋列。

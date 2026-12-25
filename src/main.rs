@@ -25,6 +25,7 @@ mod proxy;
 mod requester;
 mod scam;
 mod sniblock;
+mod tabclose;
 mod trusted_wifi;
 mod stats;
 mod userscripts;
