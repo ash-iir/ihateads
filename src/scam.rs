@@ -769,9 +769,15 @@ pub fn render_expired(lang: usize, host: &str, nonce: &str) -> String {
 }
 
 /// Full HTTP response for an HTML body served by the daemon on the sinkhole connection.
+///
+/// `form-action` must allow every web origin: browsers apply it to the whole redirect chain of a
+/// form submission, so after "Continue anyway" / "Add to allow list" (303 back to the page, which
+/// now loads the real site) a site that redirects to another host (common for scam sites, e.g.
+/// `files.<host>`) was blocked by `form-action 'self'` and the tab stayed on the warning page
+/// (v1.0.150-canary.2). `data:` / `javascript:` form targets stay forbidden.
 pub fn html_response(status: &str, body: &str, nonce: &str) -> Vec<u8> {
     format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {len}\r\nCache-Control: no-store\r\nPragma: no-cache\r\nContent-Security-Policy: default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nX-Blocked-By: IHateAds\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {len}\r\nCache-Control: no-store\r\nPragma: no-cache\r\nContent-Security-Policy: default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; img-src 'none'; form-action 'self' https: http:; frame-ancestors 'none'; base-uri 'none'\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nX-Blocked-By: IHateAds\r\nConnection: close\r\n\r\n{body}",
         status = status,
         len = body.len(),
         nonce = nonce,
@@ -1014,6 +1020,9 @@ mod tests {
         assert!(r.contains("frame-ancestors 'none'"));
         assert!(r.contains("Cache-Control: no-store"));
         assert!(r.contains("Referrer-Policy: same-origin"));
+        // The bypass redirect chain may end on any web origin (see html_response).
+        assert!(r.contains("form-action 'self' https: http:;"));
+        assert!(!r.contains("form-action 'self';"));
         assert!(r.contains(&format!("Content-Length: {}", p.len())));
     }
 

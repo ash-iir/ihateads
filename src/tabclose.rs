@@ -22,6 +22,8 @@ use std::time::{Duration, Instant};
 pub const CLOSE_TAB_PACKAGES: &[&str] = &["com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary"];
 
 const TOOL_LIMIT: Duration = Duration::from_secs(5);
+const FOCUS_TRIES: u32 = 6;
+const FOCUS_RETRY_GAP: Duration = Duration::from_millis(150);
 const PKG_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
 const PKG_CACHE_MAX: usize = 32;
 
@@ -187,12 +189,19 @@ pub async fn check_focus(uid: u32, pkg: &str) -> Result<(), CloseRefused> {
     if !CLOSE_TAB_PACKAGES.contains(&pkg) {
         return Err(CloseRefused::Unsupported);
     }
-    let dump = tool_stdout("dumpsys", &["window", "displays"]).await.ok_or(CloseRefused::NotFocused)?;
-    if browser_has_focus(&dump, uid, pkg) {
-        Ok(())
-    } else {
-        Err(CloseRefused::NotFocused)
+    // The press itself can briefly move focus (touch feedback, a closing popup, another app's
+    // floating overlay): look a few times before refusing, so one press is enough.
+    for attempt in 0..FOCUS_TRIES {
+        if attempt > 0 {
+            tokio::time::sleep(FOCUS_RETRY_GAP).await;
+        }
+        if let Some(dump) = tool_stdout("dumpsys", &["window", "displays"]).await {
+            if browser_has_focus(&dump, uid, pkg) {
+                return Ok(());
+            }
+        }
     }
+    Err(CloseRefused::NotFocused)
 }
 
 /// Re-checks focus and sends Ctrl+W to the built-in screen.
@@ -238,6 +247,13 @@ mod tests {
         assert_eq!(supported_package(&["com.android.chrome".into(), "com.x".into()]), None);
         assert_eq!(supported_package(&["org.mozilla.firefox".into()]), None);
         assert_eq!(supported_package(&[]), None);
+    }
+
+    #[test]
+    fn v150_focus_retry_is_short() {
+        // One press must be enough, but a refusal must still come quickly.
+        assert!(FOCUS_TRIES > 1);
+        assert!(FOCUS_RETRY_GAP * (FOCUS_TRIES - 1) <= Duration::from_secs(1));
     }
 
     #[test]
