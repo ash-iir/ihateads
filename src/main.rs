@@ -23,6 +23,7 @@ mod oem;
 mod proc_run;
 mod proxy;
 mod requester;
+mod scam;
 mod sniblock;
 mod trusted_wifi;
 mod stats;

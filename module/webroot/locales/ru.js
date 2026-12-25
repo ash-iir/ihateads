@@ -1162,6 +1162,11 @@
  "System (appearance)": "Система",
  "Light": "Светлая",
  "Dark": "Тёмная",
- "System follows your phone's light or dark mode.": "«Система» следует светлому или тёмному режиму телефона."
+ "System follows your phone's light or dark mode.": "«Система» следует светлому или тёмному режиму телефона.",
+ "Scam warning page": "Предупреждение о мошенничестве",
+ "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "Показывает страницу-предупреждение вместо ошибки, когда браузер открывает сайт из списка мошеннических или фишинговых.",
+ "Toggle Scam warning page": "Включить или выключить предупреждение о мошенничестве",
+ "Scam warning page enabled": "Предупреждение о мошенничестве включено",
+ "Scam warning page disabled": "Предупреждение о мошенничестве выключено"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

@@ -1,0 +1,904 @@
+//! Scam / phishing warning page (v1.0.150).
+//!
+//! When HTTPS filtering is active, a browser that looks up a host that is already blocked by the
+//! DNS lists **and** listed by a security list (scam / phishing / malware feeds) gets the local
+//! sinkhole address [`SINKHOLE_V4`] instead of `0.0.0.0` (answer TTL 0, so the system resolver
+//! never shares it with other apps). The browser's connection to that address is redirected to
+//! the HTTPS filter by the existing per-browser NAT rule, which then serves a local warning page
+//! itself and **never connects upstream**. Everything else keeps today's behaviour: other apps,
+//! unknown requesters and DNS-only mode get the normal block answer, and non-document requests
+//! to the sinkhole get the normal blocked response.
+//!
+//! Which lists count as security lists: [`is_security_list`]. Their domains are only used to mark
+//! entries of the main blocked-domain set (one bit per entry, see `filter.rs`), so the reason can
+//! never block anything the main lists do not already block.
+//!
+//! Bypass ("Continue anyway" = 1 hour, "Add to allow list" = permanent) needs a one-time token
+//! that the page got when it was rendered: random 128 bit, bound to the host (and the page path),
+//! single use, valid for [`TOKEN_TTL`]. Temporary allows live in memory only: they end after one
+//! hour **or** when the daemon restarts, whichever comes first (the host is then blocked again).
+
+use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// Address the DNS filter answers for scam hosts asked by a filtered browser (TEST-NET-1,
+/// RFC 5737: never routed on the internet, so a connection that is not redirected goes nowhere).
+pub const SINKHOLE_V4: [u8; 4] = [192, 0, 2, 86];
+
+/// How long "Continue anyway" allows a host.
+pub const TEMP_ALLOW_TTL: Duration = Duration::from_secs(60 * 60);
+/// How long a page's bypass token stays valid.
+pub const TOKEN_TTL: Duration = Duration::from_secs(10 * 60);
+/// Path of the bypass endpoint (served only on the sinkhole connection, never forwarded).
+pub const BYPASS_PATH: &str = "/__ihateads_scam__/allow";
+
+const MAX_TOKENS: usize = 64;
+const MAX_TEMP_ALLOWS: usize = 256;
+
+pub fn is_sinkhole(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.octets() == SINKHOLE_V4,
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().is_some_and(|v4| v4.octets() == SINKHOLE_V4),
+    }
+}
+
+// ------------------------------------------------------------------ security lists
+
+/// True for the built-in lists that only contain scam, phishing, malware or badware hosts.
+/// Matched by URL (file name), so every mirror / format of the same feed counts.
+pub fn is_security_list(url: &str) -> bool {
+    let u = url.trim().to_ascii_lowercase();
+    let file = u.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or("");
+    if u.contains("hagezi") && matches!(file, "tif.txt" | "tif.medium.txt" | "tif.mini.txt" | "hoster.txt") {
+        return true;
+    }
+    if u.contains("uassets") && file == "badware.txt" {
+        return true;
+    }
+    u.contains("malware-filter.gitlab.io/malware-filter/urlhaus-filter")
+        || u.contains("malware-filter.gitlab.io/malware-filter/phishing-filter")
+}
+
+fn valid_domain(d: &str) -> bool {
+    d.len() >= 3
+        && d.len() <= 253
+        && d.contains('.')
+        && !d.starts_with('.')
+        && !d.ends_with('.')
+        && !d.contains("..")
+        && d.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-' || b == b'_')
+        && d.parse::<IpAddr>().is_err()
+}
+
+/// The host a security-list line blocks as a whole, or `None` (comments, exceptions, path or
+/// regex rules, rules limited to some sites or request types, cosmetic rules).
+/// Accepts `||host^`, `||host^$doc|document|all|important`, hosts-file lines and plain
+/// `host` / `*.host` lines.
+pub fn security_line_domain(line: &str) -> Option<String> {
+    let l = line.trim();
+    if l.is_empty() || l.starts_with('!') || l.starts_with('#') || l.starts_with('[') || l.starts_with("@@") {
+        return None;
+    }
+    if l.contains("##") || l.contains("#@#") || l.contains("#?#") || l.contains("#$#") || l.contains("#%#") {
+        return None;
+    }
+    let dom: &str = if let Some(rest) = l.strip_prefix("||") {
+        let (rule, opts) = match rest.split_once('$') {
+            Some((r, o)) => (r, Some(o)),
+            None => (rest, None),
+        };
+        if let Some(opts) = opts {
+            let ok = opts.split(',').all(|o| {
+                matches!(o.trim().to_ascii_lowercase().as_str(), "doc" | "document" | "all" | "important")
+            });
+            if !ok {
+                return None;
+            }
+        }
+        let host = rule.strip_suffix("^|").or_else(|| rule.strip_suffix('^')).unwrap_or(rule);
+        if host.contains(['/', '^', '*', '|', ':']) {
+            return None;
+        }
+        host
+    } else {
+        let mut parts = l.split_whitespace();
+        let first = parts.next()?;
+        let host = if matches!(first, "0.0.0.0" | "127.0.0.1" | "::" | "::1") {
+            parts.next()?
+        } else if parts.next().is_none() {
+            first.strip_prefix("*.").unwrap_or(first)
+        } else {
+            return None;
+        };
+        if host.contains(['/', '^', '*', '|', '$', ':']) {
+            return None;
+        }
+        host
+    };
+    let d = dom.trim_end_matches('.').to_ascii_lowercase();
+    if d == "localhost" || !valid_domain(&d) {
+        return None;
+    }
+    Some(d)
+}
+
+/// Stable 64-bit hash used to compare security-list hosts with blocked-set entries while a
+/// list reload builds the marks (the hashes are dropped afterwards).
+pub fn domain_hash(d: &str) -> u64 {
+    // FNV-1a 64, then a finaliser (splitmix64) for better bit spread.
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in d.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
+    h ^ (h >> 31)
+}
+
+/// Sorted, de-duplicated hashes of every host in `content` (one list file).
+pub fn collect_security_hashes(content: &str, out: &mut Vec<u64>) {
+    for line in content.lines() {
+        if let Some(d) = security_line_domain(line) {
+            out.push(domain_hash(&d));
+        }
+    }
+}
+
+/// True when `entry` (a blocked-set entry) or one of its parents is a security-list host.
+/// `hashes` must be sorted.
+pub fn entry_is_security(entry: &str, hashes: &[u64]) -> bool {
+    if hashes.is_empty() {
+        return false;
+    }
+    let mut rest = entry;
+    loop {
+        if hashes.binary_search(&domain_hash(rest)).is_ok() {
+            return true;
+        }
+        match rest.find('.') {
+            Some(pos) => rest = &rest[pos + 1..],
+            None => return false,
+        }
+    }
+}
+
+// ------------------------------------------------------------------ temporary allows
+
+static HAS_TEMP: AtomicBool = AtomicBool::new(false);
+static TEMP_ALLOWS: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+
+/// True when `norm` (normalised host) or a parent was allowed with "Continue anyway" and the
+/// hour has not passed yet. One atomic load when nothing is allowed.
+pub fn temp_allowed(norm: &str) -> bool {
+    if !HAS_TEMP.load(Ordering::Relaxed) {
+        return false;
+    }
+    temp_allowed_at(norm, Instant::now())
+}
+
+fn temp_allowed_at(norm: &str, now: Instant) -> bool {
+    let Ok(list) = TEMP_ALLOWS.lock() else {
+        return false;
+    };
+    list.iter().any(|(h, until)| {
+        *until > now && (norm == h || (norm.len() > h.len() && norm.ends_with(h.as_str()) && norm.as_bytes()[norm.len() - h.len() - 1] == b'.'))
+    })
+}
+
+pub fn allow_temporarily(host: &str) {
+    allow_temporarily_at(host, Instant::now(), TEMP_ALLOW_TTL);
+}
+
+fn allow_temporarily_at(host: &str, now: Instant, ttl: Duration) {
+    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if h.is_empty() {
+        return;
+    }
+    if let Ok(mut list) = TEMP_ALLOWS.lock() {
+        list.retain(|(x, until)| *until > now && *x != h);
+        if list.len() >= MAX_TEMP_ALLOWS {
+            list.remove(0);
+        }
+        list.push((h, now + ttl));
+        HAS_TEMP.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Number of hosts allowed for now (expired ones are dropped).
+pub fn temp_allow_count() -> usize {
+    let now = Instant::now();
+    match TEMP_ALLOWS.lock() {
+        Ok(mut list) => {
+            list.retain(|(_, until)| *until > now);
+            if list.is_empty() {
+                HAS_TEMP.store(false, Ordering::Relaxed);
+            }
+            list.len()
+        }
+        Err(_) => 0,
+    }
+}
+
+// ------------------------------------------------------------------ one-time tokens
+
+struct Token {
+    value: String,
+    host: String,
+    path: String,
+    expires: Instant,
+}
+
+static TOKENS: Mutex<Vec<Token>> = Mutex::new(Vec::new());
+
+fn random_hex(n: usize) -> Option<String> {
+    use ring::rand::SecureRandom;
+    let mut buf = vec![0u8; n];
+    ring::rand::SystemRandom::new().fill(&mut buf).ok()?;
+    Some(buf.iter().map(|b| format!("{:02x}", b)).collect())
+}
+
+/// A new single-use token for the page shown for `host` at `path`; `None` if no secure random
+/// number is available (the page then has no bypass buttons).
+pub fn issue_token(host: &str, path: &str) -> Option<String> {
+    issue_token_at(host, path, Instant::now())
+}
+
+fn issue_token_at(host: &str, path: &str, now: Instant) -> Option<String> {
+    let value = random_hex(16)?;
+    let mut list = TOKENS.lock().ok()?;
+    list.retain(|t| t.expires > now);
+    if list.len() >= MAX_TOKENS {
+        list.remove(0);
+    }
+    list.push(Token {
+        value: value.clone(),
+        host: host.to_ascii_lowercase(),
+        path: safe_path(path),
+        expires: now + TOKEN_TTL,
+    });
+    Some(value)
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Uses up `token`: returns the page path it was issued for when it is valid for `host`.
+/// A token is removed on its first use, valid or not; a good one also removes every other
+/// token of the same host (one decision per host).
+pub fn take_token(token: &str, host: &str) -> Option<String> {
+    take_token_at(token, host, Instant::now())
+}
+
+fn take_token_at(token: &str, host: &str, now: Instant) -> Option<String> {
+    let host = host.to_ascii_lowercase();
+    let mut list = TOKENS.lock().ok()?;
+    let idx = list.iter().position(|t| ct_eq(t.value.as_bytes(), token.as_bytes()))?;
+    let t = list.remove(idx);
+    if t.expires <= now || t.host != host {
+        return None;
+    }
+    list.retain(|x| x.host != host);
+    Some(t.path)
+}
+
+/// A same-origin path for the redirect after a bypass: `/` unless `p` is a plain absolute path.
+pub fn safe_path(p: &str) -> String {
+    let p = p.trim();
+    if p.starts_with('/')
+        && !p.starts_with("//")
+        && p.len() <= 2048
+        && !p.bytes().any(|b| b < 0x21 || b == 0x7f || b == b'\\' || b >= 0x80)
+    {
+        p.to_string()
+    } else {
+        "/".to_string()
+    }
+}
+
+// ------------------------------------------------------------------ request checks
+
+/// A top-level page load: `Sec-Fetch-Dest: document`, or (old browsers without the fetch
+/// metadata headers) a GET whose `Accept` asks for HTML.
+pub fn is_document_request(method: &str, dest: Option<&str>, accept: Option<&str>) -> bool {
+    if !method.eq_ignore_ascii_case("GET") {
+        return false;
+    }
+    match dest.map(|d| d.trim().to_ascii_lowercase()) {
+        Some(d) => d == "document",
+        None => accept.map(|a| a.to_ascii_lowercase().contains("text/html")).unwrap_or(false),
+    }
+}
+
+/// Origin / fetch-metadata checks for the bypass POST: a form on the warning page itself
+/// (`scheme://host`) only. The token is checked separately.
+pub fn bypass_request_ok(
+    scheme: &str,
+    host: &str,
+    origin: Option<&str>,
+    sec_fetch_site: Option<&str>,
+    content_type: Option<&str>,
+) -> bool {
+    let ct = content_type.unwrap_or("").trim().to_ascii_lowercase();
+    if !ct.starts_with("application/x-www-form-urlencoded") {
+        return false;
+    }
+    if let Some(site) = sec_fetch_site {
+        if !site.trim().eq_ignore_ascii_case("same-origin") {
+            return false;
+        }
+    }
+    match origin {
+        Some(o) => {
+            let o = o.trim().to_ascii_lowercase();
+            o == format!("{}://{}", scheme, host.to_ascii_lowercase())
+        }
+        // No Origin header: only with the fetch-metadata header saying same-origin.
+        None => sec_fetch_site.is_some(),
+    }
+}
+
+fn pct_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < b.len() => {
+                let hex = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok());
+                match hex {
+                    Some(v) => {
+                        out.push(v);
+                        i += 2;
+                    }
+                    None => out.push(b'%'),
+                }
+            }
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `token=…&action=temp|perm` from the form body.
+pub fn parse_bypass_body(body: &[u8]) -> Option<(String, BypassAction)> {
+    if body.len() > 1024 {
+        return None;
+    }
+    let text = std::str::from_utf8(body).ok()?;
+    let mut token = None;
+    let mut action = None;
+    for pair in text.split('&') {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        match pct_decode(k).as_str() {
+            "token" => token = Some(pct_decode(v)),
+            "action" => {
+                action = match pct_decode(v).as_str() {
+                    "temp" => Some(BypassAction::Temporary),
+                    "perm" => Some(BypassAction::AllowList),
+                    _ => None,
+                }
+            }
+            _ => {}
+        }
+    }
+    let token = token.filter(|t| t.len() == 32 && t.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    Some((token, action?))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BypassAction {
+    Temporary,
+    AllowList,
+}
+
+// ------------------------------------------------------------------ counters
+
+static PAGES_SHOWN: AtomicU64 = AtomicU64::new(0);
+
+pub fn note_page_shown() {
+    PAGES_SHOWN.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn pages_shown() -> u64 {
+    PAGES_SHOWN.load(Ordering::Relaxed)
+}
+
+// ------------------------------------------------------------------ page
+
+struct Strings {
+    title: &'static str,
+    lead: &'static str,
+    body: &'static str,
+    back: &'static str,
+    cont: &'static str,
+    hint: &'static str,
+    allow: &'static str,
+    expired: &'static str,
+}
+
+const LANGS: &[(&str, bool, Strings)] = &[
+    ("en", false, Strings {
+        title: "Dangerous site blocked",
+        lead: "This site is on a scam or phishing list.",
+        body: "Sites like this try to steal passwords, money or personal data. IHateAds stopped it before anything loaded.",
+        back: "Go back",
+        cont: "Continue anyway",
+        hint: "Continue allows this site for 1 hour.",
+        allow: "Add to allow list",
+        expired: "This button has expired. Go back and open the site again.",
+    }),
+    ("zh-CN", false, Strings {
+        title: "已拦截危险网站",
+        lead: "此网站在诈骗或钓鱼网站列表中。",
+        body: "这类网站会试图窃取密码、钱财或个人信息。IHateAds 已在加载任何内容前将其拦截。",
+        back: "返回",
+        cont: "仍要继续",
+        hint: "继续后此网站将被允许 1 小时。",
+        allow: "添加到允许列表",
+        expired: "此按钮已失效。请返回后重新打开该网站。",
+    }),
+    ("zh-TW", false, Strings {
+        title: "已封鎖危險網站",
+        lead: "此網站在詐騙或網路釣魚清單中。",
+        body: "這類網站會試圖竊取密碼、金錢或個人資料。IHateAds 已在載入任何內容前將其封鎖。",
+        back: "返回",
+        cont: "仍要繼續",
+        hint: "繼續後此網站將獲准 1 小時。",
+        allow: "加入允許清單",
+        expired: "此按鈕已失效。請返回後重新開啟該網站。",
+    }),
+    ("hi", false, Strings {
+        title: "खतरनाक साइट ब्लॉक की गई",
+        lead: "यह साइट स्कैम या फ़िशिंग सूची में है।",
+        body: "ऐसी साइटें पासवर्ड, पैसे या निजी जानकारी चुराने की कोशिश करती हैं। IHateAds ने कुछ भी लोड होने से पहले इसे रोक दिया।",
+        back: "वापस जाएँ",
+        cont: "फिर भी जारी रखें",
+        hint: "जारी रखने पर यह साइट 1 घंटे के लिए अनुमत रहेगी।",
+        allow: "अनुमति सूची में जोड़ें",
+        expired: "यह बटन अब मान्य नहीं है। वापस जाएँ और साइट फिर से खोलें।",
+    }),
+    ("ur", true, Strings {
+        title: "خطرناک سائٹ بلاک کر دی گئی",
+        lead: "یہ سائٹ اسکیم یا فشنگ کی فہرست میں ہے۔",
+        body: "ایسی سائٹیں پاس ورڈ، پیسے یا ذاتی معلومات چرانے کی کوشش کرتی ہیں۔ IHateAds نے کچھ بھی لوڈ ہونے سے پہلے اسے روک دیا۔",
+        back: "واپس جائیں",
+        cont: "پھر بھی جاری رکھیں",
+        hint: "جاری رکھنے پر یہ سائٹ 1 گھنٹے کے لیے کھلی رہے گی۔",
+        allow: "اجازت کی فہرست میں شامل کریں",
+        expired: "یہ بٹن اب کام نہیں کرتا۔ واپس جائیں اور سائٹ دوبارہ کھولیں۔",
+    }),
+    ("ar", true, Strings {
+        title: "تم حظر موقع خطير",
+        lead: "هذا الموقع مدرج في قائمة مواقع الاحتيال أو التصيّد.",
+        body: "تحاول مواقع كهذه سرقة كلمات المرور أو الأموال أو البيانات الشخصية. أوقفه IHateAds قبل تحميل أي شيء.",
+        back: "رجوع",
+        cont: "المتابعة على أي حال",
+        hint: "المتابعة تسمح بهذا الموقع لمدة ساعة واحدة.",
+        allow: "إضافة إلى قائمة السماح",
+        expired: "انتهت صلاحية هذا الزر. ارجع وافتح الموقع مرة أخرى.",
+    }),
+    ("es", false, Strings {
+        title: "Sitio peligroso bloqueado",
+        lead: "Este sitio está en una lista de estafas o phishing.",
+        body: "Sitios como este intentan robar contraseñas, dinero o datos personales. IHateAds lo detuvo antes de que se cargara nada.",
+        back: "Volver",
+        cont: "Continuar de todos modos",
+        hint: "Continuar permite este sitio durante 1 hora.",
+        allow: "Añadir a la lista de permitidos",
+        expired: "Este botón ha caducado. Vuelve y abre el sitio de nuevo.",
+    }),
+    ("pt-BR", false, Strings {
+        title: "Site perigoso bloqueado",
+        lead: "Este site está em uma lista de golpes ou phishing.",
+        body: "Sites como este tentam roubar senhas, dinheiro ou dados pessoais. O IHateAds o bloqueou antes de carregar qualquer coisa.",
+        back: "Voltar",
+        cont: "Continuar mesmo assim",
+        hint: "Continuar libera este site por 1 hora.",
+        allow: "Adicionar à lista de permitidos",
+        expired: "Este botão expirou. Volte e abra o site novamente.",
+    }),
+    ("ru", false, Strings {
+        title: "Опасный сайт заблокирован",
+        lead: "Этот сайт есть в списке мошеннических или фишинговых сайтов.",
+        body: "Такие сайты пытаются украсть пароли, деньги или личные данные. IHateAds остановил его до загрузки.",
+        back: "Назад",
+        cont: "Всё равно продолжить",
+        hint: "Продолжение разрешит этот сайт на 1 час.",
+        allow: "Добавить в список разрешённых",
+        expired: "Срок действия кнопки истёк. Вернитесь и откройте сайт снова.",
+    }),
+    ("id", false, Strings {
+        title: "Situs berbahaya diblokir",
+        lead: "Situs ini ada di daftar penipuan atau phishing.",
+        body: "Situs seperti ini mencoba mencuri kata sandi, uang, atau data pribadi. IHateAds menghentikannya sebelum apa pun dimuat.",
+        back: "Kembali",
+        cont: "Tetap lanjutkan",
+        hint: "Melanjutkan mengizinkan situs ini selama 1 jam.",
+        allow: "Tambahkan ke daftar izin",
+        expired: "Tombol ini sudah kedaluwarsa. Kembali dan buka situsnya lagi.",
+    }),
+    ("tr", false, Strings {
+        title: "Tehlikeli site engellendi",
+        lead: "Bu site bir dolandırıcılık veya kimlik avı listesinde.",
+        body: "Bu tür siteler şifreleri, parayı veya kişisel verileri çalmaya çalışır. IHateAds hiçbir şey yüklenmeden onu durdurdu.",
+        back: "Geri dön",
+        cont: "Yine de devam et",
+        hint: "Devam etmek bu siteye 1 saat izin verir.",
+        allow: "İzin listesine ekle",
+        expired: "Bu düğmenin süresi doldu. Geri dönün ve siteyi yeniden açın.",
+    }),
+    ("fr", false, Strings {
+        title: "Site dangereux bloqué",
+        lead: "Ce site figure sur une liste d’arnaques ou d’hameçonnage.",
+        body: "Ce type de site tente de voler des mots de passe, de l’argent ou des données personnelles. IHateAds l’a arrêté avant tout chargement.",
+        back: "Retour",
+        cont: "Continuer quand même",
+        hint: "Continuer autorise ce site pendant 1 heure.",
+        allow: "Ajouter à la liste d’autorisation",
+        expired: "Ce bouton a expiré. Revenez en arrière et rouvrez le site.",
+    }),
+    ("de", false, Strings {
+        title: "Gefährliche Website blockiert",
+        lead: "Diese Website steht auf einer Betrugs- oder Phishing-Liste.",
+        body: "Solche Websites versuchen, Passwörter, Geld oder persönliche Daten zu stehlen. IHateAds hat sie gestoppt, bevor etwas geladen wurde.",
+        back: "Zurück",
+        cont: "Trotzdem fortfahren",
+        hint: "Fortfahren erlaubt diese Website für 1 Stunde.",
+        allow: "Zur Zulassungsliste hinzufügen",
+        expired: "Diese Schaltfläche ist abgelaufen. Geh zurück und öffne die Website erneut.",
+    }),
+    ("ja", false, Strings {
+        title: "危険なサイトをブロックしました",
+        lead: "このサイトは詐欺・フィッシングのリストに載っています。",
+        body: "このようなサイトはパスワード、お金、個人情報を盗もうとします。IHateAds は何も読み込まれる前に停止しました。",
+        back: "戻る",
+        cont: "このまま続行",
+        hint: "続行すると、このサイトを 1 時間許可します。",
+        allow: "許可リストに追加",
+        expired: "このボタンは期限切れです。戻ってもう一度サイトを開いてください。",
+    }),
+    ("ko", false, Strings {
+        title: "위험한 사이트를 차단했습니다",
+        lead: "이 사이트는 사기 또는 피싱 목록에 있습니다.",
+        body: "이런 사이트는 비밀번호, 돈 또는 개인 정보를 훔치려고 합니다. IHateAds가 아무것도 로드되기 전에 차단했습니다.",
+        back: "뒤로 가기",
+        cont: "그래도 계속",
+        hint: "계속하면 이 사이트가 1시간 동안 허용됩니다.",
+        allow: "허용 목록에 추가",
+        expired: "이 버튼은 만료되었습니다. 뒤로 가서 사이트를 다시 여세요.",
+    }),
+    ("vi", false, Strings {
+        title: "Đã chặn trang web nguy hiểm",
+        lead: "Trang này nằm trong danh sách lừa đảo hoặc giả mạo (phishing).",
+        body: "Những trang như thế này cố đánh cắp mật khẩu, tiền hoặc dữ liệu cá nhân. IHateAds đã chặn nó trước khi bất cứ thứ gì được tải.",
+        back: "Quay lại",
+        cont: "Vẫn tiếp tục",
+        hint: "Tiếp tục sẽ cho phép trang này trong 1 giờ.",
+        allow: "Thêm vào danh sách cho phép",
+        expired: "Nút này đã hết hạn. Hãy quay lại và mở lại trang.",
+    }),
+];
+
+/// Index into [`LANGS`] for an `Accept-Language` header (first supported language wins).
+pub fn pick_lang(accept_language: Option<&str>) -> usize {
+    let Some(al) = accept_language else {
+        return 0;
+    };
+    for part in al.split(',') {
+        let tag = part.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        if tag.is_empty() || tag == "*" {
+            continue;
+        }
+        let code = if tag.starts_with("zh") {
+            if tag.contains("hant") || tag.ends_with("-tw") || tag.ends_with("-hk") || tag.ends_with("-mo") {
+                "zh-TW"
+            } else {
+                "zh-CN"
+            }
+        } else if tag.starts_with("pt") {
+            "pt-BR"
+        } else {
+            let base = tag.split(['-', '_']).next().unwrap_or("");
+            match base {
+                "in" => "id",
+                b => b,
+            }
+        };
+        if let Some(i) = LANGS.iter().position(|(c, _, _)| c.eq_ignore_ascii_case(code)) {
+            return i;
+        }
+    }
+    0
+}
+
+#[cfg(test)]
+pub fn lang_code(idx: usize) -> &'static str {
+    LANGS.get(idx).map(|l| l.0).unwrap_or("en")
+}
+
+fn html_escape(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => o.push_str("&amp;"),
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
+            '"' => o.push_str("&quot;"),
+            '\'' => o.push_str("&#39;"),
+            c => o.push(c),
+        }
+    }
+    o
+}
+
+const PAGE_CSS: &str = "*{box-sizing:border-box}html{color-scheme:light dark}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:28px 20px;background:#f6f6f3;color:#111113;font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans',sans-serif;-webkit-text-size-adjust:100%}main{width:100%;max-width:520px}.mark{width:44px;height:44px;border-radius:12px;background:#e11d48;display:flex;align-items:center;justify-content:center;margin-bottom:22px}.mark svg{width:24px;height:24px}.k{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#e11d48;margin:0 0 8px}h1{font-size:28px;line-height:1.15;font-weight:750;letter-spacing:-.02em;margin:0 0 16px}.dom{display:inline-block;max-width:100%;overflow-wrap:anywhere;direction:ltr;unicode-bidi:isolate;font:600 15px/1.4 ui-monospace,'SF Mono',Menlo,Consolas,monospace;padding:6px 10px;border-radius:8px;background:#fff;border:1px solid #e4e4e0;margin:0 0 16px}p{margin:0 0 12px;color:#3f3f46}.lead{color:#111113;font-weight:600}.act{display:flex;flex-direction:column;gap:10px;margin-top:26px}button{appearance:none;width:100%;min-height:48px;border-radius:12px;font:600 16px/1.2 inherit;font-family:inherit;padding:12px 16px;cursor:pointer;border:1px solid #d4d4cf;background:#fff;color:#111113}button.pri{background:#111113;border-color:#111113;color:#fff}button:focus-visible{outline:3px solid #e11d48;outline-offset:2px}form{margin:0}.hint{font-size:13px;color:#5f5f68;margin:2px 0 0}.foot{margin-top:28px;font-size:12px;color:#71717a;letter-spacing:.02em}@media (prefers-color-scheme:dark){body{background:#000;color:#f4f4f5}p{color:#a1a1aa}.lead{color:#f4f4f5}.dom{background:#0c0c0e;border-color:#27272a}button{background:#0c0c0e;border-color:#2e2e33;color:#f4f4f5}button.pri{background:#f4f4f5;border-color:#f4f4f5;color:#000}.k{color:#fb7185}.mark{background:#e11d48}.hint{color:#8b8b94}.foot{color:#71717a}}@media (prefers-reduced-motion:no-preference){button{transition:transform .12s ease}button:active{transform:scale(.98)}}";
+
+const MARK_SVG: &str = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3 2.5 20h19z\"/><path d=\"M12 10v4.5\"/><path d=\"M12 17.5h.01\"/></svg>";
+
+/// The warning page. `token` = `None` renders it without the bypass buttons.
+pub fn render_page(lang: usize, host: &str, token: Option<&str>, nonce: &str) -> String {
+    let (code, rtl, s) = match LANGS.get(lang) {
+        Some((c, r, s)) => (*c, *r, s),
+        None => (LANGS[0].0, LANGS[0].1, &LANGS[0].2),
+    };
+    let host_e = html_escape(host);
+    let mut forms = String::new();
+    if let Some(tok) = token {
+        let tok_e = html_escape(tok);
+        forms.push_str(&format!(
+            "<form method=\"post\" action=\"{p}\"><input type=\"hidden\" name=\"token\" value=\"{t}\"><input type=\"hidden\" name=\"action\" value=\"temp\"><button type=\"submit\">{c}</button></form><p class=\"hint\">{h}</p><form method=\"post\" action=\"{p}\"><input type=\"hidden\" name=\"token\" value=\"{t}\"><input type=\"hidden\" name=\"action\" value=\"perm\"><button type=\"submit\">{a}</button></form>",
+            p = BYPASS_PATH,
+            t = tok_e,
+            c = html_escape(s.cont),
+            h = html_escape(s.hint),
+            a = html_escape(s.allow),
+        ));
+    }
+    format!(
+        "<!doctype html><html lang=\"{code}\" dir=\"{dir}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><meta name=\"referrer\" content=\"no-referrer\"><title>{title}</title><style nonce=\"{nonce}\">{css}</style></head><body><main><div class=\"mark\">{svg}</div><p class=\"k\">IHateAds</p><h1>{title}</h1><div class=\"dom\">{host}</div><p class=\"lead\">{lead}</p><p>{body}</p><div class=\"act\"><button type=\"button\" class=\"pri\" id=\"iha-back\">{back}</button>{forms}</div></main><script nonce=\"{nonce}\">document.getElementById('iha-back').addEventListener('click',function(){{if(history.length>1){{history.back();}}else{{location.replace('about:blank');}}}});</script></body></html>",
+        code = code,
+        dir = if rtl { "rtl" } else { "ltr" },
+        title = html_escape(s.title),
+        nonce = nonce,
+        css = PAGE_CSS,
+        svg = MARK_SVG,
+        host = host_e,
+        lead = html_escape(s.lead),
+        body = html_escape(s.body),
+        back = html_escape(s.back),
+        forms = forms,
+    )
+}
+
+/// Small page for a missing / used / expired token.
+pub fn render_expired(lang: usize, host: &str, nonce: &str) -> String {
+    let (code, rtl, s) = match LANGS.get(lang) {
+        Some((c, r, s)) => (*c, *r, s),
+        None => (LANGS[0].0, LANGS[0].1, &LANGS[0].2),
+    };
+    format!(
+        "<!doctype html><html lang=\"{code}\" dir=\"{dir}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title><style nonce=\"{nonce}\">{css}</style></head><body><main><div class=\"mark\">{svg}</div><p class=\"k\">IHateAds</p><h1>{title}</h1><div class=\"dom\">{host}</div><p class=\"lead\">{expired}</p><div class=\"act\"><button type=\"button\" class=\"pri\" id=\"iha-back\">{back}</button></div></main><script nonce=\"{nonce}\">document.getElementById('iha-back').addEventListener('click',function(){{if(history.length>1){{history.back();}}else{{location.replace('about:blank');}}}});</script></body></html>",
+        code = code,
+        dir = if rtl { "rtl" } else { "ltr" },
+        title = html_escape(s.title),
+        nonce = nonce,
+        css = PAGE_CSS,
+        svg = MARK_SVG,
+        host = html_escape(host),
+        expired = html_escape(s.expired),
+        back = html_escape(s.back),
+    )
+}
+
+/// Full HTTP response for an HTML body served by the daemon on the sinkhole connection.
+pub fn html_response(status: &str, body: &str, nonce: &str) -> Vec<u8> {
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {len}\r\nCache-Control: no-store\r\nPragma: no-cache\r\nContent-Security-Policy: default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nX-Blocked-By: IHateAds\r\nConnection: close\r\n\r\n{body}",
+        status = status,
+        len = body.len(),
+        nonce = nonce,
+        body = body,
+    )
+    .into_bytes()
+}
+
+/// `303 See Other` back to the page after a bypass.
+pub fn redirect_response(path: &str) -> Vec<u8> {
+    format!(
+        "HTTP/1.1 303 See Other\r\nLocation: {}\r\nContent-Length: 0\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
+        safe_path(path)
+    )
+    .into_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn security_lists_are_flagged_by_url() {
+        assert!(is_security_list("https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt"));
+        assert!(is_security_list("https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/tif.medium.txt"));
+        assert!(is_security_list("https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/hoster.txt"));
+        assert!(is_security_list("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt"));
+        assert!(is_security_list("https://ublockorigin.github.io/uAssets/filters/badware.txt"));
+        assert!(is_security_list("https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt"));
+        assert!(!is_security_list("https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/ultimate.txt"));
+        assert!(!is_security_list("https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"));
+        assert!(!is_security_list("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt"));
+        // Every flagged built-in preset really exists in the defaults.
+        let presets = crate::config::default_filter_lists();
+        let flagged: Vec<_> = presets.iter().filter(|l| is_security_list(&l.url)).map(|l| l.name.as_str()).collect();
+        assert!(flagged.contains(&"HaGeZi Threat Intelligence Feeds (TIF)"), "{:?}", flagged);
+        assert!(flagged.contains(&"HaGeZi Badware Hoster"));
+        assert!(flagged.contains(&"uBO Badware Risks"));
+    }
+
+    #[test]
+    fn security_line_parsing() {
+        assert_eq!(security_line_domain("||evil.example^").as_deref(), Some("evil.example"));
+        assert_eq!(security_line_domain("||Evil.Example^$doc").as_deref(), Some("evil.example"));
+        assert_eq!(security_line_domain("||evil.example^$all,important").as_deref(), Some("evil.example"));
+        assert_eq!(security_line_domain("0.0.0.0 bad.example").as_deref(), Some("bad.example"));
+        assert_eq!(security_line_domain("*.bad.example").as_deref(), Some("bad.example"));
+        assert_eq!(security_line_domain("bad.example").as_deref(), Some("bad.example"));
+        for skip in [
+            "! comment", "# c", "@@||ok.example^", "||evil.example/path^", "||evil.example^$doc,domain=a.com",
+            "||evil.example^$3p", "example.com##.ad", "/regex/", "||*.evil.example^", "||1.2.3.4^", "localhost",
+            "0.0.0.0 localhost", "a b c", "||ex^",
+        ] {
+            assert_eq!(security_line_domain(skip), None, "{}", skip);
+        }
+    }
+
+    #[test]
+    fn entry_marking_covers_parents() {
+        let mut v = Vec::new();
+        collect_security_hashes("||scam.example^\n0.0.0.0 phish.test\n", &mut v);
+        v.sort_unstable();
+        v.dedup();
+        assert!(entry_is_security("scam.example", &v));
+        assert!(entry_is_security("www.scam.example", &v));
+        assert!(entry_is_security("phish.test", &v));
+        assert!(!entry_is_security("example", &v));
+        assert!(!entry_is_security("notscam.example", &v));
+        assert!(!entry_is_security("ads.example", &v));
+        assert!(!entry_is_security("anything.example", &[]));
+    }
+
+    #[test]
+    fn token_single_use_bound_and_expiring() {
+        let now = Instant::now();
+        let t = issue_token_at("bad.example", "/login?x=1", now).unwrap();
+        assert_eq!(t.len(), 32);
+        // Wrong host: rejected and burnt.
+        assert_eq!(take_token_at(&t, "other.example", now), None);
+        assert_eq!(take_token_at(&t, "bad.example", now), None);
+        // Good once, then never again.
+        let t2 = issue_token_at("bad.example", "/login?x=1", now).unwrap();
+        assert_eq!(take_token_at(&t2, "BAD.example", now).as_deref(), Some("/login?x=1"));
+        assert_eq!(take_token_at(&t2, "bad.example", now), None);
+        // Expired.
+        let t3 = issue_token_at("bad.example", "/", now).unwrap();
+        assert_eq!(take_token_at(&t3, "bad.example", now + TOKEN_TTL + Duration::from_secs(1)), None);
+        // Unknown / missing.
+        assert_eq!(take_token_at("00000000000000000000000000000000", "bad.example", now), None);
+        assert_eq!(take_token_at("", "bad.example", now), None);
+        // Using one token burns the other tokens of that host.
+        let a = issue_token_at("two.example", "/", now).unwrap();
+        let b = issue_token_at("two.example", "/", now).unwrap();
+        assert!(take_token_at(&a, "two.example", now).is_some());
+        assert_eq!(take_token_at(&b, "two.example", now), None);
+        // Tokens are random.
+        let x = issue_token_at("r.example", "/", now).unwrap();
+        let y = issue_token_at("r.example", "/", now).unwrap();
+        assert_ne!(x, y);
+    }
+
+    #[test]
+    fn temp_allow_expires() {
+        let now = Instant::now();
+        allow_temporarily_at("temp.example", now, Duration::from_secs(3600));
+        assert!(temp_allowed_at("temp.example", now));
+        assert!(temp_allowed_at("www.temp.example", now));
+        assert!(!temp_allowed_at("xtemp.example", now));
+        assert!(!temp_allowed_at("example", now));
+        assert!(!temp_allowed_at("temp.example", now + Duration::from_secs(3601)));
+        assert!(temp_allowed("temp.example"));
+    }
+
+    #[test]
+    fn document_detection() {
+        assert!(is_document_request("GET", Some("document"), None));
+        assert!(!is_document_request("GET", Some("iframe"), Some("text/html")));
+        assert!(!is_document_request("GET", Some("image"), None));
+        assert!(!is_document_request("GET", Some("empty"), Some("text/html")));
+        assert!(!is_document_request("POST", Some("document"), None));
+        assert!(is_document_request("GET", None, Some("text/html,application/xhtml+xml")));
+        assert!(!is_document_request("GET", None, Some("*/*")));
+        assert!(!is_document_request("GET", None, None));
+    }
+
+    #[test]
+    fn bypass_origin_checks() {
+        let form = Some("application/x-www-form-urlencoded");
+        assert!(bypass_request_ok("https", "bad.example", Some("https://bad.example"), Some("same-origin"), form));
+        assert!(bypass_request_ok("https", "bad.example", Some("https://bad.example"), None, form));
+        assert!(bypass_request_ok("https", "bad.example", None, Some("same-origin"), form));
+        assert!(!bypass_request_ok("https", "bad.example", None, None, form));
+        assert!(!bypass_request_ok("https", "bad.example", Some("https://evil.example"), None, form));
+        assert!(!bypass_request_ok("https", "bad.example", Some("null"), None, form));
+        assert!(!bypass_request_ok("https", "bad.example", Some("http://bad.example"), None, form));
+        assert!(!bypass_request_ok("https", "bad.example", Some("https://bad.example"), Some("cross-site"), form));
+        assert!(!bypass_request_ok("https", "bad.example", Some("https://bad.example"), Some("same-site"), form));
+        assert!(!bypass_request_ok("https", "bad.example", Some("https://bad.example"), None, Some("text/plain")));
+        assert!(!bypass_request_ok("https", "bad.example", Some("https://bad.example"), None, None));
+    }
+
+    #[test]
+    fn bypass_body_parsing() {
+        let tok = "0123456789abcdef0123456789abcdef";
+        assert_eq!(parse_bypass_body(format!("token={}&action=temp", tok).as_bytes()), Some((tok.to_string(), BypassAction::Temporary)));
+        assert_eq!(parse_bypass_body(format!("action=perm&token={}", tok).as_bytes()), Some((tok.to_string(), BypassAction::AllowList)));
+        assert_eq!(parse_bypass_body(b"token=abc&action=temp"), None);
+        assert_eq!(parse_bypass_body(format!("token={}&action=all", tok).as_bytes()), None);
+        assert_eq!(parse_bypass_body(format!("token={}", tok).as_bytes()), None);
+        assert_eq!(parse_bypass_body(&[b'a'; 2000]), None);
+    }
+
+    #[test]
+    fn safe_redirect_paths() {
+        assert_eq!(safe_path("/login?a=1"), "/login?a=1");
+        assert_eq!(safe_path("//evil.example/"), "/");
+        assert_eq!(safe_path("https://evil.example/"), "/");
+        assert_eq!(safe_path("/a\r\nSet-Cookie: x"), "/");
+        assert_eq!(safe_path("/\\evil"), "/");
+        assert_eq!(safe_path(""), "/");
+    }
+
+    #[test]
+    fn page_is_localised_escaped_and_has_no_external_loads() {
+        assert_eq!(lang_code(pick_lang(Some("de-DE,de;q=0.9,en;q=0.8"))), "de");
+        assert_eq!(lang_code(pick_lang(Some("zh-HK"))), "zh-TW");
+        assert_eq!(lang_code(pick_lang(Some("zh-Hans-CN"))), "zh-CN");
+        assert_eq!(lang_code(pick_lang(Some("pt-PT"))), "pt-BR");
+        assert_eq!(lang_code(pick_lang(Some("in-ID"))), "id");
+        assert_eq!(lang_code(pick_lang(Some("xx, ur;q=0.5"))), "ur");
+        assert_eq!(lang_code(pick_lang(None)), "en");
+        assert_eq!(LANGS.len(), 16);
+        let p = render_page(pick_lang(Some("ur")), "bad.example<script>", Some("ab\"cd"), "N0NCE");
+        assert!(p.contains("dir=\"rtl\""));
+        assert!(p.contains("bad.example&lt;script&gt;"));
+        assert!(!p.contains("bad.example<script>"));
+        assert!(p.contains("ab&quot;cd"));
+        assert!(p.contains(BYPASS_PATH));
+        assert!(!p.contains("http://") && !p.contains("https://"), "no external resources");
+        let no_btn = render_page(0, "bad.example", None, "N");
+        assert!(!no_btn.contains(BYPASS_PATH));
+        for (code, _, s) in LANGS {
+            for v in [s.title, s.lead, s.body, s.back, s.cont, s.hint, s.allow, s.expired] {
+                assert!(!v.trim().is_empty(), "{} has an empty string", code);
+            }
+        }
+        let r = String::from_utf8(html_response("200 OK", &p, "N0NCE")).unwrap();
+        assert!(r.contains("frame-ancestors 'none'"));
+        assert!(r.contains("Cache-Control: no-store"));
+        assert!(r.contains(&format!("Content-Length: {}", p.len())));
+    }
+
+    #[test]
+    fn sinkhole_address() {
+        assert!(is_sinkhole("192.0.2.86".parse().unwrap()));
+        assert!(is_sinkhole("::ffff:192.0.2.86".parse().unwrap()));
+        assert!(!is_sinkhole("0.0.0.0".parse().unwrap()));
+        assert!(!is_sinkhole("192.0.2.1".parse().unwrap()));
+    }
+}

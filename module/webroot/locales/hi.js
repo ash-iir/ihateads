@@ -1126,6 +1126,11 @@
  "System (appearance)": "सिस्टम",
  "Light": "लाइट",
  "Dark": "डार्क",
- "System follows your phone's light or dark mode.": "सिस्टम आपके फ़ोन के लाइट या डार्क मोड के हिसाब से चलता है।"
+ "System follows your phone's light or dark mode.": "सिस्टम आपके फ़ोन के लाइट या डार्क मोड के हिसाब से चलता है।",
+ "Scam warning page": "स्कैम चेतावनी पेज",
+ "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "जब ब्राउज़र स्कैम या फ़िशिंग सूची वाली साइट खोले, तो एरर की जगह चेतावनी पेज दिखाता है।",
+ "Toggle Scam warning page": "स्कैम चेतावनी पेज चालू/बंद करें",
+ "Scam warning page enabled": "स्कैम चेतावनी पेज चालू",
+ "Scam warning page disabled": "स्कैम चेतावनी पेज बंद"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

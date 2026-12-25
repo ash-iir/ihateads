@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
   <script>(function(){var h=document.documentElement,t='spatial',m='dark';try{t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';var p=localStorage.getItem('ihateads_swiss_mode');m=(p==='light'||p==='dark')?p:(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');}catch(e){}h.setAttribute('data-ui-theme',t);h.setAttribute('data-swiss-mode',m);if(t==='editorial'){var c=document.querySelector('meta[name="theme-color"]');if(c)c.setAttribute('content',m==='light'?'#f3f3f0':'#000000');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1154">
+  <link rel="stylesheet" href="style.css?v=1155">
   <link rel="stylesheet" href="i18n.css?v=7">
 </head>
 <body class="state-on on-dashboard">
@@ -935,6 +935,16 @@
             </div>
             <label class="switch" aria-label="Toggle Auto-reject cookie banners" data-i18n-aria>
               <input type="checkbox" id="settings-cookie-reject-toggle" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-subrow">
+            <div class="card-title-block">
+              <span class="subrow-title" data-i18n>Scam warning page</span>
+              <p class="muted" data-i18n>Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.</p>
+            </div>
+            <label class="switch" aria-label="Toggle Scam warning page" data-i18n-aria>
+              <input type="checkbox" id="settings-scam-page-toggle" checked>
               <span class="slider"></span>
             </label>
           </div>
@@ -2257,8 +2267,8 @@
       </div>
     </div>
   </div>
-  <script src="i18n.js?v=13"></script>
+  <script src="i18n.js?v=14"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1154"></script>
+  <script src="app.js?v=1155"></script>
 </body>
 </html>

@@ -1087,6 +1087,11 @@
  "System (appearance)": "Sistem",
  "Light": "Terang",
  "Dark": "Gelap",
- "System follows your phone's light or dark mode.": "Sistem mengikuti mode terang atau gelap ponselmu."
+ "System follows your phone's light or dark mode.": "Sistem mengikuti mode terang atau gelap ponselmu.",
+ "Scam warning page": "Halaman peringatan penipuan",
+ "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "Menampilkan halaman peringatan, bukan error, saat browser membuka situs dari daftar penipuan atau phishing.",
+ "Toggle Scam warning page": "Aktifkan atau nonaktifkan halaman peringatan penipuan",
+ "Scam warning page enabled": "Halaman peringatan penipuan aktif",
+ "Scam warning page disabled": "Halaman peringatan penipuan nonaktif"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

@@ -1132,6 +1132,11 @@
  "System (appearance)": "Sistema",
  "Light": "Claro",
  "Dark": "Escuro",
- "System follows your phone's light or dark mode.": "Sistema segue o modo claro ou escuro do seu celular."
+ "System follows your phone's light or dark mode.": "Sistema segue o modo claro ou escuro do seu celular.",
+ "Scam warning page": "Página de aviso de golpe",
+ "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "Mostra uma página de aviso em vez de um erro quando um navegador abre um site de uma lista de golpes ou phishing.",
+ "Toggle Scam warning page": "Ativar ou desativar a página de aviso de golpe",
+ "Scam warning page enabled": "Página de aviso de golpe ativada",
+ "Scam warning page disabled": "Página de aviso de golpe desativada"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('pt-BR');

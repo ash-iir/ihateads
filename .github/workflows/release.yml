@@ -67,6 +67,7 @@ jobs:
           node tests/js/focus_mode.test.js
           node tests/js/privacy_report.test.js
           node tests/js/swiss_mode.test.js
+          node tests/js/scam_page.test.js
 
       - name: Validate module shell scripts
         run: |

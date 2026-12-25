@@ -1200,6 +1200,9 @@
     if (s.cookie_auto_reject !== undefined && $('settings-cookie-reject-toggle')) {
       $('settings-cookie-reject-toggle').checked = !!s.cookie_auto_reject;
     }
+    if (s.scam_warning_page !== undefined && $('settings-scam-page-toggle')) {
+      $('settings-scam-page-toggle').checked = !!s.scam_warning_page;
+    }
     if (s.tuning_status) {
       const cc = String(s.tuning_status.congestion_control || '').toLowerCase();
       const badge = $('tuning-cc-badge');
@@ -1663,9 +1666,10 @@
       ($('settings-anti-adblock-toggle')?.checked ? 1 : 0) +
       ($('settings-collapse-ads-toggle')?.checked ? 1 : 0) +
       ($('settings-cookie-reject-toggle')?.checked ? 1 : 0) +
+      ($('settings-scam-page-toggle')?.checked ? 1 : 0) +
       ($('settings-tracking-toggle')?.checked ? 1 : 0) +
       (pickerOn ? 1 : 0);
-    pill.textContent = t('{on}/{total} active', { on, total: 5 });
+    pill.textContent = t('{on}/{total} active', { on, total: 6 });
     pill.className = on ? 'badge badge-glow' : 'badge';
   }
 
@@ -1771,10 +1775,11 @@
         ($('settings-anti-adblock-toggle')?.checked ? 1 : 0) +
         ($('settings-collapse-ads-toggle')?.checked ? 1 : 0) +
         ($('settings-cookie-reject-toggle')?.checked ? 1 : 0) +
+        ($('settings-scam-page-toggle')?.checked ? 1 : 0) +
         ($('settings-tracking-toggle')?.checked ? 1 : 0) +
         ($('settings-element-picker-toggle')?.checked ? 1 : 0);
       pills.push(
-        `<button type="button" class="chip${state.filterCat === 'shields' ? ' active' : ''}" data-fcat="shields">${esc(t('Shields'))} (${shieldsOn}/5)</button>`
+        `<button type="button" class="chip${state.filterCat === 'shields' ? ' active' : ''}" data-fcat="shields">${esc(t('Shields'))} (${shieldsOn}/6)</button>`
       );
       const usList = state.userscripts || [];
       const usOn = usList.filter((u) => u.enabled).length;
@@ -2490,6 +2495,7 @@
     $('settings-anti-adblock-toggle').checked = cfg.anti_adblock_enabled !== false;
     $('settings-collapse-ads-toggle').checked = cfg.collapse_empty_ads !== false;
     if ($('settings-cookie-reject-toggle')) $('settings-cookie-reject-toggle').checked = cfg.cookie_auto_reject !== false;
+    if ($('settings-scam-page-toggle')) $('settings-scam-page-toggle').checked = cfg.scam_warning_page !== false;
     $('settings-privacy-shield-toggle').checked = cfg.privacy_shield_enabled !== false;
     state.selectedUids = new Set((cfg.https_uids || []).map(Number));
     state.excludedUids = new Set((cfg.excluded_uids || []).map(Number));
@@ -4299,6 +4305,21 @@
       await savePartialConfig(
         { cookie_auto_reject: want },
         want ? t('Cookie auto-reject enabled') : t('Cookie auto-reject disabled')
+      );
+    } catch (err) {
+      e.target.checked = !want;
+      updateShieldsPill();
+      toast(t('Save failed: {msg}', { msg: err.message }));
+    }
+  });
+
+  $('settings-scam-page-toggle')?.addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    updateShieldsPill();
+    try {
+      await savePartialConfig(
+        { scam_warning_page: want },
+        want ? t('Scam warning page enabled') : t('Scam warning page disabled')
       );
     } catch (err) {
       e.target.checked = !want;
@@ -6304,7 +6325,7 @@
   const BACKUP_PARTS = {
     rules: ['custom_block', 'custom_allow', 'filter_lists', 'known_preset_lists', 'list_update_interval_hours', 'list_update_time',
       'list_update_wifi_only', 'list_download_concurrency', 'app_rules', 'web_filters_migrated', 'dns_block_mode',
-      'collapse_empty_ads', 'cookie_auto_reject', 'anti_adblock_enabled', 'element_picker_enabled', 'strip_tracking_params'],
+      'collapse_empty_ads', 'cookie_auto_reject', 'scam_warning_page', 'anti_adblock_enabled', 'element_picker_enabled', 'strip_tracking_params'],
     apps: ['firewall_rules', 'fw_new_apps_wifi', 'fw_new_apps_mobile', 'excluded_uids', 'gaming_uids', 'dns_direct_uids',
       'https_uids', 'https_uids_customized', 'https_skip_domains', 'quic_allowed_uids'],
     dns: ['upstream_dns', 'upstream_mode', 'fallback_dns', 'cache_size', 'dns_rebinding_protection', 'strict_encrypted_dns',

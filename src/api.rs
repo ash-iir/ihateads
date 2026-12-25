@@ -521,6 +521,15 @@ async fn handle_connection(
             let oem = crate::oem::detect()
                 .await
                 .map(|o| json!({ "name": o.name, "list_url": o.list_url }));
+            let scam_info = {
+                let (marked, bytes) = filter.scam_filter_info();
+                json!({
+                    "listed": marked,
+                    "bytes": bytes,
+                    "shown": crate::scam::pages_shown(),
+                    "temp_allowed": crate::scam::temp_allow_count(),
+                })
+            };
             let payload = json!({
                 "oem": oem,
                 "enabled": cfg.enabled,
@@ -535,6 +544,7 @@ async fn handle_connection(
                 "element_picker_enabled": cfg.element_picker_enabled,
                 "collapse_empty_ads": cfg.collapse_empty_ads,
                 "cookie_auto_reject": cfg.cookie_auto_reject,
+                "scam_warning_page": cfg.scam_warning_page,
                 "query_logging_enabled": cfg.query_logging_enabled,
                 "dns_rebinding_protection": cfg.dns_rebinding_protection,
                 "safe_search_enabled": cfg.safe_search_enabled,
@@ -554,6 +564,7 @@ async fn handle_connection(
                 "upstream_mode": cfg.upstream_mode,
                 "upstream_dns": cfg.upstream_dns,
                 "rules": filter.stats(),
+                "scam_page": scam_info,
                 "excluded_count": cfg.excluded_uids.len(),
                 "firewall_count": cfg.firewall_rules.iter().filter(|r| r.blocks_any()).count(),
                 "userscripts_active": cfg.userscripts.iter().filter(|u| u.enabled).count(),
@@ -777,7 +788,8 @@ async fn handle_connection(
                     let needs_filter_reload = !ops.is_empty()
                         || val.get("filter_lists").is_some()
                         || val.get("custom_block").is_some()
-                        || val.get("custom_allow").is_some();
+                        || val.get("custom_allow").is_some()
+                        || val.get("scam_warning_page").is_some();
                     let fstats = if needs_filter_reload {
                         let flt = filter.clone();
                         let cfg_c = updated.clone();

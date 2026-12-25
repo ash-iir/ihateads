@@ -1132,6 +1132,11 @@
  "System (appearance)": "System",
  "Light": "Hell",
  "Dark": "Dunkel",
- "System follows your phone's light or dark mode.": "System folgt dem hellen oder dunklen Modus deines Handys."
+ "System follows your phone's light or dark mode.": "System folgt dem hellen oder dunklen Modus deines Handys.",
+ "Scam warning page": "Warnseite bei Betrug",
+ "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "Zeigt eine Warnseite statt eines Fehlers, wenn ein Browser eine Seite von einer Betrugs- oder Phishing-Liste öffnet.",
+ "Toggle Scam warning page": "Warnseite bei Betrug ein-/ausschalten",
+ "Scam warning page enabled": "Warnseite bei Betrug aktiviert",
+ "Scam warning page disabled": "Warnseite bei Betrug deaktiviert"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

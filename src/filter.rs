@@ -305,6 +305,17 @@ impl DomainSet {
         self.spans.is_empty()
     }
 
+    /// Position of `domain` in the sorted set (only after `finalize`).
+    #[inline]
+    fn index_of(&self, domain: &str) -> Option<usize> {
+        if !self.sorted {
+            return None;
+        }
+        self.spans
+            .binary_search_by(|&span| self.slice(span).cmp(domain))
+            .ok()
+    }
+
     #[inline]
     fn contains(&self, domain: &str) -> bool {
         if self.sorted {
@@ -400,6 +411,12 @@ struct FilterState {
     has_entity_cosmetic: bool,
     /// Normalized rules cancelled by `$badfilter` (cleared after loading).
     badfilters: HashSet<String>,
+    /// Scam warning page (v1.0.150): one bit per entry of `blocked_domains` /
+    /// `important_blocked_domains`, set when that entry (or a parent) is on a security list.
+    /// Empty when the page is off or no security list is enabled.
+    scam_bits: Vec<u64>,
+    scam_bits_important: Vec<u64>,
+    scam_marked: usize,
     stats: FilterStats,
 }
 
@@ -626,8 +643,13 @@ impl FilterEngine {
     }
 
     fn load_dns_from_disk(&self, config: &Config) -> FilterStats {
+        self.load_dns_from_dir(config, &Self::lists_dir())
+    }
+
+    /// `load_dns_from_disk` reading the list files from `dir`.
+    pub(crate) fn load_dns_from_dir(&self, config: &Config, dir: &std::path::Path) -> FilterStats {
         let mut next = FilterState::default();
-        let dir = Self::lists_dir();
+        let dir = dir.to_path_buf();
 
         // Pass 1: `$badfilter` rules from every enabled list and the custom rules (#4).
         // The web lists only feed the HTTPS filter engine.
@@ -683,6 +705,9 @@ impl FilterEngine {
         next.third_party_allowed_domains.finalize();
         next.blocked_domains
             .prune_covered_subdomains(&next.allowed_domains, &next.custom_allowed_domains);
+        if config.scam_warning_page {
+            build_scam_bits(&mut next, config, &dir);
+        }
         next.custom_blocked_domains.shrink_to_fit();
         next.custom_allowed_domains.shrink_to_fit();
         next.third_party_typed_blocks.shrink_to_fit();
@@ -806,6 +831,33 @@ impl FilterEngine {
             Ok(guard) => matches_domain_or_parent(&norm, &guard.custom_allowed_domains),
             Err(_) => true,
         }
+    }
+
+    /// True when `domain` is blocked by the list domain rules **and** the entry that blocks it
+    /// is on a security list (scam warning page). Never true for a domain the lists do not
+    /// already block, nor for the user's own block rules or a temporarily allowed host.
+    pub fn is_scam_domain(&self, domain: &str) -> bool {
+        let norm = normalize_domain(domain);
+        if norm.is_empty() {
+            return false;
+        }
+        let Ok(guard) = self.state.read() else {
+            return false;
+        };
+        scam_decision(&guard, &norm)
+    }
+
+    /// Entries marked as security-list hosts and the bytes the marks take.
+    pub fn scam_filter_info(&self) -> (usize, usize) {
+        self.state
+            .read()
+            .map(|g| {
+                (
+                    g.scam_marked,
+                    (g.scam_bits.capacity() + g.scam_bits_important.capacity()) * 8,
+                )
+            })
+            .unwrap_or((0, 0))
     }
 
     pub fn check_domain(&self, domain: &str) -> BlockDecision {
@@ -1884,6 +1936,13 @@ fn domain_decision(guard: &FilterState, norm: &str) -> Option<BlockDecision> {
             reason: Some("custom_block"),
         });
     }
+    // "Continue anyway" on the scam warning page: list rules step aside for one hour.
+    if crate::scam::temp_allowed(norm) {
+        return Some(BlockDecision {
+            blocked: false,
+            reason: Some("temp_allow"),
+        });
+    }
     if is_essential_service_domain(norm) {
         return Some(BlockDecision {
             blocked: false,
@@ -1915,6 +1974,77 @@ fn domain_decision(guard: &FilterState, norm: &str) -> Option<BlockDecision> {
         });
     }
     None
+}
+
+fn bit_set(bits: &[u64], i: usize) -> bool {
+    bits.get(i / 64).is_some_and(|w| w & (1u64 << (i % 64)) != 0)
+}
+
+/// Marks the blocked-set entries that are security-list hosts (see `FilterState::scam_bits`).
+/// The security domains are only hashed for this pass and dropped afterwards.
+fn build_scam_bits(next: &mut FilterState, config: &Config, dir: &std::path::Path) {
+    let mut hashes: Vec<u64> = Vec::new();
+    for list in config
+        .filter_lists
+        .iter()
+        .filter(|l| l.enabled && crate::scam::is_security_list(&l.url))
+    {
+        if let Ok(content) = std::fs::read_to_string(list_cache_path(dir, &list.name)) {
+            crate::scam::collect_security_hashes(&content, &mut hashes);
+        }
+    }
+    if hashes.is_empty() {
+        return;
+    }
+    hashes.sort_unstable();
+    hashes.dedup();
+    let mut marked = 0usize;
+    let mut mark = |set: &DomainSet| -> Vec<u64> {
+        let mut bits = vec![0u64; set.len().div_ceil(64)];
+        let mut any = false;
+        for (i, &span) in set.spans.iter().enumerate() {
+            if crate::scam::entry_is_security(set.slice(span), &hashes) {
+                bits[i / 64] |= 1u64 << (i % 64);
+                marked += 1;
+                any = true;
+            }
+        }
+        if any {
+            bits
+        } else {
+            Vec::new()
+        }
+    };
+    next.scam_bits = mark(&next.blocked_domains);
+    next.scam_bits_important = mark(&next.important_blocked_domains);
+    next.scam_marked = marked;
+}
+
+/// See `FilterEngine::is_scam_domain`.
+fn scam_decision(guard: &FilterState, norm: &str) -> bool {
+    if guard.scam_marked == 0 {
+        return false;
+    }
+    match domain_decision(guard, norm) {
+        Some(d) if d.blocked && d.reason == Some("domain_rule") => {}
+        _ => return false,
+    }
+    // Same order as `domain_decision`: an `$important` entry first, then the plain list entry
+    // that matched (the nearest one, exact host first).
+    for (set, bits) in [
+        (&guard.important_blocked_domains, &guard.scam_bits_important),
+        (&guard.blocked_domains, &guard.scam_bits),
+    ] {
+        if set.is_empty() {
+            continue;
+        }
+        for cand in domain_ancestors(norm) {
+            if let Some(i) = set.index_of(cand) {
+                return bit_set(bits, i);
+            }
+        }
+    }
+    false
 }
 
 /// Domain + URL decision. The essential-service allowlist only bypasses domain-wide
@@ -4775,6 +4905,55 @@ pub(crate) mod fuzz_hooks {
 }
 
 #[cfg(test)]
+/// Scam warning page (v1.0.150): the security marks come only from security lists and
+/// only ever apply to domains the main lists already block.
+pub(crate) fn scam_test_engine(page_on: bool) -> (Arc<FilterEngine>, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!(
+        "iha-scam-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut cfg = crate::config::Config::default();
+    for l in cfg.filter_lists.iter_mut() {
+        l.enabled = false;
+    }
+    let mk = |name: &str, url: &str| crate::config::FilterList {
+        name: name.to_string(),
+        url: url.to_string(),
+        enabled: true,
+        category: "dns".to_string(),
+        last_updated: 1,
+        rule_count: 0,
+    };
+    // Main DNS list: ads + two scam hosts (one via its parent) + an allowed scam host.
+    std::fs::write(
+        list_cache_path(&dir, "Main"),
+        "||ads.example^\n||scam-a.example^\n||evil-parent.example^\n||allowed-scam.example^\n@@||allowed-scam.example^\n",
+    )
+    .unwrap();
+    // Security list (web-only uBO badware file): scam hosts, one that the main list does
+    // NOT block, rules that are not domain-wide.
+    std::fs::write(
+        list_cache_path(&dir, "uBO Badware Risks"),
+        "! security\n||scam-a.example^$doc\n||evil-parent.example^\n||only-in-security.example^\n||allowed-scam.example^\n||ads.example/path^\n||ads.example^$doc,domain=x.com\n",
+    )
+    .unwrap();
+    cfg.filter_lists = vec![
+        mk("Main", "https://lists.example/main.txt"),
+        crate::config::FilterList {
+            category: "web".to_string(),
+            ..mk("uBO Badware Risks", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt")
+        },
+    ];
+    cfg.scam_warning_page = page_on;
+    let e = FilterEngine::new();
+    e.load_dns_from_dir(&cfg, &dir);
+    (e, dir)
+}
+
+
+#[cfg(test)]
 mod tests {
     #[test]
     fn validate_list_body_rejects_empty_and_html() {
@@ -6066,5 +6245,93 @@ nyteknik.se##html:style(overflow: visible !important)
         let v = serde_json::to_value(preview_list("", "").await).unwrap();
         assert_eq!(v["ok"], false);
         assert!(v["rules"]["network"].is_u64() && v["sample"].is_array());
+    }
+
+    #[test]
+    fn v150_scam_marks_only_blocked_security_hosts() {
+        let (e, dir) = scam_test_engine(true);
+        assert!(e.check_domain("scam-a.example").blocked);
+        assert!(e.is_scam_domain("scam-a.example"));
+        assert!(e.is_scam_domain("login.scam-a.example"));
+        assert!(e.is_scam_domain("www.evil-parent.example"));
+        // Blocked, but not a security host: no page.
+        assert!(e.check_domain("ads.example").blocked);
+        assert!(!e.is_scam_domain("ads.example"));
+        // On the security list only: never blocked and never a scam page (guard).
+        assert!(!e.check_domain("only-in-security.example").blocked);
+        assert!(!e.is_scam_domain("only-in-security.example"));
+        // Allowed by a list exception: not blocked, no page.
+        assert!(!e.is_scam_domain("allowed-scam.example"));
+        assert!(!e.is_scam_domain("unknown.example"));
+        assert!(!e.is_scam_domain(""));
+        let (marked, bytes) = e.scam_filter_info();
+        // scam-a, evil-parent and the list-allowed entry (its allow rule still wins).
+        assert_eq!(marked, 3);
+        assert!(bytes > 0 && bytes <= 64);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn v150_scam_marks_off_when_page_off() {
+        let (e, dir) = scam_test_engine(false);
+        assert!(e.check_domain("scam-a.example").blocked);
+        assert!(!e.is_scam_domain("scam-a.example"));
+        assert_eq!(e.scam_filter_info(), (0, 0));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn v150_temp_allow_unblocks_only_that_host() {
+        let (e, dir) = scam_test_engine(true);
+        assert!(e.check_domain("tmp.evil-parent.example").blocked);
+        crate::scam::allow_temporarily("tmp.evil-parent.example");
+        let d = e.check_domain("tmp.evil-parent.example");
+        assert!(!d.blocked);
+        assert_eq!(d.reason, Some("temp_allow"));
+        assert!(!e.is_scam_domain("tmp.evil-parent.example"));
+        assert!(!e.check_domain("a.tmp.evil-parent.example").blocked);
+        // Siblings and the parent stay blocked.
+        assert!(e.check_domain("evil-parent.example").blocked);
+        assert!(e.check_domain("other.evil-parent.example").blocked);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod scam_size_probe {
+    use super::*;
+    /// Not a CI test: `IHA_REAL_LISTS=/dir cargo test scam_size_probe -- --ignored --nocapture`
+    /// with `<list name>.raw` files in `/dir` (measures the security marks on real lists).
+    #[test]
+    #[ignore]
+    fn scam_size_probe() {
+        let Ok(src) = std::env::var("IHA_REAL_LISTS") else { return };
+        let src = std::path::PathBuf::from(src);
+        let tif = std::env::var("IHA_TIF").is_ok();
+        let dir = std::env::temp_dir().join(format!("iha-probe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cfg = crate::config::Config::default();
+        let mut wanted = vec!["AdGuard DNS Filter", "HaGeZi Multi Ultimate", "HaGeZi Pop-Up Ads", "uBO Badware Risks"];
+        if tif {
+            wanted.push("HaGeZi Threat Intelligence Feeds (TIF)");
+        }
+        for l in cfg.filter_lists.iter_mut() {
+            l.enabled = wanted.contains(&l.name.as_str());
+            if l.enabled {
+                let raw = if l.name.contains("TIF") { src.join("tif.raw") } else { src.join(format!("{}.raw", l.name)) };
+                std::fs::copy(raw, list_cache_path(&dir, &l.name)).unwrap();
+            }
+        }
+        for on in [false, true] {
+            cfg.scam_warning_page = on;
+            let e = FilterEngine::new();
+            let t = std::time::Instant::now();
+            let st = e.load_dns_from_dir(&cfg, &dir);
+            let (marked, bytes) = e.scam_filter_info();
+            let blocked = e.state.read().unwrap().blocked_domains.len();
+            println!("page_on={} tif={} domain_rules={} blocked_entries={} marked={} bytes={} load_ms={}",
+                on, tif, st.domain_rules, blocked, marked, bytes, t.elapsed().as_millis());
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

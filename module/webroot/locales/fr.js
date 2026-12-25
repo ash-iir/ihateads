@@ -1132,6 +1132,11 @@
  "System (appearance)": "Système",
  "Light": "Clair",
  "Dark": "Sombre",
- "System follows your phone's light or dark mode.": "Système suit le mode clair ou sombre de ton téléphone."
+ "System follows your phone's light or dark mode.": "Système suit le mode clair ou sombre de ton téléphone.",
+ "Scam warning page": "Page d’alerte arnaque",
+ "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "Affiche une page d’alerte au lieu d’une erreur quand un navigateur ouvre un site d’une liste d’arnaques ou d’hameçonnage.",
+ "Toggle Scam warning page": "Activer ou désactiver la page d’alerte arnaque",
+ "Scam warning page enabled": "Page d’alerte arnaque activée",
+ "Scam warning page disabled": "Page d’alerte arnaque désactivée"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('fr');

@@ -72,6 +72,7 @@ KernelSU・Magisk・APatch 向けの root モジュールです。DNS フィル�
 - フィルター対象のブラウザー向けフィルターエンジン（adblock-rust）：Web フィルターリスト（quick fixes・unbreak・privacy・badware を含む uBlock フィルター、EasyList、EasyPrivacy、Fanboy、URLhaus、Brave のリスト、地域別リスト）に基づくネットワークルール、コスメティックフィルター、スクリプトレットを適用します。YouTube 広告、Cookie 同意バナー、トラッカーへのリクエストを取り除きます。スクリプトレットライブラリは、フィルターリストと同様に実行時にダウンロードされます。
 - 広告ブロック対策の壁も非表示にし、空になった広告枠を詰めて表示します。
 - **Auto-reject cookie banners**（Filters → Shields、既定でオン）：Cookie のポップアップに **Reject all** または **Only necessary** で応答するため、サイトは拒否したことを記憶します。同意ボタンを押すことも、別のページを開くこともありません。
+- **Scam warning page**（Filters → Shields、既定でオン）：フィルター対象のブラウザーが、セキュリティリストで詐欺・フィッシングとされるサイトを開くと、接続エラーではなく分かりやすい警告ページを表示します。**Go back**、**Continue anyway**（1 時間許可）、**Add to allow list** を選べます。そのサイト自体には一切接続しません。オンにしているセキュリティリストを使います（既定は uBO Badware Risks。HaGeZi TIF と Badware Hoster はオンにしたとき）。
 - ページ内要素ピッカー：バナーをタップすれば、ずっと非表示にできます。**Parent** と **Child** で選択範囲を細かく調整できます。
 - 独自の UserScript を標準の `GM_*` スクリプト API で実行できます: スクリプトストアからワンタップでインストール（先に要求内容を表示）、スクリプトの `@connect` ホストに限ったクロスサイト通信、メニューコマンド、Download フォルダーへのダウンロード、更新チェック、最近のエラー表示、そしてスクリプトごとのオプション（指定サイトでオフ、モバイル版 `m.` サイトでも実行、対象サイトをデスクトップ版で表示）。
 - CAPTCHA（Cloudflare Turnstile、hCaptcha、reCAPTCHA）、ログイン/OAuth ダイアログ、検索バーには手を加えません。

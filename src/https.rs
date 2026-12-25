@@ -437,6 +437,23 @@ async fn handle_client(
     let _ = client.set_nodelay(true);
     set_tcp_keepalive(&client);
     let orig_dst = get_original_dst(&client);
+    // Scam warning page: a browser sent here by the DNS sinkhole answer. Never dialed upstream.
+    if orig_dst.is_some_and(|d| crate::scam::is_sinkhole(d.ip())) {
+        return handle_scam_sinkhole(client, config, filter, stats, ca, client_tls).await;
+    }
+    handle_client_to(client, orig_dst, config, filter, stats, ca, client_tls).await
+}
+
+/// `handle_client` once the original destination is known (`None` = dial the host by name).
+async fn handle_client_to(
+    client: TcpStream,
+    orig_dst: Option<SocketAddr>,
+    config: SharedConfig,
+    filter: Arc<FilterEngine>,
+    stats: Arc<Stats>,
+    ca: Arc<CaAuthority>,
+    client_tls: Arc<ClientConfig>,
+) -> std::io::Result<()> {
     let (enabled, mitm_enabled, http_port, api_port) = {
         let cfg = config.read().await;
         (cfg.enabled, cfg.https_mitm_effective(), cfg.http_port, cfg.api_port)
@@ -551,6 +568,204 @@ async fn handle_client(
         }
         passthrough_tcp(client, &config, orig_dst, None, 80, raw_uid).await
     }
+}
+
+/// What a connection to the scam sinkhole address gets (see `src/scam.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SinkholeRoute {
+    /// The host is no longer blocked (allowed meanwhile, lists changed): normal handling,
+    /// dialing the host by name (the browser may still hold the sinkhole address in its cache).
+    Normal,
+    /// Blocked scam host and the page is on: serve the warning page / blocked responses here.
+    Page,
+    /// Anything else: close, like a blocked connection.
+    Close,
+}
+
+fn sinkhole_route(
+    filter: &FilterEngine,
+    host: &str,
+    enabled: bool,
+    page_on: bool,
+    mitm_on: bool,
+    uid_filtered: bool,
+) -> SinkholeRoute {
+    if host.is_empty() {
+        return SinkholeRoute::Close;
+    }
+    if !enabled || !filter.check_domain(host).blocked {
+        return SinkholeRoute::Normal;
+    }
+    if page_on && mitm_on && uid_filtered && filter.is_scam_domain(host) {
+        SinkholeRoute::Page
+    } else {
+        SinkholeRoute::Close
+    }
+}
+
+async fn handle_scam_sinkhole(
+    client: TcpStream,
+    config: SharedConfig,
+    filter: Arc<FilterEngine>,
+    stats: Arc<Stats>,
+    ca: Arc<CaAuthority>,
+    client_tls: Arc<ClientConfig>,
+) -> std::io::Result<()> {
+    let Some(peek_buf) = peek_initial_bytes(&client).await else {
+        return Ok(());
+    };
+    let is_tls = is_tls_client_hello(&peek_buf);
+    let host = if is_tls {
+        parse_tls_sni(&peek_buf)
+    } else if is_http_request(&peek_buf) {
+        extract_host_from_raw_http(&peek_buf).map(|h| parse_host_header(&h).0.to_string())
+    } else {
+        None
+    };
+    let host = host
+        .map(|h| h.trim().trim_end_matches('.').to_ascii_lowercase())
+        .unwrap_or_default();
+    let client_uid = client.peer_addr().ok().and_then(lookup_local_tcp_uid);
+    let route = {
+        let cfg = config.read().await;
+        let uid_filtered = client_uid.is_some_and(|u| cfg.https_uids.contains(&u));
+        sinkhole_route(
+            &filter,
+            &host,
+            cfg.enabled,
+            cfg.scam_warning_page,
+            cfg.https_mitm_effective(),
+            uid_filtered,
+        )
+    };
+    match route {
+        SinkholeRoute::Normal => {
+            handle_client_to(client, None, config, filter, stats, ca, client_tls).await
+        }
+        SinkholeRoute::Close => Ok(()),
+        SinkholeRoute::Page => {
+            if is_tls {
+                let Ok(server_cfg) = ca.server_config_for_host(&host) else {
+                    return Ok(());
+                };
+                let acceptor = TlsAcceptor::from(server_cfg);
+                let Ok(Ok(tls)) = tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(client)).await else {
+                    return Ok(());
+                };
+                serve_scam_page(ConnBuf::new(tls), "https", &host, client_uid, &config, &filter, &stats).await
+            } else {
+                serve_scam_page(ConnBuf::new(client), "http", &host, client_uid, &config, &filter, &stats).await
+            }
+        }
+    }
+}
+
+/// One request on the sinkhole connection, answered by the daemon itself (never forwarded):
+/// the warning page for a top-level page load, the bypass endpoint, a blocked response for
+/// everything else. The connection closes after the answer.
+async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
+    mut conn: ConnBuf<S>,
+    scheme: &str,
+    host: &str,
+    client_uid: Option<u32>,
+    config: &SharedConfig,
+    filter: &Arc<FilterEngine>,
+    stats: &Arc<Stats>,
+) -> std::io::Result<()> {
+    conn.set_timeout(Some(Duration::from_secs(15)));
+    let Some(raw) = conn.read_headers().await? else {
+        return Ok(());
+    };
+    let Some(req) = ParsedHeaders::parse(&raw) else {
+        return Ok(());
+    };
+    let mut parts = req.first_line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let target = parts.next().unwrap_or("/").to_string();
+    // The Host header must name the host the connection was routed for.
+    let req_host = req
+        .get("host")
+        .map(|h| parse_host_header(h).0.trim_end_matches('.').to_ascii_lowercase())
+        .unwrap_or_default();
+    if req_host != host {
+        conn.inner.write_all(b"HTTP/1.1 421 Misdirected Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await?;
+        let _ = conn.inner.flush().await;
+        return Ok(());
+    }
+    let lang = crate::scam::pick_lang(req.get("accept-language"));
+    let nonce = generate_csp_nonce();
+    let path_only = target.split('#').next().unwrap_or("/");
+
+    if method.eq_ignore_ascii_case("POST") && path_only == crate::scam::BYPASS_PATH {
+        let len = req.content_length().unwrap_or(0);
+        let body = if req.is_chunked() || len > 1024 {
+            Vec::new()
+        } else if len > 0 {
+            conn.read_exact_vec(len).await.unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let origin_ok = crate::scam::bypass_request_ok(
+            scheme,
+            host,
+            req.get("origin"),
+            req.get("sec-fetch-site"),
+            req.get("content-type"),
+        );
+        let parsed = crate::scam::parse_bypass_body(&body);
+        // The token is used up even when the origin check fails.
+        let path = parsed
+            .as_ref()
+            .and_then(|(tok, _)| crate::scam::take_token(tok, host))
+            .filter(|_| origin_ok);
+        let resp = match (path, parsed.map(|(_, a)| a)) {
+            (Some(path), Some(crate::scam::BypassAction::Temporary)) => {
+                crate::scam::allow_temporarily(host);
+                eprintln!("[scam] {} allowed for 1 hour from the warning page", host);
+                crate::scam::redirect_response(&path)
+            }
+            (Some(path), Some(crate::scam::BypassAction::AllowList)) => {
+                let updated = {
+                    let mut cfg = config.write().await;
+                    if !cfg.custom_allow.iter().any(|r| r.trim().eq_ignore_ascii_case(host)) {
+                        cfg.custom_allow.push(host.to_string());
+                        let _ = cfg.save();
+                    }
+                    cfg.clone()
+                };
+                let flt = filter.clone();
+                let _ = tokio::task::spawn_blocking(move || flt.load_from_disk(&updated)).await;
+                eprintln!("[scam] {} added to the allow list from the warning page", host);
+                crate::scam::redirect_response(&path)
+            }
+            _ => crate::scam::html_response(
+                "403 Forbidden",
+                &crate::scam::render_expired(lang, host, &nonce),
+                &nonce,
+            ),
+        };
+        conn.inner.write_all(&resp).await?;
+        let _ = conn.inner.flush().await;
+        return Ok(());
+    }
+
+    let full_url = format!("{}://{}{}", scheme, host, crate::scam::safe_path(path_only));
+    if crate::scam::is_document_request(&method, req.get("sec-fetch-dest"), req.get("accept")) {
+        let token = crate::scam::issue_token(host, &target);
+        let page = crate::scam::render_page(lang, host, token.as_deref(), &nonce);
+        crate::scam::note_page_shown();
+        stats.record_https_for(host, Some(&redact_url_for_log(&full_url)), true, Some("scam_page"), 0, client_uid);
+        if let Some(uid) = client_uid.filter(|&u| u >= 10_000) {
+            stats.record_app_hit(uid, true);
+        }
+        conn.inner.write_all(&crate::scam::html_response("200 OK", &page, &nonce)).await?;
+    } else {
+        stats.record_https_for(host, Some(&redact_url_for_log(&full_url)), true, Some("scam_list"), 0, client_uid);
+        let r = build_blocked_response(&target, req.get("accept"), false);
+        conn.inner.write_all(&r).await?;
+    }
+    let _ = conn.inner.flush().await;
+    Ok(())
 }
 
 async fn passthrough_tcp(
@@ -2582,7 +2797,10 @@ where
             // user's allow list or the essential-service list already let this host through.
             let mut web_redirect: Option<crate::webfilter::Redirect> = None;
             if !decision.blocked
-                && !matches!(decision.reason, Some("custom_allow") | Some("essential_allow"))
+                && !matches!(
+                    decision.reason,
+                    Some("custom_allow") | Some("essential_allow") | Some("temp_allow")
+                )
             {
                 let source_url = req
                     .get("referer")
@@ -5835,6 +6053,119 @@ pub(crate) mod fuzz_hooks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Scam warning page (v1.0.150): one request on a sinkhole connection, answered locally.
+    async fn scam_request(
+        filter: &Arc<FilterEngine>,
+        config: &SharedConfig,
+        host: &str,
+        req: &str,
+    ) -> String {
+        let (mut cli, srv) = tokio::io::duplex(256 * 1024);
+        cli.write_all(req.as_bytes()).await.unwrap();
+        cli.shutdown().await.unwrap();
+        let stats = crate::stats::Stats::new();
+        serve_scam_page(ConnBuf::new(srv), "https", host, Some(10123), config, filter, &stats)
+            .await
+            .unwrap();
+        let mut out = Vec::new();
+        cli.read_to_end(&mut out).await.unwrap();
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    fn token_of(page: &str) -> String {
+        let at = page.find("name=\"token\" value=\"").expect("token field") + 20;
+        page[at..at + 32].to_string()
+    }
+
+    #[test]
+    fn v150_sinkhole_route_decisions() {
+        let (f, dir) = crate::filter::scam_test_engine(true);
+        assert_eq!(sinkhole_route(&f, "scam-a.example", true, true, true, true), SinkholeRoute::Page);
+        // Not a browser we filter, page off, HTTPS filtering off: closed like a blocked host.
+        assert_eq!(sinkhole_route(&f, "scam-a.example", true, true, true, false), SinkholeRoute::Close);
+        assert_eq!(sinkhole_route(&f, "scam-a.example", true, false, true, true), SinkholeRoute::Close);
+        assert_eq!(sinkhole_route(&f, "scam-a.example", true, true, false, true), SinkholeRoute::Close);
+        // Blocked but not a security host, or no host: closed.
+        assert_eq!(sinkhole_route(&f, "ads.example", true, true, true, true), SinkholeRoute::Close);
+        assert_eq!(sinkhole_route(&f, "", true, true, true, true), SinkholeRoute::Close);
+        // Not blocked any more (allowed meanwhile): normal handling, dialed by name.
+        assert_eq!(sinkhole_route(&f, "fine.example", true, true, true, true), SinkholeRoute::Normal);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn v150_scam_page_document_vs_subresource_and_bypass_tokens() {
+        let (f, dir) = crate::filter::scam_test_engine(true);
+        let mut c = crate::config::Config::default();
+        c.filter_lists.clear();
+        let config: SharedConfig = Arc::new(tokio::sync::RwLock::new(c));
+        let host = "pay.scam-a.example";
+
+        // Top-level page load: the warning page with a token, no upstream.
+        let page = scam_request(&f, &config, host,
+            "GET /login?next=1 HTTP/1.1\r\nHost: pay.scam-a.example\r\nSec-Fetch-Dest: document\r\nAccept-Language: de-DE,de;q=0.9\r\n\r\n").await;
+        assert!(page.starts_with("HTTP/1.1 200 OK"), "{}", page);
+        assert!(page.contains("lang=\"de\"") && page.contains("pay.scam-a.example"));
+        assert!(page.contains("frame-ancestors 'none'"));
+        let tok = token_of(&page);
+
+        // Sub-resources and frames: the normal blocked response, no page, no token.
+        for dest in ["image", "script", "iframe", "empty"] {
+            let r = scam_request(&f, &config, host, &format!(
+                "GET /x.js HTTP/1.1\r\nHost: pay.scam-a.example\r\nSec-Fetch-Dest: {}\r\nAccept: text/html\r\n\r\n", dest)).await;
+            assert!(!r.contains("name=\"token\""), "{}: {}", dest, r);
+            assert!(r.contains("X-Blocked-By: IHateAds") || r.starts_with("HTTP/1.1 204"), "{}: {}", dest, r);
+        }
+        // Wrong Host header for this connection.
+        let r = scam_request(&f, &config, host, "GET / HTTP/1.1\r\nHost: other.example\r\nSec-Fetch-Dest: document\r\n\r\n").await;
+        assert!(r.starts_with("HTTP/1.1 421"));
+
+        let post = |tok: &str, origin: &str| format!(
+            "POST {} HTTP/1.1\r\nHost: pay.scam-a.example\r\nOrigin: {}\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\ntoken={}&action=temp",
+            crate::scam::BYPASS_PATH, origin, 6 + tok.len() + 12, tok);
+        // Missing token / unknown token: refused, nothing allowed.
+        let r = scam_request(&f, &config, host, &format!(
+            "POST {} HTTP/1.1\r\nHost: pay.scam-a.example\r\nOrigin: https://pay.scam-a.example\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 11\r\n\r\naction=temp", crate::scam::BYPASS_PATH)).await;
+        assert!(r.starts_with("HTTP/1.1 403"), "{}", r);
+        let r = scam_request(&f, &config, host, &post("0123456789abcdef0123456789abcdef", "https://pay.scam-a.example")).await;
+        assert!(r.starts_with("HTTP/1.1 403"));
+        assert!(f.check_domain(host).blocked);
+        // Forged from another site: refused, and the token is burnt.
+        let r = scam_request(&f, &config, host, &post(&tok, "https://evil.example")).await;
+        assert!(r.starts_with("HTTP/1.1 403"));
+        assert!(f.check_domain(host).blocked);
+        let r = scam_request(&f, &config, host, &post(&tok, "https://pay.scam-a.example")).await;
+        assert!(r.starts_with("HTTP/1.1 403"), "burnt token must not work: {}", r);
+
+        // A fresh page's token: "Continue anyway" once, back to the page, host allowed for now.
+        let page = scam_request(&f, &config, host,
+            "GET /login?next=1 HTTP/1.1\r\nHost: pay.scam-a.example\r\nSec-Fetch-Dest: document\r\n\r\n").await;
+        let tok = token_of(&page);
+        let r = scam_request(&f, &config, host, &post(&tok, "https://pay.scam-a.example")).await;
+        assert!(r.starts_with("HTTP/1.1 303"), "{}", r);
+        assert!(r.contains("Location: /login?next=1\r\n"));
+        assert!(!f.check_domain(host).blocked);
+        assert_eq!(sinkhole_route(&f, host, true, true, true, true), SinkholeRoute::Normal);
+        // Reused token: refused.
+        let r = scam_request(&f, &config, host, &post(&tok, "https://pay.scam-a.example")).await;
+        assert!(r.starts_with("HTTP/1.1 403"));
+        // Other hosts of the same site stay blocked.
+        assert!(f.check_domain("scam-a.example").blocked);
+
+        // "Add to allow list": permanent, through the user's allow list.
+        let host2 = "shop.scam-a.example";
+        let page = scam_request(&f, &config, host2,
+            "GET / HTTP/1.1\r\nHost: shop.scam-a.example\r\nAccept: text/html\r\n\r\n").await;
+        let tok = token_of(&page);
+        let body = format!("token={}&action=perm", tok);
+        let r = scam_request(&f, &config, host2, &format!(
+            "POST {} HTTP/1.1\r\nHost: shop.scam-a.example\r\nOrigin: https://shop.scam-a.example\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{}",
+            crate::scam::BYPASS_PATH, body.len(), body)).await;
+        assert!(r.starts_with("HTTP/1.1 303"), "{}", r);
+        assert!(config.read().await.custom_allow.iter().any(|x| x == host2));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn picker_request_gate_refuses_cross_site_and_bad_token() {

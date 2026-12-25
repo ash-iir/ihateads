@@ -1157,6 +1157,11 @@
  "System (appearance)": "النظام",
  "Light": "فاتح",
  "Dark": "داكن",
- "System follows your phone's light or dark mode.": "يتبع النظام الوضع الفاتح أو الداكن في هاتفك."
+ "System follows your phone's light or dark mode.": "يتبع النظام الوضع الفاتح أو الداكن في هاتفك.",
+ "Scam warning page": "صفحة تحذير الاحتيال",
+ "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "تعرض صفحة تحذير بدل رسالة خطأ عندما يفتح المتصفح موقعًا مدرجًا في قائمة الاحتيال أو التصيّد.",
+ "Toggle Scam warning page": "تبديل صفحة تحذير الاحتيال",
+ "Scam warning page enabled": "تم تفعيل صفحة تحذير الاحتيال",
+ "Scam warning page disabled": "تم إيقاف صفحة تحذير الاحتيال"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

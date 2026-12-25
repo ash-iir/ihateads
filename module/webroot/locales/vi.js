@@ -1087,6 +1087,11 @@
  "System (appearance)": "Hệ thống",
  "Light": "Sáng",
  "Dark": "Tối",
- "System follows your phone's light or dark mode.": "Hệ thống sẽ theo chế độ sáng hoặc tối của điện thoại."
+ "System follows your phone's light or dark mode.": "Hệ thống sẽ theo chế độ sáng hoặc tối của điện thoại.",
+ "Scam warning page": "Trang cảnh báo lừa đảo",
+ "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "Hiện trang cảnh báo thay vì lỗi khi trình duyệt mở trang nằm trong danh sách lừa đảo hoặc giả mạo.",
+ "Toggle Scam warning page": "Bật/tắt trang cảnh báo lừa đảo",
+ "Scam warning page enabled": "Đã bật trang cảnh báo lừa đảo",
+ "Scam warning page disabled": "Đã tắt trang cảnh báo lừa đảo"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

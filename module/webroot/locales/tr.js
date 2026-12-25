@@ -1090,6 +1090,11 @@
  "System (appearance)": "Sistem",
  "Light": "Açık",
  "Dark": "Koyu",
- "System follows your phone's light or dark mode.": "Sistem, telefonunun açık veya koyu moduna uyar."
+ "System follows your phone's light or dark mode.": "Sistem, telefonunun açık veya koyu moduna uyar.",
+ "Scam warning page": "Dolandırıcılık uyarı sayfası",
+ "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "Tarayıcı dolandırıcılık veya kimlik avı listesindeki bir siteyi açtığında hata yerine uyarı sayfası gösterir.",
+ "Toggle Scam warning page": "Dolandırıcılık uyarı sayfasını aç/kapat",
+ "Scam warning page enabled": "Dolandırıcılık uyarı sayfası açıldı",
+ "Scam warning page disabled": "Dolandırıcılık uyarı sayfası kapatıldı"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

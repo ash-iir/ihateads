@@ -317,6 +317,22 @@ fn scan_edns_udp_size(
 /// - `"nodata"`: `RCODE=0` (`NOERROR`), `ANCOUNT=0`, minimal SOA authority record for all QTYPEs
 ///
 /// Echoes an EDNS0 OPT record when the client query included EDNS0 (RFC 6891).
+/// Scam warning page (`src/scam.rs`): `A` = the local sinkhole address, `AAAA` = no data, both
+/// with TTL 0 so the system resolver never caches the answer and hands it to another app.
+pub fn build_scam_sinkhole_response(query: &[u8], parsed: &DnsQuestion) -> Vec<u8> {
+    if parsed.qtype != QTYPE_A {
+        return build_blocked_response_with_ttl(query, parsed, "nodata", 0);
+    }
+    let mut resp = build_blocked_response_with_ttl(query, parsed, "null_ip", 0);
+    // The A answer's RDATA is the last 4 bytes before an optional OPT record.
+    // name pointer (2) + type (2) + class (2) + TTL (4) + RDLENGTH (2) after the question.
+    let rdata_at = parsed.question_end + 12;
+    if resp.len() >= rdata_at + 4 {
+        resp[rdata_at..rdata_at + 4].copy_from_slice(&crate::scam::SINKHOLE_V4);
+    }
+    resp
+}
+
 pub fn build_blocked_response(query: &[u8], parsed: &DnsQuestion, mode: &str) -> Vec<u8> {
     build_blocked_response_with_ttl(query, parsed, mode, BLOCKED_TTL)
 }
@@ -2111,6 +2127,7 @@ impl DnsContext {
             block_doh_bypass,
             to_network,
             block_ech,
+            scam_sinkhole_ok,
         ) = {
             let cfg = self.config.read().await;
             (
@@ -2127,6 +2144,10 @@ impl DnsContext {
                     &cfg.fallback_domains,
                 ),
                 cfg.block_ech,
+                // Scam warning page: only for a browser whose HTTPS traffic IHateAds filters.
+                // (HTTPS filtering being active is checked below with `https_mitm_enabled`.)
+                cfg.scam_warning_page
+                    && client_uid.is_some_and(|u| u >= 10_000 && cfg.https_uids.contains(&u)),
             )
         };
         let enabled = enabled && !bypass;
@@ -2164,6 +2185,15 @@ impl DnsContext {
             }
             let decision = self.filter.check_domain(&parsed.qname);
             if decision.blocked {
+                if scam_sinkhole_ok
+                    && https_mitm_enabled
+                    && (parsed.qtype == QTYPE_A || parsed.qtype == QTYPE_AAAA)
+                    && self.filter.is_scam_domain(&parsed.qname)
+                {
+                    let resp = build_scam_sinkhole_response(query, &parsed);
+                    self.record(&parsed.qname, true, false, Some("scam_list"), started, client_uid);
+                    return Some(resp);
+                }
                 let resp = build_blocked_response_with_ttl(query, &parsed, dns_block_mode, blocked_ttl_val);
                 self.record(&parsed.qname, true, false, decision.reason, started, client_uid);
                 return Some(resp);
@@ -4401,6 +4431,50 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use tokio::sync::RwLock;
+
+    /// Scam warning page (v1.0.150): only a filtered browser asking for a blocked security
+    /// host gets the sinkhole address (TTL 0); everyone else keeps the normal block answer.
+    #[tokio::test]
+    async fn v150_scam_sinkhole_only_for_filtered_browsers() {
+        let (filter, dir) = crate::filter::scam_test_engine(true);
+        let mut cfg = Config::default();
+        cfg.filter_lists.clear();
+        cfg.https_mitm_enabled = true;
+        cfg.system_ca_trust = true;
+        cfg.https_uids = vec![10123];
+        cfg.scam_warning_page = true;
+        let shared = Arc::new(RwLock::new(cfg));
+        let ctx = DnsContext::new(shared.clone(), filter, crate::stats::Stats::new(), 64);
+        let sink = IpAddr::V4(Ipv4Addr::from(crate::scam::SINKHOLE_V4));
+        let zero = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
+        let ask = |name: &str, qtype: u16, uid: Option<u32>| {
+            let ctx = ctx.clone();
+            let q = make_query(0x1234, name, qtype);
+            async move { ctx.handle_query_with_uid(&q, false, uid).await.unwrap() }
+        };
+        let r = ask("login.scam-a.example", QTYPE_A, Some(10123)).await;
+        assert_eq!(extract_first_a_record(&r), Some(sink));
+        // TTL 0: never cached (by us or netd), so never handed to another app.
+        let qend = parse_dns_query(&make_query(0x1234, "login.scam-a.example", QTYPE_A)).unwrap().question_end;
+        assert_eq!(&r[qend + 6..qend + 10], &[0, 0, 0, 0]);
+        assert_eq!(extract_response_ttl(&r), None);
+        let r6 = ask("login.scam-a.example", QTYPE_AAAA, Some(10123)).await;
+        assert_eq!(u16::from_be_bytes([r6[6], r6[7]]), 0, "AAAA: no address");
+        // Another app, an unknown requester, a blocked non-security host: unchanged.
+        assert_eq!(extract_first_a_record(&ask("login.scam-a.example", QTYPE_A, Some(10999)).await), Some(zero));
+        assert_eq!(extract_first_a_record(&ask("login.scam-a.example", QTYPE_A, None).await), Some(zero));
+        assert_eq!(extract_first_a_record(&ask("ads.example", QTYPE_A, Some(10123)).await), Some(zero));
+        // HTTPS filtering off (DNS-only) or the page off: unchanged.
+        shared.write().await.https_mitm_enabled = false;
+        assert_eq!(extract_first_a_record(&ask("scam-a.example", QTYPE_A, Some(10123)).await), Some(zero));
+        {
+            let mut c = shared.write().await;
+            c.https_mitm_enabled = true;
+            c.scam_warning_page = false;
+        }
+        assert_eq!(extract_first_a_record(&ask("scam-a.example", QTYPE_A, Some(10123)).await), Some(zero));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     fn make_query(id: u16, domain: &str, qtype: u16) -> Vec<u8> {
         let mut pkt = Vec::new();

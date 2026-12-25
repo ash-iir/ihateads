@@ -1087,6 +1087,11 @@
  "System (appearance)": "시스템",
  "Light": "라이트",
  "Dark": "다크",
- "System follows your phone's light or dark mode.": "시스템은 휴대폰의 라이트 또는 다크 모드를 따릅니다."
+ "System follows your phone's light or dark mode.": "시스템은 휴대폰의 라이트 또는 다크 모드를 따릅니다.",
+ "Scam warning page": "사기 경고 페이지",
+ "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "브라우저가 사기 또는 피싱 목록에 있는 사이트를 열면 오류 대신 경고 페이지를 표시합니다.",
+ "Toggle Scam warning page": "사기 경고 페이지 전환",
+ "Scam warning page enabled": "사기 경고 페이지 켜짐",
+ "Scam warning page disabled": "사기 경고 페이지 꺼짐"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

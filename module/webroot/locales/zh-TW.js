@@ -1087,6 +1087,11 @@
  "System (appearance)": "跟隨系統",
  "Light": "淺色",
  "Dark": "深色",
- "System follows your phone's light or dark mode.": "跟隨系統會使用手機的淺色或深色模式。"
+ "System follows your phone's light or dark mode.": "跟隨系統會使用手機的淺色或深色模式。",
+ "Scam warning page": "詐騙警告頁",
+ "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "瀏覽器開啟詐騙或網路釣魚清單中的網站時，顯示警告頁而不是錯誤。",
+ "Toggle Scam warning page": "切換詐騙警告頁",
+ "Scam warning page enabled": "已開啟詐騙警告頁",
+ "Scam warning page disabled": "已關閉詐騙警告頁"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

@@ -72,6 +72,7 @@
 - 为已过滤的浏览器提供过滤引擎（adblock-rust）：使用网页过滤列表中的网络规则、元素隐藏过滤器和 scriptlet（uBlock filters 及其 quick fixes、unbreak、privacy 和 badware 列表，EasyList、EasyPrivacy、Fanboy、URLhaus、Brave 列表以及一份地区列表）。可移除 YouTube 广告、Cookie 同意横幅和跟踪器请求；scriptlet 库会像过滤列表一样在运行时下载。
 - 还能隐藏反广告拦截墙，并折叠空白的广告容器。
 - **Auto-reject cookie banners**（Filters → Shields，默认开启）：用 **Reject all** 或 **Only necessary** 回应 Cookie 弹窗，让网站记住你的拒绝。它从不点按“接受”按钮，也从不打开其他页面。
+- **Scam warning page**（Filters → Shields，默认开启）：受过滤的浏览器打开被安全列表标为诈骗或钓鱼的网站时，会显示清晰的警告页，而不是连接错误，并提供 **Go back**、**Continue anyway**（允许 1 小时）和 **Add to allow list**。绝不会连接该网站本身。使用你已开启的安全列表（默认 uBO Badware Risks；开启后也包括 HaGeZi TIF 和 Badware Hoster）。
 - 页面内元素选择器：点按横幅即可永久隐藏；用 **Parent** 和 **Child** 微调选中的范围。
 - 以标准 `GM_*` 脚本 API 运行你自己的 UserScripts：从脚本商店一键安装（安装前显示脚本所需权限），跨站请求仅限脚本的 `@connect` 主机，菜单命令，下载到 Download 文件夹，更新检查，最近错误，以及每个脚本的选项：在指定网站关闭、在移动版（`m.`）网站运行，或以桌面版加载其网站。
 - 不干扰 CAPTCHA（Cloudflare Turnstile、hCaptcha、reCAPTCHA）、登录/OAuth 对话框和搜索栏。

@@ -1087,6 +1087,11 @@
  "System (appearance)": "システム",
  "Light": "ライト",
  "Dark": "ダーク",
- "System follows your phone's light or dark mode.": "システムは端末のライト／ダークモードに合わせます。"
+ "System follows your phone's light or dark mode.": "システムは端末のライト／ダークモードに合わせます。",
+ "Scam warning page": "詐欺警告ページ",
+ "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "ブラウザーが詐欺・フィッシングのリストにあるサイトを開いたとき、エラーの代わりに警告ページを表示します。",
+ "Toggle Scam warning page": "詐欺警告ページの切り替え",
+ "Scam warning page enabled": "詐欺警告ページをオンにしました",
+ "Scam warning page disabled": "詐欺警告ページをオフにしました"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

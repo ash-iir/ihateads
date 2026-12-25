@@ -72,6 +72,7 @@ KernelSU, Magisk, APatch용 루트 모듈입니다. DNS 및 페이지 내 HTTPS 
 - 필터링 대상 브라우저용 필터 엔진(adblock-rust): 웹 필터 목록(빠른 수정, 오류 해제, 개인정보 보호, 악성 소프트웨어용 uBlock 필터, EasyList, EasyPrivacy, Fanboy, URLhaus, Brave 목록, 지역 목록)의 네트워크 규칙, 외형 필터, 스크립틀릿을 적용합니다. YouTube 광고, 쿠키 동의 배너, 트래커 요청을 제거하며, 스크립틀릿 라이브러리는 필터 목록처럼 실행 시점에 다운로드됩니다.
 - 광고 차단 방지 장벽도 숨기고 빈 광고 영역을 접습니다.
 - **Auto-reject cookie banners**(Filters → Shields, 기본으로 켜짐): 쿠키 팝업에 **Reject all** 또는 **Only necessary**로 응답하므로 사이트가 거부 의사를 기억합니다. 동의 버튼을 누르거나 다른 페이지를 여는 일은 없습니다.
+- **Scam warning page**(Filters → Shields, 기본으로 켜짐): 필터링되는 브라우저가 보안 목록에서 사기 또는 피싱으로 표시된 사이트를 열면 연결 오류 대신 명확한 경고 페이지를 보여 주며, **Go back**, **Continue anyway**(1시간 허용), **Add to allow list**를 선택할 수 있습니다. 해당 사이트에는 절대 연결하지 않습니다. 켜 둔 보안 목록을 사용합니다(기본은 uBO Badware Risks, HaGeZi TIF와 Badware Hoster는 켰을 때).
 - 페이지 내 요소 선택기: 배너를 탭하면 영구히 숨깁니다. **Parent**와 **Child**로 선택 범위를 세밀하게 조정할 수 있습니다.
 - 표준 `GM_*` 스크립트 API로 사용자가 직접 만든 UserScript를 실행합니다: 스크립트 스토어에서 한 번에 설치(설치 전 요청 권한 표시), 스크립트의 `@connect` 호스트로만 제한된 교차 사이트 요청, 메뉴 명령, Download 폴더로 다운로드, 업데이트 확인, 최근 오류, 그리고 스크립트별 옵션(선택한 사이트에서 끄기, 모바일 `m.` 사이트에서 실행, 대상 사이트를 데스크톱 사이트로 열기).
 - CAPTCHA(Cloudflare Turnstile, hCaptcha, reCAPTCHA), 로그인/OAuth 대화상자, 검색창은 건드리지 않습니다.

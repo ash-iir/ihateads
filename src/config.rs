@@ -433,6 +433,10 @@ pub struct Config {
     /// Answer cookie / consent banners with "Reject all" (injected `cookie-reject` scriptlet).
     #[serde(default = "default_true")]
     pub cookie_auto_reject: bool,
+    /// Browsers get a local warning page instead of a connection error for hosts on a
+    /// security (scam / phishing) list (`src/scam.rs`). Needs HTTPS filtering.
+    #[serde(default = "default_true")]
+    pub scam_warning_page: bool,
     #[serde(default = "default_true")]
     pub query_logging_enabled: bool,
     /// In-app update channel: "stable" (GitHub latest release) or "canary"
@@ -1224,6 +1228,7 @@ impl Default for Config {
             element_picker_enabled: false,
             collapse_empty_ads: default_true(),
             cookie_auto_reject: default_true(),
+            scam_warning_page: default_true(),
             query_logging_enabled: default_true(),
             update_channel: default_update_channel(),
             dns_rebinding_protection: default_true(),
