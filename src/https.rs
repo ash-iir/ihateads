@@ -3690,7 +3690,23 @@ where
                     .map(|l| l <= MAX_COSMETIC_HTML_BYTES)
                     .unwrap_or(false));
 
+        // Shared memory budget for all buffered pages (the daemon runs at oom_score_adj -1000,
+        // so it must not push memory pressure onto the apps): when the budget is used up by
+        // other tabs, this page streams through untouched instead of being buffered.
+        let html_budget = if can_inject {
+            let kib = resp_content_len
+                .filter(|_| !resp_chunked)
+                .unwrap_or(MAX_COSMETIC_HTML_BYTES)
+                .div_ceil(1024)
+                .max(1) as u32;
+            html_buffer_budget().try_acquire_many(kib).ok()
+        } else {
+            None
+        };
+        let can_inject = can_inject && html_budget.is_some();
+
         if can_inject {
+            let _html_budget = html_budget;
             let buffered_result = if resp_chunked {
                 upstream
                     .read_chunked_bounded(MAX_COSMETIC_HTML_BYTES)
@@ -5883,6 +5899,14 @@ pub fn is_cloudflare_challenge_html(html: &[u8]) -> bool {
 const HTML_PIPELINE_INLINE_MAX: usize = 64 * 1024;
 /// At most this many big-page rewrites run at once (each holds a few copies of a <=4 MiB page).
 const HTML_PIPELINE_MAX_CONCURRENT: usize = 4;
+
+/// Total KiB of page bodies buffered for injection at once (32 MiB).
+const HTML_BUFFER_BUDGET_KIB: usize = 32 * 1024;
+
+fn html_buffer_budget() -> &'static tokio::sync::Semaphore {
+    static S: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    S.get_or_init(|| tokio::sync::Semaphore::new(HTML_BUFFER_BUDGET_KIB))
+}
 
 fn html_pipeline_slots() -> &'static tokio::sync::Semaphore {
     static SLOTS: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
