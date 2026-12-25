@@ -6,17 +6,19 @@
 #   - the tag is not vX.Y.Z or vX.Y.Z-channel.N;
 #   - module.prop and module/module.prop differ in version= or versionCode=;
 #   - a stable tag differs from module/module.prop version=;
+#   - a canary tag whose X.Y.Z differs from module/module.prop version= (it would ship a build
+#     named after a newer version with the previous version's code);
 #   - versionCode is not higher than the one of the newest earlier stable tag
 #     (managers compare versionCode only, so an equal or lower code is never offered).
 # Warns only (exit 0):
-#   - a canary tag whose X.Y.Z differs from module/module.prop version=;
 #   - update.json does not point at module.prop (it is normally bumped right after a release);
 #   - no earlier stable tag can be read (shallow clone).
 #
 # Canary versionCode: the package step ships versionCode - 1 for a canary, so the stable build of
 # the same version is still offered as an update. With consecutive stable codes this equals the
-# previous stable's code; managers then see both as the same version. Changing that needs a new
-# versionCode scheme for stable releases too, so it is left as it is.
+# previous stable's code; managers then see both as the same version. The in-app updater accepts
+# an equal code when the tag is a newer version (canary.1 -> canary.2, stable -> next canary), so
+# canary-channel updates work without a new versionCode scheme.
 #
 # IHATEADS_REPO_ROOT overrides the repository root (tests).
 
@@ -49,7 +51,7 @@ case "$MOD_CODE" in ''|*[!0-9]*) fail "module/module.prop versionCode='$MOD_CODE
 if [ "$TAG" = "$BASE" ]; then
     [ "$TAG" = "$MOD_VER" ] || fail "tag $TAG does not match module/module.prop version=$MOD_VER"
 else
-    [ "$BASE" = "$MOD_VER" ] || warn "canary tag $TAG is not based on module/module.prop version=$MOD_VER"
+    [ "$BASE" = "$MOD_VER" ] || fail "canary tag $TAG is not based on module/module.prop version=$MOD_VER (bump the version first)"
 fi
 
 # Newest stable tag below this version (by version order), and its versionCode.

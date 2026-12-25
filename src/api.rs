@@ -4539,6 +4539,7 @@ async fn download_verified_zip(info: &UpdateInfo, part: &str) -> Result<u64, Str
         &prop,
         &info.latest_version,
         read_installed_version_code(),
+        Some(read_installed_module_version().as_str()),
         info.channel_switch,
     )?;
     set_job_progress(data.len() as u64, data.len() as u64, ver);
@@ -4563,13 +4564,16 @@ fn prop_value<'a>(prop: &'a str, key: &str) -> Option<&'a str> {
 }
 
 /// The downloaded module must be the release it was offered as: module.prop `version` equals
-/// the release tag, and its `versionCode` is above the installed one. A lower or equal code is
-/// accepted only for a channel switch (a canary build moving back to the stable line the user
-/// chose), and then only to a stable version.
+/// the release tag, and its `versionCode` is above the installed one. An equal code is accepted
+/// when the tag is a newer version than the installed one: a canary ships the code of the
+/// previous stable, so canary.1 -> canary.2 and stable -> next canary keep the same code.
+/// A lower code is accepted only for a channel switch (a canary build moving back to the stable
+/// line the user chose), and then only to a stable version.
 fn check_update_identity(
     prop: &str,
     tag: &str,
     installed_code: Option<u64>,
+    installed_version: Option<&str>,
     channel_switch: bool,
 ) -> Result<(), String> {
     let norm = |v: &str| v.trim().trim_start_matches(['v', 'V']).to_string();
@@ -4587,6 +4591,11 @@ fn check_update_identity(
         return Ok(());
     };
     if code > installed {
+        return Ok(());
+    }
+    if code == installed
+        && installed_version.is_some_and(|v| !norm(v).is_empty() && is_newer_version(v, tag))
+    {
         return Ok(());
     }
     if channel_switch && !is_prerelease(tag) {
@@ -6065,30 +6074,97 @@ mod tests {
         let prop = b"id=ihateads\nversion=v1.0.151\nversionCode=251\n";
         let zip = mock_stored_zip(&[("META-INF/x", b"y"), ("module.prop", prop)]);
         let got = zip_module_prop(&zip).unwrap();
-        assert!(check_update_identity(&got, "v1.0.151", Some(250), false).is_ok());
-        assert!(check_update_identity(&got, "1.0.151", None, false).is_ok());
+        assert!(check_update_identity(&got, "v1.0.151", Some(250), None, false).is_ok());
+        assert!(check_update_identity(&got, "1.0.151", None, None, false).is_ok());
         // Replayed under another tag.
-        assert!(check_update_identity(&got, "v1.0.152", Some(250), false).is_err());
+        assert!(check_update_identity(&got, "v1.0.152", Some(250), None, false).is_err());
         // Not newer than installed.
-        assert!(check_update_identity(&got, "v1.0.151", Some(251), false).is_err());
-        assert!(check_update_identity(&got, "v1.0.151", Some(300), false).is_err());
+        assert!(check_update_identity(&got, "v1.0.151", Some(251), None, false).is_err());
+        assert!(check_update_identity(&got, "v1.0.151", Some(300), None, false).is_err());
         // Channel switch back to stable may go to a lower code, never to a canary.
-        assert!(check_update_identity(&got, "v1.0.151", Some(252), true).is_ok());
+        assert!(check_update_identity(&got, "v1.0.151", Some(252), None, true).is_ok());
         let canary = "version=v1.0.151-canary.2\nversionCode=250\n";
-        assert!(check_update_identity(canary, "v1.0.151-canary.2", Some(251), true).is_err());
-        assert!(check_update_identity(canary, "v1.0.151-canary.2", Some(249), false).is_ok());
+        assert!(check_update_identity(canary, "v1.0.151-canary.2", Some(251), None, true).is_err());
+        assert!(check_update_identity(canary, "v1.0.151-canary.2", Some(249), None, false).is_ok());
         // Missing / bad fields.
-        assert!(check_update_identity("versionCode=300\n", "v1.0.151", Some(1), false).is_err());
+        assert!(
+            check_update_identity("versionCode=300\n", "v1.0.151", Some(1), None, false).is_err()
+        );
         assert!(check_update_identity(
             "version=v1.0.151\nversionCode=abc\n",
             "v1.0.151",
             Some(1),
+            None,
             false
         )
         .is_err());
         assert!(zip_module_prop(&mock_stored_zip(&[("sub/module.prop", prop)])).is_none());
         assert!(zip_module_prop(b"PK").is_none());
         assert!(zip_module_prop(&zip[..zip.len() - 3]).is_none());
+    }
+
+    #[test]
+    fn canary_updates_with_shared_version_code_are_accepted() {
+        // Real pairs: every canary ships the code of the previous stable.
+        let c2 = "version=v1.0.151-canary.2\nversionCode=250\n";
+        assert!(check_update_identity(
+            c2,
+            "v1.0.151-canary.2",
+            Some(250),
+            Some("v1.0.151-canary.1"),
+            false
+        )
+        .is_ok());
+        let n1 = "version=v1.0.152-canary.1\nversionCode=251\n";
+        assert!(
+            check_update_identity(n1, "v1.0.152-canary.1", Some(251), Some("v1.0.151"), false)
+                .is_ok()
+        );
+        let n2 = "version=v1.0.152-canary.2\nversionCode=251\n";
+        assert!(check_update_identity(
+            n2,
+            "v1.0.152-canary.2",
+            Some(251),
+            Some("v1.0.152-canary.1"),
+            false
+        )
+        .is_ok());
+        let st = "version=v1.0.151\nversionCode=251\n";
+        assert!(
+            check_update_identity(st, "v1.0.151", Some(250), Some("v1.0.151-canary.2"), false)
+                .is_ok()
+        );
+        // Same code but not a newer version: reinstall, replay of an older canary, or unknown installed version.
+        assert!(check_update_identity(
+            c2,
+            "v1.0.151-canary.2",
+            Some(250),
+            Some("v1.0.151-canary.2"),
+            false
+        )
+        .is_err());
+        let c1 = "version=v1.0.151-canary.1\nversionCode=250\n";
+        assert!(check_update_identity(
+            c1,
+            "v1.0.151-canary.1",
+            Some(250),
+            Some("v1.0.151-canary.2"),
+            false
+        )
+        .is_err());
+        assert!(
+            check_update_identity(n1, "v1.0.152-canary.1", Some(251), Some("v1.0.152"), false)
+                .is_err()
+        );
+        assert!(check_update_identity(c2, "v1.0.151-canary.2", Some(250), None, false).is_err());
+        assert!(
+            check_update_identity(c2, "v1.0.151-canary.2", Some(250), Some(""), false).is_err()
+        );
+        // A newer version never makes a lower code acceptable.
+        assert!(
+            check_update_identity(n1, "v1.0.152-canary.1", Some(252), Some("v1.0.151"), false)
+                .is_err()
+        );
     }
 
     #[test]

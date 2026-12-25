@@ -289,8 +289,8 @@ jobs:
           sed -i "s/^version=.*/version=${TAG}/" stage_module/module.prop
           # A canary ships versionCode - 1 so the stable tag on the SAME commit is still offered
           # as an update to phones on that canary (managers compare versionCode only).
-          # Known limit: with consecutive stable codes this equals the previous stable's code
-          # (see tools/release_checks.sh); fixing it needs a new stable versionCode scheme.
+          # With consecutive stable codes this equals the previous stable's code; the in-app updater
+          # accepts an equal code for a newer tag (see check_update_identity in src/api.rs).
           case "$TAG" in
             *-*)
               CODE="$(sed -n 's/^versionCode=//p' stage_module/module.prop | head -n 1 | tr -d '\r')"

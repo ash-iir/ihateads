@@ -26,6 +26,7 @@ setv v1.0.10 10; g add -A; g commit -qm b; g tag v1.0.10
 setv v1.0.11 11
 check "stable, consistent, code up" "$(run v1.0.11)" "0"
 check "canary of the next version" "$(run v1.0.11-canary.1)" "0"
+check "canary tag before the version bump" "$(run v1.0.12-canary.1)" "1"
 check "re-run of an existing stable tag (v1.0.10 vs v1.0.9)" "$(setv v1.0.10 10; run v1.0.10)" "0"
 setv v1.0.11 11
 check "bad tag" "$(run 1.0.11)" "1"
