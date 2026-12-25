@@ -193,6 +193,41 @@ pub fn stats_file() -> std::path::PathBuf {
     crate::config::data_dir().join("stats.json")
 }
 
+/// The small counters file kept next to the full stats file (`stats.json` ->
+/// `stats.counters.json`). It is rewritten often; the full file only every few minutes.
+pub fn counters_file_for(path: &std::path::Path) -> std::path::PathBuf {
+    path.with_extension("counters.json")
+}
+
+/// The part of the stats that is cheap to write: totals and the 24 h chart.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct StatsCounters {
+    pub dns_total: u64,
+    pub dns_blocked: u64,
+    pub dns_cached: u64,
+    pub https_total: u64,
+    pub https_blocked: u64,
+    #[serde(default)]
+    pub hourly: Vec<HourBucket>,
+    #[serde(default)]
+    pub stats_since: u64,
+    pub saved_at: u64,
+}
+
+/// Write `bytes` to `path` through a unique temp file and a rename.
+fn write_atomic(path: &std::path::Path, bytes: &[u8]) {
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{}.tmp", std::process::id(), seq));
+    if std::fs::write(&tmp, bytes).is_ok() {
+        if std::fs::rename(&tmp, path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    } else {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
 pub struct Stats {
     pub dns_total: AtomicU64,
     pub dns_blocked: AtomicU64,
@@ -203,6 +238,11 @@ pub struct Stats {
     /// (since daemon start; review DNS #3). Shown in the stats snapshot.
     pub dns_plain_fallbacks: AtomicU64,
     dirty: AtomicBool,
+    /// Set by resets, retention and log clearing: the full file is written at the next
+    /// tick instead of waiting for the slow full-save period.
+    full_save_soon: AtomicBool,
+    /// Fingerprint of the counters last written to the counters file.
+    counters_saved_key: AtomicU64,
     logging_enabled: AtomicBool,
     started_at: Instant,
     logs: Mutex<VecDeque<QueryLog>>,
@@ -224,6 +264,8 @@ impl Stats {
             https_blocked: AtomicU64::new(0),
             dns_plain_fallbacks: AtomicU64::new(0),
             dirty: AtomicBool::new(false),
+            full_save_soon: AtomicBool::new(false),
+            counters_saved_key: AtomicU64::new(u64::MAX),
             logging_enabled: AtomicBool::new(true),
             started_at: Instant::now(),
             logs: Mutex::new(VecDeque::with_capacity(MAX_LOG_ENTRIES)),
@@ -239,6 +281,7 @@ impl Stats {
     /// Load persisted counters/domain counts/logs so stats survive updates and restarts.
     pub fn load_from_file(path: &std::path::Path) -> Arc<Self> {
         let s = Self::new();
+        let mut full_saved_at = 0u64;
         if let Ok(raw) = std::fs::read_to_string(path) {
             if let Ok(p) = serde_json::from_str::<StatsPersist>(&raw) {
                 s.dns_total.store(p.dns_total, Ordering::Relaxed);
@@ -290,9 +333,90 @@ impl Stats {
                     v.drain(..keep);
                     *h = v.into();
                 }
+                full_saved_at = p.saved_at;
             }
         }
+        // Newer totals from the counters file (written more often than the full file).
+        if let Ok(raw) = std::fs::read_to_string(counters_file_for(path)) {
+            if let Ok(c) = serde_json::from_str::<StatsCounters>(&raw) {
+                if c.saved_at > full_saved_at {
+                    s.apply_counters(c);
+                }
+            }
+        }
+        s.counters_saved_key.store(s.counters_key(), Ordering::Relaxed);
         s
+    }
+
+    fn apply_counters(&self, c: StatsCounters) {
+        self.dns_total.store(c.dns_total, Ordering::Relaxed);
+        self.dns_blocked.store(c.dns_blocked, Ordering::Relaxed);
+        self.dns_cached.store(c.dns_cached, Ordering::Relaxed);
+        self.https_total.store(c.https_total, Ordering::Relaxed);
+        self.https_blocked.store(c.https_blocked, Ordering::Relaxed);
+        if let Ok(mut h) = self.hourly.lock() {
+            let mut v = c.hourly;
+            let keep = v.len().saturating_sub(HOURLY_BUCKETS);
+            v.drain(..keep);
+            *h = v.into();
+        }
+        if c.stats_since > 0 {
+            self.stats_since.store(c.stats_since, Ordering::Relaxed);
+        }
+    }
+
+    fn counters_snapshot(&self, saved_at: u64) -> StatsCounters {
+        StatsCounters {
+            dns_total: self.dns_total.load(Ordering::Relaxed),
+            dns_blocked: self.dns_blocked.load(Ordering::Relaxed),
+            dns_cached: self.dns_cached.load(Ordering::Relaxed),
+            https_total: self.https_total.load(Ordering::Relaxed),
+            https_blocked: self.https_blocked.load(Ordering::Relaxed),
+            hourly: self
+                .hourly
+                .lock()
+                .map(|h| h.iter().copied().collect())
+                .unwrap_or_default(),
+            stats_since: self.stats_since.load(Ordering::Relaxed),
+            saved_at,
+        }
+    }
+
+    /// Changes whenever a counter or the period start changes.
+    fn counters_key(&self) -> u64 {
+        let mut k: u64 = 0xcbf2_9ce4_8422_2325;
+        for v in [
+            self.dns_total.load(Ordering::Relaxed),
+            self.dns_blocked.load(Ordering::Relaxed),
+            self.dns_cached.load(Ordering::Relaxed),
+            self.https_total.load(Ordering::Relaxed),
+            self.https_blocked.load(Ordering::Relaxed),
+            self.stats_since.load(Ordering::Relaxed),
+        ] {
+            k = (k ^ v).wrapping_mul(0x0100_0000_01b3);
+        }
+        k
+    }
+
+    /// Write the small counters file when the counters changed since the last write.
+    /// Returns true when it was written.
+    pub fn save_counters_if_changed(&self, path: &std::path::Path) -> bool {
+        let key = self.counters_key();
+        if key == self.counters_saved_key.load(Ordering::Relaxed) {
+            return false;
+        }
+        let snap = self.counters_snapshot(unix_now());
+        if let Ok(bytes) = serde_json::to_vec(&snap) {
+            write_atomic(&counters_file_for(path), &bytes);
+            self.counters_saved_key.store(key, Ordering::Relaxed);
+            return true;
+        }
+        false
+    }
+
+    /// True when a reset / retention / log clear wants the full file written now.
+    pub fn take_full_save_soon(&self) -> bool {
+        self.full_save_soon.swap(false, Ordering::Relaxed)
     }
 
     /// Write stats to disk only when new queries/logs were recorded since the last flush.
@@ -307,9 +431,10 @@ impl Stats {
     /// Atomically write current stats to disk (serialized + unique tmp file + rename).
     pub fn save_to_file(&self, path: &std::path::Path) {
         static SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        static SAVE_SEQ: AtomicU64 = AtomicU64::new(1);
 
         let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved_at = unix_now();
+        let counters_key = self.counters_key();
         let persist = StatsPersist {
             dns_total: self.dns_total.load(Ordering::Relaxed),
             dns_blocked: self.dns_blocked.load(Ordering::Relaxed),
@@ -347,18 +472,15 @@ impl Stats {
                 .map(|m| m.clone())
                 .unwrap_or_default(),
             stats_since: self.stats_since.load(Ordering::Relaxed),
-            saved_at: unix_now(),
+            saved_at,
         };
         if let Ok(bytes) = serde_json::to_vec(&persist) {
-            let seq = SAVE_SEQ.fetch_add(1, Ordering::Relaxed);
-            let tmp = path.with_extension(format!("json.{}.{}.tmp", std::process::id(), seq));
-            if std::fs::write(&tmp, bytes).is_ok() {
-                if std::fs::rename(&tmp, path).is_err() {
-                    let _ = std::fs::remove_file(&tmp);
-                }
-            } else {
-                let _ = std::fs::remove_file(&tmp);
-            }
+            write_atomic(path, &bytes);
+        }
+        // Keep the counters file in step, so an older one never overrides this save.
+        if let Ok(bytes) = serde_json::to_vec(&self.counters_snapshot(saved_at)) {
+            write_atomic(&counters_file_for(path), &bytes);
+            self.counters_saved_key.store(counters_key, Ordering::Relaxed);
         }
     }
 
@@ -737,6 +859,7 @@ impl Stats {
         self.sync_live_counters();
         LAST_PROP_STATE.store(u64::MAX, Ordering::Relaxed);
         self.dirty.store(true, Ordering::Relaxed);
+        self.full_save_soon.store(true, Ordering::Relaxed);
     }
 
     /// Reset the dashboard statistics (issue #15): totals, 24 h chart, top blocked domains,
@@ -761,6 +884,7 @@ impl Stats {
             l.retain(|e| e.uid != Some(uid));
         }
         self.dirty.store(true, Ordering::Relaxed);
+        self.full_save_soon.store(true, Ordering::Relaxed);
     }
 
     /// Stats retention (issue #15). `days == 0` keeps everything. Otherwise log entries and
@@ -796,6 +920,7 @@ impl Stats {
         }
         if changed {
             self.dirty.store(true, Ordering::Relaxed);
+            self.full_save_soon.store(true, Ordering::Relaxed);
         }
         changed
     }
@@ -815,6 +940,7 @@ impl Stats {
 
     pub fn clear_logs(&self) {
         self.dirty.store(true, Ordering::Relaxed);
+        self.full_save_soon.store(true, Ordering::Relaxed);
         if let Ok(mut logs) = self.logs.lock() {
             logs.clear();
         }
@@ -1390,5 +1516,50 @@ mod hourly_tests {
         assert!(!left_tmp);
         let _ = std::fs::remove_dir_all(&dir);
     }
-}
 
+    #[test]
+    fn counters_file_is_small_and_newer_counters_win_on_load() {
+        let dir = std::env::temp_dir().join(format!("iha_stats_counters_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stats.json");
+        let s = Stats::new();
+        s.record_dns_for("ads.example", true, false, Some("domain_rule"), 1, Some(10123));
+        s.save_to_file(&path);
+        assert!(counters_file_for(&path).is_file());
+        // Nothing moved: no counters write.
+        assert!(!s.save_counters_if_changed(&path));
+        for _ in 0..5 {
+            s.record_dns_for("ok.example", false, false, None, 1, None);
+        }
+        // Force the counters file to look newer than the full file.
+        let mut full: StatsPersist = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        full.saved_at -= 10;
+        std::fs::write(&path, serde_json::to_vec(&full).unwrap()).unwrap();
+        assert!(s.save_counters_if_changed(&path));
+        let small = std::fs::read_to_string(counters_file_for(&path)).unwrap();
+        assert!(!small.contains("ads.example"), "maps stay out of the counters file");
+        let loaded = Stats::load_from_file(&path);
+        assert_eq!(loaded.dns_total.load(Ordering::Relaxed), 6);
+        assert_eq!(loaded.dns_blocked.load(Ordering::Relaxed), 1);
+        assert!(loaded.top_blocked(5).iter().any(|d| d.domain.contains("ads.example")));
+        // An older counters file never overrides a newer full save.
+        let mut c: StatsCounters = serde_json::from_str(&small).unwrap();
+        c.saved_at = 1;
+        c.dns_total = 999;
+        std::fs::write(counters_file_for(&path), serde_json::to_vec(&c).unwrap()).unwrap();
+        assert_eq!(Stats::load_from_file(&path).dns_total.load(Ordering::Relaxed), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resets_ask_for_a_prompt_full_save() {
+        let s = Stats::new();
+        assert!(!s.take_full_save_soon());
+        s.reset_stats();
+        assert!(s.take_full_save_soon());
+        assert!(!s.take_full_save_soon());
+        s.clear_logs();
+        assert!(s.take_full_save_soon());
+    }
+}

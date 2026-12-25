@@ -2169,6 +2169,10 @@ fn write_module_description_at(path: &Path, desc_line: &str) -> io::Result<()> {
         return Ok(());
     }
     let raw = std::fs::read_to_string(path)?;
+    // Only write when the text changes (flash wear, module manager refreshes).
+    if raw.lines().any(|l| l == desc_line) {
+        return Ok(());
+    }
     let mut out = String::with_capacity(raw.len() + 64);
     let mut replaced = false;
     for line in raw.lines() {
@@ -2773,6 +2777,25 @@ mod tests {
         block_config_saves(&other, "test");
         assert!(Config::default().save_to(&other).is_err());
         assert!(!other.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn module_prop_is_rewritten_only_when_text_changes() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tmp_cfg_dir("prop");
+        let path = dir.join("module.prop");
+        std::fs::write(&path, "id=ihateads\ndescription=old\n").unwrap();
+        // "Stopped" text has no live counters, so parallel tests cannot change it.
+        update_module_prop_status_at(&path, false, false, false, 0, 0).unwrap();
+        let ino = std::fs::metadata(&path).unwrap().ino();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("description=") && !text.contains("description=old"));
+        update_module_prop_status_at(&path, false, false, false, 0, 0).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().ino(), ino, "same text: not rewritten");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        update_module_prop_status_at(&path, true, true, false, 1234, 2048).unwrap();
+        assert_ne!(std::fs::read_to_string(&path).unwrap(), text);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

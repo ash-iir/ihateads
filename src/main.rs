@@ -184,6 +184,10 @@ fn next_backoff(current: u64, ran_for: std::time::Duration) -> u64 {
     }
 }
 
+/// Stats housekeeping period, and how many periods between full stats saves (10 min).
+const STATS_TICK: std::time::Duration = std::time::Duration::from_secs(30);
+const STATS_FULL_SAVE_TICKS: u32 = 20;
+
 /// Tasks whose sockets are targets of iptables redirects.
 fn task_owns_listener(name: &str) -> bool {
     matches!(name, "dns" | "https" | "sniblock")
@@ -365,19 +369,31 @@ async fn async_main() {
     stats.set_logging_enabled(query_logging_enabled);
     stats.sync_live_counters();
 
-    // Periodic persistence + module.prop description refresh (every 30s)
+    // Periodic persistence (perf #4): the small counters file every 30 s when the numbers
+    // moved, the full file (domain tables, logs, per-app tables) every 10 min, right after a
+    // reset / retention cut, and on shutdown. Writes run off the async workers.
+    // The module.prop description is rewritten only when its text changes.
     {
         let st = stats.clone();
         let cfg2 = shared_config.clone();
         let flt2 = filter.clone();
         tokio::spawn(async move {
             let path = crate::stats::stats_file();
+            let mut tick: u32 = 0;
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                tokio::time::sleep(STATS_TICK).await;
+                tick = tick.wrapping_add(1);
                 // Stats retention (issue #15): 0 = keep until the user resets.
                 let keep_days = cfg2.read().await.stats_retention_days;
                 st.apply_retention(keep_days);
-                st.save_if_dirty(&path);
+                let full = st.take_full_save_soon() || tick.is_multiple_of(STATS_FULL_SAVE_TICKS);
+                let (st_c, path_c) = (st.clone(), path.clone());
+                let _ = tokio::task::spawn_blocking(move || {
+                    if !(full && st_c.save_if_dirty(&path_c)) {
+                        st_c.save_counters_if_changed(&path_c);
+                    }
+                })
+                .await;
                 st.maybe_refresh_module_prop(&cfg2, &flt2).await;
             }
         });
