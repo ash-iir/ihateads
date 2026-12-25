@@ -1764,6 +1764,31 @@ pub fn network_generation() -> u64 {
 
 /// Flush all pooled DNS upstream sockets, bootstrap entries, and bump `network_generation()`
 /// so `DnsCache` and `https.rs` drop stale SIM-1 connections and CDN IPs on SIM/network switch.
+/// Time spent in suspend since the first call (CLOCK_BOOTTIME - CLOCK_MONOTONIC, relative).
+pub fn suspended_since_start() -> Duration {
+    fn now_ns(clock: libc::clockid_t) -> Option<u128> {
+        let mut ts = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        (unsafe { libc::clock_gettime(clock, &mut ts) } == 0)
+            .then(|| ts.tv_sec as u128 * 1_000_000_000 + ts.tv_nsec as u128)
+    }
+    static BASE: std::sync::OnceLock<u128> = std::sync::OnceLock::new();
+    let gap = match (now_ns(libc::CLOCK_BOOTTIME), now_ns(libc::CLOCK_MONOTONIC)) {
+        (Some(b), Some(m)) => b.saturating_sub(m),
+        _ => return Duration::ZERO,
+    };
+    let base = *BASE.get_or_init(|| gap);
+    Duration::from_nanos(gap.saturating_sub(base).min(u64::MAX as u128) as u64)
+}
+
+/// `Instant::now()` that also advances while the phone sleeps. `Instant` (CLOCK_MONOTONIC)
+/// stops in suspend, so a 1 h TTL could last a whole night; caches and expiries use this.
+pub fn boot_now() -> Instant {
+    Instant::now() + suspended_since_start()
+}
+
 pub fn on_network_changed() -> u64 {
     clear_tls_pool();
     NET_GENERATION.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1
@@ -2415,7 +2440,7 @@ impl DnsContext {
                     if guard.capacity != cache_size {
                         guard.set_capacity(cache_size);
                     }
-                    guard.get(&cache_key, parsed.id, parsed.flags, Instant::now())
+                    guard.get(&cache_key, parsed.id, parsed.flags, boot_now())
                 } else {
                     None
                 }
@@ -2647,7 +2672,7 @@ impl DnsContext {
                             ttl = ttl.min(PLAIN_FALLBACK_MAX_TTL);
                         }
                         if let Ok(mut guard) = self.cache.lock() {
-                            guard.insert(cache_key, raw_resp.clone(), ttl, Instant::now());
+                            guard.insert(cache_key, raw_resp.clone(), ttl, boot_now());
                         }
                     }
                 }
@@ -2770,7 +2795,7 @@ impl DnsContext {
                         ttl = ttl.min(PLAIN_FALLBACK_MAX_TTL);
                     }
                     if let Ok(mut guard) = self.cache.lock() {
-                        guard.insert(cache_key, raw_resp, ttl, Instant::now());
+                        guard.insert(cache_key, raw_resp, ttl, boot_now());
                         return;
                     }
                 }
@@ -3332,7 +3357,7 @@ impl DnsContext {
             return Ok(ip);
         }
 
-        let now = Instant::now();
+        let now = boot_now();
         if let Ok(guard) = self.bootstrap_cache.lock() {
             if let Some(entry) = guard.get(&key) {
                 if now < entry.expires_at {
@@ -3353,7 +3378,7 @@ impl DnsContext {
                             key,
                             BootstrapEntry {
                                 ip,
-                                expires_at: Instant::now() + BOOTSTRAP_TTL,
+                                expires_at: boot_now() + BOOTSTRAP_TTL,
                             },
                         );
                     }
@@ -3373,7 +3398,7 @@ impl DnsContext {
                         key,
                         BootstrapEntry {
                             ip,
-                            expires_at: Instant::now() + BOOTSTRAP_TTL,
+                            expires_at: boot_now() + BOOTSTRAP_TTL,
                         },
                     );
                 }
@@ -3420,7 +3445,7 @@ impl DnsContext {
                         key,
                         BootstrapEntry {
                             ip,
-                            expires_at: Instant::now() + BOOTSTRAP_TTL,
+                            expires_at: boot_now() + BOOTSTRAP_TTL,
                         },
                     );
                 }
@@ -4301,15 +4326,30 @@ pub async fn lookup_local_udp_uid_async(peer: SocketAddr) -> Option<u32> {
     if let Some(uid) = netd_uid_cache_get(peer, Instant::now()) {
         return Some(uid);
     }
-    let uid = tokio::task::spawn_blocking(move || lookup_local_udp_uid(peer))
+    // At most UID_LOOKUP_PARALLEL /proc reads at once: a DNS burst (app start, network change)
+    // used to fan out to hundreds of blocking-pool threads. A lookup that cannot start within
+    // UID_LOOKUP_WAIT goes on without the uid (same as an unreadable /proc).
+    static SLOTS: std::sync::OnceLock<Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
+    let slots = SLOTS.get_or_init(|| Arc::new(tokio::sync::Semaphore::new(UID_LOOKUP_PARALLEL)));
+    let permit = tokio::time::timeout(UID_LOOKUP_WAIT, Arc::clone(slots).acquire_owned())
         .await
-        .ok()
-        .flatten();
+        .ok()?
+        .ok()?;
+    let uid = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        lookup_local_udp_uid(peer)
+    })
+    .await
+    .ok()
+    .flatten();
     if let Some(u) = uid {
         netd_uid_cache_put(peer, u, Instant::now());
     }
     uid
 }
+
+const UID_LOOKUP_PARALLEL: usize = 16;
+const UID_LOOKUP_WAIT: Duration = Duration::from_millis(250);
 
 /// Best-effort lookup of the local app UID for a UDP DNS peer by scanning `/proc/net/udp{,6}`.
 pub fn lookup_local_udp_uid(peer: SocketAddr) -> Option<u32> {

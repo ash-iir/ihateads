@@ -212,7 +212,7 @@ pub fn temp_allowed(norm: &str) -> bool {
     if !HAS_TEMP.load(Ordering::Relaxed) {
         return false;
     }
-    temp_allowed_at(norm, Instant::now())
+    temp_allowed_at(norm, crate::dns::boot_now())
 }
 
 fn temp_allowed_at(norm: &str, now: Instant) -> bool {
@@ -229,7 +229,7 @@ fn temp_allowed_at(norm: &str, now: Instant) -> bool {
 }
 
 pub fn allow_temporarily(host: &str) {
-    allow_temporarily_at(host, Instant::now(), TEMP_ALLOW_TTL);
+    allow_temporarily_at(host, crate::dns::boot_now(), TEMP_ALLOW_TTL);
 }
 
 fn allow_temporarily_at(host: &str, now: Instant, ttl: Duration) {
@@ -249,7 +249,7 @@ fn allow_temporarily_at(host: &str, now: Instant, ttl: Duration) {
 
 /// Number of hosts allowed for now (expired ones are dropped).
 pub fn temp_allow_count() -> usize {
-    let now = Instant::now();
+    let now = crate::dns::boot_now();
     match TEMP_ALLOWS.lock() {
         Ok(mut list) => {
             list.retain(|(_, until)| *until > now);
@@ -285,12 +285,12 @@ fn random_hex(n: usize) -> Option<String> {
 /// A new single-use token for the page shown for `host` at `path`; `None` if no secure random
 /// number is available (the page then has no bypass buttons).
 pub fn issue_token(host: &str, path: &str) -> Option<String> {
-    issue_token_at(host, path, Instant::now())
+    issue_token_at(host, path, crate::dns::boot_now())
 }
 
 /// A separate single-use token for the page's "Close tab" button (same rules as the bypass token).
 pub fn issue_close_token(host: &str, path: &str) -> Option<String> {
-    issue_kind_at(host, path, Instant::now(), true)
+    issue_kind_at(host, path, crate::dns::boot_now(), true)
 }
 
 fn issue_token_at(host: &str, path: &str, now: Instant) -> Option<String> {
@@ -334,13 +334,13 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 /// A token is removed on its first use, valid or not; a good one also removes every other
 /// token of the same host (one decision per host).
 pub fn take_token(token: &str, host: &str) -> Option<String> {
-    take_token_at(token, host, Instant::now())
+    take_token_at(token, host, crate::dns::boot_now())
 }
 
 /// Uses up a "Close tab" token (single use, host-bound, same expiry). A close does not burn the
 /// page's bypass token, so the page stays usable when the tab could not be closed.
 pub fn take_close_token(token: &str, host: &str) -> Option<String> {
-    take_kind_at(token, host, Instant::now(), true)
+    take_kind_at(token, host, crate::dns::boot_now(), true)
 }
 
 fn take_token_at(token: &str, host: &str, now: Instant) -> Option<String> {
@@ -1025,7 +1025,7 @@ mod tests {
 
     #[test]
     fn token_single_use_bound_and_expiring() {
-        let now = Instant::now();
+        let now = crate::dns::boot_now();
         let t = issue_token_at("bad.example", "/login?x=1", now).unwrap();
         assert_eq!(t.len(), 32);
         // Wrong host: rejected and burnt.
@@ -1063,7 +1063,7 @@ mod tests {
 
     #[test]
     fn v150_close_tokens_are_separate() {
-        let now = Instant::now();
+        let now = crate::dns::boot_now();
         let bypass = issue_token_at("close.example", "/p", now).unwrap();
         let close = issue_kind_at("close.example", "/p", now, true).unwrap();
         // A close token never allows the site, a bypass token never closes.
@@ -1097,7 +1097,7 @@ mod tests {
 
     #[test]
     fn temp_allow_expires() {
-        let now = Instant::now();
+        let now = crate::dns::boot_now();
         allow_temporarily_at("temp.example", now, Duration::from_secs(3600));
         assert!(temp_allowed_at("temp.example", now));
         assert!(temp_allowed_at("www.temp.example", now));
@@ -1149,7 +1149,7 @@ mod tests {
 
     #[test]
     fn token_flood_for_one_host_never_evicts_another_hosts_token() {
-        let now = Instant::now();
+        let now = crate::dns::boot_now();
         let keep = issue_token_at("victim-cap.example", "/", now).unwrap();
         for _ in 0..(MAX_TOKENS_PER_HOST * 10) {
             issue_token_at("flood-cap.example", "/", now);
