@@ -301,6 +301,9 @@ async fn async_main() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let mut cfg = Config::load();
+    // Create the WebUI token now (it used to appear only on the first API request), so the
+    // Action button's `--update-lists` works on a fresh install before the WebUI was opened.
+    let _ = crate::config::webui_token();
     let tstatus = crate::config::apply_network_tuning(&cfg.tuning);
     eprintln!(
         "[tuning] cc={} (bbr_avail={}) tfo={} wg_mtu={}",

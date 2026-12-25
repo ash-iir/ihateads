@@ -247,6 +247,17 @@ module_off() {
 # Module disabled or marked for removal: Magisk/KernelSU will not start it after the
 # next reboot, and no script of a disabled module runs then. Clean up now so trust
 # changes do not linger (finding 13) and stop filtering in a fail-open way.
+# Put back the kernel network values saved before IHateAds changed them (this boot only).
+restore_sysctls() {
+    [ -f /dev/.ihateads_sysctl.orig ] || return 0
+    while IFS='=' read -r _k _v; do
+        case "$_k" in net/ipv4/tcp_*|net/core/netdev_max_backlog|net/core/default_qdisc) ;; *) continue ;; esac
+        case "$_k" in *..*|*' '*) continue ;; esac
+        [ -n "$_v" ] && [ -f "/proc/sys/$_k" ] && echo "$_v" > "/proc/sys/$_k" 2>/dev/null
+    done < /dev/.ihateads_sysctl.orig
+    rm -f /dev/.ihateads_sysctl.orig 2>/dev/null
+}
+
 deactivate() {
     log "module disabled/removed: stopping daemon, removing rules, CA and CT changes"
     touch "$DEACTIVATED_MARKER" 2>/dev/null
@@ -262,9 +273,14 @@ deactivate() {
             rm -f "$USER_CACERTS/${cert##*/}" 2>/dev/null
         done
     fi
+    restore_sysctls
+    # Only undo what IHateAds set ("false"); a value the system synced stays.
     if command -v device_config >/dev/null 2>&1; then
-        device_config delete network_security com.android.org.conscrypt.net.flags.certificate_transparency_default_enabled >/dev/null 2>&1
-        device_config delete network_security CertificateTransparencyLogList__service_enabled >/dev/null 2>&1
+        for _f in com.android.org.conscrypt.net.flags.certificate_transparency_default_enabled CertificateTransparencyLogList__service_enabled; do
+            if [ "$(device_config get network_security "$_f" 2>/dev/null)" = "false" ]; then
+                device_config delete network_security "$_f" >/dev/null 2>&1
+            fi
+        done
     fi
     # Non-destructive CA/CT cleanup across init, zygotes, and running app namespaces:
     # remove only IHateAds certs if other CAs share the tmpfs.

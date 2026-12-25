@@ -189,6 +189,15 @@ if [ ! -x "$DAEMON" ]; then
     exit 1
 fi
 
+# Original kernel network values of this boot (RAM only), saved before the daemon or the
+# lines below change any, so Disable / Remove can put them back (supervise.sh, uninstall.sh).
+if [ ! -f /dev/.ihateads_sysctl.orig ]; then
+    for _k in net/ipv4/tcp_congestion_control net/ipv4/tcp_fastopen net/ipv4/tcp_low_latency net/ipv4/tcp_mtu_probing net/ipv4/tcp_slow_start_after_idle net/ipv4/tcp_timestamps net/ipv4/tcp_sack net/ipv4/tcp_window_scaling net/ipv4/tcp_ecn net/core/netdev_max_backlog net/core/default_qdisc; do
+        _v="$(cat "/proc/sys/$_k" 2>/dev/null)"
+        [ -n "$_v" ] && echo "$_k=$_v"
+    done > /dev/.ihateads_sysctl.orig.tmp 2>/dev/null && mv -f /dev/.ihateads_sysctl.orig.tmp /dev/.ihateads_sysctl.orig 2>/dev/null
+fi
+
 # Start ihateadsd cleanly detached (setsid + nohup + /dev/null) for zero flash wear
 # and so it never holds installer FDs open during zero-reboot flashes.
 if command -v setsid >/dev/null 2>&1; then

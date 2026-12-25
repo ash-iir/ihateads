@@ -129,6 +129,18 @@ fi
 # CT would stay off for every app. So: right away when booted, else from a detached job that
 # waits for the boot to complete (at most 30 min). Like cacert.sh, only flags that read
 # "false" (the value IHateAds sets) are deleted.
+# Put back the kernel network values saved before IHateAds changed them (this boot only).
+restore_sysctls() {
+    [ -f /dev/.ihateads_sysctl.orig ] || return 0
+    while IFS='=' read -r _k _v; do
+        case "$_k" in net/ipv4/tcp_*|net/core/netdev_max_backlog|net/core/default_qdisc) ;; *) continue ;; esac
+        case "$_k" in *..*|*' '*) continue ;; esac
+        [ -n "$_v" ] && [ -f "/proc/sys/$_k" ] && echo "$_v" > "/proc/sys/$_k" 2>/dev/null
+    done < /dev/.ihateads_sysctl.orig
+    rm -f /dev/.ihateads_sysctl.orig 2>/dev/null
+}
+restore_sysctls
+
 # shellcheck disable=SC2016
 iha_restore_ct() {
     CT_RESTORE='for f in com.android.org.conscrypt.net.flags.certificate_transparency_default_enabled CertificateTransparencyLogList__service_enabled; do

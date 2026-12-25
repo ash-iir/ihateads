@@ -2412,10 +2412,62 @@ pub fn read_tuning_status() -> TuningStatus {
 
 /// Apply safe kernel TCP/network sysctl tuning when running as root (`uid 0`).
 /// Silently skips unsupported sysctls without failing.
+/// Kernel settings the tuning (and service.sh) may change. Their values before the first change
+/// of this boot are saved to `SYSCTL_ORIG_FILE` (RAM only) so disabling or removing the module
+/// puts them back. Keep in sync with service.sh / supervise.sh / uninstall.sh.
+pub const TUNED_SYSCTLS: &[&str] = &[
+    "net/ipv4/tcp_congestion_control",
+    "net/ipv4/tcp_fastopen",
+    "net/ipv4/tcp_low_latency",
+    "net/ipv4/tcp_mtu_probing",
+    "net/ipv4/tcp_slow_start_after_idle",
+    "net/ipv4/tcp_timestamps",
+    "net/ipv4/tcp_sack",
+    "net/ipv4/tcp_window_scaling",
+    "net/ipv4/tcp_ecn",
+    "net/core/netdev_max_backlog",
+    "net/core/default_qdisc",
+];
+pub const SYSCTL_ORIG_FILE: &str = "/dev/.ihateads_sysctl.orig";
+
+/// `key=value` lines of the current values (unreadable keys left out).
+fn sysctl_snapshot(read: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::new();
+    for k in TUNED_SYSCTLS {
+        if let Some(v) = read(k) {
+            let v = v.trim();
+            if !v.is_empty() && !v.contains('\n') {
+                out.push_str(&format!("{}={}\n", k, v));
+            }
+        }
+    }
+    out
+}
+
+/// Value of `key` in a saved snapshot.
+fn snapshot_value<'a>(snap: &'a str, key: &str) -> Option<&'a str> {
+    snap.lines()
+        .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+}
+
+/// Save the original values once per boot (the file lives in /dev, a tmpfs).
+fn save_original_sysctls() -> String {
+    if let Ok(s) = std::fs::read_to_string(SYSCTL_ORIG_FILE) {
+        return s;
+    }
+    let snap = sysctl_snapshot(|k| std::fs::read_to_string(format!("/proc/sys/{}", k)).ok());
+    let tmp = format!("{}.tmp", SYSCTL_ORIG_FILE);
+    if std::fs::write(&tmp, &snap).is_ok() {
+        let _ = std::fs::rename(&tmp, SYSCTL_ORIG_FILE);
+    }
+    snap
+}
+
 pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
     if unsafe { libc::geteuid() } != 0 {
         return read_tuning_status();
     }
+    let orig = save_original_sysctls();
     let avail = std::fs::read_to_string("/proc/sys/net/ipv4/tcp_available_congestion_control")
         .unwrap_or_default();
     let bbr_available = avail.split_whitespace().any(|w| w == "bbr");
@@ -2446,8 +2498,9 @@ pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
 
     if t.tcp_bbr && bbr_available {
         let _ = std::fs::write("/proc/sys/net/ipv4/tcp_congestion_control", "bbr");
-    } else {
-        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_congestion_control", "cubic");
+    } else if let Some(cc) = snapshot_value(&orig, "net/ipv4/tcp_congestion_control") {
+        // Tuning off: the phone's own algorithm, never a forced one.
+        let _ = std::fs::write("/proc/sys/net/ipv4/tcp_congestion_control", cc);
     }
 
     let _ = std::fs::write(
@@ -2840,6 +2893,28 @@ pub fn fsync_parent_dir(path: &Path) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn sysctl_snapshot_round_trip() {
+        let snap = super::sysctl_snapshot(|k| match k {
+            "net/ipv4/tcp_congestion_control" => Some("cubic\n".into()),
+            "net/ipv4/tcp_ecn" => Some("2".into()),
+            "net/ipv4/tcp_sack" => Some("".into()),
+            _ => None,
+        });
+        assert_eq!(
+            snap,
+            "net/ipv4/tcp_congestion_control=cubic\nnet/ipv4/tcp_ecn=2\n"
+        );
+        assert_eq!(super::snapshot_value(&snap, "net/ipv4/tcp_ecn"), Some("2"));
+        assert_eq!(
+            super::snapshot_value(&snap, "net/ipv4/tcp_congestion_control"),
+            Some("cubic")
+        );
+        assert_eq!(super::snapshot_value(&snap, "net/ipv4/tcp_sack"), None);
+        assert_eq!(super::snapshot_value(&snap, "net/ipv4/tcp"), None);
+    }
+
     use super::*;
 
     #[test]
