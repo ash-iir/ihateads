@@ -46,6 +46,8 @@ const POOL_WAIT_POLL: Duration = Duration::from_millis(20);
 /// plain-UDP hedge already answered. Beyond this the primary runs inline (old behaviour).
 const MAX_DETACHED_PRIMARIES: usize = 64;
 const FALLBACK_TIMEOUT: Duration = Duration::from_millis(1500);
+/// Whole budget for asking the local network's own DNS server (discovery + two servers).
+const NETWORK_DNS_TOTAL_TIMEOUT: Duration = Duration::from_millis(3500);
 const HEDGED_RACE_DELAY: Duration = Duration::from_millis(250);
 const HOT_PREFETCH_MIN_HITS: u32 = 3;
 const TCP_CLIENT_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -2379,7 +2381,12 @@ impl DnsContext {
             Ok(Ok(_permit)) => {
                 // Names only the local network knows go to its own DNS server first.
                 let local = if to_network && active_tcp_proxy(&proxy).is_none() {
-                    self.forward_network_dns(query).await
+                    // Bounded as a whole (server discovery + two servers), so a slow
+                    // `dumpsys` can never pin this upstream slot.
+                    tokio::time::timeout(NETWORK_DNS_TOTAL_TIMEOUT, self.forward_network_dns(query))
+                        .await
+                        .ok()
+                        .flatten()
                 } else {
                     None
                 };
@@ -3736,102 +3743,150 @@ pub async fn run_dns_server(
         });
     }
 
-    let v4_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), dns_port);
-    let v6_addr = SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), dns6_port);
-
-    let mut handles = Vec::new();
-
-    // IPv4 UDP
-    match UdpSocket::bind(v4_addr).await {
-        Ok(sock) => {
-            eprintln!("[dns] listening UDP on {}", v4_addr);
-            let ctx_c = ctx.clone();
-            handles.push(tokio::spawn(run_udp_loop(Arc::new(sock), ctx_c)));
-        }
-        Err(e) => eprintln!("[dns] failed to bind UDP {}: {}", v4_addr, e),
-    }
-
-    // IPv4 TCP
-    match TcpListener::bind(v4_addr).await {
-        Ok(listener) => {
-            eprintln!("[dns] listening TCP on {}", v4_addr);
-            let ctx_c = ctx.clone();
-            handles.push(tokio::spawn(run_tcp_loop(listener, ctx_c)));
-        }
-        Err(e) => eprintln!("[dns] failed to bind TCP {}: {}", v4_addr, e),
-    }
-
-    // IPv6 UDP (native TPROXY on Linux/Android with IPV6_TRANSPARENT + IPV6_RECVORIGDSTADDR)
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        match bind_ipv6_tproxy_udp(dns6_port) {
-            Ok((async_fd, actual_port, transparent)) => {
-                eprintln!(
-                    "[dns] listening IPv6 UDP on [::]:{} (tproxy={})",
-                    actual_port, transparent
-                );
-                let ctx_c = ctx.clone();
-                handles.push(tokio::spawn(run_udp_tproxy_v6_loop(
-                    Arc::new(async_fd),
-                    actual_port,
-                    ctx_c,
-                )));
+    let ports = (dns_port, dns6_port);
+    let mut set: tokio::task::JoinSet<DnsListener> = tokio::task::JoinSet::new();
+    let mut missing: Vec<DnsListener> = Vec::new();
+    for kind in DnsListener::ALL {
+        match bind_dns_listener(kind, ports, &ctx).await {
+            Ok(fut) => {
+                set.spawn(async move {
+                    fut.await;
+                    kind
+                });
             }
-            Err(e) => eprintln!(
-                "[dns] warning: could not bind IPv6 UDP [::]:{}: {}",
-                dns6_port, e
-            ),
-        }
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    {
-        match UdpSocket::bind(v6_addr).await {
-            Ok(sock) => {
-                eprintln!("[dns] listening UDP on {}", v6_addr);
-                let ctx_c = ctx.clone();
-                handles.push(tokio::spawn(run_udp_loop(Arc::new(sock), ctx_c)));
+            Err(e) => {
+                eprintln!("[dns] could not bind {}: {}", kind.label(), e);
+                missing.push(kind);
             }
-            Err(e) => eprintln!("[dns] warning: could not bind IPv6 UDP {}: {}", v6_addr, e),
         }
     }
 
-    // IPv6 TCP (best-effort IPV6_TRANSPARENT on Linux/Android so TPROXY TCP also works)
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        match bind_ipv6_tproxy_tcp(dns6_port) {
-            Ok((listener, transparent)) => {
-                eprintln!(
-                    "[dns] listening IPv6 TCP on [::]:{} (tproxy={})",
-                    dns6_port, transparent
-                );
-                let ctx_c = ctx.clone();
-                handles.push(tokio::spawn(run_tcp_loop(listener, ctx_c)));
-            }
-            Err(e) => eprintln!(
-                "[dns] warning: could not bind IPv6 TCP {}: {}",
-                v6_addr, e
-            ),
-        }
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    {
-        match TcpListener::bind(v6_addr).await {
-            Ok(listener) => {
-                eprintln!("[dns] listening TCP on {}", v6_addr);
-                let ctx_c = ctx.clone();
-                handles.push(tokio::spawn(run_tcp_loop(listener, ctx_c)));
-            }
-            Err(e) => eprintln!("[dns] warning: could not bind IPv6 TCP {}: {}", v6_addr, e),
-        }
-    }
-
-    if handles.is_empty() {
+    if set.is_empty() {
         eprintln!("[dns] no listeners could be bound; exiting DNS server task");
         return;
     }
 
-    for h in handles {
-        let _ = h.await;
+    // Supervision (stability #9): when any listener ends, return so the supervisor restarts
+    // the whole server (dropping the JoinSet stops the others). A listener that failed to
+    // bind (e.g. the port still held during a fast restart) is retried with backoff and the
+    // redirect rules are re-synced once it is up.
+    let mut retry_in = DNS_REBIND_FIRST;
+    loop {
+        let retry = !missing.is_empty();
+        tokio::select! {
+            ended = set.join_next() => {
+                match ended {
+                    Some(Ok(kind)) => eprintln!("[dns] {} listener ended; restarting DNS server", kind.label()),
+                    Some(Err(e)) => eprintln!("[dns] a listener task failed ({}); restarting DNS server", e),
+                    None => {}
+                }
+                return;
+            }
+            _ = tokio::time::sleep(retry_in), if retry => {
+                let mut still = Vec::new();
+                let mut bound_any = false;
+                for kind in missing.drain(..) {
+                    match bind_dns_listener(kind, ports, &ctx).await {
+                        Ok(fut) => {
+                            eprintln!("[dns] {} bound on retry", kind.label());
+                            set.spawn(async move {
+                                fut.await;
+                                kind
+                            });
+                            bound_any = true;
+                        }
+                        Err(_) => still.push(kind),
+                    }
+                }
+                missing = still;
+                retry_in = next_rebind_delay(retry_in);
+                if bound_any {
+                    crate::request_iptables_sync();
+                }
+            }
+        }
+    }
+}
+
+/// First retry of a listener that could not bind, then doubling up to the maximum.
+const DNS_REBIND_FIRST: Duration = Duration::from_secs(2);
+const DNS_REBIND_MAX: Duration = Duration::from_secs(300);
+
+fn next_rebind_delay(cur: Duration) -> Duration {
+    cur.saturating_mul(2).min(DNS_REBIND_MAX)
+}
+
+/// The DNS server's listening sockets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DnsListener {
+    V4Udp,
+    V4Tcp,
+    V6Udp,
+    V6Tcp,
+}
+
+impl DnsListener {
+    const ALL: [DnsListener; 4] = [Self::V4Udp, Self::V4Tcp, Self::V6Udp, Self::V6Tcp];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::V4Udp => "IPv4 UDP",
+            Self::V4Tcp => "IPv4 TCP",
+            Self::V6Udp => "IPv6 UDP",
+            Self::V6Tcp => "IPv6 TCP",
+        }
+    }
+}
+
+type ListenerFuture = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+
+/// Bind one listener; returns its serve loop.
+async fn bind_dns_listener(
+    kind: DnsListener,
+    (dns_port, dns6_port): (u16, u16),
+    ctx: &Arc<DnsContext>,
+) -> std::io::Result<ListenerFuture> {
+    let v4_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), dns_port);
+    let ctx_c = ctx.clone();
+    match kind {
+        DnsListener::V4Udp => {
+            let sock = UdpSocket::bind(v4_addr).await?;
+            eprintln!("[dns] listening UDP on {}", v4_addr);
+            Ok(Box::pin(run_udp_loop(Arc::new(sock), ctx_c)))
+        }
+        DnsListener::V4Tcp => {
+            let listener = TcpListener::bind(v4_addr).await?;
+            eprintln!("[dns] listening TCP on {}", v4_addr);
+            Ok(Box::pin(run_tcp_loop(listener, ctx_c)))
+        }
+        // IPv6 UDP (native TPROXY on Linux/Android with IPV6_TRANSPARENT + IPV6_RECVORIGDSTADDR)
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        DnsListener::V6Udp => {
+            let (async_fd, actual_port, transparent) = bind_ipv6_tproxy_udp(dns6_port)?;
+            eprintln!("[dns] listening IPv6 UDP on [::]:{} (tproxy={})", actual_port, transparent);
+            Ok(Box::pin(run_udp_tproxy_v6_loop(Arc::new(async_fd), actual_port, ctx_c)))
+        }
+        // IPv6 TCP (best-effort IPV6_TRANSPARENT on Linux/Android so TPROXY TCP also works)
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        DnsListener::V6Tcp => {
+            let (listener, transparent) = bind_ipv6_tproxy_tcp(dns6_port)?;
+            eprintln!("[dns] listening IPv6 TCP on [::]:{} (tproxy={})", dns6_port, transparent);
+            Ok(Box::pin(run_tcp_loop(listener, ctx_c)))
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        DnsListener::V6Udp => {
+            let v6_addr = SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), dns6_port);
+            let sock = UdpSocket::bind(v6_addr).await?;
+            eprintln!("[dns] listening UDP on {}", v6_addr);
+            Ok(Box::pin(run_udp_loop(Arc::new(sock), ctx_c)))
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        DnsListener::V6Tcp => {
+            let v6_addr = SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), dns6_port);
+            let listener = TcpListener::bind(v6_addr).await?;
+            eprintln!("[dns] listening TCP on {}", v6_addr);
+            Ok(Box::pin(run_tcp_loop(listener, ctx_c)))
+        }
     }
 }
 

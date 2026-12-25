@@ -125,30 +125,116 @@ pub fn parse_network_dns(dump: &str) -> Vec<String> {
     wifi
 }
 
-/// The DNS servers of the networks in use (refreshed after a network change or a minute).
-pub async fn network_dns_servers(generation: u64) -> Vec<String> {
-    if let Ok(g) = NET_DNS.read() {
-        if g.generation == generation && g.at.map(|t| t.elapsed() < NET_DNS_MAX_AGE).unwrap_or(false) {
-            return g.servers.clone();
-        }
+/// One `dumpsys connectivity` at a time, whatever the number of waiting queries.
+static NET_DNS_REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Deadline of one `dumpsys connectivity` run (it is slow during network transitions).
+const NET_DNS_DUMP_TIMEOUT: Duration = Duration::from_secs(5);
+/// After a failed dump, the old list is used this long before the next try.
+const NET_DNS_RETRY_AFTER: Duration = Duration::from_secs(10);
+
+/// What a caller does with the cached list.
+#[derive(Debug, PartialEq, Eq)]
+enum NetDnsCache {
+    /// Fresh for this network generation.
+    Fresh(Vec<String>),
+    /// Old (other generation or too old) but usable while a refresh runs.
+    Stale(Vec<String>),
+    /// Nothing usable yet.
+    Empty,
+}
+
+fn net_dns_cached(generation: u64) -> NetDnsCache {
+    let Ok(g) = NET_DNS.read() else { return NetDnsCache::Empty };
+    let fresh = g.generation == generation && g.at.map(|t| t.elapsed() < NET_DNS_MAX_AGE).unwrap_or(false);
+    if fresh {
+        NetDnsCache::Fresh(g.servers.clone())
+    } else if g.servers.is_empty() {
+        NetDnsCache::Empty
+    } else {
+        NetDnsCache::Stale(g.servers.clone())
     }
-    let dump = tokio::task::spawn_blocking(|| {
-        std::process::Command::new("dumpsys")
-            .arg("connectivity")
-            .output()
-            .ok()
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-            .unwrap_or_default()
-    })
-    .await
-    .unwrap_or_default();
-    let servers = parse_network_dns(&dump);
+}
+
+fn net_dns_store(generation: u64, servers: Option<Vec<String>>) {
     if let Ok(mut g) = NET_DNS.write() {
-        g.at = Some(Instant::now());
+        match servers {
+            Some(list) => {
+                g.at = Some(Instant::now());
+                g.servers = list;
+            }
+            // Failed: keep the old list and try again after NET_DNS_RETRY_AFTER.
+            None => {
+                g.at = Instant::now().checked_sub(NET_DNS_MAX_AGE.saturating_sub(NET_DNS_RETRY_AFTER));
+            }
+        }
         g.generation = generation;
-        g.servers = servers.clone();
     }
-    servers
+}
+
+async fn dump_network_dns() -> Option<Vec<String>> {
+    let out = crate::proc_run::output(
+        crate::proc_run::cmd("dumpsys", ["connectivity"]),
+        NET_DNS_DUMP_TIMEOUT,
+    )
+    .await
+    .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(parse_network_dns(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// The DNS servers of the networks in use (refreshed after a network change or a minute).
+///
+/// Only one refresh runs at a time (single flight, bounded by a deadline). While it runs,
+/// other callers get the previous list at once; only a caller with no list at all waits.
+pub async fn network_dns_servers(generation: u64) -> Vec<String> {
+    network_dns_servers_with(generation, dump_network_dns).await
+}
+
+async fn network_dns_servers_with<F, Fut>(generation: u64, dump: F) -> Vec<String>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Option<Vec<String>>>,
+{
+    let stale = match net_dns_cached(generation) {
+        NetDnsCache::Fresh(list) => return list,
+        NetDnsCache::Stale(list) => Some(list),
+        NetDnsCache::Empty => None,
+    };
+    let guard = match (NET_DNS_REFRESH.try_lock(), stale) {
+        (Ok(g), _) => g,
+        // Somebody else refreshes: serve the old list meanwhile.
+        (Err(_), Some(list)) => return list,
+        // No list yet: wait for the running refresh (bounded), then use what it found.
+        (Err(_), None) => {
+            let _ = tokio::time::timeout(NET_DNS_DUMP_TIMEOUT, NET_DNS_REFRESH.lock()).await;
+            return match net_dns_cached(generation) {
+                NetDnsCache::Fresh(l) | NetDnsCache::Stale(l) => l,
+                NetDnsCache::Empty => Vec::new(),
+            };
+        }
+    };
+    // Another caller may have refreshed while we were getting the lock.
+    if let NetDnsCache::Fresh(list) = net_dns_cached(generation) {
+        return list;
+    }
+    let found = tokio::time::timeout(NET_DNS_DUMP_TIMEOUT, dump()).await.ok().flatten();
+    net_dns_store(generation, found);
+    drop(guard);
+    match net_dns_cached(generation) {
+        NetDnsCache::Fresh(l) | NetDnsCache::Stale(l) => l,
+        NetDnsCache::Empty => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn reset_network_dns_cache_for_test() {
+    if let Ok(mut g) = NET_DNS.write() {
+        g.at = None;
+        g.generation = 0;
+        g.servers.clear();
+    }
 }
 
 // ---------------------------------------------------------------- ECH
@@ -183,9 +269,9 @@ pub fn strip_ech(resp: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let qd = u16::from_be_bytes([resp[4], resp[5]]) as usize;
-    let rr_total = (u16::from_be_bytes([resp[6], resp[7]])
-        + u16::from_be_bytes([resp[8], resp[9]])
-        + u16::from_be_bytes([resp[10], resp[11]])) as usize;
+    let rr_total = u16::from_be_bytes([resp[6], resp[7]]) as usize
+        + u16::from_be_bytes([resp[8], resp[9]]) as usize
+        + u16::from_be_bytes([resp[10], resp[11]]) as usize;
     let mut min_ptr = usize::MAX;
     let mut pos = 12;
     for _ in 0..qd {
@@ -311,5 +397,78 @@ mod tests {
         assert_eq!(block_ip6(), [0; 16]);
         sync_block_ips("", "");
         assert_eq!(block_ip4(), [0; 4]);
+    }
+
+    #[tokio::test]
+    async fn network_dns_refresh_is_single_flight_and_serves_stale() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        reset_network_dns_cache_for_test();
+        let calls = Arc::new(AtomicUsize::new(0));
+        // First fill: concurrent callers with no list share one dump.
+        let mut tasks = Vec::new();
+        for _ in 0..16 {
+            let c = calls.clone();
+            tasks.push(tokio::spawn(async move {
+                network_dns_servers_with(7, move || async move {
+                    c.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    Some(vec!["192.168.1.1:53".to_string()])
+                })
+                .await
+            }));
+        }
+        for t in tasks {
+            assert_eq!(t.await.unwrap(), vec!["192.168.1.1:53".to_string()]);
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // Network changed: one caller refreshes, the others get the old list meanwhile.
+        let c = calls.clone();
+        let slow = tokio::spawn(async move {
+            network_dns_servers_with(8, move || async move {
+                c.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                Some(vec!["10.0.0.1:53".to_string()])
+            })
+            .await
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let c2 = calls.clone();
+        let quick = network_dns_servers_with(8, move || async move {
+            c2.fetch_add(1, Ordering::SeqCst);
+            None
+        })
+        .await;
+        assert_eq!(quick, vec!["192.168.1.1:53".to_string()], "stale list while refreshing");
+        assert_eq!(slow.await.unwrap(), vec!["10.0.0.1:53".to_string()]);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        // A failed dump keeps the old list (no retry storm).
+        let c3 = calls.clone();
+        let failed = network_dns_servers_with(9, move || async move {
+            c3.fetch_add(1, Ordering::SeqCst);
+            None
+        })
+        .await;
+        assert_eq!(failed, vec!["10.0.0.1:53".to_string()]);
+        let c4 = calls.clone();
+        let again = network_dns_servers_with(9, move || async move {
+            c4.fetch_add(1, Ordering::SeqCst);
+            None
+        })
+        .await;
+        assert_eq!(again, vec!["10.0.0.1:53".to_string()]);
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn strip_ech_header_counts_do_not_overflow() {
+        let mut p = vec![0u8; 12];
+        p[6] = 0xff;
+        p[7] = 0xff;
+        p[8] = 0xff;
+        p[9] = 0xff;
+        assert!(strip_ech(&p).is_none());
     }
 }

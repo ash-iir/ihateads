@@ -142,12 +142,14 @@ where
 {
     let mut backoff: u64 = 1;
     loop {
+        let started = std::time::Instant::now();
         let handle = tokio::spawn(start_task());
         let outcome = match handle.await {
             Ok(()) => "exited",
             Err(e) if e.is_panic() => "panicked",
             Err(_) => "cancelled",
         };
+        backoff = next_backoff(backoff, started.elapsed());
         eprintln!(
             "[supervisor] {} task {}; restarting in {}s",
             name, outcome, backoff
@@ -167,6 +169,18 @@ where
                 request_iptables_sync();
             });
         }
+    }
+}
+
+/// A task that ran this long was healthy: its next failure restarts it after 1 s again.
+const SUPERVISOR_HEALTHY_RUN: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Delay before the next restart: the current backoff, or 1 s after a healthy run.
+fn next_backoff(current: u64, ran_for: std::time::Duration) -> u64 {
+    if ran_for >= SUPERVISOR_HEALTHY_RUN {
+        1
+    } else {
+        current.max(1)
     }
 }
 
@@ -664,6 +678,10 @@ async fn async_main() {
     shutdown.await;
     eprintln!("[ihateadsd] shutting down cleanly");
     stats.save_if_dirty(&crate::stats::stats_file());
+    // Settings changed just before the signal are still on their way to disk.
+    if !crate::config::flush_config_saves(std::time::Duration::from_secs(10)) {
+        eprintln!("[ihateadsd] a config save did not finish before shutdown");
+    }
     remove_redirect_rules_on_shutdown();
     if restart_in_progress() {
         // An update or service restart: the new daemon is coming, so the module card says
@@ -824,15 +842,40 @@ fn read_proc_net_fingerprint() -> Option<String> {
 }
 
 /// `ihateadsd --health`: used by the module supervisor. Exit 0 when the running daemon
-/// answers on its API port or on its DNS port, 1 when neither answers (process alive but
-/// wedged: frozen cgroup, deadlocked runtime, fd exhaustion). Never touches the daemon's
-/// state: the API request is unauthenticated (any HTTP status line counts as an answer),
-/// and the DNS probe is only sent when the API did not answer.
+/// answers, 1 when it does not (process alive but wedged: frozen cgroup, deadlocked
+/// runtime, fd exhaustion). Never touches the daemon's state.
+///
+/// * While iptables redirects DNS to the daemon (per the applied-state file), its DNS
+///   listener must answer: a wedged DNS path would leave the whole phone without DNS even
+///   though the API still answers.
+/// * While iptables redirects browsers to the HTTPS proxy, its port must accept a TCP
+///   connection.
+/// * Otherwise the API (or its wake socket) or DNS answering is enough, as before.
 fn cli_health() -> i32 {
     use std::time::Duration;
-    let (api_port, dns_port) = Config::load_from(&crate::config::config_path())
-        .map(|c| (c.api_port, c.dns_port))
-        .unwrap_or((15380, 15353));
+    let (api_port, dns_port, http_port) = Config::load_from(&crate::config::config_path())
+        .map(|c| (c.api_port, c.dns_port, c.http_port))
+        .unwrap_or((15380, 15353, 15354));
+    let redirects = read_redirect_state(&redirect_state_path());
+    let mut alive = false;
+    if redirects.dns {
+        if !probe_dns_answers(dns_port, Duration::from_secs(4)) {
+            println!("! dns 127.0.0.1:{} did not answer while DNS is redirected to it", dns_port);
+            return 1;
+        }
+        alive = true;
+    }
+    if redirects.https {
+        if !probe_tcp_accepts(http_port, Duration::from_secs(3)) {
+            println!("! https proxy 127.0.0.1:{} refused while browsers are redirected to it", http_port);
+            return 1;
+        }
+        alive = true;
+    }
+    if alive {
+        println!("ok: redirected listeners answered");
+        return 0;
+    }
     if probe_http_answers(api_port, Duration::from_secs(4)) {
         println!("ok: api 127.0.0.1:{} answered", api_port);
         return 0;
@@ -843,12 +886,55 @@ fn cli_health() -> i32 {
         println!("ok: api answered on its wake socket (port closed while unused)");
         return 0;
     }
-    if probe_dns_answers(dns_port, Duration::from_secs(5)) {
+    if probe_dns_answers(dns_port, Duration::from_secs(4)) {
         println!("ok: dns 127.0.0.1:{} answered (api did not)", dns_port);
         return 0;
     }
     println!("! daemon unresponsive: no answer on api :{} nor dns :{}", api_port, dns_port);
     1
+}
+
+/// Which listeners iptables currently redirects traffic to.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct RedirectState {
+    dns: bool,
+    https: bool,
+}
+
+/// `iptables.sh` keeps its applied state in `$RUN_DIR/.ihateads_ipt.state` (RAM only).
+fn redirect_state_path() -> std::path::PathBuf {
+    let dir = std::env::var("IHATEADS_RUN_DIR")
+        .ok()
+        .filter(|d| !d.trim().is_empty())
+        .unwrap_or_else(|| "/dev".to_string());
+    std::path::Path::new(&dir).join(".ihateads_ipt.state")
+}
+
+fn read_redirect_state(path: &std::path::Path) -> RedirectState {
+    std::fs::read_to_string(path)
+        .map(|raw| parse_redirect_state(&raw))
+        .unwrap_or_default()
+}
+
+/// Parse the `SIG="..."` line: `d4u=1 d4t=1 d6u=1 d6t=1` are the DNS redirects,
+/// `h4=1 h6=1` the HTTPS proxy redirects. A missing or unknown file means none.
+fn parse_redirect_state(raw: &str) -> RedirectState {
+    let Some(sig) = raw
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("SIG=\"").map(|r| r.trim_end_matches('"')))
+    else {
+        return RedirectState::default();
+    };
+    let on = |key: &str| sig.split_whitespace().any(|kv| kv == format!("{}=1", key));
+    RedirectState {
+        dns: ["d4u", "d4t", "d6u", "d6t"].iter().any(|k| on(k)),
+        https: on("h4") || on("h6"),
+    }
+}
+
+fn probe_tcp_accepts(port: u16, timeout: std::time::Duration) -> bool {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    std::net::TcpStream::connect_timeout(&addr, timeout).is_ok()
 }
 
 fn probe_http_answers(port: u16, timeout: std::time::Duration) -> bool {
@@ -1125,6 +1211,42 @@ mod module_fix_tests {
         drop(dead);
         assert!(!probe_dns_answers(dead_port, std::time::Duration::from_millis(300)));
     }
+    #[test]
+    fn redirect_state_from_applied_sig() {
+        let raw = "SIG=\"e=true tw=000 d4u=1 d4t=1 d6u=0 d6t=0 h4=0 h6=0 dot=1\"\nHOOKS=\"x\"\n";
+        assert_eq!(parse_redirect_state(raw), RedirectState { dns: true, https: false });
+        let raw = "SIG=\"e=true tw=000 d4u=0 d4t=0 d6u=0 d6t=0 h4=1 h6=1\"\n";
+        assert_eq!(parse_redirect_state(raw), RedirectState { dns: false, https: true });
+        let raw = "SIG=\"e=false d4u=0 h4=0 sni=11\"\n";
+        assert_eq!(parse_redirect_state(raw), RedirectState::default());
+        assert_eq!(parse_redirect_state(""), RedirectState::default());
+        // "d4u=10" or "xh4=1" must not count.
+        let raw = "SIG=\"d4u=10 xh4=1\"\n";
+        assert_eq!(parse_redirect_state(raw), RedirectState::default());
+        assert_eq!(
+            read_redirect_state(std::path::Path::new("/nonexistent/.ihateads_ipt.state")),
+            RedirectState::default()
+        );
+    }
+
+    #[test]
+    fn supervisor_backoff_resets_after_healthy_run() {
+        use std::time::Duration;
+        assert_eq!(next_backoff(32, Duration::from_secs(10)), 32);
+        assert_eq!(next_backoff(60, Duration::from_secs(299)), 60);
+        assert_eq!(next_backoff(60, Duration::from_secs(300)), 1);
+        assert_eq!(next_backoff(0, Duration::from_secs(1)), 1);
+    }
+
+    #[test]
+    fn tcp_probe_sees_listener() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        assert!(probe_tcp_accepts(port, std::time::Duration::from_secs(1)));
+        drop(l);
+        assert!(!probe_tcp_accepts(port, std::time::Duration::from_millis(300)));
+    }
+
     #[test]
     fn system_path_comes_first() {
         let p = super::system_first_path(Some("/data/user/0/com.x/files/usr/bin:/system/bin"));
