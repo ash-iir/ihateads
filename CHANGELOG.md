@@ -1,9 +1,9 @@
 ## [1.0.151]
 
-- **More reliable**: the internet keeps working in more rare cases, for example when an update is cut short, when storage is full, or when the network changes while the VPN is on and the blocker is not running.
-- **Faster and lighter on battery**: settings save without pausing DNS, fewer background checks and wakeups, and less work per DNS query and per HTTPS connection. Busy browsing no longer makes filtered pages hang.
+- **More reliable**: the internet keeps working in more rare cases, for example when an update is cut short, when storage is full, or when the network changes while the VPN is on and the blocker is not running. HTTPS filtering now recovers by itself when its certificate files are damaged.
+- **Faster and lighter on battery**: settings save without pausing DNS, several rule changes in a row reload the filters once, fewer background checks and wakeups, and less work per DNS query and per HTTPS connection. Busy browsing no longer makes filtered pages hang.
 - **Safer updates**: in-app updates are checked against a signature and the version before they are installed, and an install that hangs now stops with an error.
-- **Scam warning page**: after **Continue anyway**, the site's DNS answers expire quickly, so the warning comes back soon after the hour ends. Prefetches no longer use up the page's buttons, and URL filters still apply to an allowed site.
+- **Scam warning page**: after **Continue anyway**, the site's DNS answers expire quickly, so the warning comes back soon after the hour ends. Prefetches no longer use up the page's buttons, and URL filters still apply to an allowed site. Fixed: **Continue anyway** and **Add to allow list** sometimes showed the warning page again instead of opening the site.
 - **Userscripts**: downloads never replace an existing file. Fixed: **Close tab** did not work for browsers in a work profile or a second user.
 - Fixed: the WebUI could show the blocker as online when another page answered instead of it.
 
