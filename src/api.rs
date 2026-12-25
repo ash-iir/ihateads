@@ -876,11 +876,13 @@ async fn handle_connection(
                                 && updated.proxy.protocol.eq_ignore_ascii_case("wireguard")
                             {
                                 // Roll back both proxy and active_proxy_id cleanly to previous snapshot
-                                let mut cfg = config.write().await;
-                                cfg.proxy = prev_snapshot.0;
-                                cfg.active_proxy_id = prev_snapshot.1;
-                                cfg.proxy.enabled = false;
-                                let _ = cfg.save();
+                                {
+                                    let mut cfg = config.write().await;
+                                    cfg.proxy = prev_snapshot.0;
+                                    cfg.active_proxy_id = prev_snapshot.1;
+                                    cfg.proxy.enabled = false;
+                                    let _ = cfg.save();
+                                }
                                 write_json(
                                     &mut stream,
                                     400,
@@ -1468,12 +1470,18 @@ async fn handle_connection(
             let (was_live, proxy_now, cfg_now) = {
                 let mut cfg = config.write().await;
                 let live = crate::nordvpn::scrub_config(&mut cfg, &key);
-                // Twice: the first save moves the old config (with the key) to the backup,
-                // the second replaces that backup with the clean one.
-                let _ = cfg.save();
                 let _ = cfg.save();
                 (live, cfg.proxy.clone(), cfg.clone())
             };
+            // Twice: the first save moves the old config (with the key) to the backup, the
+            // second replaces that backup with the clean one. Saves run in the background
+            // and coalesce, so wait for the first before queueing the second.
+            crate::config::wait_saves().await;
+            {
+                let cfg = config.read().await;
+                let _ = cfg.save();
+            }
+            crate::config::wait_saves().await;
             if was_live {
                 let _ = crate::proxy::sync_wireguard(&proxy_now).await;
             }
@@ -4089,19 +4097,12 @@ fn release_signature_ok(data: &[u8], sig: &[u8]) -> bool {
     sig.len() == 64 && UnparsedPublicKey::new(&ED25519, &RELEASE_SIGNING_PUBKEY[..]).verify(data, sig).is_ok()
 }
 
-/// Releases after v1.0.108 must carry a valid `SHA256SUMS.txt.sig` (review api #4 /
-/// module #11). Older releases were never signed, so a move back to them only needs
-/// the hash check (the sums file still comes from the same GitHub release).
-fn signature_required(target_version: &str) -> bool {
-    is_newer_version("v1.0.108", target_version)
-}
-
+/// Every update must carry a valid `SHA256SUMS.txt.sig` (review api #4 / module #11), whatever
+/// its tag: the tag comes from the GitHub API and is not covered by the signature, so it
+/// must never decide whether the signature is checked.
 async fn verify_sums_signature(info: &UpdateInfo, sums: &[u8]) -> Result<(), String> {
     if info.sig_url.is_empty() {
-        if signature_required(&info.latest_version) {
-            return Err("release has no SHA256SUMS.txt.sig; refusing an unsigned update".to_string());
-        }
-        return Ok(());
+        return Err("release has no SHA256SUMS.txt.sig; refusing an unsigned update".to_string());
     }
     let (st, sig) = https_get(
         &info.sig_url,
@@ -4181,11 +4182,122 @@ async fn download_verified_zip(info: &UpdateInfo, part: &str) -> Result<u64, Str
     if !got.eq_ignore_ascii_case(&expected) {
         return Err("SHA-256 mismatch: download corrupted or tampered with".to_string());
     }
+    // The signature covers the sums file only, not the tag: tie the ZIP to the release it
+    // was offered as, and never install an older build than the one running (except the
+    // move back to stable the user asked for by switching channel).
+    let prop = zip_module_prop(&data).ok_or("the ZIP has no readable module.prop")?;
+    check_update_identity(
+        &prop,
+        &info.latest_version,
+        read_installed_version_code(),
+        info.channel_switch,
+    )?;
     set_job_progress(data.len() as u64, data.len() as u64, ver);
     tokio::fs::write(part, &data)
         .await
         .map_err(|e| format!("write {}: {}", part, e))?;
     Ok(data.len() as u64)
+}
+
+/// `versionCode=` of the installed module.prop, if readable.
+fn read_installed_version_code() -> Option<u64> {
+    let raw = std::fs::read_to_string(module_prop_path()).ok()?;
+    prop_value(&raw, "versionCode")?.parse().ok()
+}
+
+/// Value of `key=` in a module.prop text.
+fn prop_value<'a>(prop: &'a str, key: &str) -> Option<&'a str> {
+    prop.lines().find_map(|l| {
+        let (k, v) = l.trim().split_once('=')?;
+        (k.trim() == key).then(|| v.trim())
+    })
+}
+
+/// The downloaded module must be the release it was offered as: module.prop `version` equals
+/// the release tag, and its `versionCode` is above the installed one. A lower or equal code is
+/// accepted only for a channel switch (a canary build moving back to the stable line the user
+/// chose), and then only to a stable version.
+fn check_update_identity(
+    prop: &str,
+    tag: &str,
+    installed_code: Option<u64>,
+    channel_switch: bool,
+) -> Result<(), String> {
+    let norm = |v: &str| v.trim().trim_start_matches(['v', 'V']).to_string();
+    let version = prop_value(prop, "version").ok_or("module.prop in the ZIP has no version")?;
+    if norm(version).is_empty() || norm(version) != norm(tag) {
+        return Err(format!(
+            "the ZIP is version {} but the release is {}; refusing the update",
+            version, tag
+        ));
+    }
+    let code: u64 = prop_value(prop, "versionCode")
+        .and_then(|c| c.parse().ok())
+        .ok_or("module.prop in the ZIP has no valid versionCode")?;
+    let Some(installed) = installed_code else {
+        return Ok(());
+    };
+    if code > installed {
+        return Ok(());
+    }
+    if channel_switch && !is_prerelease(tag) {
+        return Ok(());
+    }
+    Err(format!(
+        "the ZIP (versionCode {}) is not newer than the installed module ({}); refusing a downgrade",
+        code, installed
+    ))
+}
+
+/// Read `module.prop` from a module ZIP held in memory (stored or deflated entry).
+fn zip_module_prop(zip: &[u8]) -> Option<String> {
+    const MAX_PROP: usize = 64 * 1024;
+    let le16 = |b: &[u8], i: usize| -> Option<usize> { Some(u16::from_le_bytes([*b.get(i)?, *b.get(i + 1)?]) as usize) };
+    let le32 = |b: &[u8], i: usize| -> Option<usize> {
+        Some(u32::from_le_bytes([*b.get(i)?, *b.get(i + 1)?, *b.get(i + 2)?, *b.get(i + 3)?]) as usize)
+    };
+    if zip.len() < 22 {
+        return None;
+    }
+    let lowest = zip.len().saturating_sub(65557);
+    let eocd = (lowest..=zip.len() - 22).rev().find(|&i| &zip[i..i + 4] == b"PK\x05\x06")?;
+    let cd_size = le32(zip, eocd + 12)?;
+    let cd_off = le32(zip, eocd + 16)?;
+    let cd = zip.get(cd_off..cd_off.checked_add(cd_size)?)?;
+    let mut pos = 0usize;
+    while pos + 46 <= cd.len() {
+        if &cd[pos..pos + 4] != b"PK\x01\x02" {
+            return None;
+        }
+        let method = le16(cd, pos + 10)?;
+        let comp_size = le32(cd, pos + 20)?;
+        let uncomp_size = le32(cd, pos + 24)?;
+        let name_len = le16(cd, pos + 28)?;
+        let extra_len = le16(cd, pos + 30)?;
+        let comment_len = le16(cd, pos + 32)?;
+        let local_off = le32(cd, pos + 42)?;
+        let name = cd.get(pos + 46..pos + 46 + name_len)?;
+        pos += 46 + name_len + extra_len + comment_len;
+        if name != b"module.prop" {
+            continue;
+        }
+        if uncomp_size > MAX_PROP || comp_size > MAX_PROP {
+            return None;
+        }
+        let lhdr = zip.get(local_off..local_off.checked_add(30)?)?;
+        if &lhdr[0..4] != b"PK\x03\x04" {
+            return None;
+        }
+        let data_off = local_off + 30 + le16(lhdr, 26)? + le16(lhdr, 28)?;
+        let comp = zip.get(data_off..data_off.checked_add(comp_size)?)?;
+        let raw = match method {
+            0 if comp_size == uncomp_size => comp.to_vec(),
+            8 => inflate_bounded(comp, uncomp_size)?,
+            _ => return None,
+        };
+        return String::from_utf8(raw).ok();
+    }
+    None
 }
 
 /// Find `<64 hex>  <name>` (sha256sum format, optional `*` binary marker) in a
@@ -4219,6 +4331,9 @@ fn set_job_progress(downloaded: u64, total: u64, target: &str) {
     }
 }
 
+/// Deadline of the root manager's module install.
+const MODULE_INSTALL_TIMEOUT: Duration = Duration::from_secs(300);
+
 async fn install_module_zip(zip_path: &str) -> Result<String, String> {
     // The manager binary is not always on the daemon's PATH. Magisk lives at
     // /data/adb/magisk/magisk, KernelSU at /data/adb/ksu/bin/ksud and APatch at
@@ -4238,22 +4353,20 @@ async fn install_module_zip(zip_path: &str) -> Result<String, String> {
             continue;
         };
         let argv: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        // Bounded (stability #12): a manager that hangs (binder wait, a prompt) is killed with
+        // its whole process group and the job is marked failed instead of "installing" forever.
         let out = if is_root {
-            tokio::process::Command::new(&prog)
-                .args(&argv)
-                .arg(zip_path)
-                .output()
+            let mut c = crate::proc_run::cmd(&prog, &argv);
+            c.arg(zip_path);
+            crate::proc_run::output(c, MODULE_INSTALL_TIMEOUT)
                 .await
-                .map_err(|e| format!("spawn {}: {}", name, e))?
+                .map_err(|e| format!("{} {}: {}", name, if e.kind() == std::io::ErrorKind::TimedOut { "timed out" } else { "spawn" }, e))?
         } else {
             // Daemon runs without root: elevate through su instead of failing.
             let cmdline = format!("{} {} \"{}\"", prog, argv.join(" "), zip_path);
-            tokio::process::Command::new("su")
-                .arg("-c")
-                .arg(&cmdline)
-                .output()
+            crate::proc_run::output(crate::proc_run::cmd("su", ["-c".to_string(), cmdline]), MODULE_INSTALL_TIMEOUT)
                 .await
-                .map_err(|e| format!("spawn su ({}): {}", name, e))?
+                .map_err(|e| format!("su ({}): {}", name, e))?
         };
         let stdout: String = String::from_utf8_lossy(&out.stdout).chars().take(500).collect();
         let stderr: String = String::from_utf8_lossy(&out.stderr).chars().take(500).collect();
@@ -4806,10 +4919,6 @@ mod tests {
         bad[5] ^= 1;
         assert!(!release_signature_ok(data, &bad));
         assert!(!release_signature_ok(data, &sig[..63]));
-        assert!(signature_required("v1.0.109"));
-        assert!(signature_required("v1.0.109-canary.2"));
-        assert!(!signature_required("v1.0.108"));
-        assert!(!signature_required("v1.0.107"));
     }
 
     const SIG_HEX: &str = "5ba15f652eef6c294eaddbff19323bc17ef1b475b2074af5b566477c8c723b4604d39a08c8cf316ac377a9e0b92fa06e107ed7d9741b9eb5f2e12408bf4d7f06";
@@ -5374,6 +5483,48 @@ mod tests {
         set_job("idle", 0, 0, "", "");
         assert!(try_begin_update_check());
         set_job("idle", 0, 0, "", "");
+    }
+
+    #[test]
+    fn update_zip_must_match_tag_and_be_newer() {
+        let prop = b"id=ihateads\nversion=v1.0.151\nversionCode=251\n";
+        let zip = mock_stored_zip(&[("META-INF/x", b"y"), ("module.prop", prop)]);
+        let got = zip_module_prop(&zip).unwrap();
+        assert!(check_update_identity(&got, "v1.0.151", Some(250), false).is_ok());
+        assert!(check_update_identity(&got, "1.0.151", None, false).is_ok());
+        // Replayed under another tag.
+        assert!(check_update_identity(&got, "v1.0.152", Some(250), false).is_err());
+        // Not newer than installed.
+        assert!(check_update_identity(&got, "v1.0.151", Some(251), false).is_err());
+        assert!(check_update_identity(&got, "v1.0.151", Some(300), false).is_err());
+        // Channel switch back to stable may go to a lower code, never to a canary.
+        assert!(check_update_identity(&got, "v1.0.151", Some(252), true).is_ok());
+        let canary = "version=v1.0.151-canary.2\nversionCode=250\n";
+        assert!(check_update_identity(canary, "v1.0.151-canary.2", Some(251), true).is_err());
+        assert!(check_update_identity(canary, "v1.0.151-canary.2", Some(249), false).is_ok());
+        // Missing / bad fields.
+        assert!(check_update_identity("versionCode=300\n", "v1.0.151", Some(1), false).is_err());
+        assert!(check_update_identity("version=v1.0.151\nversionCode=abc\n", "v1.0.151", Some(1), false).is_err());
+        assert!(zip_module_prop(&mock_stored_zip(&[("sub/module.prop", prop)])).is_none());
+        assert!(zip_module_prop(b"PK").is_none());
+        assert!(zip_module_prop(&zip[..zip.len() - 3]).is_none());
+    }
+
+    #[test]
+    fn update_zip_reads_deflated_module_prop() {
+        use std::io::Write;
+        let prop = b"version=v2.0.0\nversionCode=300\n";
+        let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(prop).unwrap();
+        let comp = enc.finish().unwrap();
+        let mut zip = mock_stored_zip(&[("module.prop", &comp)]);
+        // Patch method (8) and uncompressed size in the local and central headers.
+        zip[8] = 8;
+        zip[22..26].copy_from_slice(&(prop.len() as u32).to_le_bytes());
+        let cd = zip.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        zip[cd + 10] = 8;
+        zip[cd + 24..cd + 28].copy_from_slice(&(prop.len() as u32).to_le_bytes());
+        assert_eq!(zip_module_prop(&zip).unwrap().as_bytes(), prop);
     }
 
     fn mock_stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
