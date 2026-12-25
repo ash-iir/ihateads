@@ -208,7 +208,17 @@ live_swap() {
         [ -e "$MODPATH/${_e##*/}" ] || mv -f "$_e" "$_old/" 2>/dev/null
     done
     rm -f "${LIVE_MOD}/disable" "${LIVE_MOD}/remove" "${LIVE_MOD}/customize.sh"
-    rm -rf "$_stage" "$_old"
+    rm -rf "$_stage"
+    # Keep the previous version (same filesystem, a rename) for one automatic rollback when the
+    # new daemon cannot start (service.sh); replaced by the next update.
+    rm -rf "${LIVE_MOD}/.iha_prev"
+    if [ -s "$_old/bin/ihateadsd" ] && [ -s "$_old/service.sh" ] && [ -s "$_old/module.prop" ] \
+        && mv -f "$_old" "${LIVE_MOD}/.iha_prev" 2>/dev/null; then
+        touch "${DATA_DIR:-/data/adb/ihateads}/post_update" 2>/dev/null
+    else
+        rm -f "${DATA_DIR:-/data/adb/ihateads}/post_update" 2>/dev/null
+    fi
+    rm -rf "$_old"
     return 0
 }
 

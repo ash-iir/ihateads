@@ -185,9 +185,34 @@ if [ ! -x "$DAEMON" ]; then
     if [ -f "$MODDIR/scripts/iptables.sh" ]; then
         sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
     fi
+    # First start right after a live update failed: put the previous version back once and
+    # start it (the marker goes first, so this can never loop).
+    if [ -f "${DATA_DIR}/post_update" ] && [ -s "$MODDIR/.iha_prev/bin/ihateadsd" ] \
+        && [ -s "$MODDIR/.iha_prev/service.sh" ] && [ -s "$MODDIR/.iha_prev/module.prop" ]; then
+        rm -f "${DATA_DIR}/post_update"
+        _bad_ver="$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)"
+        rm -rf "$MODDIR/.iha_bad"
+        mkdir -p "$MODDIR/.iha_bad"
+        _rb_ok=1
+        for _e in "$MODDIR"/.iha_prev/* "$MODDIR"/.iha_prev/.[!.]*; do
+            [ -e "$_e" ] || continue
+            _b="${_e##*/}"
+            [ -e "$MODDIR/$_b" ] && { mv -f "$MODDIR/$_b" "$MODDIR/.iha_bad/$_b" || _rb_ok=0; }
+            mv -f "$_e" "$MODDIR/$_b" || _rb_ok=0
+        done
+        if [ "$_rb_ok" -eq 1 ] && [ -s "$MODDIR/service.sh" ] && [ -s "$MODDIR/bin/ihateadsd" ]; then
+            rm -rf "$MODDIR/.iha_bad" "$MODDIR/.iha_prev"
+            echo "${_bad_ver:-unknown}" > "${DATA_DIR}/rolled_back_from" 2>/dev/null
+            echo "[ihateads-service] new version ${_bad_ver} failed to start; previous version restored" >&2
+            rm -f "$START_FAILED_MARKER" 2>/dev/null
+            IHATEADS_IMMEDIATE=1 exec sh "$MODDIR/service.sh"
+        fi
+    fi
     start_supervisor
     exit 1
 fi
+# Started fine: no rollback pending any more (the previous version stays until the next update).
+rm -f "${DATA_DIR}/post_update" 2>/dev/null
 
 # Original kernel network values of this boot (RAM only), saved before the daemon or the
 # lines below change any, so Disable / Remove can put them back (supervise.sh, uninstall.sh).
@@ -281,9 +306,34 @@ if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
     if [ -f "$MODDIR/scripts/iptables.sh" ]; then
         sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
     fi
+    # First start right after a live update failed: put the previous version back once and
+    # start it (the marker goes first, so this can never loop).
+    if [ -f "${DATA_DIR}/post_update" ] && [ -s "$MODDIR/.iha_prev/bin/ihateadsd" ] \
+        && [ -s "$MODDIR/.iha_prev/service.sh" ] && [ -s "$MODDIR/.iha_prev/module.prop" ]; then
+        rm -f "${DATA_DIR}/post_update"
+        _bad_ver="$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)"
+        rm -rf "$MODDIR/.iha_bad"
+        mkdir -p "$MODDIR/.iha_bad"
+        _rb_ok=1
+        for _e in "$MODDIR"/.iha_prev/* "$MODDIR"/.iha_prev/.[!.]*; do
+            [ -e "$_e" ] || continue
+            _b="${_e##*/}"
+            [ -e "$MODDIR/$_b" ] && { mv -f "$MODDIR/$_b" "$MODDIR/.iha_bad/$_b" || _rb_ok=0; }
+            mv -f "$_e" "$MODDIR/$_b" || _rb_ok=0
+        done
+        if [ "$_rb_ok" -eq 1 ] && [ -s "$MODDIR/service.sh" ] && [ -s "$MODDIR/bin/ihateadsd" ]; then
+            rm -rf "$MODDIR/.iha_bad" "$MODDIR/.iha_prev"
+            echo "${_bad_ver:-unknown}" > "${DATA_DIR}/rolled_back_from" 2>/dev/null
+            echo "[ihateads-service] new version ${_bad_ver} failed to start; previous version restored" >&2
+            rm -f "$START_FAILED_MARKER" 2>/dev/null
+            IHATEADS_IMMEDIATE=1 exec sh "$MODDIR/service.sh"
+        fi
+    fi
     start_supervisor
     exit 1
 fi
+# Started fine: no rollback pending any more (the previous version stays until the next update).
+rm -f "${DATA_DIR}/post_update" 2>/dev/null
 
 # Issue #17: "system_ca_trust": false (WebUI: HTTPS Filtering -> System CA trust) or the
 # disable_ca file = DNS-only mode. Then there is no CA to wait for; cacert.sh itself checks the

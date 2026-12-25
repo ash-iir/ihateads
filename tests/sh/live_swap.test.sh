@@ -27,7 +27,7 @@ mk() { # mk <dir> <version>
     printf 'id=ihateads\nversion=%s\n' "$2" > "$1/module.prop"
 }
 
-MODPATH="$T/update"; LIVE_MOD="$T/live"
+MODPATH="$T/update"; LIVE_MOD="$T/live"; DATA_DIR="$T/data"; mkdir -p "$DATA_DIR"
 mk "$LIVE_MOD" old
 echo "only old" > "$LIVE_MOD/old_only.sh"
 touch "$LIVE_MOD/disable"
@@ -70,13 +70,16 @@ exec 7<&-
 check "good copy: customize.sh not copied" "$([ -e "$LIVE_MOD/customize.sh" ] && echo yes || echo no)" "no"
 check "good copy: disable marker removed" "$([ -e "$LIVE_MOD/disable" ] && echo yes || echo no)" "no"
 check "good copy: script the new version dropped removed" "$([ -e "$LIVE_MOD/old_only.sh" ] && echo yes || echo no)" "no"
-check "good copy: no stage left" "$(ls -A "$LIVE_MOD" | grep -c '^\.iha_')" "0"
+check "good copy: no stage left" "$(ls -A "$LIVE_MOD" | grep -c '^\.iha_\(stage\|old\)$')" "0"
+check "good copy: previous version kept for rollback" "$(cat "$LIVE_MOD/.iha_prev/bin/ihateadsd")" "binary old"
+check "good copy: rollback marker set" "$([ -f "$DATA_DIR/post_update" ] && echo y)" "y"
 
 # 4. fresh install (no live dir yet)
 rm -rf "$LIVE_MOD"
 live_swap; rc=$?
 check "fresh install: returns 0" "$rc" "0"
 check "fresh install: files in place" "$(cat "$LIVE_MOD/scripts/supervise.sh")" "new scripts/supervise.sh"
+check "fresh install: no rollback marker" "$([ -f "$DATA_DIR/post_update" ] && echo y || echo n)" "n"
 
 [ "$FAILED" -eq 0 ] && echo "all live swap checks passed"
 exit "$FAILED"
