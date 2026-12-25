@@ -1016,12 +1016,18 @@ async fn handle_connection(
                 .ok()
                 .and_then(|v| v.get("keep_profiles").and_then(|b| b.as_bool()))
                 .unwrap_or(true);
+            // Browser lookup (cmd package / pm, up to seconds) runs before the config write
+            // lock, so DNS and new HTTPS connections never wait on it.
+            let browsers =
+                tokio::task::spawn_blocking(crate::config::discover_default_browser_uids)
+                    .await
+                    .unwrap_or_default();
             let (prev_ca_trust, updated) = {
                 let mut cfg = config.write().await;
                 let prev_ca_trust = cfg.system_ca_trust;
                 // trust_user_certs survives a reset (reset_to_defaults keeps it).
                 cfg.reset_to_defaults(keep_profiles);
-                let _ = cfg.auto_populate_browser_uids();
+                let _ = cfg.apply_discovered_browser_uids(browsers);
                 let _ = cfg.save();
                 (prev_ca_trust, cfg.clone())
             };

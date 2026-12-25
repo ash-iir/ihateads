@@ -1076,7 +1076,7 @@ compute_desired() {
     if [ "$ENABLED" = "true" ] && [ -n "$FIREWALL_RULES" ] && [ "$TW_FW" -eq 0 ]; then
         _fw_net="$(get_active_net_type)"
         FW_BLOCKED_NOW="$(printf '%s\n' "$FIREWALL_RULES" | awk -v net="$_fw_net" '
-            ($2 == "true" && $3 == "true") || ($2 == "true" && net == "wifi") || ($3 == "true" && net == "mobile") { print $1 }' | tr '\n' ' ')"
+            ($2 == "true" && $3 == "true") || ($2 == "true" && net == "wifi") || ($3 == "true" && net == "mobile") || (net == "unknown" && ($2 == "true" || $3 == "true")) { print $1 }' | tr '\n' ' ')"
         if [ -n "$(echo "$FW_BLOCKED_NOW" | tr -d ' ')" ]; then
             _fwb=" $(expand_uids_all_users "$FW_BLOCKED_NOW") "
             TARGET_UIDS="$(for _u in $TARGET_UIDS; do case "$_fwb" in *" $_u "*) ;; *) printf '%s ' "$_u" ;; esac; done)"
@@ -1531,20 +1531,32 @@ start_sni_block() {
 
 # Detect whether the active underlying internet interface is Wi-Fi or Mobile
 # so IHATEADS_FW can also block wg_ihateads when WireGuard is active.
-get_active_net_type() {
-    tbl="$(ip rule show 2>/dev/null | awk '/fwmark 0x0\/0xffff .*lookup / && $NF != "unreachable" && $NF != "local_network" && $NF != "198" { t=$NF } END { if (t != "") print t }')"
-    dev=""
-    if [ -n "$tbl" ]; then
-        dev="$(ip route show table "$tbl" 2>/dev/null | awk '/^default /{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
-    fi
-    if [ -z "$dev" ]; then
-        dev="$(ip route show table all 2>/dev/null | awk '/^default via .* dev (wlan|rmnet|ccmni)/{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
-    fi
-    case "$dev" in
-        wlan*) echo "wifi" ;;
-        rmnet*|ccmni*) echo "mobile" ;;
+# wifi / mobile / unknown for an interface or table name (Android names a network's table
+# after its interface). clat's "v4-" prefix is ignored (IPv6-only mobile / Wi-Fi with 464xlat).
+net_type_of() {
+    _n="${1#v4-}"
+    case "$_n" in
+        wlan*|swlan*) echo "wifi" ;;
+        rmnet*|r_rmnet*|rev_rmnet*|ccmni*|seth_lte*|sipa_eth*) echo "mobile" ;;
         *) echo "unknown" ;;
     esac
+}
+
+get_active_net_type() {
+    tbl="$(ip rule show 2>/dev/null | awk '/fwmark 0x0\/0xffff .*lookup / && $NF != "unreachable" && $NF != "local_network" && $NF != "198" { t=$NF } END { if (t != "") print t }')"
+    _ty="unknown"
+    [ -n "$tbl" ] && _ty="$(net_type_of "$tbl")"
+    if [ "$_ty" = "unknown" ] && [ -n "$tbl" ]; then
+        dev="$(ip route show table "$tbl" 2>/dev/null | awk '/^default /{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+        # IPv6-only network: no IPv4 default in its table.
+        [ -n "$dev" ] || dev="$(ip -6 route show table "$tbl" 2>/dev/null | awk '/^default /{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+        [ -n "$dev" ] && _ty="$(net_type_of "$dev")"
+    fi
+    if [ "$_ty" = "unknown" ]; then
+        dev="$(ip route show table all 2>/dev/null | awk '/^default via .* dev (v4-)?(wlan|swlan|rmnet|r_rmnet|ccmni|seth_lte|sipa_eth)/{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+        [ -n "$dev" ] && _ty="$(net_type_of "$dev")"
+    fi
+    echo "$_ty"
 }
 
 # Per-App Firewall (block Wi-Fi and/or Mobile data by UID in filter OUTPUT)
@@ -1570,7 +1582,7 @@ apply_fw_chain() {
             fi
             if [ "$bm" = "true" ]; then
                 # v4-rmnet+/v4-ccmni+ = 464xlat (clat) on IPv6-only carriers; seth_lte+/sipa_eth+ = Unisoc; r_rmnet+ = rev rmnet
-                for ifc in rmnet+ ccmni+ v4-rmnet+ v4-ccmni+ r_rmnet+ seth_lte+ sipa_eth+; do
+                for ifc in rmnet+ ccmni+ v4-rmnet+ v4-ccmni+ r_rmnet+ seth_lte+ sipa_eth+ v4-seth_lte+ v4-sipa_eth+; do
                     $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
                     $cmd -t filter -A "$FW_CHAIN" -o "$ifc" -m owner --uid-owner "$uid" -j REJECT
                 done
@@ -1589,7 +1601,8 @@ apply_fw_chain() {
             # Prevent bypassing Per-App Firewall over WireGuard (wg_ihateads)
             if { [ "$bw" = "true" ] && [ "$bm" = "true" ]; } || \
                { [ "$bw" = "true" ] && [ "$active_net" = "wifi" ]; } || \
-               { [ "$bm" = "true" ] && [ "$active_net" = "mobile" ]; }; then
+               { [ "$bm" = "true" ] && [ "$active_net" = "mobile" ]; } || \
+               { [ "$active_net" = "unknown" ] && { [ "$bw" = "true" ] || [ "$bm" = "true" ]; }; }; then
                 $cmd -t filter -A "$FW_CHAIN" -o "$WG_IF" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
                 $cmd -t filter -A "$FW_CHAIN" -o "$WG_IF" -m owner --uid-owner "$uid" -j REJECT
             fi

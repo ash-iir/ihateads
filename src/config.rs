@@ -2088,8 +2088,17 @@ impl Config {
             return Vec::new();
         }
         let found = discover_default_browser_uids();
-        if found.is_empty() {
-            return found;
+        self.apply_discovered_browser_uids(found)
+    }
+
+    /// Same as `auto_populate_browser_uids`, with the browsers already looked up (that lookup
+    /// runs `cmd package` / `pm` for seconds, so callers holding the config lock do it first).
+    pub fn apply_discovered_browser_uids(
+        &mut self,
+        found: Vec<(String, u32)>,
+    ) -> Vec<(String, u32)> {
+        if !self.https_uids.is_empty() || self.https_uids_customized || found.is_empty() {
+            return Vec::new();
         }
         self.https_uids = found.iter().map(|(_, uid)| *uid).collect();
         self.https_mitm_enabled = true;
