@@ -1084,6 +1084,15 @@ wg_lock_owner_alive() {
 
 # wg_lock_older_than <dir> <seconds>: 0 when <dir> was created more than <seconds> ago.
 wg_lock_older_than() {
+    # Seconds since boot written by the owner (monotonic, counts sleep): a boot-time clock
+    # correction (NITZ / NTP) can never make a live lock look stale.
+    _lt_u="$(cat "$1.up" 2>/dev/null)"
+    _lt_now="$(cut -d. -f1 /proc/uptime 2>/dev/null)"
+    case "$_lt_u:$_lt_now" in
+        [0-9]*:[0-9]*)
+            case "$_lt_u$_lt_now" in *[!0-9]*) ;; *) [ $((_lt_now - _lt_u)) -gt "$2" ]; return $? ;; esac
+            ;;
+    esac
     _lt_m="$(stat -c %Y "$1" 2>/dev/null)"
     _lt_n="$(date +%s 2>/dev/null)"
     case "$_lt_m:$_lt_n" in
@@ -1109,6 +1118,7 @@ wg_acquire_lock() {
         case "$_lo" in ''|*[!0-9]*) _lo="" ;; esac
         if { [ -n "$_lo" ] && [ "$_lo" != "$$" ] && ! wg_lock_owner_alive "$_lo"; } \
             || wg_lock_older_than "$WG_LOCK_DIR" 120; then
+            rm -f "$WG_LOCK_DIR.up" 2>/dev/null
             rmdir "$WG_LOCK_DIR" 2>/dev/null && continue
         fi
         n=$((n + 1))
@@ -1118,6 +1128,7 @@ wg_acquire_lock() {
     # Owner pid lives NEXT to the dir (a file inside it would make older scripts' `rmdir`
     # fail). Release removes the lock only while it is still ours: a run whose lock was
     # broken never deletes the next owner's lock on exit.
+    cut -d. -f1 /proc/uptime > "$WG_LOCK_DIR.up" 2>/dev/null
     echo "$$" > "$WG_LOCK_DIR.pid" 2>/dev/null
     trap 'wg_acquire_lock_release' EXIT
     trap 'wg_acquire_lock_release; exit 1' INT TERM
@@ -1126,7 +1137,7 @@ wg_acquire_lock() {
 
 wg_acquire_lock_release() {
     if [ "$(cat "$WG_LOCK_DIR.pid" 2>/dev/null)" = "$$" ]; then
-        rm -f "$WG_LOCK_DIR.pid" 2>/dev/null
+        rm -f "$WG_LOCK_DIR.pid" "$WG_LOCK_DIR.up" 2>/dev/null
         rmdir "$WG_LOCK_DIR" 2>/dev/null
     fi
 }

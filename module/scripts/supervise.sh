@@ -428,7 +428,8 @@ trap 'if [ "$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null)" = "$$" ]; then rm -f "$SU
 trap 'exit 0' INT TERM HUP
 
 respawns=0
-window_start=$(date +%s)
+# Seconds since boot: a clock correction must not freeze or reset the respawn budget.
+window_start=$(cut -d. -f1 /proc/uptime 2>/dev/null || date +%s)
 ticks=0
 health_fails=0
 off_seen=0
@@ -488,6 +489,11 @@ while true; do
             [ "$health_fails" -lt "$HEALTH_FAILS_MAX" ] && continue
             # Alive but unresponsive: fail open FIRST, then replace it.
             log "daemon ${pid} unresponsive: removing redirect rules (fail open) and restarting it"
+            # A script run the daemon started (iptables.sh start / sync, each in its own
+            # process group) must not finish after the fail-open and put the redirects back.
+            for _c in $(pgrep -P "$pid" 2>/dev/null); do
+                kill -9 -- "-$_c" 2>/dev/null || kill -9 "$_c" 2>/dev/null
+            done
             fail_open
             stop_daemon "$pid"
         else
@@ -496,7 +502,7 @@ while true; do
     fi
     health_fails=0
 
-    now=$(date +%s)
+    now=$(cut -d. -f1 /proc/uptime 2>/dev/null || date +%s)
     if [ $((now - window_start)) -gt "$RESPAWN_WINDOW" ]; then respawns=0; window_start=$now; gave_up=0; fi
     # Already failed open and out of respawns: nothing to do until the window resets.
     [ "$gave_up" -eq 1 ] && [ -z "$pid" ] && continue
