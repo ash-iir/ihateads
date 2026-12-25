@@ -603,6 +603,10 @@ pub struct Config {
     /// The one-time move to the web filter lists (v1.0.131) has run on this config.
     #[serde(default)]
     pub web_filters_migrated: bool,
+    /// Settings this version does not know (written by a newer version), kept as they are so
+    /// a downgrade or a channel switch does not drop them on the next save.
+    #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 fn default_update_channel() -> String {
@@ -1299,6 +1303,7 @@ pub fn infer_filter_category(name: &str, url: &str) -> String {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            extra: serde_json::Map::new(),
             enabled: default_true(),
             dns_port: default_dns_port(),
             dns6_port: default_dns6_port(),
@@ -2902,6 +2907,23 @@ pub fn fsync_parent_dir(path: &Path) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn unknown_settings_from_a_newer_version_survive_a_save() {
+        let raw = r#"{"enabled":true,"future_feature":{"on":true,"n":3},"future_flag":false}"#;
+        let cfg: super::Config = serde_json::from_str(raw).unwrap();
+        assert_eq!(
+            cfg.extra.get("future_flag"),
+            Some(&serde_json::json!(false))
+        );
+        let out: serde_json::Value = serde_json::to_value(&cfg).unwrap();
+        assert_eq!(out["future_feature"]["n"], serde_json::json!(3));
+        assert_eq!(out["enabled"], serde_json::json!(true));
+        // Known fields never end up in `extra`.
+        assert!(!cfg.extra.contains_key("enabled"));
+        let plain = serde_json::to_value(super::Config::default()).unwrap();
+        assert!(plain.get("extra").is_none());
+    }
 
     #[test]
     fn sysctl_snapshot_round_trip() {

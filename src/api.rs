@@ -4400,6 +4400,28 @@ async fn run_update_job(info: &UpdateInfo) {
                 "Installing module (daemon restarts automatically)...",
                 ver,
             );
+            // Settings as they were before the update, in case it is rolled back by hand.
+            if let Some(code) = read_installed_version_code() {
+                let cfg_path = crate::config::config_path();
+                // Only the newest copy is kept.
+                if let Some(dir) = cfg_path.parent() {
+                    if let Ok(mut rd) = tokio::fs::read_dir(dir).await {
+                        while let Ok(Some(e)) = rd.next_entry().await {
+                            if e.file_name()
+                                .to_string_lossy()
+                                .starts_with("config.json.pre-")
+                            {
+                                let _ = tokio::fs::remove_file(e.path()).await;
+                            }
+                        }
+                    }
+                }
+                let _ = tokio::fs::copy(
+                    &cfg_path,
+                    cfg_path.with_file_name(format!("config.json.pre-{}", code)),
+                )
+                .await;
+            }
             let res = install_module_zip(&dest).await;
             let _ = tokio::fs::remove_file(&dest).await;
             match res {
@@ -4620,7 +4642,9 @@ fn check_update_identity(
     {
         return Ok(());
     }
-    if channel_switch && !is_prerelease(tag) {
+    // Channel switch back to stable: only to the stable line next to the canary (at most one
+    // code below), never to an arbitrary older signed release.
+    if channel_switch && !is_prerelease(tag) && code + 1 >= installed {
         return Ok(());
     }
     Err(format!(
@@ -6241,6 +6265,15 @@ mod tests {
         assert!(check_update_identity(c2, "v1.0.151-canary.2", Some(250), None, false).is_err());
         assert!(
             check_update_identity(c2, "v1.0.151-canary.2", Some(250), Some(""), false).is_err()
+        );
+        // A channel switch goes back at most one code (the stable line next to the canary).
+        assert!(
+            check_update_identity(st, "v1.0.151", Some(252), Some("v1.0.153-canary.1"), true)
+                .is_ok()
+        );
+        assert!(
+            check_update_identity(st, "v1.0.151", Some(255), Some("v1.0.156-canary.1"), true)
+                .is_err()
         );
         // A newer version never makes a lower code acceptable.
         assert!(
