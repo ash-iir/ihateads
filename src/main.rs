@@ -962,6 +962,10 @@ fn open_route_netlink() -> std::io::Result<std::os::fd::OwnedFd> {
     const RTMGRP_LINK: u32 = 0x1;
     const RTMGRP_IPV4_IFADDR: u32 = 0x10;
     const RTMGRP_IPV4_ROUTE: u32 = 0x40;
+    // Android picks the default network with an `ip rule` (fwmark 0x0/0xffff iif lo), not with
+    // a main-table route: a switch with no address change is only visible as a rule change.
+    const RTMGRP_IPV4_RULE: u32 = 0x80;
+    const RTNLGRP_IPV6_RULE: libc::c_int = 19;
     const RTMGRP_IPV6_IFADDR: u32 = 0x100;
     const RTMGRP_IPV6_ROUTE: u32 = 0x400;
     let raw = unsafe {
@@ -980,6 +984,7 @@ fn open_route_netlink() -> std::io::Result<std::os::fd::OwnedFd> {
     addr.nl_groups = RTMGRP_LINK
         | RTMGRP_IPV4_IFADDR
         | RTMGRP_IPV4_ROUTE
+        | RTMGRP_IPV4_RULE
         | RTMGRP_IPV6_IFADDR
         | RTMGRP_IPV6_ROUTE;
     let rc = unsafe {
@@ -992,6 +997,18 @@ fn open_route_netlink() -> std::io::Result<std::os::fd::OwnedFd> {
     };
     if rc != 0 {
         return Err(std::io::Error::last_os_error());
+    }
+    // Best effort: without it IPv6-only default-network switches wait for the periodic check.
+    unsafe {
+        use std::os::fd::AsRawFd;
+        let group = RTNLGRP_IPV6_RULE;
+        libc::setsockopt(
+            fd.as_raw_fd(),
+            libc::SOL_NETLINK,
+            libc::NETLINK_ADD_MEMBERSHIP,
+            &group as *const libc::c_int as *const libc::c_void,
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        );
     }
     Ok(fd)
 }
@@ -1122,13 +1139,161 @@ fn read_proc_net_fingerprint() -> Option<String> {
     if routes.is_empty() && v6_routes.is_empty() && v4_addrs.is_empty() && v6s.is_empty() {
         return None;
     }
+    // The table Android's default-network rule points at (per family), so a switch between two
+    // networks that both stay up (Wi-Fi without internet -> mobile) counts as a change.
+    let dr = |family: u8| {
+        default_network_rule_table(family)
+            .map(|t| t.to_string())
+            .unwrap_or_default()
+    };
     Some(format!(
-        "{}|{}|{}|{}",
+        "{}|{}|{}|{}|dr={},{}",
         routes.join(","),
         v6_routes.join(","),
         v4_addrs.join(","),
-        v6s.join(",")
+        v6s.join(","),
+        dr(libc::AF_INET as u8),
+        dr(libc::AF_INET6 as u8)
     ))
+}
+
+const FRA_IIFNAME: u16 = 3;
+const FRA_PRIORITY: u16 = 6;
+const FRA_FWMARK: u16 = 10;
+const FRA_TABLE: u16 = 15;
+const FRA_FWMASK: u16 = 16;
+const FRA_UID_RANGE: u16 = 20;
+const RTM_NEWRULE: u16 = 32;
+const RTM_GETRULE: u16 = 34;
+
+/// Table of the default-network rule (`fwmark 0x0/0xffff iif lo lookup X`, no uid range) for
+/// one address family, read with an RTM_GETRULE dump (no fork). Lowest priority wins.
+fn default_network_rule_table(family: u8) -> Option<u32> {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    let raw = unsafe {
+        libc::socket(
+            libc::AF_NETLINK,
+            libc::SOCK_RAW | libc::SOCK_CLOEXEC,
+            libc::NETLINK_ROUTE,
+        )
+    };
+    if raw < 0 {
+        return None;
+    }
+    let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) };
+    let tv = libc::timeval {
+        tv_sec: 0,
+        tv_usec: 500_000,
+    };
+    unsafe {
+        libc::setsockopt(
+            fd.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_RCVTIMEO,
+            &tv as *const libc::timeval as *const libc::c_void,
+            std::mem::size_of::<libc::timeval>() as libc::socklen_t,
+        );
+    }
+    // nlmsghdr (16) + fib_rule_hdr (12)
+    let mut req = Vec::with_capacity(28);
+    req.extend_from_slice(&28u32.to_ne_bytes());
+    req.extend_from_slice(&RTM_GETRULE.to_ne_bytes());
+    req.extend_from_slice(&((libc::NLM_F_REQUEST | libc::NLM_F_DUMP) as u16).to_ne_bytes());
+    req.extend_from_slice(&1u32.to_ne_bytes());
+    req.extend_from_slice(&0u32.to_ne_bytes());
+    req.push(family);
+    req.extend_from_slice(&[0u8; 11]);
+    let sent = unsafe {
+        libc::send(
+            fd.as_raw_fd(),
+            req.as_ptr() as *const libc::c_void,
+            req.len(),
+            0,
+        )
+    };
+    if sent != req.len() as isize {
+        return None;
+    }
+    let mut best: Option<(u32, u32)> = None;
+    let mut buf = vec![0u8; 32 * 1024];
+    // Bounded: a dump is a few messages; never loop forever on a misbehaving socket.
+    for _ in 0..64 {
+        let n = unsafe {
+            libc::recv(
+                fd.as_raw_fd(),
+                buf.as_mut_ptr() as *mut libc::c_void,
+                buf.len(),
+                0,
+            )
+        };
+        if n <= 0 {
+            break;
+        }
+        let (found, done) = parse_rule_dump(&buf[..n as usize], family);
+        for (prio, table) in found {
+            if best.is_none_or(|(p, _)| prio < p) {
+                best = Some((prio, table));
+            }
+        }
+        if done {
+            break;
+        }
+    }
+    best.map(|(_, t)| t)
+}
+
+/// Parse one recv() worth of an RTM_GETRULE dump: the (priority, table) of every
+/// default-network rule of `family`, and whether the dump ended (NLMSG_DONE / NLMSG_ERROR).
+fn parse_rule_dump(buf: &[u8], family: u8) -> (Vec<(u32, u32)>, bool) {
+    let u16_at = |b: &[u8], i: usize| b.get(i..i + 2).map(|x| u16::from_ne_bytes([x[0], x[1]]));
+    let u32_at = |b: &[u8], i: usize| {
+        b.get(i..i + 4)
+            .map(|x| u32::from_ne_bytes([x[0], x[1], x[2], x[3]]))
+    };
+    let mut out = Vec::new();
+    let mut off = 0usize;
+    while off + 16 <= buf.len() {
+        let Some(len) = u32_at(buf, off).map(|l| l as usize) else {
+            break;
+        };
+        let ty = u16_at(buf, off + 4).unwrap_or(0);
+        if len < 16 || off + len > buf.len() {
+            break;
+        }
+        if ty == libc::NLMSG_DONE as u16 || ty == libc::NLMSG_ERROR as u16 {
+            return (out, true);
+        }
+        let msg = &buf[off..off + len];
+        if ty == RTM_NEWRULE && msg.len() >= 28 && msg[16] == family {
+            let hdr_table = msg[20] as u32;
+            let (mut prio, mut table, mut mark, mut mask) = (0u32, hdr_table, None, None);
+            let (mut iif_lo, mut uid_range) = (false, false);
+            let mut a = 28usize;
+            while a + 4 <= msg.len() {
+                let alen = u16_at(msg, a).unwrap_or(0) as usize;
+                let aty = u16_at(msg, a + 2).unwrap_or(0) & 0x3fff;
+                if alen < 4 || a + alen > msg.len() {
+                    break;
+                }
+                let val = &msg[a + 4..a + alen];
+                match aty {
+                    FRA_PRIORITY => prio = u32_at(val, 0).unwrap_or(0),
+                    FRA_TABLE => table = u32_at(val, 0).unwrap_or(table),
+                    FRA_FWMARK => mark = u32_at(val, 0),
+                    FRA_FWMASK => mask = u32_at(val, 0),
+                    FRA_IIFNAME => iif_lo = val.split(|&b| b == 0).next() == Some(b"lo"),
+                    FRA_UID_RANGE => uid_range = true,
+                    _ => {}
+                }
+                a += (alen + 3) & !3;
+            }
+            if mark == Some(0) && mask == Some(0xffff) && iif_lo && !uid_range {
+                out.push((prio, table));
+            }
+        }
+        off += (len + 3) & !3;
+    }
+    (out, false)
 }
 
 /// `ihateadsd --health`: used by the module supervisor. Exit 0 when the running daemon
@@ -1636,6 +1801,71 @@ mod module_fix_tests {
             std::time::Duration::from_millis(300)
         ));
     }
+    #[test]
+    fn default_network_rule_is_read_from_a_rule_dump() {
+        fn attr(ty: u16, val: &[u8]) -> Vec<u8> {
+            let mut a = Vec::new();
+            a.extend_from_slice(&((4 + val.len()) as u16).to_ne_bytes());
+            a.extend_from_slice(&ty.to_ne_bytes());
+            a.extend_from_slice(val);
+            while a.len() % 4 != 0 {
+                a.push(0);
+            }
+            a
+        }
+        fn rule(
+            family: u8,
+            prio: u32,
+            table: u32,
+            mark: u32,
+            mask: u32,
+            iif: &[u8],
+            uid: bool,
+        ) -> Vec<u8> {
+            let mut body = vec![family, 0, 0, 0, 252, 0, 0, 1, 0, 0, 0, 0];
+            body.extend(attr(FRA_PRIORITY, &prio.to_ne_bytes()));
+            body.extend(attr(FRA_TABLE, &table.to_ne_bytes()));
+            body.extend(attr(FRA_FWMARK, &mark.to_ne_bytes()));
+            body.extend(attr(FRA_FWMASK, &mask.to_ne_bytes()));
+            body.extend(attr(FRA_IIFNAME, iif));
+            if uid {
+                body.extend(attr(FRA_UID_RANGE, &[0u8; 8]));
+            }
+            let mut m = Vec::new();
+            m.extend_from_slice(&((16 + body.len()) as u32).to_ne_bytes());
+            m.extend_from_slice(&RTM_NEWRULE.to_ne_bytes());
+            m.extend_from_slice(&[0u8; 10]);
+            m.extend(body);
+            m
+        }
+        let v4 = libc::AF_INET as u8;
+        let mut dump = Vec::new();
+        dump.extend(rule(v4, 31000, 1042, 0, 0xffff, b"lo\0", false)); // default network
+        dump.extend(rule(v4, 12000, 1030, 0, 0xffff, b"lo\0", true)); // per-app (uid range)
+        dump.extend(rule(v4, 13000, 1050, 0x10063, 0x1ffff, b"lo\0", false)); // explicit network
+        dump.extend(rule(
+            libc::AF_INET6 as u8,
+            31000,
+            1099,
+            0,
+            0xffff,
+            b"lo\0",
+            false,
+        ));
+        let (found, done) = parse_rule_dump(&dump, v4);
+        assert_eq!(found, vec![(31000, 1042)]);
+        assert!(!done);
+        let mut end = Vec::new();
+        end.extend_from_slice(&16u32.to_ne_bytes());
+        end.extend_from_slice(&(libc::NLMSG_DONE as u16).to_ne_bytes());
+        end.extend_from_slice(&[0u8; 10]);
+        assert_eq!(parse_rule_dump(&end, v4), (vec![], true));
+        // Truncated input never panics.
+        for cut in 0..dump.len() {
+            let _ = parse_rule_dump(&dump[..cut], v4);
+        }
+    }
+
     #[test]
     fn redirect_state_from_applied_sig() {
         let raw = "SIG=\"e=true tw=000 d4u=1 d4t=1 d6u=0 d6t=0 h4=0 h6=0 dot=1\"\nHOOKS=\"x\"\n";
