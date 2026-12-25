@@ -1,3 +1,11 @@
+## [1.0.153]
+
+- **Trusted Wi-Fi on Android 10**: Trusted Wi-Fi now also works on Android 10.
+- **More robust at boot**: a clock correction right after boot no longer breaks a rule update that is still running, and no longer stops the background watchdog from restarting the blocker.
+- **Fail-open is final**: when the watchdog turns filtering off for a blocker that stopped answering, rule updates that were still running can no longer turn it back on.
+- **Userscripts**: at most 6 web requests from userscripts run at once, so they cannot use up the phone's memory.
+- Root managers show a short changelog with only the newest version.
+
 ## [1.0.152]
 
 - **Works on more networks**: when the chosen DNS and the backup DNS are both blocked (hotel, airport or school Wi-Fi, sign-in pages), IHateAds now falls back to the network's own DNS, and sign-in pages show up again.
