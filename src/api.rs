@@ -4398,17 +4398,27 @@ async fn run_update_job(info: &UpdateInfo) {
             let _ = tokio::fs::remove_file(&dest).await;
             match res {
                 Ok(msg) => {
-                    // Clear KernelSU/Magisk pending-reboot markers when live module is already synced
-                    if tokio::fs::metadata("/data/adb/modules/ihateads/module.prop")
+                    // The installer exits 0 even when the live copy failed (e.g. storage full):
+                    // it then keeps modules_update + the marker so a reboot finishes the
+                    // install. Clear them only when the live module really is the new version.
+                    let live = tokio::fs::read_to_string(module_prop_path())
                         .await
-                        .is_ok()
-                    {
+                        .unwrap_or_default();
+                    if live_module_is(&live, &info.latest_version) {
                         let _ = tokio::fs::remove_file("/data/adb/modules/ihateads/update").await;
                         let _ = tokio::fs::remove_file("/data/adb/modules/ihateads/remove").await;
                         let _ =
                             tokio::fs::remove_dir_all("/data/adb/modules_update/ihateads").await;
+                        set_job("done", 0, 0, &msg, ver);
+                    } else {
+                        set_job(
+                            "failed",
+                            0,
+                            0,
+                            "installed for the next boot only (the live copy failed, e.g. storage full); reboot to finish the update",
+                            ver,
+                        );
                     }
-                    set_job("done", 0, 0, &msg, ver);
                 }
                 Err(e) => set_job("failed", 0, 0, &e, ver),
             }
@@ -4553,6 +4563,12 @@ async fn download_verified_zip(info: &UpdateInfo, part: &str) -> Result<u64, Str
 fn read_installed_version_code() -> Option<u64> {
     let raw = std::fs::read_to_string(module_prop_path()).ok()?;
     prop_value(&raw, "versionCode")?.parse().ok()
+}
+
+/// The live module.prop text is the release `tag` (leading `v` ignored).
+fn live_module_is(prop: &str, tag: &str) -> bool {
+    let norm = |v: &str| v.trim().trim_start_matches(['v', 'V']).to_string();
+    prop_value(prop, "version").is_some_and(|v| !norm(v).is_empty() && norm(v) == norm(tag))
 }
 
 /// Value of `key=` in a module.prop text.
@@ -4705,13 +4721,19 @@ async fn install_module_zip(zip_path: &str) -> Result<String, String> {
     // The manager binary is not always on the daemon's PATH. Magisk lives at
     // /data/adb/magisk/magisk, KernelSU at /data/adb/ksu/bin/ksud and APatch at
     // /data/adb/ap/bin/apd, so check PATH first, then those well-known paths.
-    const MANAGERS: &[(&str, &str, &[&str])] = &[
+    const MANAGERS: &[ManagerEntry] = &[
         ("magisk", "/data/adb/magisk/magisk", &["--install-module"]),
         ("ksud", "/data/adb/ksu/bin/ksud", &["module", "install"]),
         ("apd", "/data/adb/ap/bin/apd", &["module", "install"]),
     ];
     let is_root = unsafe { libc::geteuid() } == 0;
-    for &(name, abs_path, args) in MANAGERS {
+    // The manager that owns this root goes first (a Magisk binary left over after moving to
+    // KernelSU / APatch fails without magiskd); a manager that exits non-zero falls through
+    // to the next one instead of failing the update.
+    let ksu = executable_at("/data/adb/ksu/bin/ksud").await;
+    let ap = executable_at("/data/adb/ap/bin/apd").await;
+    let mut first_err: Option<String> = None;
+    for &(name, abs_path, args) in manager_order(MANAGERS, ksu, ap).iter() {
         let prog = if command_exists(name).await {
             name.to_string()
         } else if executable_at(abs_path).await {
@@ -4760,17 +4782,34 @@ async fn install_module_zip(zip_path: &str) -> Result<String, String> {
         if out.status.success() {
             return Ok(format!("installed via {} (daemon restarting...)", name));
         }
-        return Err(format!(
+        first_err.get_or_insert(format!(
             "{} failed: {} {}",
             name,
             stderr.trim(),
             stdout.trim()
         ));
     }
-    Err(
+    Err(first_err.unwrap_or_else(|| {
         "no module manager found (magisk/ksud/apd). Use Download ZIP and flash it from your root manager app instead"
-            .to_string(),
-    )
+            .to_string()
+    }))
+}
+
+type ManagerEntry = (&'static str, &'static str, &'static [&'static str]);
+
+/// Managers in the order to try: KernelSU's ksud first when present, else APatch's apd, then
+/// the rest in their listed order.
+fn manager_order(all: &[ManagerEntry], ksu: bool, ap: bool) -> Vec<ManagerEntry> {
+    let lead = if ksu {
+        Some("ksud")
+    } else if ap {
+        Some("apd")
+    } else {
+        None
+    };
+    let mut out: Vec<ManagerEntry> = all.iter().filter(|m| Some(m.0) == lead).copied().collect();
+    out.extend(all.iter().filter(|m| Some(m.0) != lead).copied());
+    out
 }
 
 async fn executable_at(path: &str) -> bool {
@@ -6101,6 +6140,43 @@ mod tests {
         assert!(zip_module_prop(&mock_stored_zip(&[("sub/module.prop", prop)])).is_none());
         assert!(zip_module_prop(b"PK").is_none());
         assert!(zip_module_prop(&zip[..zip.len() - 3]).is_none());
+    }
+
+    #[test]
+    fn active_root_manager_is_tried_first() {
+        const M: &[ManagerEntry] = &[("magisk", "a", &[]), ("ksud", "b", &[]), ("apd", "c", &[])];
+        let names = |v: Vec<ManagerEntry>| v.iter().map(|m| m.0).collect::<Vec<_>>();
+        assert_eq!(
+            names(manager_order(M, true, false)),
+            ["ksud", "magisk", "apd"]
+        );
+        assert_eq!(
+            names(manager_order(M, false, true)),
+            ["apd", "magisk", "ksud"]
+        );
+        assert_eq!(
+            names(manager_order(M, true, true)),
+            ["ksud", "magisk", "apd"]
+        );
+        assert_eq!(
+            names(manager_order(M, false, false)),
+            ["magisk", "ksud", "apd"]
+        );
+    }
+
+    #[test]
+    fn markers_cleared_only_when_live_module_is_the_new_version() {
+        assert!(live_module_is(
+            "id=ihateads\nversion=v1.0.152\nversionCode=252\n",
+            "v1.0.152"
+        ));
+        assert!(live_module_is(
+            "version=v1.0.152-canary.1\n",
+            "1.0.152-canary.1"
+        ));
+        assert!(!live_module_is("version=v1.0.151\n", "v1.0.152"));
+        assert!(!live_module_is("", "v1.0.152"));
+        assert!(!live_module_is("version=\n", "v"));
     }
 
     #[test]
