@@ -262,6 +262,11 @@ if echo "$DAEMON_PID" > "$PID_FILE.tmp" 2>/dev/null && [ -s "$PID_FILE.tmp" ]; t
 fi
 rm -f "$PID_FILE.tmp" 2>/dev/null
 echo "$BOOT_ID" > "$BOOT_FILE" 2>/dev/null
+# Watchdog from now on, not only at the end: if a helper below hangs (cacert.sh, iptables.sh),
+# a daemon that dies later still gets its redirects removed. While this run's RESTART_MARKER
+# is fresh (< 2 min) the supervisor leaves the start alone; the calls further down find it
+# running and do nothing.
+start_supervisor
 
 # Belt-and-suspenders: protect daemon from LMKD and move out of any app/top-app cgroups
 echo -1000 > "/proc/${DAEMON_PID}/oom_score_adj" 2>/dev/null || true

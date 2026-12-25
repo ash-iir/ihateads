@@ -1426,7 +1426,7 @@ fn cli_health() -> i32 {
         alive = true;
     }
     if redirects.https {
-        if !probe_tcp_accepts(http_port, Duration::from_secs(3)) {
+        if !probe_https_proxy_serves(http_port, Duration::from_secs(3)) {
             println!(
                 "! https proxy 127.0.0.1:{} refused while browsers are redirected to it",
                 http_port
@@ -1508,9 +1508,31 @@ fn parse_redirect_state(raw: &str) -> RedirectState {
     }
 }
 
+#[cfg(test)]
 fn probe_tcp_accepts(port: u16, timeout: std::time::Duration) -> bool {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     std::net::TcpStream::connect_timeout(&addr, timeout).is_ok()
+}
+
+/// The HTTPS proxy really serves connections, not only the kernel's listen backlog: a direct
+/// connection to it is a redirect loop, which a live proxy closes at once (its own port as
+/// the original destination). Data, EOF or a reset within `timeout` = alive; silence = the
+/// accept loop or the runtime is stuck.
+fn probe_https_proxy_serves(port: u16, timeout: std::time::Duration) -> bool {
+    use std::io::{ErrorKind, Read, Write};
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, timeout) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    // A request too, so a proxy that does not see the loop still answers or closes.
+    let _ = stream.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+    let mut buf = [0u8; 64];
+    match stream.read(&mut buf) {
+        Ok(_n) => true,
+        Err(e) => !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut),
+    }
 }
 
 fn probe_http_answers(port: u16, timeout: std::time::Duration) -> bool {
@@ -1903,6 +1925,32 @@ mod module_fix_tests {
             std::time::Duration::from_millis(300)
         ));
     }
+    #[test]
+    fn https_probe_tells_a_serving_proxy_from_a_stuck_one() {
+        use std::io::Read;
+        // Serving: accepts and closes.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let h = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut b = [0u8; 16];
+            let _ = s.read(&mut b);
+        });
+        assert!(probe_https_proxy_serves(
+            port,
+            std::time::Duration::from_secs(2)
+        ));
+        h.join().unwrap();
+        // Stuck: listening (kernel backlog accepts) but nobody ever accepts.
+        let stuck = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let sport = stuck.local_addr().unwrap().port();
+        assert!(!probe_https_proxy_serves(
+            sport,
+            std::time::Duration::from_millis(300)
+        ));
+        drop(stuck);
+    }
+
     #[test]
     fn stale_temp_files_are_recognised() {
         assert_eq!(temp_file_pid("hagezi.txt.dl.1234.7"), Some(1234));
