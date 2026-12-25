@@ -4971,6 +4971,7 @@ async fn fetch_list_to_tmp(
             })
         };
         let first = buf[header_end + 4..have].to_vec();
+        let mut last_byte = first.last().copied();
         feed(&first, &mut body, &mut chunked, &mut raw_seen)?;
         // Body: an idle timeout instead of the 60 s total, so a large list still finishes on a
         // slow link (throttled data, weak 3G) as long as bytes keep coming; hard cap 15 min.
@@ -4992,9 +4993,21 @@ async fn fetch_list_to_tmp(
             if n == 0 {
                 break;
             }
+            last_byte = Some(buf[n - 1]);
             feed(&buf[..n], &mut body, &mut chunked, &mut raw_seen)?;
         }
         drop(stream);
+        // Plain HTTP with no length and no chunking: the end of the body is only the close of
+        // the connection, which also happens when it is cut. A list cut mid-line is refused
+        // (the cached copy stays); gzip bodies are checked by the decoder.
+        if content_length.is_none()
+            && !is_chunked
+            && current.starts_with("http://")
+            && matches!(body, BodySink::Plain(_))
+            && last_byte.is_some_and(|b| b != b'\n')
+        {
+            return Err("truncated download (connection closed mid-line)".to_string());
+        }
         if chunked.as_ref().is_some_and(|c| !c.done()) {
             return Err("truncated chunked download (missing final chunk)".to_string());
         }
@@ -5863,6 +5876,8 @@ nyteknik.se##html:style(overflow: visible !important)
             b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nd\r\n||y.example^\n\r\n"
                 .to_vec(),
             b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            // No length, no chunking, connection closed mid-line.
+            b"HTTP/1.1 200 OK\r\n\r\n||x.example^\n||y.exa".to_vec(),
         ] {
             let l2 = l.clone();
             let h = tokio::spawn(async move {
@@ -5876,6 +5891,17 @@ nyteknik.se##html:style(overflow: visible !important)
                 "old list must survive a failed update"
             );
         }
+        // No length but a complete last line: accepted.
+        let l3 = l.clone();
+        let h = tokio::spawn(async move {
+            serve_once(
+                &l3,
+                b"HTTP/1.1 200 OK\r\n\r\n||x.example^\n||y.example^\n".to_vec(),
+            )
+            .await;
+        });
+        assert_eq!(fetch_list_to_file(&url, &path, 5).await.unwrap(), 2);
+        h.await.unwrap();
         let leftovers = std::fs::read_dir(&dir).unwrap().count();
         assert_eq!(leftovers, 1, "temp files left behind");
         let _ = std::fs::remove_dir_all(&dir);
