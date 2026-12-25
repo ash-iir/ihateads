@@ -81,10 +81,42 @@ pub async fn current_ssid() -> Result<Option<String>, ()> {
     )
     .await
     .map_err(|_| ())?;
-    if !out.status.success() && out.stdout.is_empty() {
-        return Err(());
+    let text = String::from_utf8_lossy(&out.stdout);
+    // Android 10 has no `cmd wifi status`: read `dumpsys wifi` instead.
+    if !text.contains("Wifi is") {
+        let out = crate::proc_run::output(
+            crate::proc_run::cmd("dumpsys", ["wifi"]),
+            std::time::Duration::from_secs(5),
+        )
+        .await
+        .map_err(|_| ())?;
+        let dump = String::from_utf8_lossy(&out.stdout);
+        if !dump.contains("mWifiInfo") && !dump.contains("Wi-Fi is") {
+            return Err(());
+        }
+        return Ok(parse_dumpsys_ssid(&dump));
     }
-    Ok(parse_ssid(&String::from_utf8_lossy(&out.stdout)))
+    Ok(parse_ssid(&text))
+}
+
+/// Network name from `dumpsys wifi` (`mWifiInfo SSID: "Name", BSSID: …, Supplicant state:
+/// COMPLETED`). `None` when not connected.
+pub fn parse_dumpsys_ssid(dump: &str) -> Option<String> {
+    let line = dump.lines().find(|l| l.contains("mWifiInfo SSID: "))?;
+    if !line.contains("state: COMPLETED") {
+        return None;
+    }
+    let rest = &line[line.find("mWifiInfo SSID: ")? + 16..];
+    let name = rest.split(", BSSID:").next()?.trim();
+    let name = if name.len() >= 2 && name.starts_with('"') && name.ends_with('"') {
+        &name[1..name.len() - 1]
+    } else {
+        name
+    };
+    if name.is_empty() || name == "<unknown ssid>" {
+        return None;
+    }
+    Some(name.to_string())
 }
 
 /// What to pause for this network, in a fixed order.
@@ -208,6 +240,14 @@ mod tests {
         assert!(sanitize_ssids(&[serde_json::json!("x".repeat(33))]).is_err());
         assert!(sanitize_ssids(&[serde_json::json!("a\nb")]).is_err());
         assert!(sanitize_ssids(&[serde_json::json!(5)]).is_err());
+    }
+
+    #[test]
+    fn android_10_dumpsys_ssid() {
+        let d = "Wi-Fi is enabled\nmWifiInfo SSID: \"Home 5G\", BSSID: aa:bb:cc:dd:ee:ff, MAC: x, Supplicant state: COMPLETED, RSSI: -50\n";
+        assert_eq!(parse_dumpsys_ssid(d).as_deref(), Some("Home 5G"));
+        let off = "mWifiInfo SSID: <unknown ssid>, BSSID: <none>, Supplicant state: DISCONNECTED";
+        assert_eq!(parse_dumpsys_ssid(off), None);
     }
 
     #[test]
