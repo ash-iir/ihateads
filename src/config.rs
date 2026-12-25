@@ -496,6 +496,16 @@ pub struct Config {
     pub fw_new_apps_wifi: bool,
     #[serde(default)]
     pub fw_new_apps_mobile: bool,
+    // ---- Advanced settings: performance limits (v1.0.157, see tuning.rs) ----
+    #[serde(default = "default_html_buffer_mb")]
+    pub html_buffer_mb: u32,
+    #[serde(default = "default_us_parallel_requests")]
+    pub us_parallel_requests: u32,
+    #[serde(default = "default_max_filtered_conns")]
+    pub max_filtered_conns: u32,
+    /// Failed health checks (30 s apart) before the watchdog turns filtering off.
+    #[serde(default = "default_watchdog_checks")]
+    pub watchdog_checks: u32,
     // ---- Advanced settings (v1.0.142) ----
     /// How long apps keep a blocked answer, in seconds (0..=86400).
     #[serde(default = "default_blocked_ttl")]
@@ -690,6 +700,19 @@ pub fn normalize_update_channel(v: &str) -> String {
 
 fn default_blocked_ttl() -> u32 {
     60
+}
+
+fn default_html_buffer_mb() -> u32 {
+    crate::tuning::HTML_MB_DEFAULT
+}
+fn default_us_parallel_requests() -> u32 {
+    crate::tuning::US_PARALLEL_DEFAULT
+}
+fn default_max_filtered_conns() -> u32 {
+    crate::tuning::FILTER_CONNS_DEFAULT
+}
+fn default_watchdog_checks() -> u32 {
+    crate::tuning::WATCHDOG_CHECKS_DEFAULT
 }
 
 /// Ports the HTTPS filter already covers or that must never be redirected.
@@ -1338,6 +1361,10 @@ impl Default for Config {
             focus_mode: FocusMode::default(),
             fw_new_apps_wifi: false,
             fw_new_apps_mobile: false,
+            html_buffer_mb: default_html_buffer_mb(),
+            us_parallel_requests: default_us_parallel_requests(),
+            max_filtered_conns: default_max_filtered_conns(),
+            watchdog_checks: default_watchdog_checks(),
             blocked_ttl: default_blocked_ttl(),
             block_ip4: String::new(),
             block_ip6: String::new(),
@@ -1964,6 +1991,20 @@ impl Config {
                 "Bootstrap DNS must be IP addresses (optionally with :port), separated by commas",
             )?;
             current["bootstrap_dns"] = serde_json::json!(list.join(", "));
+        }
+        for (key, range) in [
+            ("html_buffer_mb", crate::tuning::HTML_MB_RANGE),
+            ("us_parallel_requests", crate::tuning::US_PARALLEL_RANGE),
+            ("max_filtered_conns", crate::tuning::FILTER_CONNS_RANGE),
+            ("watchdog_checks", crate::tuning::WATCHDOG_CHECKS_RANGE),
+        ] {
+            if let Some(v) = patch.get(key) {
+                let n = v
+                    .as_u64()
+                    .ok_or_else(|| format!("{} must be a whole number", key))?;
+                let n = (n.min(u32::MAX as u64) as u32).clamp(range.0, range.1);
+                current[key] = serde_json::json!(n);
+            }
         }
         if let Some(v) = patch.get("blocked_ttl") {
             let n = v
@@ -3017,6 +3058,36 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn performance_limits_are_clamped() {
+        let mut c = Config::default();
+        assert_eq!(
+            (
+                c.html_buffer_mb,
+                c.max_filtered_conns,
+                c.us_parallel_requests,
+                c.watchdog_checks
+            ),
+            (32, 512, 6, 2)
+        );
+        c.merge_json(&serde_json::json!({
+            "html_buffer_mb": 1, "max_filtered_conns": 99999, "us_parallel_requests": 4, "watchdog_checks": 50
+        }))
+        .unwrap();
+        assert_eq!(
+            (
+                c.html_buffer_mb,
+                c.max_filtered_conns,
+                c.us_parallel_requests,
+                c.watchdog_checks
+            ),
+            (8, 2048, 4, 10)
+        );
+        assert!(c
+            .merge_json(&serde_json::json!({ "watchdog_checks": "x" }))
+            .is_err());
+    }
 
     #[test]
     fn advanced_settings_are_checked_and_normalized() {

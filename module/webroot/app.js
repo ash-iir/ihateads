@@ -6046,7 +6046,12 @@
   var ADV_DEFAULTS = {
     blocked_ttl: 60, block_ip4: '', block_ip6: '', bootstrap_dns: '', fallback_domains: [], local_names_to_network: true,
     block_ech: false, validate_upstream: true, https_extra_ports: [], never_filter_ranges: [], quic_allowed_uids: [],
+    html_buffer_mb: 32, max_filtered_conns: 512, us_parallel_requests: 6, watchdog_checks: 2,
   };
+  const ADV_PERF = [
+    ['adv-html-mb', 'html_buffer_mb', 8, 256], ['adv-filter-conns', 'max_filtered_conns', 64, 2048],
+    ['adv-us-parallel', 'us_parallel_requests', 1, 16], ['adv-watchdog', 'watchdog_checks', 2, 10],
+  ];
   function setAdvTab(tab) {
     const next = tab === 'filter' || tab === 'debug' ? tab : 'dns';
     $('adv-reset') && $('adv-reset').classList.toggle('hidden', next === 'debug');
@@ -6085,6 +6090,7 @@
     const g = (k) => (cfg[k] === undefined ? ADV_DEFAULTS[k] : cfg[k]);
     const set = (id, v) => { const el = $(id); if (el && document.activeElement !== el) el.value = v; };
     set('adv-blocked-ttl', g('blocked_ttl'));
+    ADV_PERF.forEach(([id, key]) => set(id, g(key)));
     set('adv-block-ip4', g('block_ip4'));
     set('adv-block-ip6', g('block_ip6'));
     set('adv-bootstrap', g('bootstrap_dns'));
@@ -6120,6 +6126,19 @@
   }
   function advList(k) { return [...((state.config && state.config[k]) || [])]; }
 
+  $('adv-perf-save') && $('adv-perf-save').addEventListener('click', () => {
+    const patch = {};
+    for (const [id, key, lo, hi] of ADV_PERF) {
+      const n = Math.round(Number($(id).value));
+      if (!Number.isFinite(n) || n < lo || n > hi) {
+        toast(t('Enter a number from {lo} to {hi}', { lo, hi }));
+        $(id).focus();
+        return;
+      }
+      patch[key] = n;
+    }
+    advSave(patch);
+  });
   $('adv-save-blocked') && $('adv-save-blocked').addEventListener('click', () => {
     const ttl = Math.max(0, Math.min(86400, parseInt($('adv-blocked-ttl').value, 10) || 0));
     advSave({ blocked_ttl: ttl, block_ip4: $('adv-block-ip4').value.trim(), block_ip6: $('adv-block-ip6').value.trim() });

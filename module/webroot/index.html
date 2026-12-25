@@ -1932,6 +1932,48 @@
               </div>
               <div id="adv-quic-list" class="adv-tags"></div>
             </section>
+
+            <section class="sheet-subcard adv-card">
+              <h3 data-i18n>Performance</h3>
+              <p class="muted small" data-i18n>Higher values use more memory; lower ones filter less when the phone is busy.</p>
+              <div class="adv-field">
+                <div class="adv-label">
+                  <span class="subrow-title" data-i18n>Page filtering memory</span>
+                  <p class="muted small" data-i18n>Shared by pages being filtered. When it is full, more pages load without in-page filtering.</p>
+                </div>
+                <div class="adv-num">
+                  <input type="number" id="adv-html-mb" min="8" max="256" step="1" inputmode="numeric" aria-label="Page filtering memory" data-i18n-aria>
+                  <span class="muted small">MB</span>
+                </div>
+              </div>
+              <div class="adv-field">
+                <div class="adv-label">
+                  <span class="subrow-title" data-i18n>Filtered connections at once</span>
+                  <p class="muted small" data-i18n>More connections pass through without filtering.</p>
+                </div>
+                <div class="adv-num">
+                  <input type="number" id="adv-filter-conns" min="64" max="2048" step="1" inputmode="numeric" aria-label="Filtered connections at once" data-i18n-aria>
+                </div>
+              </div>
+              <div class="adv-field">
+                <div class="adv-label">
+                  <span class="subrow-title" data-i18n>Userscript requests at once</span>
+                </div>
+                <div class="adv-num">
+                  <input type="number" id="adv-us-parallel" min="1" max="16" step="1" inputmode="numeric" aria-label="Userscript requests at once" data-i18n-aria>
+                </div>
+              </div>
+              <div class="adv-field">
+                <div class="adv-label">
+                  <span class="subrow-title" data-i18n>Watchdog checks</span>
+                  <p class="muted small" data-i18n>Failed checks, 30 s apart, before filtering is turned off to keep the internet working.</p>
+                </div>
+                <div class="adv-num">
+                  <input type="number" id="adv-watchdog" min="2" max="10" step="1" inputmode="numeric" aria-label="Watchdog checks" data-i18n-aria>
+                </div>
+              </div>
+              <button type="button" id="adv-perf-save" class="btn btn-primary btn-block btn-sm" data-i18n>Save</button>
+            </section>
           </div>
 
           <div class="dns-subpanel" data-adv-panel="debug">
@@ -2267,8 +2309,8 @@
       </div>
     </div>
   </div>
-  <script src="i18n.js?v=15"></script>
+  <script src="i18n.js?v=16"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1156"></script>
+  <script src="app.js?v=1157"></script>
 </body>
 </html>

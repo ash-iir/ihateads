@@ -1092,6 +1092,16 @@
  "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "Hiện trang cảnh báo thay vì lỗi khi trình duyệt mở trang nằm trong danh sách lừa đảo hoặc giả mạo.",
  "Toggle Scam warning page": "Bật/tắt trang cảnh báo lừa đảo",
  "Scam warning page enabled": "Đã bật trang cảnh báo lừa đảo",
- "Scam warning page disabled": "Đã tắt trang cảnh báo lừa đảo"
+ "Scam warning page disabled": "Đã tắt trang cảnh báo lừa đảo",
+ "Performance": "Hiệu năng",
+ "Higher values use more memory; lower ones filter less when the phone is busy.": "Giá trị cao dùng nhiều bộ nhớ hơn; giá trị thấp lọc ít hơn khi điện thoại bận.",
+ "Page filtering memory": "Bộ nhớ lọc trang",
+ "Shared by pages being filtered. When it is full, more pages load without in-page filtering.": "Dùng chung cho các trang đang được lọc. Khi đầy, các trang khác tải mà không lọc trong trang.",
+ "Filtered connections at once": "Số kết nối lọc cùng lúc",
+ "More connections pass through without filtering.": "Các kết nối dư đi qua mà không lọc.",
+ "Userscript requests at once": "Số yêu cầu userscript cùng lúc",
+ "Watchdog checks": "Lần kiểm tra watchdog",
+ "Failed checks, 30 s apart, before filtering is turned off to keep the internet working.": "Số lần kiểm tra thất bại, cách nhau 30 giây, trước khi tắt lọc để giữ internet hoạt động.",
+ "Enter a number from {lo} to {hi}": "Nhập số từ {lo} đến {hi}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

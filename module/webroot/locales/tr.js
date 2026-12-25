@@ -1095,6 +1095,16 @@
  "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "Tarayıcı dolandırıcılık veya kimlik avı listesindeki bir siteyi açtığında hata yerine uyarı sayfası gösterir.",
  "Toggle Scam warning page": "Dolandırıcılık uyarı sayfasını aç/kapat",
  "Scam warning page enabled": "Dolandırıcılık uyarı sayfası açıldı",
- "Scam warning page disabled": "Dolandırıcılık uyarı sayfası kapatıldı"
+ "Scam warning page disabled": "Dolandırıcılık uyarı sayfası kapatıldı",
+ "Performance": "Performans",
+ "Higher values use more memory; lower ones filter less when the phone is busy.": "Yüksek değerler daha çok bellek kullanır; düşük değerler telefon meşgulken daha az filtreler.",
+ "Page filtering memory": "Sayfa filtreleme belleği",
+ "Shared by pages being filtered. When it is full, more pages load without in-page filtering.": "Filtrelenen sayfalar arasında paylaşılır. Dolunca diğer sayfalar sayfa içi filtreleme olmadan açılır.",
+ "Filtered connections at once": "Aynı anda filtrelenen bağlantılar",
+ "More connections pass through without filtering.": "Fazla bağlantılar filtrelenmeden geçer.",
+ "Userscript requests at once": "Aynı anda userscript istekleri",
+ "Watchdog checks": "Watchdog kontrolleri",
+ "Failed checks, 30 s apart, before filtering is turned off to keep the internet working.": "İnterneti açık tutmak için filtreleme kapatılmadan önce 30 sn arayla başarısız olması gereken kontrol sayısı.",
+ "Enter a number from {lo} to {hi}": "{lo} ile {hi} arasında bir sayı girin"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

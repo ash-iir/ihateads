@@ -1092,6 +1092,16 @@
  "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "瀏覽器開啟詐騙或網路釣魚清單中的網站時，顯示警告頁而不是錯誤。",
  "Toggle Scam warning page": "切換詐騙警告頁",
  "Scam warning page enabled": "已開啟詐騙警告頁",
- "Scam warning page disabled": "已關閉詐騙警告頁"
+ "Scam warning page disabled": "已關閉詐騙警告頁",
+ "Performance": "效能",
+ "Higher values use more memory; lower ones filter less when the phone is busy.": "數值越大占用記憶體越多；數值越小，手機忙碌時過濾得越少。",
+ "Page filtering memory": "頁面過濾記憶體",
+ "Shared by pages being filtered. When it is full, more pages load without in-page filtering.": "由正在過濾的頁面共用。用滿後，其餘頁面載入時不做頁內過濾。",
+ "Filtered connections at once": "同時過濾的連線數",
+ "More connections pass through without filtering.": "超出的連線不經過濾直接通過。",
+ "Userscript requests at once": "同時進行的使用者腳本請求",
+ "Watchdog checks": "看門狗檢查次數",
+ "Failed checks, 30 s apart, before filtering is turned off to keep the internet working.": "每 30 秒檢查一次，連續失敗多少次後關閉過濾，以保持網路可用。",
+ "Enter a number from {lo} to {hi}": "請輸入 {lo} 到 {hi} 之間的數字"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

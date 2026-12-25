@@ -189,8 +189,7 @@ pub async fn run_https_proxy(
     Ok(())
 }
 
-const MAX_CONCURRENT_CONNS: usize = 512;
-/// Connections accepted past `MAX_CONCURRENT_CONNS` are tunnelled to their original
+/// Connections accepted past the filtering limit (`tuning::FILTER_CONNS`) are tunnelled to their original
 /// destination without filtering (the page keeps working) up to this many; past both
 /// limits a new connection is reset so the browser retries instead of hanging.
 const MAX_OVERFLOW_CONNS: usize = 1024;
@@ -237,7 +236,6 @@ async fn accept_loop(
     ca: Arc<CaAuthority>,
     client_tls: Arc<ClientConfig>,
 ) {
-    let sem = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_CONNS));
     let overflow = Arc::new(tokio::sync::Semaphore::new(MAX_OVERFLOW_CONNS));
     let mut accept_errors: u32 = 0;
     let mut over_cap: u64 = 0;
@@ -258,14 +256,15 @@ async fn accept_loop(
             }
         };
         // Never wait for a slot here: a blocked accept loop hangs every filtered browser.
-        let permit = match admit(&sem, &overflow) {
+        let permit = match admit(crate::tuning::FILTER_CONNS.sem(), &overflow) {
             Admission::Filter(p) => p,
             other => {
                 over_cap += 1;
                 if over_cap == 1 || over_cap.is_multiple_of(1000) {
                     eprintln!(
                         "[https] {} connections open; new ones pass through unfiltered (x{})",
-                        MAX_CONCURRENT_CONNS, over_cap
+                        crate::tuning::FILTER_CONNS.size(),
+                        over_cap
                     );
                 }
                 match other {
@@ -3693,13 +3692,22 @@ where
         // Shared memory budget for all buffered pages (the daemon runs at oom_score_adj -1000,
         // so it must not push memory pressure onto the apps): when the budget is used up by
         // other tabs, this page streams through untouched instead of being buffered.
+        let mut chunked_limit = MAX_COSMETIC_HTML_BYTES;
         let html_budget = if can_inject {
-            let kib = resp_content_len
+            let want = resp_content_len
                 .filter(|_| !resp_chunked)
-                .unwrap_or(MAX_COSMETIC_HTML_BYTES)
-                .div_ceil(1024)
-                .max(1) as u32;
-            html_buffer_budget().try_acquire_many(kib).ok()
+                .unwrap_or(MAX_COSMETIC_HTML_BYTES);
+            let kib = |b: usize| b.div_ceil(1024).max(1) as u32;
+            match html_buffer_budget().try_acquire_many(kib(want)) {
+                Ok(p) => Some(p),
+                Err(_) if resp_chunked => {
+                    chunked_limit = CHUNKED_FALLBACK_BYTES;
+                    html_buffer_budget()
+                        .try_acquire_many(kib(CHUNKED_FALLBACK_BYTES))
+                        .ok()
+                }
+                Err(_) => None,
+            }
         } else {
             None
         };
@@ -3708,9 +3716,7 @@ where
         if can_inject {
             let _html_budget = html_budget;
             let buffered_result = if resp_chunked {
-                upstream
-                    .read_chunked_bounded(MAX_COSMETIC_HTML_BYTES)
-                    .await?
+                upstream.read_chunked_bounded(chunked_limit).await?
             } else if let Some(len) = resp_content_len {
                 ChunkedReadResult::Complete(upstream.read_exact_vec(len).await?)
             } else {
@@ -5900,13 +5906,15 @@ const HTML_PIPELINE_INLINE_MAX: usize = 64 * 1024;
 /// At most this many big-page rewrites run at once (each holds a few copies of a <=4 MiB page).
 const HTML_PIPELINE_MAX_CONCURRENT: usize = 4;
 
-/// Total KiB of page bodies buffered for injection at once (32 MiB).
-const HTML_BUFFER_BUDGET_KIB: usize = 32 * 1024;
-
+/// Total KiB of page bodies buffered for injection at once (Advanced setting, tuning.rs).
 fn html_buffer_budget() -> &'static tokio::sync::Semaphore {
-    static S: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
-    S.get_or_init(|| tokio::sync::Semaphore::new(HTML_BUFFER_BUDGET_KIB))
+    crate::tuning::HTML_KIB.sem()
 }
+
+/// A page of unknown length (chunked) first asks for the full cap; when other pages hold the
+/// budget it settles for 1 MiB, enough for nearly every page (a longer one streams the rest
+/// through without in-page filtering).
+const CHUNKED_FALLBACK_BYTES: usize = 1024 * 1024;
 
 fn html_pipeline_slots() -> &'static tokio::sync::Semaphore {
     static SLOTS: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();

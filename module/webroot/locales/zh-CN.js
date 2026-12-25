@@ -1092,6 +1092,16 @@
  "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "浏览器打开诈骗或钓鱼列表中的网站时，显示警告页而不是错误。",
  "Toggle Scam warning page": "切换诈骗警告页",
  "Scam warning page enabled": "已开启诈骗警告页",
- "Scam warning page disabled": "已关闭诈骗警告页"
+ "Scam warning page disabled": "已关闭诈骗警告页",
+ "Performance": "性能",
+ "Higher values use more memory; lower ones filter less when the phone is busy.": "数值越大占用内存越多；数值越小，手机繁忙时过滤得越少。",
+ "Page filtering memory": "页面过滤内存",
+ "Shared by pages being filtered. When it is full, more pages load without in-page filtering.": "由正在过滤的页面共享。用满后，其余页面加载时不做页内过滤。",
+ "Filtered connections at once": "同时过滤的连接数",
+ "More connections pass through without filtering.": "超出的连接不经过滤直接通过。",
+ "Userscript requests at once": "同时进行的用户脚本请求",
+ "Watchdog checks": "看门狗检查次数",
+ "Failed checks, 30 s apart, before filtering is turned off to keep the internet working.": "每 30 秒检查一次，连续失败多少次后关闭过滤，以保持网络可用。",
+ "Enter a number from {lo} to {hi}": "请输入 {lo} 到 {hi} 之间的数字"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

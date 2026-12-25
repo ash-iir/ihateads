@@ -32,9 +32,9 @@ fn big_slot() -> &'static tokio::sync::Semaphore {
 }
 /// Text / JSON requests in flight at once (each may hold up to MAX_RESP_BYTES): the daemon
 /// runs at oom_score_adj -1000, so a burst must not push memory pressure onto the apps.
+/// The count is an Advanced setting (tuning.rs).
 fn text_slots() -> &'static tokio::sync::Semaphore {
-    static S: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
-    S.get_or_init(|| tokio::sync::Semaphore::new(6))
+    crate::tuning::US_PARALLEL.sem()
 }
 const MAX_REDIRECTS: usize = 5;
 

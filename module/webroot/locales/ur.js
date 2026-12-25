@@ -1131,6 +1131,16 @@
  "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "جب براؤزر اسکیم یا فشنگ فہرست والی سائٹ کھولے تو ایرر کے بجائے وارننگ صفحہ دکھاتا ہے۔",
  "Toggle Scam warning page": "اسکیم وارننگ صفحہ آن/آف کریں",
  "Scam warning page enabled": "اسکیم وارننگ صفحہ آن",
- "Scam warning page disabled": "اسکیم وارننگ صفحہ بند"
+ "Scam warning page disabled": "اسکیم وارننگ صفحہ بند",
+ "Performance": "کارکردگی",
+ "Higher values use more memory; lower ones filter less when the phone is busy.": "زیادہ ویلیو زیادہ میموری لیتی ہے؛ کم ویلیو فون مصروف ہونے پر کم فلٹر کرتی ہے۔",
+ "Page filtering memory": "پیج فلٹرنگ میموری",
+ "Shared by pages being filtered. When it is full, more pages load without in-page filtering.": "فلٹر ہونے والے سب پیج اسے بانٹتے ہیں۔ بھر جانے پر باقی پیج بغیر اِن-پیج فلٹرنگ کے کھلتے ہیں۔",
+ "Filtered connections at once": "ایک ساتھ فلٹر ہونے والے کنکشن",
+ "More connections pass through without filtering.": "اس سے زیادہ کنکشن بغیر فلٹر کے گزرتے ہیں۔",
+ "Userscript requests at once": "ایک ساتھ یوزر اسکرپٹ درخواستیں",
+ "Watchdog checks": "واچ ڈاگ چیکس",
+ "Failed checks, 30 s apart, before filtering is turned off to keep the internet working.": "30 سیکنڈ کے وقفے سے کتنے چیک فیل ہوں، پھر انٹرنیٹ چلتا رکھنے کے لیے فلٹرنگ بند ہو۔",
+ "Enter a number from {lo} to {hi}": "{lo} سے {hi} تک کوئی نمبر لکھیں"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

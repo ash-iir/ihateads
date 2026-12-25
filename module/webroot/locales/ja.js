@@ -1092,6 +1092,16 @@
  "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "ブラウザーが詐欺・フィッシングのリストにあるサイトを開いたとき、エラーの代わりに警告ページを表示します。",
  "Toggle Scam warning page": "詐欺警告ページの切り替え",
  "Scam warning page enabled": "詐欺警告ページをオンにしました",
- "Scam warning page disabled": "詐欺警告ページをオフにしました"
+ "Scam warning page disabled": "詐欺警告ページをオフにしました",
+ "Performance": "パフォーマンス",
+ "Higher values use more memory; lower ones filter less when the phone is busy.": "値を大きくするとメモリを多く使い、小さくすると端末が忙しいときのフィルタリングが減ります。",
+ "Page filtering memory": "ページフィルタリング用メモリ",
+ "Shared by pages being filtered. When it is full, more pages load without in-page filtering.": "フィルタリング中のページで共有します。いっぱいになると、ほかのページはページ内フィルタリングなしで読み込まれます。",
+ "Filtered connections at once": "同時にフィルタリングする接続数",
+ "More connections pass through without filtering.": "それ以上の接続はフィルタリングせずに通します。",
+ "Userscript requests at once": "同時に送るユーザースクリプトのリクエスト数",
+ "Watchdog checks": "ウォッチドッグのチェック回数",
+ "Failed checks, 30 s apart, before filtering is turned off to keep the internet working.": "30 秒ごとのチェックが何回失敗したら、インターネットを保つためにフィルタリングを止めるか。",
+ "Enter a number from {lo} to {hi}": "{lo}〜{hi} の数字を入力してください"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

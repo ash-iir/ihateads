@@ -1167,6 +1167,16 @@
  "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "Показывает страницу-предупреждение вместо ошибки, когда браузер открывает сайт из списка мошеннических или фишинговых.",
  "Toggle Scam warning page": "Включить или выключить предупреждение о мошенничестве",
  "Scam warning page enabled": "Предупреждение о мошенничестве включено",
- "Scam warning page disabled": "Предупреждение о мошенничестве выключено"
+ "Scam warning page disabled": "Предупреждение о мошенничестве выключено",
+ "Performance": "Производительность",
+ "Higher values use more memory; lower ones filter less when the phone is busy.": "Большие значения занимают больше памяти; меньшие фильтруют меньше, когда телефон загружен.",
+ "Page filtering memory": "Память для фильтрации страниц",
+ "Shared by pages being filtered. When it is full, more pages load without in-page filtering.": "Общая для всех страниц, которые сейчас фильтруются. Когда она занята, остальные страницы открываются без фильтрации на странице.",
+ "Filtered connections at once": "Одновременно фильтруемые соединения",
+ "More connections pass through without filtering.": "Остальные соединения проходят без фильтрации.",
+ "Userscript requests at once": "Одновременные запросы userscript",
+ "Watchdog checks": "Проверки watchdog",
+ "Failed checks, 30 s apart, before filtering is turned off to keep the internet working.": "Сколько проверок подряд (раз в 30 с) должно не пройти, прежде чем фильтрация отключится, чтобы интернет работал.",
+ "Enter a number from {lo} to {hi}": "Введите число от {lo} до {hi}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

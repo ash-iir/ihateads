@@ -1162,6 +1162,16 @@
  "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "تعرض صفحة تحذير بدل رسالة خطأ عندما يفتح المتصفح موقعًا مدرجًا في قائمة الاحتيال أو التصيّد.",
  "Toggle Scam warning page": "تبديل صفحة تحذير الاحتيال",
  "Scam warning page enabled": "تم تفعيل صفحة تحذير الاحتيال",
- "Scam warning page disabled": "تم إيقاف صفحة تحذير الاحتيال"
+ "Scam warning page disabled": "تم إيقاف صفحة تحذير الاحتيال",
+ "Performance": "الأداء",
+ "Higher values use more memory; lower ones filter less when the phone is busy.": "القيم الأعلى تستهلك ذاكرة أكثر؛ والأقل تُرشّح أقل عندما يكون الهاتف مشغولًا.",
+ "Page filtering memory": "ذاكرة ترشيح الصفحات",
+ "Shared by pages being filtered. When it is full, more pages load without in-page filtering.": "تتشاركها الصفحات قيد الترشيح. عند امتلائها تُحمَّل الصفحات الأخرى دون ترشيح داخل الصفحة.",
+ "Filtered connections at once": "الاتصالات المُرشَّحة في وقت واحد",
+ "More connections pass through without filtering.": "تمر الاتصالات الزائدة دون ترشيح.",
+ "Userscript requests at once": "طلبات السكربتات في وقت واحد",
+ "Watchdog checks": "فحوصات المراقب",
+ "Failed checks, 30 s apart, before filtering is turned off to keep the internet working.": "عدد الفحوصات الفاشلة، بفاصل 30 ثانية، قبل إيقاف الترشيح للحفاظ على الإنترنت.",
+ "Enter a number from {lo} to {hi}": "أدخل رقمًا من {lo} إلى {hi}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

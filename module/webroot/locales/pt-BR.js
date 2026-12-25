@@ -1137,6 +1137,16 @@
  "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "Mostra uma página de aviso em vez de um erro quando um navegador abre um site de uma lista de golpes ou phishing.",
  "Toggle Scam warning page": "Ativar ou desativar a página de aviso de golpe",
  "Scam warning page enabled": "Página de aviso de golpe ativada",
- "Scam warning page disabled": "Página de aviso de golpe desativada"
+ "Scam warning page disabled": "Página de aviso de golpe desativada",
+ "Performance": "Desempenho",
+ "Higher values use more memory; lower ones filter less when the phone is busy.": "Valores maiores usam mais memória; menores filtram menos quando o celular está ocupado.",
+ "Page filtering memory": "Memória para filtrar páginas",
+ "Shared by pages being filtered. When it is full, more pages load without in-page filtering.": "Compartilhada pelas páginas sendo filtradas. Quando enche, as outras páginas carregam sem filtragem na página.",
+ "Filtered connections at once": "Conexões filtradas ao mesmo tempo",
+ "More connections pass through without filtering.": "As conexões a mais passam sem filtragem.",
+ "Userscript requests at once": "Pedidos de userscripts ao mesmo tempo",
+ "Watchdog checks": "Verificações do watchdog",
+ "Failed checks, 30 s apart, before filtering is turned off to keep the internet working.": "Verificações com falha, a cada 30 s, antes de desligar a filtragem para manter a internet funcionando.",
+ "Enter a number from {lo} to {hi}": "Digite um número de {lo} a {hi}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('pt-BR');

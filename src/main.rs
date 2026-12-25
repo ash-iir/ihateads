@@ -29,6 +29,7 @@ mod sockdiag;
 mod stats;
 mod tabclose;
 mod trusted_wifi;
+mod tuning;
 mod us_download;
 mod us_errors;
 mod us_match;
@@ -377,6 +378,9 @@ async fn async_main() {
     // Keep an active public SOCKS5/HTTP profile working: re-check it every minute and switch
     // to a fresh proxy from the maintained lists when it stops working.
     proxy::spawn_public_proxy_watchdog(shared_config.clone());
+    // User-set performance limits (Advanced settings), kept in step with the config.
+    crate::tuning::spawn_watch(shared_config.clone());
+
     // Load persisted stats so query counts / blocked domains survive module updates
     let stats = Stats::load_from_file(&crate::stats::stats_file());
     stats.set_logging_enabled(query_logging_enabled);

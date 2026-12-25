@@ -42,7 +42,7 @@ USER_CACERTS="${IHATEADS_USER_CACERTS:-/data/misc/user/0/cacerts-added}"
 
 TICK="${IHATEADS_SUP_TICK:-5}"   # seconds between liveness checks
 HEALTH_EVERY=6         # health probe every 6 ticks (30 s)
-HEALTH_FAILS_MAX=2     # consecutive failed probes before failing open (~60 s)
+HEALTH_FAILS_MAX=2     # consecutive failed probes before failing open (~60 s); Advanced setting
 RESPAWN_MAX=3
 RESPAWN_WINDOW=600
 
@@ -485,6 +485,12 @@ while true; do
                 continue
             fi
             health_fails=$((health_fails + 1))
+            # "watchdog_checks" in config.json (Advanced settings), 2..10; anything else = 2.
+            _wc="$(grep -o '"watchdog_checks"[[:space:]]*:[[:space:]]*[0-9]*' "$DATA_DIR/config.json" 2>/dev/null | grep -o '[0-9]*$' | head -n 1)"
+            case "$_wc" in
+                [2-9]|10) HEALTH_FAILS_MAX="$_wc" ;;
+                *) HEALTH_FAILS_MAX=2 ;;
+            esac
             log "health probe failed (${health_fails}/${HEALTH_FAILS_MAX})"
             [ "$health_fails" -lt "$HEALTH_FAILS_MAX" ] && continue
             # Alive but unresponsive: fail open FIRST, then replace it.

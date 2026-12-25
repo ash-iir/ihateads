@@ -1092,6 +1092,16 @@
  "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "Menampilkan halaman peringatan, bukan error, saat browser membuka situs dari daftar penipuan atau phishing.",
  "Toggle Scam warning page": "Aktifkan atau nonaktifkan halaman peringatan penipuan",
  "Scam warning page enabled": "Halaman peringatan penipuan aktif",
- "Scam warning page disabled": "Halaman peringatan penipuan nonaktif"
+ "Scam warning page disabled": "Halaman peringatan penipuan nonaktif",
+ "Performance": "Performa",
+ "Higher values use more memory; lower ones filter less when the phone is busy.": "Nilai lebih tinggi memakai lebih banyak memori; nilai lebih rendah memfilter lebih sedikit saat ponsel sibuk.",
+ "Page filtering memory": "Memori filter halaman",
+ "Shared by pages being filtered. When it is full, more pages load without in-page filtering.": "Dipakai bersama oleh halaman yang sedang difilter. Saat penuh, halaman lain dimuat tanpa filter di dalam halaman.",
+ "Filtered connections at once": "Koneksi difilter sekaligus",
+ "More connections pass through without filtering.": "Koneksi lebihnya lewat tanpa filter.",
+ "Userscript requests at once": "Permintaan userscript sekaligus",
+ "Watchdog checks": "Pemeriksaan watchdog",
+ "Failed checks, 30 s apart, before filtering is turned off to keep the internet working.": "Pemeriksaan gagal, berjarak 30 dtk, sebelum filter dimatikan agar internet tetap jalan.",
+ "Enter a number from {lo} to {hi}": "Masukkan angka dari {lo} sampai {hi}"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

@@ -1092,6 +1092,16 @@
  "Shows a warning page instead of an error when a browser opens a site on a scam or phishing list.": "브라우저가 사기 또는 피싱 목록에 있는 사이트를 열면 오류 대신 경고 페이지를 표시합니다.",
  "Toggle Scam warning page": "사기 경고 페이지 전환",
  "Scam warning page enabled": "사기 경고 페이지 켜짐",
- "Scam warning page disabled": "사기 경고 페이지 꺼짐"
+ "Scam warning page disabled": "사기 경고 페이지 꺼짐",
+ "Performance": "성능",
+ "Higher values use more memory; lower ones filter less when the phone is busy.": "값이 크면 메모리를 더 쓰고, 작으면 휴대폰이 바쁠 때 덜 필터링합니다.",
+ "Page filtering memory": "페이지 필터링 메모리",
+ "Shared by pages being filtered. When it is full, more pages load without in-page filtering.": "필터링 중인 페이지들이 함께 씁니다. 가득 차면 다른 페이지는 페이지 내 필터링 없이 열립니다.",
+ "Filtered connections at once": "동시에 필터링하는 연결",
+ "More connections pass through without filtering.": "그보다 많은 연결은 필터링 없이 통과합니다.",
+ "Userscript requests at once": "동시에 보내는 유저스크립트 요청",
+ "Watchdog checks": "워치독 검사 횟수",
+ "Failed checks, 30 s apart, before filtering is turned off to keep the internet working.": "30초 간격 검사가 몇 번 실패하면 인터넷 유지를 위해 필터링을 끌지 정합니다.",
+ "Enter a number from {lo} to {hi}": "{lo}~{hi} 사이의 숫자를 입력하세요"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');
