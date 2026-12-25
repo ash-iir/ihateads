@@ -1,6 +1,6 @@
 #!/bin/sh
 # Release consistency checks (CI, before anything is built).
-# Usage: sh tools/release_checks.sh <tag>      e.g. v1.0.151 or v1.0.151-canary.2
+# Usage: sh .github/scripts/release_checks.sh <tag>      e.g. v1.0.151 or v1.0.151-canary.2
 #
 # Fails (exit 1) when:
 #   - the tag is not vX.Y.Z or vX.Y.Z-channel.N;
