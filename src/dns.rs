@@ -628,23 +628,46 @@ fn is_google_cc_domain(dom: &str) -> bool {
     GOOGLE_SEARCH_SUFFIXES.contains(&tld)
 }
 
+/// OS connectivity-check / captive-portal probe names: a portal answering these with its
+/// private IP must reach the client, or Android shows "no internet" instead of "Sign in".
+const CONNECTIVITY_CHECK_NAMES: &[&str] = &[
+    "connectivitycheck.gstatic.com",
+    "connectivitycheck.android.com",
+    "clients3.google.com",
+    "captive.apple.com",
+    "www.msftconnecttest.com",
+    "detectportal.firefox.com",
+    "nmcheck.gnome.org",
+];
+
+/// `true` for an OS connectivity-check / captive-portal probe name (case-insensitive,
+/// trailing dot ignored). These are asked from the network's own DNS first, so a captive
+/// portal that only allows its own resolver still gets its "Sign in" prompt.
+pub(crate) fn is_connectivity_check_name(qname: &str) -> bool {
+    let d = qname.trim_end_matches('.');
+    CONNECTIVITY_CHECK_NAMES
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(d))
+}
+
+/// The network's own DNS is tried as a last resort only when the upstream path gave no usable
+/// answer (error, timeout, SERVFAIL/NOTIMP/REFUSED; NXDOMAIN is a real answer), it was not
+/// already asked for this name, and no proxy carries DNS.
+fn wants_network_last_resort(
+    res: &Result<(Vec<u8>, bool), String>,
+    already_tried: bool,
+    proxy_active: bool,
+) -> bool {
+    let usable = matches!(res, Ok((r, _)) if !is_soft_fail(r));
+    !usable && !already_tried && !proxy_active
+}
+
 /// Returns `true` if the queried hostname is a local/private name exempt from DNS rebinding checks.
 pub fn is_local_or_private_domain(domain: &str) -> bool {
     let d = domain.trim_end_matches('.');
     if d.is_empty() || !d.contains('.') {
         return true;
     }
-    // OS connectivity-check / captive-portal probe names: a portal answering these with its
-    // private IP must reach the client, or Android shows "no internet" instead of "Sign in".
-    const CONNECTIVITY_CHECK_NAMES: &[&str] = &[
-        "connectivitycheck.gstatic.com",
-        "connectivitycheck.android.com",
-        "clients3.google.com",
-        "captive.apple.com",
-        "www.msftconnecttest.com",
-        "detectportal.firefox.com",
-        "nmcheck.gnome.org",
-    ];
     // Suffixes that legitimately resolve to LAN addresses (router UIs, Plex, wildcard-IP DNS).
     const LAN_SUFFIXES: &[&str] = &[
         ".localhost",
@@ -2549,7 +2572,8 @@ impl DnsContext {
         {
             Ok(Ok(_permit)) => {
                 // Names only the local network knows go to its own DNS server first.
-                let local = if to_network && active_tcp_proxy(&proxy).is_none() {
+                let network_first = to_network || is_connectivity_check_name(&parsed.qname);
+                let local = if network_first && active_tcp_proxy(&proxy).is_none() {
                     // Bounded as a whole (server discovery + two servers), so a slow
                     // `dumpsys` can never pin this upstream slot.
                     tokio::time::timeout(NETWORK_DNS_TOTAL_TIMEOUT, self.forward_network_dns(query))
@@ -2562,12 +2586,21 @@ impl DnsContext {
                 match local {
                     Some(r) => Ok((r, false)),
                     None => {
-                        self.forward_upstream_tagged(
+                        let res = self
+                            .forward_upstream_tagged(
+                                query,
+                                &upstream_mode,
+                                &upstream_dns,
+                                &fallback_dns,
+                                &proxy,
+                            )
+                            .await;
+                        self.network_dns_last_resort(
                             query,
+                            res,
                             &upstream_mode,
-                            &upstream_dns,
-                            &fallback_dns,
                             &proxy,
+                            network_first,
                         )
                         .await
                     }
@@ -2992,6 +3025,37 @@ impl DnsContext {
 
     /// Ask the DNS servers of the network in use (Wi-Fi first). None when there is none or
     /// none answered usefully, so the normal upstream answers instead.
+    /// Fail-open last resort: when the chosen upstream and the public fallback both failed
+    /// (error, timeout, SERVFAIL/REFUSED; never NXDOMAIN), ask the network's own DNS servers.
+    /// Networks that only allow their own resolver (captive portals before sign-in, many
+    /// hotel, school and corporate Wi-Fis) then keep working instead of losing DNS for the
+    /// whole phone. Skipped with a proxy, in strict encrypted mode, and when the network's
+    /// DNS was already asked first for this name. Answers are cached for at most 60 s.
+    async fn network_dns_last_resort(
+        &self,
+        query: &[u8],
+        res: Result<(Vec<u8>, bool), String>,
+        mode: &str,
+        proxy: &ProxyConfig,
+        already_tried: bool,
+    ) -> Result<(Vec<u8>, bool), String> {
+        if !wants_network_last_resort(&res, already_tried, active_tcp_proxy(proxy).is_some()) {
+            return res;
+        }
+        let m = mode.to_ascii_lowercase();
+        if (m == "doh" || m == "dot") && self.config.read().await.strict_encrypted_dns {
+            return res;
+        }
+        match tokio::time::timeout(NETWORK_DNS_TOTAL_TIMEOUT, self.forward_network_dns(query)).await
+        {
+            Ok(Some(mut r)) => {
+                cap_response_ttls(&mut r, PLAIN_FALLBACK_MAX_TTL);
+                Ok((r, true))
+            }
+            _ => res,
+        }
+    }
+
     async fn forward_network_dns(&self, query: &[u8]) -> Option<Vec<u8>> {
         let servers = crate::dnsadv::network_dns_servers(network_generation()).await;
         let budget = FALLBACK_TIMEOUT.min(Duration::from_millis(1500));
@@ -4836,6 +4900,48 @@ pub(crate) mod fuzz_hooks {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn network_dns_last_resort_rules_and_probe_names() {
+        let mut ok = vec![0u8; DNS_HEADER_LEN];
+        ok[2] = 0x81;
+        ok[3] = 0x80;
+        let mut nx = ok.clone();
+        nx[3] = 0x83;
+        let mut servfail = ok.clone();
+        servfail[3] = 0x82;
+        let mut refused = ok.clone();
+        refused[3] = 0x85;
+        let err: Result<(Vec<u8>, bool), String> = Err("timeout".into());
+        assert!(wants_network_last_resort(&err, false, false));
+        assert!(wants_network_last_resort(
+            &Ok((servfail.clone(), false)),
+            false,
+            false
+        ));
+        assert!(wants_network_last_resort(
+            &Ok((refused, true)),
+            false,
+            false
+        ));
+        assert!(!wants_network_last_resort(&Ok((ok, false)), false, false));
+        assert!(!wants_network_last_resort(&Ok((nx, false)), false, false));
+        assert!(!wants_network_last_resort(&err, true, false));
+        assert!(!wants_network_last_resort(
+            &Ok((servfail, false)),
+            false,
+            true
+        ));
+        assert!(is_connectivity_check_name("connectivitycheck.gstatic.com"));
+        assert!(is_connectivity_check_name("ConnectivityCheck.Android.com."));
+        assert!(is_connectivity_check_name("captive.apple.com"));
+        assert!(!is_connectivity_check_name(
+            "x.connectivitycheck.gstatic.com"
+        ));
+        assert!(!is_connectivity_check_name("gstatic.com"));
+        assert!(is_local_or_private_domain("connectivitycheck.gstatic.com"));
+    }
+
     use super::*;
     use crate::config::Config;
     use tokio::sync::RwLock;
