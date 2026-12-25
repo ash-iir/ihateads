@@ -2194,6 +2194,26 @@ pub fn discover_default_browser_uids() -> Vec<(String, u32)> {
         }
     }
 
+    // Only apps that are browsers (APP_BROWSER), not every app that takes https links
+    // (download managers, link interceptors): those often pin certificates and would break
+    // under HTTPS filtering. Old ROMs without the category keep the VIEW result.
+    let mut cat = std::process::Command::new("cmd");
+    cat.args([
+        "package",
+        "query-activities",
+        "--brief",
+        "-a",
+        "android.intent.action.MAIN",
+        "-c",
+        "android.intent.category.APP_BROWSER",
+    ]);
+    if let Ok(out) = crate::proc_run::blocking_output(cat, crate::proc_run::TOOL_TIMEOUT, true) {
+        if out.status.success() {
+            let browsers = parse_activity_packages(&String::from_utf8_lossy(&out.stdout));
+            query_pkgs = only_browsers(query_pkgs, &browsers);
+        }
+    }
+
     let mut pm = std::process::Command::new("pm");
     pm.args(["list", "packages", "-U"]);
     let pm_out = match crate::proc_run::blocking_output(pm, crate::proc_run::TOOL_TIMEOUT, true) {
@@ -2202,6 +2222,26 @@ pub fn discover_default_browser_uids() -> Vec<(String, u32)> {
     };
 
     match_browser_uids(&pm_out, &query_pkgs)
+}
+
+/// Package names from `cmd package query-activities --brief` output (`pkg/activity` lines).
+fn parse_activity_packages(out: &str) -> Vec<String> {
+    out.lines()
+        .filter_map(|l| l.trim().split_once('/').map(|(p, _)| p))
+        .filter(|p| !p.is_empty() && p.contains('.') && !p.contains(' '))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Keeps the https handlers that are also browsers; unchanged when the browser list is empty.
+fn only_browsers(handlers: Vec<String>, browsers: &[String]) -> Vec<String> {
+    if browsers.is_empty() {
+        return handlers;
+    }
+    handlers
+        .into_iter()
+        .filter(|p| browsers.iter().any(|b| b == p))
+        .collect()
 }
 
 fn is_gecko_browser_package(pkg: &str) -> bool {
@@ -2922,6 +2962,21 @@ pub fn fsync_parent_dir(path: &Path) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn only_real_browsers_are_auto_selected() {
+        let view = super::parse_activity_packages(
+            "    com.android.chrome/com.google.android.apps.chrome.IntentDispatcher\n    io.github.muntashirakon.AppManager/.intercept.ActivityInterceptor\n",
+        );
+        let browsers = super::parse_activity_packages(
+            "    com.android.chrome/com.google.android.apps.chrome.Main\n    org.mozilla.firefox/org.mozilla.fenix.IntentReceiverActivity\n",
+        );
+        assert_eq!(
+            super::only_browsers(view.clone(), &browsers),
+            vec!["com.android.chrome".to_string()]
+        );
+        assert_eq!(super::only_browsers(view.clone(), &[]), view);
+    }
 
     #[test]
     fn unknown_settings_from_a_newer_version_survive_a_save() {
