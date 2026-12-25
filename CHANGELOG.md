@@ -10,6 +10,9 @@
 - **Settings**: settings from a newer version are kept when you go back to an older one, and settings are saved before each in-app update.
 - **Tidier**: disabling or removing IHateAds puts back the kernel network settings it tuned. With TCP tuning off, the phone's own setting is kept. The Action button works right after a fresh install.
 - Cached DNS answers and **Continue anyway** on the scam warning page now count the time the phone was asleep. Reset to defaults no longer pauses browsing.
+- **Trusted Wi-Fi** no longer turns filtering and the VPN off and on when the Wi-Fi name cannot be read for a moment.
+- **HTTPS filtering** auto-selects only real browsers, not apps that just open web links.
+- Router DNS on a link-local IPv6 address is used. A plain-HTTP filter list cut off mid-download is no longer saved. Leftover temp files are cleaned up, a restart waits for settings to be saved, and the background watchdog is started again if it was stopped.
 
 ## [1.0.151]
 
