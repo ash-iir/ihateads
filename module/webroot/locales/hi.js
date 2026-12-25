@@ -40,6 +40,7 @@
  "Memory": "मेमोरी",
  "Traffic Destinations": "ट्रैफ़िक के गंतव्य",
  "Live": "लाइव",
+ "Record": "रिकॉर्ड",
  "No destination country data yet.": "अभी गंतव्य देशों का कोई डेटा नहीं है।",
  "Top Blocked Domains": "सबसे ज़्यादा ब्लॉक हुए डोमेन",
  "No blocked domains yet.": "अभी कोई डोमेन ब्लॉक नहीं हुआ।",
@@ -413,9 +414,15 @@
  "Up {time}": "चालू: {time}",
  "Counting since {date}": "{date} से गिनती",
  "Top {n}": "टॉप {n}",
- "{n} subs": "{n} सब-डोमेन",
+ "{n} subs": {
+  "one": "{n} सब-डोमेन",
+  "other": "{n} सब-डोमेन"
+ },
  "{n} req": "{n} अनुरोध",
- "{n} regions": "{n} क्षेत्र",
+ "{n} regions": {
+  "one": "{n} क्षेत्र",
+  "other": "{n} क्षेत्र"
+ },
  "{on}/{total} active": "{on}/{total} सक्रिय",
  "Shields": "शील्ड",
  "Scripts": "स्क्रिप्ट",
@@ -443,7 +450,7 @@
  "✓ Installed": "✓ इंस्टॉल",
  "Install": "इंस्टॉल",
  "Query logging is OFF — toggle Live ON to capture new queries.": "क्वेरी लॉगिंग बंद है — नई क्वेरी रिकॉर्ड करने के लिए लाइव चालू करें।",
- "Turning Live off stops recording queries: nothing new is logged, here or on the app pages.": "लाइव बंद करने से क्वेरी रिकॉर्ड होना रुक जाता है: न यहाँ, न ऐप पेजों पर कुछ नया लॉग होगा।",
+ "Off: no new queries are logged, here or on the app pages.": "बंद: कोई नई क्वेरी लॉग नहीं होती, न यहाँ न ऐप पेजों पर।",
  "No entries match this filter.": "इस फ़िल्टर से कोई एंट्री मेल नहीं खाती।",
  "No queries yet. Open any app or site and they appear here live.": "अभी कोई क्वेरी नहीं। कोई भी ऐप या साइट खोलें, वे यहाँ लाइव दिखेंगी।",
  "Blocked by you": "आपने ब्लॉक किया",
@@ -490,6 +497,7 @@
  "error": "त्रुटि",
  "Update failed: {msg}": "अपडेट विफल: {msg}",
  "Custom rules saved": "कस्टम नियम सेव हुए",
+ "Custom rules saved. Lines not recognised: {n}": "कस्टम नियम सेव हुए। न पहचानी गई लाइनें: {n}",
  "HTTPS MITM enabled": "HTTPS MITM चालू",
  "HTTPS MITM disabled": "HTTPS MITM बंद",
  "Saved {n} MITM apps": {
@@ -980,8 +988,14 @@
  "The backup has none of the chosen parts": "बैकअप में चुना गया कोई हिस्सा नहीं है",
  "No setting matches “{q}”": "“{q}” से मेल खाती कोई सेटिंग नहीं",
  "{n} selected": "{n} चुने गए",
- "Blocked {n} domains": "{n} डोमेन ब्लॉक किए",
- "Allowed {n} domains": "{n} डोमेन को अनुमति दी",
+ "Blocked {n} domains": {
+  "one": "{n} डोमेन ब्लॉक किया",
+  "other": "{n} डोमेन ब्लॉक किए"
+ },
+ "Allowed {n} domains": {
+  "one": "{n} डोमेन को अनुमति दी",
+  "other": "{n} डोमेन को अनुमति दी"
+ },
  "Advanced settings": "एडवांस्ड सेटिंग",
  "Expert options for DNS answers, local names and filtering": "DNS जवाब, लोकल नाम और फ़िल्टरिंग के एक्सपर्ट विकल्प",
  "Defaults suit almost everyone. Change these only when you know what they do.": "डिफ़ॉल्ट लगभग सबके लिए ठीक हैं। इन्हें तभी बदलें जब आप जानते हों कि ये क्या करते हैं।",
@@ -1048,13 +1062,22 @@
  "Recording stopped": "रिकॉर्डिंग बंद",
  "Recording": "रिकॉर्ड हो रहा",
  "Save HAR file": "HAR फ़ाइल सेव करें",
- "Saved {n} requests to {path}": "{n} रिक्वेस्ट {path} में सेव हुईं",
+ "Saved {n} requests to {path}": {
+  "one": "{n} रिक्वेस्ट {path} में सेव हुई",
+  "other": "{n} रिक्वेस्ट {path} में सेव हुईं"
+ },
  "Scriptlets": "स्क्रिप्टलेट",
  "turns off in {n} min": "{n} मिनट में बंद",
  "{n} failed": "{n} फेल",
  "{n} hidden": "{n} छिपे",
- "{n} pages logged": "{n} पेज लॉग हुए",
- "{n} requests recorded": "{n} रिक्वेस्ट रिकॉर्ड हुईं",
+ "{n} pages logged": {
+  "one": "{n} पेज लॉग हुआ",
+  "other": "{n} पेज लॉग हुए"
+ },
+ "{n} requests recorded": {
+  "one": "{n} रिक्वेस्ट रिकॉर्ड हुई",
+  "other": "{n} रिक्वेस्ट रिकॉर्ड हुईं"
+ },
  "Trusted Wi-Fi": "भरोसेमंद Wi-Fi",
  "Pause chosen protections on your own networks": "अपने नेटवर्क पर चुनी हुई सुरक्षा रोकें",
  "This network": "यह नेटवर्क",

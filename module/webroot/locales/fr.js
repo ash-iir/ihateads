@@ -40,6 +40,7 @@
  "Memory": "Mémoire",
  "Traffic Destinations": "Destinations du trafic",
  "Live": "En direct",
+ "Record": "Enregistrer",
  "No destination country data yet.": "Aucune donnée de pays de destination pour l’instant.",
  "Top Blocked Domains": "Domaines les plus bloqués",
  "No blocked domains yet.": "Aucun domaine bloqué pour l’instant.",
@@ -449,7 +450,7 @@
  "✓ Installed": "✓ Installé",
  "Install": "Installer",
  "Query logging is OFF — toggle Live ON to capture new queries.": "La journalisation des requêtes est DÉSACTIVÉE — activez En direct pour capturer les nouvelles requêtes.",
- "Turning Live off stops recording queries: nothing new is logged, here or on the app pages.": "Désactiver En direct arrête l’enregistrement des requêtes : plus rien de nouveau n’est journalisé, ici ou sur les pages des apps.",
+ "Off: no new queries are logged, here or on the app pages.": "Désactivé : aucune nouvelle requête n’est journalisée, ni ici ni sur les pages des apps.",
  "No entries match this filter.": "Aucune entrée ne correspond à ce filtre.",
  "No queries yet. Open any app or site and they appear here live.": "Aucune requête pour l’instant. Ouvrez une appli ou un site et elles s’afficheront ici en direct.",
  "Blocked by you": "Bloqué par vous",
@@ -496,6 +497,7 @@
  "error": "erreur",
  "Update failed: {msg}": "Échec de la mise à jour : {msg}",
  "Custom rules saved": "Règles personnalisées enregistrées",
+ "Custom rules saved. Lines not recognised: {n}": "Règles personnalisées enregistrées. Lignes non reconnues : {n}",
  "HTTPS MITM enabled": "MITM HTTPS activé",
  "HTTPS MITM disabled": "MITM HTTPS désactivé",
  "Saved {n} MITM apps": {
@@ -986,8 +988,14 @@
  "The backup has none of the chosen parts": "La sauvegarde ne contient aucune des parties choisies",
  "No setting matches “{q}”": "Aucun réglage ne correspond à « {q} »",
  "{n} selected": "{n} sélectionné(s)",
- "Blocked {n} domains": "{n} domaines bloqués",
- "Allowed {n} domains": "{n} domaines autorisés",
+ "Blocked {n} domains": {
+  "one": "{n} domaine bloqué",
+  "other": "{n} domaines bloqués"
+ },
+ "Allowed {n} domains": {
+  "one": "{n} domaine autorisé",
+  "other": "{n} domaines autorisés"
+ },
  "Advanced settings": "Réglages avancés",
  "Expert options for DNS answers, local names and filtering": "Options expertes pour les réponses DNS, les noms locaux et le filtrage",
  "Defaults suit almost everyone. Change these only when you know what they do.": "Les valeurs par défaut conviennent à presque tout le monde. Ne les changez que si vous savez ce qu'elles font.",
@@ -1054,13 +1062,22 @@
  "Recording stopped": "Enregistrement arrêté",
  "Recording": "Enregistrement",
  "Save HAR file": "Enregistrer le fichier HAR",
- "Saved {n} requests to {path}": "{n} requêtes enregistrées dans {path}",
+ "Saved {n} requests to {path}": {
+  "one": "{n} requête enregistrée dans {path}",
+  "other": "{n} requêtes enregistrées dans {path}"
+ },
  "Scriptlets": "Scriptlets",
  "turns off in {n} min": "s'arrête dans {n} min",
  "{n} failed": "{n} en échec",
  "{n} hidden": "{n} masqués",
- "{n} pages logged": "{n} pages journalisées",
- "{n} requests recorded": "{n} requêtes enregistrées",
+ "{n} pages logged": {
+  "one": "{n} page journalisée",
+  "other": "{n} pages journalisées"
+ },
+ "{n} requests recorded": {
+  "one": "{n} requête enregistrée",
+  "other": "{n} requêtes enregistrées"
+ },
  "Trusted Wi-Fi": "Wi-Fi de confiance",
  "Pause chosen protections on your own networks": "Mettre en pause les protections choisies sur vos propres réseaux",
  "This network": "Ce réseau",

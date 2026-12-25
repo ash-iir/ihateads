@@ -40,6 +40,7 @@
  "Memory": "Speicher",
  "Traffic Destinations": "Verkehrsziele",
  "Live": "Live",
+ "Record": "Aufzeichnen",
  "No destination country data yet.": "Noch keine Daten zu Zielländern.",
  "Top Blocked Domains": "Meistblockierte Domains",
  "No blocked domains yet.": "Noch keine blockierten Domains.",
@@ -449,7 +450,7 @@
  "✓ Installed": "✓ Installiert",
  "Install": "Installieren",
  "Query logging is OFF — toggle Live ON to capture new queries.": "Anfrageprotokoll ist AUS – schalte Live ein, um neue Anfragen zu erfassen.",
- "Turning Live off stops recording queries: nothing new is logged, here or on the app pages.": "Wenn du Live ausschaltest, werden keine Anfragen mehr aufgezeichnet: hier und auf den App-Seiten wird nichts Neues protokolliert.",
+ "Off: no new queries are logged, here or on the app pages.": "Aus: Es werden keine neuen Anfragen protokolliert, weder hier noch auf den App-Seiten.",
  "No entries match this filter.": "Keine Einträge passen zu diesem Filter.",
  "No queries yet. Open any app or site and they appear here live.": "Noch keine Anfragen. Öffne eine App oder Website und sie erscheinen hier live.",
  "Blocked by you": "Von dir blockiert",
@@ -496,6 +497,7 @@
  "error": "Fehler",
  "Update failed: {msg}": "Update fehlgeschlagen: {msg}",
  "Custom rules saved": "Eigene Regeln gespeichert",
+ "Custom rules saved. Lines not recognised: {n}": "Eigene Regeln gespeichert. Nicht erkannte Zeilen: {n}",
  "HTTPS MITM enabled": "HTTPS-MITM aktiviert",
  "HTTPS MITM disabled": "HTTPS-MITM deaktiviert",
  "Saved {n} MITM apps": {
@@ -986,8 +988,14 @@
  "The backup has none of the chosen parts": "Die Sicherung enthält keinen der gewählten Teile",
  "No setting matches “{q}”": "Keine Einstellung passt zu „{q}“",
  "{n} selected": "{n} ausgewählt",
- "Blocked {n} domains": "{n} Domains blockiert",
- "Allowed {n} domains": "{n} Domains erlaubt",
+ "Blocked {n} domains": {
+  "one": "{n} Domain blockiert",
+  "other": "{n} Domains blockiert"
+ },
+ "Allowed {n} domains": {
+  "one": "{n} Domain erlaubt",
+  "other": "{n} Domains erlaubt"
+ },
  "Advanced settings": "Erweiterte Einstellungen",
  "Expert options for DNS answers, local names and filtering": "Expertenoptionen für DNS-Antworten, lokale Namen und Filterung",
  "Defaults suit almost everyone. Change these only when you know what they do.": "Die Standardwerte passen für fast alle. Ändere sie nur, wenn du weißt, was sie tun.",
@@ -1054,13 +1062,22 @@
  "Recording stopped": "Aufzeichnung gestoppt",
  "Recording": "Zeichnet auf",
  "Save HAR file": "HAR-Datei speichern",
- "Saved {n} requests to {path}": "{n} Anfragen in {path} gespeichert",
+ "Saved {n} requests to {path}": {
+  "one": "{n} Anfrage in {path} gespeichert",
+  "other": "{n} Anfragen in {path} gespeichert"
+ },
  "Scriptlets": "Scriptlets",
  "turns off in {n} min": "aus in {n} Min.",
  "{n} failed": "{n} fehlgeschlagen",
  "{n} hidden": "{n} verborgen",
- "{n} pages logged": "{n} Seiten protokolliert",
- "{n} requests recorded": "{n} Anfragen aufgezeichnet",
+ "{n} pages logged": {
+  "one": "{n} Seite protokolliert",
+  "other": "{n} Seiten protokolliert"
+ },
+ "{n} requests recorded": {
+  "one": "{n} Anfrage aufgezeichnet",
+  "other": "{n} Anfragen aufgezeichnet"
+ },
  "Trusted Wi-Fi": "Vertrauenswürdiges WLAN",
  "Pause chosen protections on your own networks": "Gewählten Schutz in deinen eigenen Netzen pausieren",
  "This network": "Dieses Netz",

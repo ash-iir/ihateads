@@ -107,6 +107,7 @@
  "No VPN": "No VPN",
  "Live Query Logs": "Live Query Logs",
  "Paused": "Paused",
+ "Record": "Record",
  "Clear": "Clear",
  "Cached": "Cached",
  "All apps": "All apps",
@@ -483,6 +484,7 @@
  "Element Picker active — tap to manage": "Element Picker active — tap to manage",
  "Refresh Dashboard": "Refresh Dashboard",
  "Auto-refresh paused while scrolling — tap to resume": "Auto-refresh paused while scrolling — tap to resume",
+ "Off: no new queries are logged, here or on the app pages.": "Off: no new queries are logged, here or on the app pages.",
  "Indigo": "Indigo",
  "Sky": "Sky",
  "Rose": "Rose",
@@ -845,6 +847,7 @@
  "{usable} usable rules ({network} network/DNS, {cosmetic} cosmetic), {other} not supported · {size}": "{usable} usable rules ({network} network/DNS, {cosmetic} cosmetic), {other} not supported · {size}",
  "Testing…": "Testing…",
  "Add failed: {msg}": "Add failed: {msg}",
+ "Custom rules saved. Lines not recognised: {n}": "Custom rules saved. Lines not recognised: {n}",
  "Custom rules saved": "Custom rules saved",
  "HTTPS MITM enabled": "HTTPS MITM enabled",
  "HTTPS MITM disabled": "HTTPS MITM disabled",
@@ -854,7 +857,6 @@
   "other": "Saved {n} MITM apps"
  },
  "Paused while scrolling": "Paused while scrolling",
- "Turning Live off stops recording queries: nothing new is logged, here or on the app pages.": "Turning Live off stops recording queries: nothing new is logged, here or on the app pages.",
  "Live query logging enabled": "Live query logging enabled",
  "Live query logging paused": "Live query logging paused",
  "Copied {domain}": "Copied {domain}",
@@ -1011,9 +1013,15 @@
  "Advanced settings reset": "Advanced settings reset",
  "turns off in {n} min": "turns off in {n} min",
  "Recording": "Recording",
- "{n} requests recorded": "{n} requests recorded",
+ "{n} requests recorded": {
+  "one": "{n} request recorded",
+  "other": "{n} requests recorded"
+ },
  "Logging": "Logging",
- "{n} pages logged": "{n} pages logged",
+ "{n} pages logged": {
+  "one": "{n} page logged",
+  "other": "{n} pages logged"
+ },
  "Open a page in an HTTPS-filtered browser, then come back here.": "Open a page in an HTTPS-filtered browser, then come back here.",
  "{n} hidden": "{n} hidden",
  "{n} failed": "{n} failed",
@@ -1026,7 +1034,10 @@
  "Page log started": "Page log started",
  "Page log stopped": "Page log stopped",
  "Cleared": "Cleared",
- "Saved {n} requests to {path}": "Saved {n} requests to {path}",
+ "Saved {n} requests to {path}": {
+  "one": "Saved {n} request to {path}",
+  "other": "Saved {n} requests to {path}"
+ },
  "Not on Wi-Fi": "Not on Wi-Fi",
  "Stop trusting this network": "Stop trusting this network",
  "Paused: {list}": "Paused: {list}",
@@ -1160,8 +1171,14 @@
  "Recent requests": "Recent requests",
  "Not in the recent log.": "Not in the recent log.",
  "{n} selected": "{n} selected",
- "Blocked {n} domains": "Blocked {n} domains",
- "Allowed {n} domains": "Allowed {n} domains",
+ "Blocked {n} domains": {
+  "one": "Blocked {n} domain",
+  "other": "Blocked {n} domains"
+ },
+ "Allowed {n} domains": {
+  "one": "Allowed {n} domain",
+  "other": "Allowed {n} domains"
+ },
  "Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.": "Reset the statistics (totals, 24 h chart, top blocked domains, active apps)? The query log and your rules are kept.",
  "Statistics reset": "Statistics reset",
  "Statistics kept for {n} days": {

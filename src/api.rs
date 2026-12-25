@@ -357,13 +357,17 @@ pub fn cli_wake_api(port: u16, wait: Duration) -> bool {
     false
 }
 
+/// Most lines `/api/rules/check` looks at per list.
+const MAX_RULE_CHECK_LINES: usize = 20_000;
+
 /// Body cap per route: only the config/profile endpoints take large payloads.
 fn max_body_for(method: &str, path: &str) -> usize {
     match (method, path) {
         ("POST", "/api/config")
         | ("POST", "/api/proxy/profiles")
         | ("POST", "/api/certs/preview")
-        | ("POST", "/api/certs/install") => MAX_REQUEST_BYTES,
+        | ("POST", "/api/certs/install")
+        | ("POST", "/api/rules/check") => MAX_REQUEST_BYTES,
         // Userscript values restored from a backup (each script's store is capped at 4 MB).
         ("POST", "/api/userscripts/values") => 8 * 1024 * 1024,
         // Privacy report picture (PNG, base64).
@@ -1269,6 +1273,56 @@ async fn handle_connection(
             } else {
                 let preview = crate::filter::preview_list(&url, &name).await;
                 write_json(&mut stream, 200, &preview).await?;
+            }
+        }
+        ("POST", "/api/rules/check") => {
+            // Custom rules: count the lines neither filter engine understands (nothing saved).
+            let v = serde_json::from_slice::<serde_json::Value>(body).unwrap_or_default();
+            let lines = |k: &str| -> Vec<String> {
+                v.get(k)
+                    .and_then(|x| x.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x.as_str())
+                            .take(MAX_RULE_CHECK_LINES)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let (block, allow) = (lines("block"), lines("allow"));
+            let result = tokio::task::spawn_blocking(move || {
+                let bad = |list: &[String], allow: bool| -> Vec<String> {
+                    list.iter()
+                        .filter(|l| !crate::filter::custom_rule_recognised(l, allow))
+                        .cloned()
+                        .collect()
+                };
+                (bad(&block, false), bad(&allow, true))
+            })
+            .await;
+            match result {
+                Ok((bad_block, bad_allow)) => {
+                    write_json(
+                        &mut stream,
+                        200,
+                        &json!({
+                            "ok": true,
+                            "invalid": bad_block.len() + bad_allow.len(),
+                            "invalid_block": bad_block.iter().take(20).collect::<Vec<_>>(),
+                            "invalid_allow": bad_allow.iter().take(20).collect::<Vec<_>>(),
+                        }),
+                    )
+                    .await?;
+                }
+                Err(_) => {
+                    write_json(
+                        &mut stream,
+                        500,
+                        &json!({ "ok": false, "error": "check failed" }),
+                    )
+                    .await?;
+                }
             }
         }
         ("POST", "/api/dns/benchmark") => {

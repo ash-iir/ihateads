@@ -2737,6 +2737,47 @@ fn insert_cosmetic_style(state: &mut FilterState, domains_part: &str, formatted:
 }
 
 /// `dom##+js(...)`, `dom#@#+js(...)`, `dom#%#//scriptlet(...)`, `dom#@%#//scriptlet(...)`.
+/// How many entries a parse left in `s` (any table). Used to tell whether a custom rule line
+/// did anything in this engine.
+fn state_entries(s: &FilterState) -> usize {
+    s.blocked_domains.spans.len()
+        + s.allowed_domains.spans.len()
+        + s.important_blocked_domains.spans.len()
+        + s.subdomain_blocked.spans.len()
+        + s.custom_blocked_domains.len()
+        + s.custom_allowed_domains.len()
+        + s.url_rules.len()
+        + s.url_allow_rules.len()
+        + s.third_party_blocked_domains.spans.len()
+        + s.third_party_typed_blocks.len()
+        + s.third_party_allowed_domains.spans.len()
+        + s.third_party_site_allows.len()
+        + s.third_party_site_blocks.len()
+        + s.third_party_url_rules.len()
+        + s.generic.len()
+        + s.domain_cosmetic.len()
+        + s.domain_cosmetic_style.len()
+        + s.domain_cosmetic_except.len()
+        + usize::from(s.has_entity_cosmetic)
+}
+
+/// True when a line of the user's custom block (`allow == false`) or allow list is understood
+/// by the DNS engine or the HTTPS filter engine. Comments and blank lines count as understood.
+pub fn custom_rule_recognised(raw: &str, allow: bool) -> bool {
+    let line = raw.trim();
+    if line.is_empty()
+        || line.starts_with('!')
+        || line.starts_with('[')
+        || (line.starts_with('#') && !line.starts_with("##") && !line.starts_with("#@#"))
+        || line.contains("$badfilter")
+    {
+        return true;
+    }
+    let mut st = FilterState::default();
+    parse_rule_line(line, &mut st, true, allow, false);
+    state_entries(&st) > 0 || crate::webfilter::user_rule_recognised(line, allow)
+}
+
 fn is_scriptlet_rule(line: &str) -> bool {
     line.contains("##+js(")
         || line.contains("#@#+js(")
@@ -5311,6 +5352,39 @@ pub(crate) fn scam_test_engine(page_on: bool) -> (Arc<FilterEngine>, std::path::
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn custom_rule_lines_are_checked_against_both_engines() {
+        use super::custom_rule_recognised as ok;
+        for line in [
+            "ads.example",
+            "||track.example^",
+            "0.0.0.0 tracker.example",
+            "news.site##.banner",
+            "##.ad-box",
+            "example.com##+js(set-constant, foo, true)",
+            "/banner/*$image",
+            "! a comment",
+            "",
+        ] {
+            assert!(ok(line, false), "block line should be recognised: {line:?}");
+        }
+        for line in [
+            "good.example",
+            "@@||cdn.example^",
+            "news.site##.banner",
+            "news.site#@#.ad",
+        ] {
+            assert!(ok(line, true), "allow line should be recognised: {line:?}");
+        }
+        for line in ["##", "example.com##", "||^$"] {
+            assert!(!ok(line, false), "block line should be rejected: {line:?}");
+        }
+        assert!(
+            !ok("##.banner", true),
+            "a generic hide rule is not an allow rule"
+        );
+    }
+
     #[test]
     fn validate_list_body_rejects_empty_and_html() {
         assert!(super::validate_list_body("! Brave desktop filters\n".to_string()).is_err());

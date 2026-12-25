@@ -279,28 +279,50 @@ fn user_rules(config: &Config) -> String {
         }
     }
     for r in &config.custom_allow {
-        let r = r.trim();
-        if r.is_empty() || r.starts_with('!') {
-            continue;
-        }
-        if r.starts_with("@@")
-            || r.contains("#@#")
-            || r.contains("#@%#")
-            || r.contains("#@$#")
-            || r.contains("#@?#")
-        {
-            out.push_str(r);
+        if let Some(rule) = allow_line_rule(r) {
+            out.push_str(&rule);
             out.push('\n');
-        } else if let Some((sites, rest)) = r.split_once("##") {
-            if !sites.trim().is_empty() && !rest.trim().is_empty() {
-                out.push_str(sites);
-                out.push_str("#@#");
-                out.push_str(rest);
-                out.push('\n');
-            }
         }
     }
     out
+}
+
+/// The engine rule for one line of the user's allow list, if it has one.
+fn allow_line_rule(r: &str) -> Option<String> {
+    let r = r.trim();
+    if r.is_empty() || r.starts_with('!') {
+        return None;
+    }
+    if r.starts_with("@@")
+        || r.contains("#@#")
+        || r.contains("#@%#")
+        || r.contains("#@$#")
+        || r.contains("#@?#")
+    {
+        Some(r.to_string())
+    } else if let Some((sites, rest)) = r.split_once("##") {
+        if !sites.trim().is_empty() && !rest.trim().is_empty() {
+            Some(format!("{sites}#@#{rest}"))
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+
+/// True when this engine can parse a line of the user's block list (`allow == false`) or
+/// allow list.
+pub fn user_rule_recognised(line: &str, allow: bool) -> bool {
+    let rule = if allow {
+        match allow_line_rule(line) {
+            Some(r) => r,
+            None => return false,
+        }
+    } else {
+        line.trim().to_string()
+    };
+    adblock::lists::parse_filter(&rule, false, ParseOptions::default()).is_ok()
 }
 
 fn count_rules(text: &str) -> usize {

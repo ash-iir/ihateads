@@ -40,6 +40,7 @@
  "Memory": "میموری",
  "Traffic Destinations": "ٹریفک کی منزلیں",
  "Live": "لائیو",
+ "Record": "ریکارڈ",
  "No destination country data yet.": "ابھی منزل کے ممالک کا کوئی ڈیٹا نہیں۔",
  "Top Blocked Domains": "سب سے زیادہ بلاک ہونے والے ڈومین",
  "No blocked domains yet.": "ابھی کوئی ڈومین بلاک نہیں ہوا۔",
@@ -413,9 +414,15 @@
  "Up {time}": "چلتے ہوئے {time}",
  "Counting since {date}": "{date} سے گنتی",
  "Top {n}": "ٹاپ {n}",
- "{n} subs": "{n} ذیلی ڈومین",
+ "{n} subs": {
+  "one": "{n} ذیلی ڈومین",
+  "other": "{n} ذیلی ڈومین"
+ },
  "{n} req": "{n} درخواستیں",
- "{n} regions": "{n} علاقے",
+ "{n} regions": {
+  "one": "{n} علاقہ",
+  "other": "{n} علاقے"
+ },
  "{on}/{total} active": "{on}/{total} فعال",
  "Shields": "شیلڈز",
  "Scripts": "اسکرپٹس",
@@ -443,7 +450,7 @@
  "✓ Installed": "✓ انسٹال",
  "Install": "انسٹال",
  "Query logging is OFF — toggle Live ON to capture new queries.": "کوئری لاگنگ بند ہے — نئی کوئریز ریکارڈ کرنے کے لیے لائیو آن کریں۔",
- "Turning Live off stops recording queries: nothing new is logged, here or on the app pages.": "لائیو بند کرنے سے کوئریز ریکارڈ ہونا رک جاتی ہیں: نہ یہاں اور نہ ایپ صفحات پر کچھ نیا لاگ ہوگا۔",
+ "Off: no new queries are logged, here or on the app pages.": "بند: کوئی نئی کوئری لاگ نہیں ہوتی، نہ یہاں نہ ایپ صفحات پر۔",
  "No entries match this filter.": "اس فلٹر سے کوئی اندراج میل نہیں کھاتا۔",
  "No queries yet. Open any app or site and they appear here live.": "ابھی کوئی کوئری نہیں۔ کوئی بھی ایپ یا سائٹ کھولیں، وہ یہاں لائیو نظر آئیں گی۔",
  "Blocked by you": "آپ نے بلاک کیا",
@@ -490,6 +497,7 @@
  "error": "خرابی",
  "Update failed: {msg}": "اپ ڈیٹ ناکام: {msg}",
  "Custom rules saved": "کسٹم قواعد محفوظ ہوئے",
+ "Custom rules saved. Lines not recognised: {n}": "کسٹم قواعد محفوظ ہوئے. نہ پہچانی گئی لائنیں: {n}",
  "HTTPS MITM enabled": "HTTPS MITM آن",
  "HTTPS MITM disabled": "HTTPS MITM بند",
  "Saved {n} MITM apps": {
@@ -980,8 +988,14 @@
  "The backup has none of the chosen parts": "بیک اپ میں منتخب کردہ کوئی حصہ نہیں",
  "No setting matches “{q}”": "“{q}” سے ملتی کوئی سیٹنگ نہیں",
  "{n} selected": "{n} منتخب",
- "Blocked {n} domains": "{n} ڈومینز بلاک کیے",
- "Allowed {n} domains": "{n} ڈومینز کو اجازت دی",
+ "Blocked {n} domains": {
+  "one": "{n} ڈومین بلاک کیا",
+  "other": "{n} ڈومینز بلاک کیے"
+ },
+ "Allowed {n} domains": {
+  "one": "{n} ڈومین کو اجازت دی",
+  "other": "{n} ڈومینز کو اجازت دی"
+ },
  "Advanced settings": "ایڈوانسڈ سیٹنگز",
  "Expert options for DNS answers, local names and filtering": "DNS جوابات، لوکل ناموں اور فلٹرنگ کے ماہر آپشنز",
  "Defaults suit almost everyone. Change these only when you know what they do.": "ڈیفالٹ تقریباً سب کے لیے ٹھیک ہیں۔ انہیں تب ہی بدلیں جب آپ جانتے ہوں کہ یہ کیا کرتی ہیں۔",
@@ -1048,13 +1062,22 @@
  "Recording stopped": "ریکارڈنگ بند",
  "Recording": "ریکارڈ ہو رہا ہے",
  "Save HAR file": "HAR فائل محفوظ کریں",
- "Saved {n} requests to {path}": "{n} ریکویسٹس {path} میں محفوظ",
+ "Saved {n} requests to {path}": {
+  "one": "{n} ریکویسٹ {path} میں محفوظ",
+  "other": "{n} ریکویسٹس {path} میں محفوظ"
+ },
  "Scriptlets": "اسکرپٹلیٹس",
  "turns off in {n} min": "{n} منٹ میں بند",
  "{n} failed": "{n} ناکام",
  "{n} hidden": "{n} چھپے",
- "{n} pages logged": "{n} صفحات لاگ ہوئے",
- "{n} requests recorded": "{n} ریکویسٹس ریکارڈ ہوئیں",
+ "{n} pages logged": {
+  "one": "{n} صفحہ لاگ ہوا",
+  "other": "{n} صفحات لاگ ہوئے"
+ },
+ "{n} requests recorded": {
+  "one": "{n} ریکویسٹ ریکارڈ ہوئی",
+  "other": "{n} ریکویسٹس ریکارڈ ہوئیں"
+ },
  "Trusted Wi-Fi": "قابلِ اعتماد Wi-Fi",
  "Pause chosen protections on your own networks": "اپنے نیٹ ورکس پر منتخب حفاظت روکیں",
  "This network": "یہ نیٹ ورک",

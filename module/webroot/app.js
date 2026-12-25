@@ -1657,14 +1657,14 @@
     }
     card.classList.remove('hidden');
     $('top-apps-badge').textContent = t('{n} apps', { n: apps.length });
-    const sig = apps.map((a) => `${a.uid}:${a.blocked}:${a.total}`).join('|');
+    const sig = apps.map((a) => `${Number(a.uid)}:${a.blocked}:${a.total}`).join('|');
     if (sig === lastTopAppsSig) return;
     lastTopAppsSig = sig;
     const max = Math.max(1, ...apps.map((a) => Number(a.total || a.blocked || 1)));
     list.innerHTML = apps
       .slice(0, 10)
       .map((a) => {
-        const label = a.label || a.package || `UID ${a.uid}`;
+        const label = a.label || a.package || `UID ${Number(a.uid)}`;
         const pkg = a.package || String(a.uid);
         const val = Number(a.blocked || 0);
         const tot = Number(a.total || val);
@@ -2775,7 +2775,7 @@
     const isExcl = mode === 'exclude';
     const checked = isExcl ? state.excludedUids.has(a.uid) : state.selectedUids.has(a.uid);
     const rowCls = checked ? (isExcl ? ' excluded-checked' : ' checked') : '';
-    const dataAttr = isExcl ? `data-excl-uid="${a.uid}"` : `data-uid="${a.uid}"`;
+    const dataAttr = isExcl ? `data-excl-uid="${Number(a.uid)}"` : `data-uid="${Number(a.uid)}"`;
     const iconUrl = appIconUrl(a.package);
     return `<label class="app-row${rowCls}">
       <input type="checkbox" ${dataAttr} ${checked ? 'checked' : ''}>
@@ -2785,7 +2785,7 @@
       </span>
       <span class="app-info">
         <span class="app-label">${esc(label)}</span>
-        <span class="app-sub">${esc(a.package)} · UID ${a.uid}</span>
+        <span class="app-sub">${esc(a.package)} · UID ${Number(a.uid)}</span>
       </span>
     </label>`;
   }
@@ -2854,7 +2854,7 @@
     </span>
     <span class="app-info">
       <span class="app-label">${esc(label)}</span>
-      <span class="app-sub">${esc(a.package)} · UID ${a.uid}</span>
+      <span class="app-sub">${esc(a.package)} · UID ${Number(a.uid)}</span>
     </span>`;
   }
 
@@ -2969,9 +2969,9 @@
     const sched = !!r.sched_days;
     const opt = (key, label, hint) => `<label class="fw-opt">
         <span class="fw-opt-text"><strong>${esc(label)}</strong><span class="muted small">${esc(hint)}</span></span>
-        <span class="switch switch-sm"><input type="checkbox" role="switch" data-fw-opt="${key}" data-uid="${a.uid}"${r[key] ? ' checked' : ''}><span class="slider"></span></span>
+        <span class="switch switch-sm"><input type="checkbox" role="switch" data-fw-opt="${key}" data-uid="${Number(a.uid)}"${r[key] ? ' checked' : ''}><span class="slider"></span></span>
       </label>`;
-    return `<div class="fw-detail" data-fw-detail="${a.uid}">
+    return `<div class="fw-detail" data-fw-detail="${Number(a.uid)}">
       <div class="fw-group-title">${esc(t('Block'))}</div>
       ${opt('block_wifi', t('Wi-Fi'), t('No internet over Wi-Fi'))}
       ${opt('block_mobile', t('Mobile data'), t('No internet over mobile data'))}
@@ -2980,13 +2980,13 @@
       <div class="fw-group-title">${esc(t('Schedule'))}</div>
       <label class="fw-opt">
         <span class="fw-opt-text"><strong>${esc(t('Only at set times'))}</strong><span class="muted small">${esc(t('Outside these times the app is not blocked'))}</span></span>
-        <span class="switch switch-sm"><input type="checkbox" role="switch" data-fw-sched-on="${a.uid}"${sched ? ' checked' : ''}><span class="slider"></span></span>
+        <span class="switch switch-sm"><input type="checkbox" role="switch" data-fw-sched-on="${Number(a.uid)}"${sched ? ' checked' : ''}><span class="slider"></span></span>
       </label>
       <div class="fw-sched${sched ? '' : ' hidden'}">
-        <div class="fw-days">${names.map((n, i) => `<button type="button" class="fw-day${r.sched_days & (1 << i) ? ' on' : ''}" data-fw-day="${i}" data-uid="${a.uid}" aria-pressed="${!!(r.sched_days & (1 << i))}">${esc(n)}</button>`).join('')}</div>
+        <div class="fw-days">${names.map((n, i) => `<button type="button" class="fw-day${r.sched_days & (1 << i) ? ' on' : ''}" data-fw-day="${i}" data-uid="${Number(a.uid)}" aria-pressed="${!!(r.sched_days & (1 << i))}">${esc(n)}</button>`).join('')}</div>
         <div class="fw-times">
-          <label>${esc(t('From'))} <input type="time" data-fw-time="sched_start" data-uid="${a.uid}" value="${fwHHMM(r.sched_start)}"></label>
-          <label>${esc(t('To'))} <input type="time" data-fw-time="sched_end" data-uid="${a.uid}" value="${fwHHMM(r.sched_end)}"></label>
+          <label>${esc(t('From'))} <input type="time" data-fw-time="sched_start" data-uid="${Number(a.uid)}" value="${fwHHMM(r.sched_start)}"></label>
+          <label>${esc(t('To'))} <input type="time" data-fw-time="sched_end" data-uid="${Number(a.uid)}" value="${fwHHMM(r.sched_end)}"></label>
         </div>
       </div>
     </div>`;
@@ -3029,11 +3029,11 @@
         ].join('');
         return `<div class="fw-item${open ? ' open' : ''}"><div class="app-row${fwBlocksAny(r) ? ' excluded-checked' : ''}">
           ${renderAppIconHTML(a)}
-          <div class="fw-toggles" role="group" aria-label="${esc(a.label || a.package || `UID ${a.uid}`)}">
-            <button type="button" class="fw-chip${wifiOn ? ' fw-on' : ''}" data-fw-wifi="${a.uid}" aria-pressed="${!!wifiOn}">${esc(t('Wi-Fi'))}</button>
-            <button type="button" class="fw-chip${mobOn ? ' fw-on' : ''}" data-fw-mobile="${a.uid}" aria-pressed="${!!mobOn}">5G</button>
-            <button type="button" class="fw-chip${focusHas(a.uid) ? ' focus-on' : ''}" data-fw-focus="${a.uid}" aria-pressed="${focusHas(a.uid)}">${esc(t('Focus'))}</button>
-            <button type="button" class="fw-more" data-fw-more="${a.uid}" aria-expanded="${open}" aria-label="${esc(t('More firewall options'))}">${open ? '▴' : '▾'}</button>
+          <div class="fw-toggles" role="group" aria-label="${esc(a.label || a.package || `UID ${Number(a.uid)}`)}">
+            <button type="button" class="fw-chip${wifiOn ? ' fw-on' : ''}" data-fw-wifi="${Number(a.uid)}" aria-pressed="${!!wifiOn}">${esc(t('Wi-Fi'))}</button>
+            <button type="button" class="fw-chip${mobOn ? ' fw-on' : ''}" data-fw-mobile="${Number(a.uid)}" aria-pressed="${!!mobOn}">5G</button>
+            <button type="button" class="fw-chip${focusHas(a.uid) ? ' focus-on' : ''}" data-fw-focus="${Number(a.uid)}" aria-pressed="${focusHas(a.uid)}">${esc(t('Focus'))}</button>
+            <button type="button" class="fw-more" data-fw-more="${Number(a.uid)}" aria-expanded="${open}" aria-label="${esc(t('More firewall options'))}">${open ? '▴' : '▾'}</button>
           </div>
         </div>${tags ? `<div class="fw-tags">${tags}</div>` : ''}${open ? renderFwDetail(a, r) : ''}</div>`;
       })
@@ -3080,13 +3080,13 @@
         const isDns = state.dnsDirectUids.has(a.uid);
         const isVpn = state.vpnIncludeUids.has(a.uid);
         return `<div class="app-row${isExcl ? ' excluded-checked' : ''}">
-          <input type="checkbox" data-excl-uid="${a.uid}" ${isExcl ? 'checked' : ''} aria-label="${esc(t('Bypass {app}', { app: a.label || a.package }))}">
+          <input type="checkbox" data-excl-uid="${Number(a.uid)}" ${isExcl ? 'checked' : ''} aria-label="${esc(t('Bypass {app}', { app: a.label || a.package }))}">
           ${renderAppIconHTML(a)}
-          <div class="fw-toggles" role="group" aria-label="${esc(a.label || a.package || `UID ${a.uid}`)}">
-            <button type="button" class="fw-chip${isGame ? ' game-on' : ''}" data-game-uid="${a.uid}" aria-pressed="${!!isGame}">${esc(t('Game'))}</button>
-            <button type="button" class="fw-chip${isDns ? ' game-on' : ''}" data-dnsdirect-uid="${a.uid}" aria-pressed="${!!isDns}" title="${esc(t('Its own DNS goes straight to the network'))}">DNS</button>
-            ${showVpn ? `<button type="button" class="fw-chip${isVpn ? ' vpn-on' : ''}" data-vpn-uid="${a.uid}" aria-pressed="${!!isVpn}">VPN</button>` : ''}
-            ${showNoVpn && !isExcl ? `<button type="button" class="fw-chip${state.vpnExcludeUids.has(a.uid) ? ' vpn-on' : ''}" data-novpn-uid="${a.uid}" aria-pressed="${state.vpnExcludeUids.has(a.uid)}">${esc(t('No VPN'))}</button>` : ''}
+          <div class="fw-toggles" role="group" aria-label="${esc(a.label || a.package || `UID ${Number(a.uid)}`)}">
+            <button type="button" class="fw-chip${isGame ? ' game-on' : ''}" data-game-uid="${Number(a.uid)}" aria-pressed="${!!isGame}">${esc(t('Game'))}</button>
+            <button type="button" class="fw-chip${isDns ? ' game-on' : ''}" data-dnsdirect-uid="${Number(a.uid)}" aria-pressed="${!!isDns}" title="${esc(t('Its own DNS goes straight to the network'))}">DNS</button>
+            ${showVpn ? `<button type="button" class="fw-chip${isVpn ? ' vpn-on' : ''}" data-vpn-uid="${Number(a.uid)}" aria-pressed="${!!isVpn}">VPN</button>` : ''}
+            ${showNoVpn && !isExcl ? `<button type="button" class="fw-chip${state.vpnExcludeUids.has(a.uid) ? ' vpn-on' : ''}" data-novpn-uid="${Number(a.uid)}" aria-pressed="${state.vpnExcludeUids.has(a.uid)}">${esc(t('No VPN'))}</button>` : ''}
           </div>
         </div>`;
       })
@@ -3446,11 +3446,11 @@
         const reason = !ruled && l.blocked && l.reason ? `<span class="lg-reason">${esc(reasonLabel(l.reason))}</span>` : '';
         const uids = [...(l._uids || [])];
         const appChip = uids.length === 1
-          ? `<span class="lg-app" data-app-page="${uids[0]}">${esc(appInfo(uids[0]).label)}</span>`
+          ? `<span class="lg-app" data-app-page="${Number(uids[0])}">${esc(appInfo(uids[0]).label)}</span>`
           : uids.length > 1 ? `<span class="lg-app">${esc(t('{n} apps', { n: uids.length }))}</span>` : `<span class="lg-app lg-app-none">${esc(t('Unknown app'))}</span>`;
         const mixed = state.logGroup && l._b > 0 && l._b < l._n ? `<span>${esc(t('{n} blocked', { n: l._b }))}</span>` : '';
         const picked = selOn && sel.has(l.domain);
-        return `<div class="lg-row lg-tap lgr-${st}${ruled ? ' lgr-ruled' : ''}${picked ? ' lg-picked' : ''}" data-domain-menu="${esc(l.domain)}" data-uid="${uids.length === 1 ? uids[0] : ''}"${selOn ? ` role="checkbox" aria-checked="${picked}"` : ''}>
+        return `<div class="lg-row lg-tap lgr-${st}${ruled ? ' lgr-ruled' : ''}${picked ? ' lg-picked' : ''}" data-domain-menu="${esc(l.domain)}" data-uid="${uids.length === 1 ? Number(uids[0]) : ''}"${selOn ? ` role="checkbox" aria-checked="${picked}"` : ''}>
           <span class="lg-dot" aria-hidden="true"></span>
           <div class="lg-main">
             <div class="lg-top">
@@ -4240,7 +4240,16 @@
     const parse = (id) => $(id).value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     try {
       const cfg = state.config || {};
-      await savePartialConfig(ruleOps(cfg.custom_block, cfg.custom_allow, parse('custom-block'), parse('custom-allow')), t('Custom rules saved'));
+      const block = parse('custom-block');
+      const allow = parse('custom-allow');
+      // Lines neither filter engine understands are still saved; say how many (S-18).
+      let invalid = 0;
+      try {
+        const chk = await api('/api/rules/check', { method: 'POST', body: { block, allow } });
+        invalid = Number(chk && chk.invalid) || 0;
+      } catch { /* older daemon: no check */ }
+      await savePartialConfig(ruleOps(cfg.custom_block, cfg.custom_allow, block, allow),
+        invalid ? t('Custom rules saved. Lines not recognised: {n}', { n: invalid }) : t('Custom rules saved'));
     } catch (err) {
       toast(t('Save failed: {msg}', { msg: err.message }));
     }
@@ -4337,12 +4346,12 @@
   $('log-list').addEventListener('scroll', updateLogsScrollPause, { passive: true });
   $('logs-autorefresh').addEventListener('change', async (e) => {
     const live = !!e.target.checked;
-    // Live also switches the daemon's query logging: ask before it stops recording.
+    // This switch is the daemon's query logging (F-14): ask before it stops recording.
     if (!live && e.isTrusted) {
       e.target.checked = true;
       openActionMenu({
-        title: t('Live'),
-        sub: t('Turning Live off stops recording queries: nothing new is logged, here or on the app pages.'),
+        title: t('Record'),
+        sub: t('Off: no new queries are logged, here or on the app pages.'),
         items: [{ icon: AM_ICO.reset, danger: true, label: t('Stop'), run: () => {
           e.target.checked = false;
           e.target.dispatchEvent(new Event('change'));
@@ -7319,7 +7328,7 @@
     el.innerHTML = filtered
       .slice(0, 80)
       .map((a) => `<label class="sni-app-item">
-        <input type="checkbox" data-sni-uid="${a.uid}" ${state.sniSelectedUids.has(a.uid) ? 'checked' : ''}>
+        <input type="checkbox" data-sni-uid="${Number(a.uid)}" ${state.sniSelectedUids.has(a.uid) ? 'checked' : ''}>
         ${renderAppIconHTML(a)}
       </label>`)
       .join('');
@@ -7461,7 +7470,7 @@
     el.innerHTML = filtered
       .slice(0, 80)
       .map((a) => `<label class="sni-app-item">
-        <input type="checkbox" data-sni-proxy-uid="${a.uid}" ${state.sniProxySelectedUids.has(a.uid) ? 'checked' : ''}>
+        <input type="checkbox" data-sni-proxy-uid="${Number(a.uid)}" ${state.sniProxySelectedUids.has(a.uid) ? 'checked' : ''}>
         ${renderAppIconHTML(a)}
       </label>`)
       .join('');
@@ -8448,7 +8457,7 @@
     (d.apps || []).forEach((a) => { if (a.app) state.logApps[String(a.uid)] = a.app; });
     const apps = (d.apps || []).map((a) => {
       const info = appInfo(a.uid);
-      return `<div class="lg-row lg-tap" data-app-page="${a.uid}">
+      return `<div class="lg-row lg-tap" data-app-page="${Number(a.uid)}">
           ${appIconHtml(info, 'al-row-ico')}
           <div class="lg-main"><div class="lg-top"><span class="lg-domain lg-app-name">${esc(info.label)}</span><span class="lg-count">×${fmt(a.total)}</span></div>
           <div class="lg-meta">${a.blocked ? `<span class="lg-st lg-bad">${esc(t('{n} blocked', { n: a.blocked }))}</span>` : `<span class="lg-st">${esc(t('Allowed'))}</span>`}</div></div>
