@@ -1,12 +1,9 @@
-## [1.0.160]
+## [1.0.161]
 
-- **Unsaved edits stay**: custom rules, DNS, VPN, performance and HTTPS app choices keep what you typed while the page refreshes in the background.
-- **Reset Defaults keeps your own setup**: your rules, filter lists, userscripts, firewall, Focus, Trusted Wi-Fi and VPN profiles are kept, and the confirm says so.
-- **Firewall**: each app is saved on its own, so rules for newly installed apps are never lost, and a failed save shows the real state again.
-- **Back button**: Back now closes the top menu, the privacy report or the update popup first, instead of the screen behind it.
-- **Safer actions**: deleting a filter list, userscript or VPN profile, clearing logs and turning Live logging off now ask first; a double tap on Block or Allow no longer undoes the rule.
-- **Status always current**: the protection switch and online status refresh on every tab and can no longer flip back after a tap.
-- **Urdu and Arabic**: no more clipped or overlapping text, app names are shortened from the correct side, and numbers and units read in the right order.
-- **Translations**: more labels, units, numbers and block reasons are translated and formatted for your language.
-- **Accessibility**: menus and sheets move focus correctly, every switch has a name, rows work with a keyboard, and focus is visible.
-- Many smaller layout fixes in the privacy report, Performance card, filter chips, VPN profiles and the light theme.
+- **Custom rules**: saving now tells you how many lines neither filter engine understands, so typos are easy to spot. The lines are still kept.
+- **Logs**: the switch at the top is now called **Record** and explains that turning it off stops logging new queries, here and on the app pages.
+- **Advanced reset** resets only the tab you are on and keeps your lists; all remaining confirms open in the app instead of a system popup.
+- **Safer saves**: userscripts installed from the browser are no longer lost when you edit another script, domain lists are checked before saving, and the proxy port and timeouts are validated.
+- **Translations**: correct singular and plural wording ("1 domain", "2 domains") in more messages and languages, including all Arabic plural forms.
+- **Text size**: text sizes are now relative, so they grow with a larger base font size; nothing changes at the default size.
+- **Accessibility**: more chips announce whether they are on, and more fields have names.
