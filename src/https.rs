@@ -842,16 +842,16 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
                 crate::scam::redirect_response(&path)
             }
             (Some(path), Some(crate::scam::BypassAction::AllowList)) => {
-                let updated = {
+                {
                     let mut cfg = config.write().await;
                     if !cfg.custom_allow.iter().any(|r| r.trim().eq_ignore_ascii_case(host)) {
                         cfg.custom_allow.push(host.to_string());
                         let _ = cfg.save();
                     }
-                    cfg.clone()
-                };
+                }
                 let flt = filter.clone();
-                let _ = tokio::task::spawn_blocking(move || flt.load_from_disk(&updated)).await;
+                let shared = config.clone();
+                let _ = tokio::task::spawn_blocking(move || flt.load_from_shared(&shared)).await;
                 eprintln!("[scam] {} added to the allow list from the warning page", host);
                 crate::scam::redirect_response(&path)
             }
@@ -2720,10 +2720,11 @@ where
                             ("HTTP/1.1 429 Too Many Requests", json)
                         }
                         other => {
-                            if let Some(Ok(cfg_clone)) = other {
+                            if let Some(Ok(_)) = other {
                                 let flt_clone = filter.clone();
+                                let shared = config.clone();
                                 let _ = tokio::task::spawn_blocking(move || {
-                                    flt_clone.load_from_disk(&cfg_clone);
+                                    flt_clone.load_from_shared(&shared);
                                 })
                                 .await;
                             }

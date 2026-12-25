@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -438,6 +439,12 @@ pub struct FilterEngine {
     progress: Arc<RunProgress>,
     /// Result of the last finished list update (manual or automatic), since the daemon started.
     last_result: Mutex<Option<RunRecord>>,
+    /// Reloads asked for through `load_from_shared`, and the newest such request a finished
+    /// reload already covered: a burst of saves while a reload runs costs one more reload.
+    reload_requested: AtomicU64,
+    reload_covered: AtomicU64,
+    /// Reloads `load_from_shared` actually ran (tests).
+    reload_runs: AtomicU64,
 }
 
 /// Who started a list update.
@@ -608,6 +615,9 @@ impl FilterEngine {
             auto_wake: tokio::sync::Notify::new(),
             progress: Arc::new(RunProgress::default()),
             last_result: Mutex::new(None),
+            reload_requested: AtomicU64::new(0),
+            reload_covered: AtomicU64::new(0),
+            reload_runs: AtomicU64::new(0),
         })
     }
 
@@ -630,10 +640,23 @@ impl FilterEngine {
     /// `load_from_disk` with the config read from `config` once this reload's turn comes, so
     /// a reload that waited (or a list update that started before a settings change) never
     /// puts back the lists of an older config. Call from a blocking thread.
+    ///
+    /// Reloads are coalesced: a caller whose request a reload already covered (one that
+    /// started after the request, so it read that config and those list files) gets that
+    /// reload's result instead of running another one. Callers save the config / list files
+    /// first, then call this; it returns once their change is loaded.
     pub fn load_from_shared(&self, config: &SharedConfig) -> FilterStats {
+        let ticket = self.reload_requested.fetch_add(1, AtomicOrdering::SeqCst) + 1;
         let _one_at_a_time = RELOAD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if self.reload_covered.load(AtomicOrdering::SeqCst) >= ticket {
+            return self.stats();
+        }
+        let upto = self.reload_requested.load(AtomicOrdering::SeqCst);
         let cfg = config.blocking_read().clone();
-        self.load_from_disk_locked(&cfg)
+        let stats = self.load_from_disk_locked(&cfg);
+        self.reload_covered.fetch_max(upto, AtomicOrdering::SeqCst);
+        self.reload_runs.fetch_add(1, AtomicOrdering::SeqCst);
+        stats
     }
 
     fn load_from_disk_locked(&self, config: &Config) -> FilterStats {
@@ -6304,6 +6327,40 @@ nyteknik.se##html:style(overflow: visible !important)
         assert!(e.check_domain("evil-parent.example").blocked);
         assert!(e.check_domain("other.evil-parent.example").blocked);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn reloads_during_a_reload_are_coalesced() {
+        let e = FilterEngine::new();
+        let shared: SharedConfig = Arc::new(tokio::sync::RwLock::new(crate::config::Config::default()));
+        {
+            let mut c = shared.blocking_write();
+            c.filter_lists.clear();
+            c.custom_block = vec!["first.example".to_string()];
+        }
+        // A reload is running (lock held): six saves arrive meanwhile.
+        let guard = RELOAD_LOCK.lock().unwrap_or_else(|x| x.into_inner());
+        let mut handles = Vec::new();
+        for _ in 0..6 {
+            let (e2, s2) = (Arc::clone(&e), Arc::clone(&shared));
+            handles.push(std::thread::spawn(move || e2.load_from_shared(&s2)));
+        }
+        while e.reload_requested.load(AtomicOrdering::SeqCst) < 6 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        shared.blocking_write().custom_block.push("last.example".to_string());
+        drop(guard);
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(e.reload_runs.load(AtomicOrdering::SeqCst), 1, "one reload covers the burst");
+        // That one reload read the newest config.
+        assert!(e.check_domain("first.example").blocked && e.check_domain("last.example").blocked);
+        // A request after it runs again.
+        shared.blocking_write().custom_block.push("later.example".to_string());
+        e.load_from_shared(&shared);
+        assert_eq!(e.reload_runs.load(AtomicOrdering::SeqCst), 2);
+        assert!(e.check_domain("later.example").blocked);
     }
 
     #[test]

@@ -792,8 +792,8 @@ async fn handle_connection(
                         || val.get("scam_warning_page").is_some();
                     let fstats = if needs_filter_reload {
                         let flt = filter.clone();
-                        let cfg_c = updated.clone();
-                        tokio::task::spawn_blocking(move || flt.load_from_disk(&cfg_c))
+                        let shared = config.clone();
+                        tokio::task::spawn_blocking(move || flt.load_from_shared(&shared))
                             .await
                             .unwrap_or_else(|_| filter.stats())
                     } else {
@@ -955,8 +955,8 @@ async fn handle_connection(
             stats.set_logging_enabled(updated.query_logging_enabled);
             let fstats = {
                 let flt = filter.clone();
-                let cfg_c = updated.clone();
-                tokio::task::spawn_blocking(move || flt.load_from_disk(&cfg_c))
+                let shared = config.clone();
+                tokio::task::spawn_blocking(move || flt.load_from_shared(&shared))
                     .await
                     .unwrap_or_else(|_| filter.stats())
             };
