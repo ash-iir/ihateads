@@ -140,6 +140,18 @@ set_prop_desc "[🔄 Starting] Starting protection… | Ultra-lightweight Rust A
 trap 'rm -f "$RESTART_MARKER" 2>/dev/null; rm -rf "$SVC_LOCK_DIR" 2>/dev/null' EXIT
 trap 'exit 1' INT TERM HUP
 
+# A live update killed in the middle of its swap: put back what is missing from the previous
+# files, so the daemon, the supervisor and the fail-open scripts are all there.
+if [ -d "$MODDIR/.iha_old" ]; then
+    for _f in service.sh module.prop scripts bin; do
+        if [ ! -e "$MODDIR/$_f" ] && [ -e "$MODDIR/.iha_old/$_f" ]; then
+            mv -f "$MODDIR/.iha_old/$_f" "$MODDIR/$_f" 2>/dev/null
+        fi
+    done
+    rm -rf "$MODDIR/.iha_old" 2>/dev/null
+fi
+rm -rf "$MODDIR/.iha_stage" 2>/dev/null
+
 # Fail open during the restart, BEFORE the old daemon is killed (review a5 #1): the old
 # daemon sees RESTART_MARKER and keeps its rules on SIGTERM, so killing it first left DNS
 # redirected to dead ports for 1 s + the iptables lock wait. Also: the new daemon
@@ -150,13 +162,22 @@ if [ -f "$MODDIR/scripts/iptables.sh" ]; then
     sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
 fi
 
+# SIGTERM, then up to 5 s for its shutdown (settings flush, stats) before SIGKILL.
+stop_old_daemon() {
+    kill "$1" 2>/dev/null || return 0
+    _w=0
+    while [ $_w -lt 10 ] && kill -0 "$1" 2>/dev/null; do
+        sleep 0.5 2>/dev/null || sleep 1
+        _w=$((_w + 1))
+    done
+    kill -9 "$1" 2>/dev/null || true
+}
+
 # Stop any running ihateadsd instance from this boot (boot_id guard prevents killing unrelated
 # processes if Android reused an old PID across reboots; the tmpfs pid file is per boot).
 OLD_PID="$(cat "$RUN_PID_FILE" 2>/dev/null)"
 if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null && pid_cmdline_has "$OLD_PID" ihateadsd; then
-    kill "$OLD_PID" 2>/dev/null || true
-    sleep 1
-    kill -9 "$OLD_PID" 2>/dev/null || true
+    stop_old_daemon "$OLD_PID"
     if [ -f "$MODDIR/scripts/iptables.sh" ]; then
         sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
     fi
@@ -166,9 +187,7 @@ if [ -f "$PID_FILE" ]; then
     OLD_PID="$(cat "$PID_FILE" 2>/dev/null)"
     OLD_BOOT="$(cat "$BOOT_FILE" 2>/dev/null)"
     if [ -n "$OLD_PID" ] && [ "$OLD_BOOT" = "$BOOT_ID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
-        kill "$OLD_PID" 2>/dev/null || true
-        sleep 1
-        kill -9 "$OLD_PID" 2>/dev/null || true
+        stop_old_daemon "$OLD_PID"
         # The old daemon's own 30 s `iptables.sh sync` may have re-applied rules between the
         # stop above and its death: remove them again (idempotent, fail open).
         if [ -f "$MODDIR/scripts/iptables.sh" ]; then

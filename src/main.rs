@@ -301,6 +301,8 @@ async fn async_main() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let mut cfg = Config::load();
+    // Temp files an earlier run left behind (killed during a list download or a save).
+    sweep_stale_temp_files(std::process::id());
     // Create the WebUI token now (it used to appear only on the first API request), so the
     // Action button's `--update-lists` works on a fresh install before the WebUI was opened.
     let _ = crate::config::webui_token();
@@ -1163,6 +1165,44 @@ fn read_proc_net_fingerprint() -> Option<String> {
     ))
 }
 
+/// pid of a temp file written by `write_file_atomic` / list downloads / stats / config saves:
+/// `<name>.dl.<pid>.<n>`, `<name>.tmp.<pid>.<n>`, `<name>.json.<pid>.<n>.tmp`. (Scripts write
+/// `<name>.tmp.<their pid>`, which never matches.)
+fn temp_file_pid(name: &str) -> Option<u32> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let parts: Vec<&str> = name.split('.').collect();
+    let n = parts.len();
+    if n >= 4
+        && (parts[n - 3] == "dl" || parts[n - 3] == "tmp")
+        && digits(parts[n - 2])
+        && digits(parts[n - 1])
+    {
+        return parts[n - 2].parse().ok();
+    }
+    if n >= 4 && parts[n - 1] == "tmp" && digits(parts[n - 3]) && digits(parts[n - 2]) {
+        return parts[n - 3].parse().ok();
+    }
+    None
+}
+
+/// Delete temp files of other (dead) daemon runs in the data dir and the lists dir.
+fn sweep_stale_temp_files(own_pid: u32) {
+    let data = crate::config::data_dir();
+    for dir in [data.clone(), data.join("lists")] {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if temp_file_pid(&name).is_some_and(|p| p != own_pid)
+                && e.file_type().map(|t| t.is_file()).unwrap_or(false)
+            {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
 const FRA_IIFNAME: u16 = 3;
 const FRA_PRIORITY: u16 = 6;
 const FRA_FWMARK: u16 = 10;
@@ -1807,6 +1847,19 @@ mod module_fix_tests {
             std::time::Duration::from_millis(300)
         ));
     }
+    #[test]
+    fn stale_temp_files_are_recognised() {
+        assert_eq!(temp_file_pid("hagezi.txt.dl.1234.7"), Some(1234));
+        assert_eq!(temp_file_pid("config.json.tmp.99.1"), Some(99));
+        assert_eq!(temp_file_pid("stats.json.4321.2.tmp"), Some(4321));
+        assert_eq!(temp_file_pid("ca_names.tmp.55"), None);
+        assert_eq!(temp_file_pid("config.json"), None);
+        assert_eq!(temp_file_pid("stats.json"), None);
+        assert_eq!(temp_file_pid("list.1.2"), None);
+        assert_eq!(temp_file_pid("my.tmp.list"), None);
+        assert_eq!(temp_file_pid("webui_token"), None);
+    }
+
     #[test]
     fn default_network_rule_is_read_from_a_rule_dump() {
         fn attr(ty: u16, val: &[u8]) -> Vec<u8> {

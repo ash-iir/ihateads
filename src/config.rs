@@ -2327,6 +2327,10 @@ fn write_module_description_at(path: &Path, desc_line: &str) -> io::Result<()> {
     if !path.is_file() {
         return Ok(());
     }
+    // A live install is replacing module.prop right now: never write over it.
+    if path.parent().is_some_and(|d| d.join(".iha_stage").exists()) {
+        return Ok(());
+    }
     let raw = std::fs::read_to_string(path)?;
     // Only write when the text changes (flash wear, module manager refreshes).
     if raw.lines().any(|l| l == desc_line) {
@@ -2350,11 +2354,18 @@ fn write_module_description_at(path: &Path, desc_line: &str) -> io::Result<()> {
     }
 
     let tmp = path.with_extension("prop.tmp");
-    if std::fs::write(&tmp, &out).is_ok() && std::fs::rename(&tmp, path).is_ok() {
-        return Ok(());
+    if std::fs::write(&tmp, &out).is_ok() {
+        // Rename only if module.prop is still the file that was read (an update may have
+        // swapped it in the meantime; putting the old version= back would undo it).
+        if std::fs::read_to_string(path).ok().as_deref() == Some(raw.as_str())
+            && std::fs::rename(&tmp, path).is_ok()
+        {
+            return Ok(());
+        }
     }
+    // Never rewrite module.prop in place: on a full disk that can leave it empty.
     let _ = std::fs::remove_file(&tmp);
-    std::fs::write(path, out)
+    Ok(())
 }
 
 fn format_module_description(

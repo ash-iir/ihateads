@@ -4336,7 +4336,7 @@ fn reconcile_update_status(
     let reached = !target.is_empty() && norm(target) == norm(installed);
     let mk = |state: &str, msg: &str| json!({ "state": state, "downloaded": 0, "total": 0, "message": msg, "target_version": target });
     match state {
-        "installing" if reached => mk("done", "Module updated"),
+        "installing" | "failed" if reached => mk("done", "Module updated"),
         "installing" => mk("failed", "Install was interrupted; please try again"),
         "checking" | "downloading" => mk("idle", ""),
         // Finished states stay visible for a while after the restart, then expire.
