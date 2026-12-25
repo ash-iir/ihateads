@@ -773,6 +773,8 @@
     // NordVPN sign-in (e.g. after restoring a backup) it is listed, so it can be seen and removed.
     const profiles = (state.proxyProfiles || []).filter((p) => p.id !== 'nordvpn' || state.nordSignedIn === false);
     const vpnOn = $('proxy-toggle').checked;
+    // Nothing to connect to without a profile; a running VPN can still be turned off.
+    $('proxy-toggle').disabled = !(state.proxyProfiles || []).length && !vpnOn;
     if (typeof updateNordCard === 'function') updateNordCard();
     if (!profiles.length) {
       el.innerHTML = state.nordSignedIn ? '' : `<p class="empty">${esc(t('No VPN profiles yet. Add one to get started.'))}</p>`;
@@ -2487,7 +2489,7 @@
     $('cert-pass-row')?.classList.toggle('hidden', !p12);
   }
   async function removeCert(file, name) {
-    if (!window.confirm(t('Remove "{name}"? IHateAds takes it out of the system trust store now.', { name }))) return;
+    if (!await askSheet({ title: name, sub: t('Remove "{name}"? IHateAds takes it out of the system trust store now.', { name }), label: t('Remove'), danger: true })) return;
     try {
       await api('/api/certs/remove', { method: 'POST', body: { file } });
       toast(t('Removed'));
@@ -2499,7 +2501,7 @@
   }
   async function setUserCertTrust(want) {
     const tg = $('certs-user-toggle');
-    if (want && !window.confirm(t('Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.'))) {
+    if (want && !await askSheet({ title: t('Trust user certificates'), sub: t('Trust every CA certificate installed in Android Settings, in all apps? A trusted CA can read the HTTPS traffic it is used for.'), label: t('Trust user certificates'), icon: AM_ICO.shield, danger: true })) {
       if (tg) tg.checked = false;
       return;
     }
@@ -2625,6 +2627,7 @@
       $('fw-new-mobile').checked = !!cfg.fw_new_apps_mobile;
     }
     $('selected-app-count').textContent = state.selectedUids.size;
+    updateAppsUnsaved();
     $('excluded-app-count').textContent = state.excludedUids.size;
     $('excluded-tab-count').textContent = state.excludedUids.size;
     $('settings-excluded-pill').textContent = state.excludedUids.size;
@@ -3026,7 +3029,7 @@
         ].join('');
         return `<div class="fw-item${open ? ' open' : ''}"><div class="app-row${fwBlocksAny(r) ? ' excluded-checked' : ''}">
           ${renderAppIconHTML(a)}
-          <div class="fw-toggles">
+          <div class="fw-toggles" role="group" aria-label="${esc(a.label || a.package || `UID ${a.uid}`)}">
             <button type="button" class="fw-chip${wifiOn ? ' fw-on' : ''}" data-fw-wifi="${a.uid}" aria-pressed="${!!wifiOn}">${esc(t('Wi-Fi'))}</button>
             <button type="button" class="fw-chip${mobOn ? ' fw-on' : ''}" data-fw-mobile="${a.uid}" aria-pressed="${!!mobOn}">5G</button>
             <button type="button" class="fw-chip${focusHas(a.uid) ? ' focus-on' : ''}" data-fw-focus="${a.uid}" aria-pressed="${focusHas(a.uid)}">${esc(t('Focus'))}</button>
@@ -3079,7 +3082,7 @@
         return `<div class="app-row${isExcl ? ' excluded-checked' : ''}">
           <input type="checkbox" data-excl-uid="${a.uid}" ${isExcl ? 'checked' : ''} aria-label="${esc(t('Bypass {app}', { app: a.label || a.package }))}">
           ${renderAppIconHTML(a)}
-          <div class="fw-toggles">
+          <div class="fw-toggles" role="group" aria-label="${esc(a.label || a.package || `UID ${a.uid}`)}">
             <button type="button" class="fw-chip${isGame ? ' game-on' : ''}" data-game-uid="${a.uid}" aria-pressed="${!!isGame}">${esc(t('Game'))}</button>
             <button type="button" class="fw-chip${isDns ? ' game-on' : ''}" data-dnsdirect-uid="${a.uid}" aria-pressed="${!!isDns}" title="${esc(t('Its own DNS goes straight to the network'))}">DNS</button>
             ${showVpn ? `<button type="button" class="fw-chip${isVpn ? ' vpn-on' : ''}" data-vpn-uid="${a.uid}" aria-pressed="${!!isVpn}">VPN</button>` : ''}
@@ -3246,7 +3249,7 @@
     const offBlock = `<div class="us-off">
         <span class="us-opt-title">${esc(t('Off on these sites'))}</span>
         <div class="us-off-chips">${off.map((h, i) => `<span class="badge us-off-chip">${esc(h)}<button type="button" class="us-chip-x" data-us-offdel="${idx}:${i}" aria-label="${esc(t('Remove'))}">×</button></span>`).join('') || `<span class="setting-desc">${esc(t('Runs on every site it matches.'))}</span>`}</div>
-        <div class="us-off-add"><input type="text" class="us-off-input" data-us-offin="${idx}" placeholder="example.com" autocapitalize="off" spellcheck="false"><button type="button" class="btn btn-xs" data-us-offadd="${idx}">${esc(t('Add'))}</button></div>
+        <div class="us-off-add"><input type="text" class="us-off-input" data-us-offin="${idx}" placeholder="example.com" aria-label="${esc(t('Off on these sites'))}" autocapitalize="off" spellcheck="false"><button type="button" class="btn btn-xs" data-us-offadd="${idx}">${esc(t('Add'))}</button></div>
       </div>`;
     const m = usMeta[u.id];
     const grants = m ? (m.grants || []).filter((g) => g && g !== 'none') : [];
@@ -3261,8 +3264,8 @@
     const editBlock = u.source_url
       ? ''
       : `<details class="us-edit"><summary class="us-opt-title">${esc(t('Edit script'))}</summary>
-          <input type="text" class="us-edit-domains" data-us-editdom="${idx}" value="${esc((u.domains || []).join(', '))}" placeholder="${esc(t('Domains (comma-separated, or *)'))}">
-          <textarea class="us-edit-code" data-us-editcode="${idx}" rows="8" spellcheck="false">${esc(u.code || '')}</textarea>
+          <input type="text" class="us-edit-domains" data-us-editdom="${idx}" aria-label="${esc(t('Domains'))}" value="${esc((u.domains || []).join(', '))}" placeholder="${esc(t('Domains (comma-separated, or *)'))}">
+          <textarea class="us-edit-code" data-us-editcode="${idx}" aria-label="${esc(t('Edit script'))}" rows="8" spellcheck="false">${esc(u.code || '')}</textarea>
           <button type="button" class="btn btn-primary btn-xs" data-us-editsave="${idx}">${esc(t('Save'))}</button>
         </details>`;
     return `<div class="us-opts" data-us-opts-for="${esc(u.id)}">
@@ -3535,7 +3538,8 @@
   async function loadApps() {
     try {
       const data = await api('/api/apps', { timeout: 10000 });
-      state.apps = data.apps || [];
+      // UIDs go into markup attributes: keep them numbers.
+      state.apps = (data.apps || []).map((x) => ({ ...x, uid: Number(x.uid) }));
       // Optional KernelSU WebUI native label enrichment
       try {
         if (window.ksu && typeof window.ksu.getPackagesInfo === 'function' && state.apps.length) {
@@ -3679,6 +3683,20 @@
     renderLogs();
   }
 
+  // Userscript edits go out per script (by id), so a whole-array write from a stale copy
+  // never drops a script that was installed from the browser in the meantime.
+  function usOps(next) {
+    const prev = state.userscripts || [];
+    if ([...prev, ...next].some((u) => !u || !u.id)) return { userscripts: next };
+    const before = new Map(prev.map((u) => [u.id, JSON.stringify(u)]));
+    const ids = new Set(next.map((u) => u.id));
+    const ops = {};
+    const set = next.filter((u) => before.get(u.id) !== JSON.stringify(u));
+    const remove = prev.filter((u) => !ids.has(u.id)).map((u) => u.id);
+    if (set.length) ops.userscript_set = set;
+    if (remove.length) ops.userscript_remove = remove;
+    return Object.keys(ops).length ? ops : { userscripts: next };
+  }
   async function savePartialConfig(patch, okMsg) {
     const res = await api('/api/config', { method: 'POST', body: patch });
     clearDirtyForPatch(patch);
@@ -4255,7 +4273,19 @@
     const row = e.target.closest('.app-row');
     if (row) row.classList.toggle('checked', e.target.checked);
     $('selected-app-count').textContent = state.selectedUids.size;
+    updateAppsUnsaved();
   });
+  // Picks not saved yet (the HTTPS app list saves with its button, unlike the other lists).
+  function updateAppsUnsaved() {
+    const pill = $('apps-unsaved');
+    if (!pill) return;
+    const saved = new Set(((state.config && state.config.https_uids) || []).map(Number));
+    let n = 0;
+    state.selectedUids.forEach((u) => { if (!saved.has(u)) n++; });
+    saved.forEach((u) => { if (!state.selectedUids.has(u)) n++; });
+    pill.textContent = t('{n} changed', { n });
+    pill.classList.toggle('hidden', !n);
+  }
 
   $('btn-save-apps').addEventListener('click', async () => {
     try {
@@ -4487,7 +4517,7 @@
 
   $('settings-ca-trust-toggle').addEventListener('change', async (e) => {
     const want = e.target.checked;
-    if (!want && !window.confirm(t('Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.'))) {
+    if (!want && !await askSheet({ title: t('System Root CA Trust'), sub: t('Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.'), label: t('Turn off'), icon: AM_ICO.shield, danger: true })) {
       e.target.checked = true;
       return;
     }
@@ -4800,7 +4830,7 @@
         source: item.source,
       };
       try {
-        await savePartialConfig({ userscripts: [...state.userscripts, script] }, t('Added "{name}"', { name: item.name }));
+        await savePartialConfig(usOps([...state.userscripts, script]), t('Added "{name}"', { name: item.name }));
         closeUsConfirmModal();
         renderDiscoverUserScripts();
         setTimeout(() => loadConfig().catch(() => {}), 2000);
@@ -4820,7 +4850,7 @@
       const i = Number(e.target.dataset.usIdx);
       const next = state.userscripts.map((u, j) => (j === i ? { ...u, [optKey]: e.target.checked } : u));
       try {
-        await savePartialConfig({ userscripts: next }, t('UserScript updated'));
+        await savePartialConfig(usOps(next), t('UserScript updated'));
       } catch (err) {
         e.target.checked = !e.target.checked;
         toast(t('Save failed: {msg}', { msg: err.message }));
@@ -4831,7 +4861,7 @@
     if (idx === undefined) return;
     const next = state.userscripts.map((u, i) => (i === Number(idx) ? { ...u, enabled: e.target.checked } : u));
     try {
-      await savePartialConfig({ userscripts: next }, t('UserScript updated'));
+      await savePartialConfig(usOps(next), t('UserScript updated'));
       const item = next[Number(idx)];
       if (item && item.enabled && item.source_url && !item.version) {
         // Remote script: the daemon downloads it in the background; refresh to show its version.
@@ -4857,7 +4887,7 @@
     }
     const saveUs = async (next, msg) => {
       try {
-        await savePartialConfig({ userscripts: next }, msg);
+        await savePartialConfig(usOps(next), msg);
         return true;
       } catch (err) {
         toast(t('Save failed: {msg}', { msg: err.message }));
@@ -4930,7 +4960,7 @@
       // By identity: the list may have been re-read while the sheet was open.
       const next = state.userscripts.filter((s) => s !== script && !(script.id && s.id === script.id));
       try {
-        await savePartialConfig({ userscripts: next }, t('UserScript removed'));
+        await savePartialConfig(usOps(next), t('UserScript removed'));
       } catch (err) {
         toast(t('Remove failed: {msg}', { msg: err.message }));
       }
@@ -4962,7 +4992,7 @@
       ...(url ? { source_url: url, source: 'Custom URL' } : {}),
     };
     try {
-      await savePartialConfig({ userscripts: [...state.userscripts, script] }, t('Added "{name}"', { name }));
+      await savePartialConfig(usOps([...state.userscripts, script]), t('Added "{name}"', { name }));
       if (script.source_url) {
         setTimeout(() => loadConfig().catch(() => {}), 5000);
         setTimeout(() => loadConfig().catch(() => {}), 15000);
@@ -5446,7 +5476,7 @@
         btn.disabled = false;
         btn.textContent = old;
       }
-      if (!res.ok && !confirm(t('{server} did not answer ({msg}). Save it anyway?', { server: upstream_dns, msg: res.error || '' }))) return;
+      if (!res.ok && !await askSheet({ title: t('Upstream DNS Mode'), sub: t('{server} did not answer ({msg}). Save it anyway?', { server: upstream_dns, msg: res.error || '' }), label: t('Save'), icon: AM_ICO.list })) return;
       if (res.ok) toast(t('{server} answered in {ms} ms', { server: upstream_dns, ms: res.ms }));
     }
     try {
@@ -5773,6 +5803,10 @@
     };
   }
 
+  // An empty port uses the protocol default; a typed port out of range is refused, not clamped.
+  function proxyPortInvalid() {
+    return String($('proxy-port').value).trim() !== '' && readNumberField('proxy-port', 1, 65535) === null;
+  }
   function buildProfileFromForm() {
     const cfg = collectProxyConfig();
     const rawName = $('prof-name').value.trim();
@@ -5832,6 +5866,8 @@
     } else if (!prof.host) {
       showProxyBanner(false, t('Enter a proxy host/IP first.'));
       return;
+    } else if (proxyPortInvalid()) {
+      return;
     }
     const nextProfiles = [...state.proxyProfiles, prof];
     const activeId = state.activeProxyId || prof.id;
@@ -5863,6 +5899,8 @@
       }
     } else if (!prof.host) {
       showProxyBanner(false, t('Enter a proxy host/IP first.'));
+      return;
+    } else if (proxyPortInvalid()) {
       return;
     }
     const nextProfiles = [...state.proxyProfiles, prof];
@@ -6063,6 +6101,15 @@
 
   // resume: an install is already running (started before the WebUI was reopened); show
   // its progress instead of starting another one.
+  // Marks this failed update job as told; returns whether it had been told before.
+  function updateFailSeen(job) {
+    const sig = `${job.target_version || ''}|${job.message || ''}`;
+    try {
+      if (localStorage.getItem('ihateads_update_fail_seen') === sig) return true;
+      localStorage.setItem('ihateads_update_fail_seen', sig);
+    } catch {}
+    return false;
+  }
   async function applyUpdate(resume = false) {
     if (resume !== true) resume = false;
     const btns = [$('btn-apply-update'), $('btn-modal-apply-update')];
@@ -6128,7 +6175,7 @@
         }
         continue;
       }
-      if (job.state === 'failed') { await finish(false, t('Update failed: {msg}', { msg: job.message || t('unknown error') })); return; }
+      if (job.state === 'failed') { updateFailSeen(job); await finish(false, t('Update failed: {msg}', { msg: job.message || t('unknown error') })); return; }
       if (job.state === 'installing') { setProgress(100, t('Installing module...')); continue; }
       if (job.state === 'downloading') {
         const pct = job.total ? Math.round((job.downloaded / job.total) * 100) : 0;
@@ -6351,8 +6398,16 @@
     ['adv-html-mb', 'html_buffer_mb', 8, 256], ['adv-filter-conns', 'max_filtered_conns', 64, 2048],
     ['adv-us-parallel', 'us_parallel_requests', 1, 16], ['adv-watchdog', 'watchdog_checks', 2, 10],
   ];
+  // Settings each Advanced tab's reset puts back. The lists (fallback domains, ports, ranges,
+  // QUIC apps) are the user's own entries and are never reset.
+  var ADV_TAB_KEYS = {
+    dns: ['blocked_ttl', 'block_ip4', 'block_ip6', 'bootstrap_dns', 'local_names_to_network', 'validate_upstream', 'block_ech'],
+    filter: ['html_buffer_mb', 'max_filtered_conns', 'us_parallel_requests', 'watchdog_checks'],
+  };
+  var advTab = 'dns';
   function setAdvTab(tab) {
     const next = tab === 'filter' || tab === 'debug' ? tab : 'dns';
+    advTab = next;
     $('adv-reset') && $('adv-reset').classList.toggle('hidden', next === 'debug');
     if (next === 'debug') dbgStart(); else dbgStop();
     document.querySelectorAll('#sheet-advanced [data-adv-tab]').forEach((b) => {
@@ -6505,8 +6560,17 @@
     advSave({ [key]: list }, t('Removed'));
   });
   $('adv-reset') && $('adv-reset').addEventListener('click', () => {
-    if (!confirm(t('Put all advanced settings back to their defaults?'))) return;
-    advSave({ ...ADV_DEFAULTS }, t('Advanced settings reset'));
+    const keys = ADV_TAB_KEYS[advTab];
+    if (!keys) return;
+    const patch = {};
+    keys.forEach((k) => { patch[k] = ADV_DEFAULTS[k]; });
+    openActionMenu({
+      title: advTab === 'filter' ? t('Filtering') : t('DNS'),
+      sub: advTab === 'filter'
+        ? t('Reset the Filtering settings on this tab to their defaults? Your added entries are kept.')
+        : t('Reset the DNS settings on this tab to their defaults? Your added entries are kept.'),
+      items: [{ icon: AM_ICO.reset, danger: true, label: t('Reset advanced settings'), run: () => advSave(patch, t('Advanced settings reset')) }],
+    });
   });
 
   // ---- Debug tools (v1.0.143): runtime only, never saved in the config.
@@ -6722,7 +6786,7 @@
       const cfg = pickBackupParts(full, parts);
       const jsonStr = JSON.stringify(cfg, null, 2);
       if (/PrivateKey\s*=/i.test(jsonStr)
-        && !window.confirm(t('This backup contains your VPN private keys. Anyone with the file can use your VPN. Keep it private. Continue?'))) return;
+        && !await askSheet({ title: t('Export Backup (.json)'), sub: t('This backup contains your VPN private keys. Anyone with the file can use your VPN. Keep it private. Continue?'), label: t('Export Backup (.json)'), icon: AM_ICO.copy })) return;
       const copied = await copyText(jsonStr);
       try {
         const blob = new Blob([jsonStr], { type: 'application/json' });
@@ -7502,7 +7566,7 @@
           (doms.length > 3 ? `<span class="badge">+${doms.length - 3}</span>` : '');
         return `<div class="sni-rule-card">
           <div class="sni-rule-left">
-            <span class="sni-dot${on ? ' on' : ''}"></span>
+            <span class="sni-dot${on ? ' on' : ''}" aria-hidden="true"></span>
             <div class="list-info">
               <div class="sni-rule-flow">
                 <span>${esc(label)}</span>
@@ -7630,7 +7694,7 @@
         const spd = p.speed_kbps ? fmtUnit(p.speed_kbps, 'kilobyte-per-second') : '';
         return `<div class="discover-row">
             <div class="discover-info">
-              <div class="discover-addr">${flag} ${esc(p.ip)}:${p.port || 443}</div>
+              <div class="discover-addr">${flag} ${esc(p.ip)}:${esc(p.port || 443)}</div>
               <div class="discover-meta">
                 <span>${esc(loc)}</span>
                 <span class="badge ${pingBadgeClass(p.ping_ms)}">${fmtUnit(p.ping_ms, 'millisecond')}</span>
@@ -7650,7 +7714,7 @@
         const spd = p.speed_kbps ? fmtUnit(p.speed_kbps, 'kilobyte-per-second') : '';
         return `<div class="discover-row">
             <div class="discover-info">
-              <div class="discover-addr">${flag} ${esc(p.ip)}:${p.port}</div>
+              <div class="discover-addr">${flag} ${esc(p.ip)}:${esc(p.port)}</div>
               <div class="discover-meta">
                 <span class="badge ${pingBadgeClass(p.ping_ms)}">${fmtUnit(p.ping_ms, 'millisecond')}</span>
                 ${spd ? `<span>${esc(spd)}</span>` : ''}
@@ -7907,7 +7971,7 @@
         }
         return `<div class="sni-rule-card">
           <div class="sni-rule-left">
-            <span class="sni-dot${on ? ' on' : ''}"></span>
+            <span class="sni-dot${on ? ' on' : ''}" aria-hidden="true"></span>
             <div class="list-info">
               <div class="sni-rule-flow">
                 <span>${esc(r.domain)}</span>
@@ -8074,21 +8138,36 @@
   // ---- generic action menu -------------------------------------------------
   let amItems = [];
   function openActionMenu({ title, sub, iconHtml, items }) {
-    amItems = items.filter(Boolean);
+    amDismissed();
     $('am-title').textContent = title || '';
-    $('am-sub').textContent = sub || '';
     $('am-icon').innerHTML = iconHtml || '';
     $('am-icon').classList.toggle('hidden', !iconHtml);
+    refreshActionMenu({ sub, items });
+    $('action-menu').classList.remove('hidden');
+    overlayPush('am');
+  }
+  // New text and actions for the open menu (no new history entry).
+  function refreshActionMenu({ sub, items }) {
+    amItems = items.filter(Boolean);
+    $('am-sub').textContent = sub || '';
     $('am-list').innerHTML = amItems
       .map((it, i) => `<button type="button" class="am-item${it.danger ? ' am-danger' : ''}${it.tone ? ` am-${it.tone}` : ''}" data-am="${i}">
           <span class="am-ico">${it.icon || ''}</span>
           <span class="am-text"><span class="am-label">${esc(it.label)}</span>${it.hint ? `<span class="am-hint">${esc(it.hint)}</span>` : ''}</span>
         </button>`)
       .join('');
-    $('action-menu').classList.remove('hidden');
-    overlayPush('am');
+  }
+  // A question asked with askSheet() resolves false when the sheet closes without its action.
+  let amOnDismiss = null;
+  function amDismissed() { const f = amOnDismiss; amOnDismiss = null; if (f) f(); }
+  function askSheet({ title, sub, label, icon, danger }) {
+    return new Promise((resolve) => {
+      openActionMenu({ title, sub, items: [{ icon: icon || AM_ICO.reset, danger: !!danger, label, run: () => resolve(true) }] });
+      amOnDismiss = () => resolve(false);
+    });
   }
   function closeActionMenu(fromPop = false) {
+    amDismissed();
     const wasOpen = !$('action-menu').classList.contains('hidden');
     $('action-menu').classList.add('hidden');
     amItems = [];
@@ -8099,6 +8178,7 @@
     const b = e.target.closest('[data-am]');
     if (!b) return;
     const it = amItems[Number(b.dataset.am)];
+    if (it) amOnDismiss = null;
     await closeActionMenu();
     if (!it || !it.run) return;
     try {
@@ -8124,13 +8204,23 @@
     // Repeat taps while the lookup runs would open several menus in a row.
     if (state.domainMenuBusy) return;
     state.domainMenuBusy = true;
-    let info = null;
     try {
       if (!state.config) await loadConfig().catch(() => {});
+      // The menu opens at once from the saved rules and is filled in when the lookup answers.
+      const first = domainMenuModel(domain, ctx, null, true);
+      openActionMenu({ title: domain, sub: first.sub, items: first.items });
+      const shown = amItems;
+      let info = null;
       try { info = await api(`/api/domain_info?domain=${encodeURIComponent(domain)}`); } catch {}
+      // Only while this same menu is still open.
+      if (amItems !== shown || $('action-menu').classList.contains('hidden')) return;
+      const next = domainMenuModel(domain, ctx, info, false);
+      refreshActionMenu({ sub: next.sub, items: next.items });
     } finally {
       state.domainMenuBusy = false;
     }
+  }
+  function domainMenuModel(domain, ctx, info, checking) {
     const app = ctx.uid ? appInfo(ctx.uid) : null;
     const appRules = (info && info.app_rules) || [];
     const myRule = app ? appRules.find((r) => Number(r.uid) === app.uid) : null;
@@ -8143,7 +8233,8 @@
     if (info) {
       parts.push(info.blocked_now ? t('Blocked now') : t('Allowed now'));
       if (info.apps && info.apps.length) parts.push(t('{n} apps', { n: info.apps.length }));
-    } else if (!state.online) parts.push(t('Offline'));
+    } else if (checking) parts.push(t('Checking…'));
+    else parts.push(t('Offline'));
     const items = [];
     if (inAllow) items.push({ icon: AM_ICO.undo, label: t('Remove from allowlist'), run: () => quickRule(domain, 'unallow') });
     else items.push({ icon: AM_ICO.allow, tone: 'good', label: t('Allow (add to allowlist)'), hint: t('For all apps'), run: () => quickRule(domain, 'allow') });
@@ -8174,7 +8265,7 @@
         },
       });
     }
-    openActionMenu({ title: domain, sub: parts.join(' · '), items });
+    return { sub: parts.join(' · '), items };
   }
 
   // ---- app menu --------------------------------------------------------------
@@ -8304,7 +8395,7 @@
       const st = r.last_blocked ? 'blocked' : 'allowed';
       const mixed = r.blocked > 0 && r.blocked < r.total;
       const reason = r.last_blocked && r.reason ? `<span class="lg-reason">${esc(reasonLabel(r.reason))}</span>` : '';
-      return `<div class="lg-row lgr-${st} lg-tap" data-domain-menu="${esc(r.domain)}" data-uid="${data.uid}">
+      return `<div class="lg-row lgr-${st} lg-tap" data-domain-menu="${esc(r.domain)}" data-uid="${esc(data.uid)}">
           <span class="lg-dot" aria-hidden="true"></span>
           <div class="lg-main">
             <div class="lg-top"><span class="lg-domain">${esc(r.domain)}</span><span class="lg-count">×${fmt(r.total)}</span></div>
@@ -8547,7 +8638,15 @@
   checkForUpdates(false, true);
   // An update that was still downloading or installing when the WebUI closed: follow it.
   api('/api/update/status', { timeout: 5000 })
-    .then((job) => { if (job && ['checking', 'downloading', 'installing'].includes(job.state)) applyUpdate(true); })
+    .then((job) => {
+      if (job && ['checking', 'downloading', 'installing'].includes(job.state)) applyUpdate(true);
+      // A failure that happened while the WebUI was closed (e.g. an interrupted install) is
+      // told once, not on every open.
+      else if (job && job.state === 'failed' && !updateFailSeen(job)) {
+        toast(/interrupted/i.test(job.message || '') ? t('The update was interrupted while installing. Please try again.')
+          : t('Update failed: {msg}', { msg: job.message || t('unknown error') }), 5000);
+      }
+    })
     .catch(() => {});
 })();
 

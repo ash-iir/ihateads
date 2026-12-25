@@ -2024,6 +2024,25 @@ impl Config {
             }
             current["fallback_domains"] = serde_json::json!(out);
         }
+        if let Some(v) = patch.get("https_skip_domains") {
+            // One domain per entry; an older "a.com, b.com" entry is split into its domains.
+            let arr = v.as_array().ok_or("https_skip_domains must be a list")?;
+            let mut out: Vec<String> = Vec::new();
+            for d in arr {
+                let s = d.as_str().unwrap_or("");
+                for part in s.split(|c: char| c == ',' || c.is_whitespace()) {
+                    if part.is_empty() {
+                        continue;
+                    }
+                    let n = normalize_domain_entry(part)
+                        .ok_or_else(|| format!("Not a domain: {}", part))?;
+                    if !out.contains(&n) {
+                        out.push(n);
+                    }
+                }
+            }
+            current["https_skip_domains"] = serde_json::json!(out);
+        }
         if let Some(v) = patch.get("never_filter_ranges") {
             let arr = v.as_array().ok_or("never_filter_ranges must be a list")?;
             let mut out: Vec<String> = Vec::new();
@@ -3136,11 +3155,15 @@ mod tests {
             vec!["10.8.0.0/16", "fd00::/8", "1.2.3.4/32"]
         );
         assert_eq!(c.https_extra_ports, vec![8080, 8443]);
+        c.merge_json(&serde_json::json!({"https_skip_domains": ["MyBank.com, cdn.example.net", "mybank.com"]}))
+            .unwrap();
+        assert_eq!(c.https_skip_domains, vec!["mybank.com", "cdn.example.net"]);
         for bad in [
             serde_json::json!({"block_ip4": "::1"}),
             serde_json::json!({"block_ip6": "1.2.3.4"}),
             serde_json::json!({"bootstrap_dns": "dns.google"}),
             serde_json::json!({"fallback_domains": ["bad name"]}),
+            serde_json::json!({"https_skip_domains": ["bank/example"]}),
             serde_json::json!({"never_filter_ranges": ["10.0.0.0/33"]}),
             serde_json::json!({"https_extra_ports": [443]}),
             serde_json::json!({"https_extra_ports": [0]}),

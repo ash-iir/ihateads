@@ -657,6 +657,7 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12
 
 .toolbar { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chips > .badge { align-self: center; }
 
 .chip {
   border: 1px solid var(--border);
@@ -1366,6 +1367,8 @@ input[type="range"]::-webkit-slider-thumb {
   flex-shrink: 0;
 }
 .sni-dot.on { background: var(--accent); box-shadow: 0 0 8px var(--accent-glow); }
+/* Off is a hollow ring, so the state does not rest on colour alone. */
+.sni-dot:not(.on) { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted-2); }
 .sni-rule-flow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13.5px; font-weight: 600; }
 .sni-arrow { color: var(--muted-2); font-size: 12px; }
 .sni-spoof-pill {

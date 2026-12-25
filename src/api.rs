@@ -872,18 +872,20 @@ async fn handle_connection(
                     if val.get("focus_mode").is_some() {
                         crate::request_iptables_sync();
                     }
-                    if val.get("userscripts").is_some() {
+                    let us_changed = val.get("userscripts").is_some()
+                        || USERSCRIPT_OP_KEYS.iter().any(|k| ops.contains_key(*k));
+                    if us_changed {
                         crate::userscripts::prune_removed(&updated.userscripts);
                     }
-                    if val.get("userscripts").is_some()
-                        && crate::userscripts::any_missing(&updated.userscripts)
-                    {
+                    if us_changed && crate::userscripts::any_missing(&updated.userscripts) {
                         let us_cfg = config.clone();
                         tokio::spawn(async move {
                             let _ = crate::userscripts::update_remote(&us_cfg).await;
                         });
                     }
-                    let needs_filter_reload = !ops.is_empty()
+                    let needs_filter_reload = ops
+                        .keys()
+                        .any(|k| !USERSCRIPT_OP_KEYS.contains(&k.as_str()))
                         || val.get("filter_lists").is_some()
                         || val.get("custom_block").is_some()
                         || val.get("custom_allow").is_some()
@@ -1887,7 +1889,12 @@ const CONFIG_OP_KEYS: &[&str] = &[
     "dns_direct_add",
     "dns_direct_remove",
     "firewall_set",
+    "userscript_set",
+    "userscript_remove",
 ];
+
+/// Ops that only touch userscripts (no filter reload needed).
+const USERSCRIPT_OP_KEYS: &[&str] = &["userscript_set", "userscript_remove"];
 
 fn take_config_ops(val: &mut serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
     let mut ops = serde_json::Map::new();
@@ -1905,7 +1912,10 @@ fn take_config_ops(val: &mut serde_json::Value) -> serde_json::Map<String, serde
 /// - `custom_{block,allow}_{add,remove}`: arrays of rule strings;
 /// - `filter_list_set`: `{"url", "enabled"}` toggles the list with that URL;
 /// - `filter_list_remove`: URL string;
-/// - `filter_list_add`: a filter list object (ignored if its URL already exists).
+/// - `filter_list_add`: a filter list object (ignored if its URL already exists);
+/// - `userscript_set`: array of userscript objects, each replacing the one with its id
+///   (or added when the id is new);
+/// - `userscript_remove`: array of userscript ids.
 fn apply_config_ops(
     cfg: &mut Config,
     ops: &serde_json::Map<String, serde_json::Value>,
@@ -1924,6 +1934,25 @@ fn apply_config_ops(
     }
     for (key, v) in ops {
         match key.as_str() {
+            "userscript_set" => {
+                let arr = v.as_array().ok_or("userscript_set must be an array")?;
+                for item in arr {
+                    let us: crate::config::UserScript = serde_json::from_value(item.clone())
+                        .map_err(|e| format!("userscript_set: {}", e))?;
+                    if us.id.trim().is_empty() {
+                        return Err("userscript_set needs an id".to_string());
+                    }
+                    if let Some(x) = cfg.userscripts.iter_mut().find(|u| u.id == us.id) {
+                        *x = us;
+                    } else {
+                        cfg.userscripts.push(us);
+                    }
+                }
+            }
+            "userscript_remove" => {
+                let ids = strings(v, key)?;
+                cfg.userscripts.retain(|u| !ids.contains(&u.id));
+            }
             "custom_block_remove" | "custom_allow_remove" => {
                 let del = strings(v, key)?;
                 let list = if key == "custom_block_remove" {
@@ -5919,6 +5948,36 @@ mod tests {
             .iter()
             .any(|l| l.url == "https://b.example/l.txt" && l.enabled));
         let mut bad = json!({"filter_list_set": {"url": "https://nope", "enabled": true}});
+        assert!(apply_config_ops(&mut cfg, &take_config_ops(&mut bad)).is_err());
+    }
+
+    #[test]
+    fn userscript_ops_touch_only_their_script() {
+        let mut cfg = Config {
+            userscripts: vec![
+                crate::config::UserScript {
+                    id: "a".into(),
+                    name: "A".into(),
+                    ..Default::default()
+                },
+                crate::config::UserScript {
+                    id: "b".into(),
+                    name: "B".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let mut p = json!({"userscript_set": [{"id": "a", "name": "A2", "enabled": true},
+            {"id": "c", "name": "C"}], "userscript_remove": ["b"]});
+        apply_config_ops(&mut cfg, &take_config_ops(&mut p)).unwrap();
+        let names: Vec<_> = cfg
+            .userscripts
+            .iter()
+            .map(|u| (u.id.as_str(), u.name.as_str(), u.enabled))
+            .collect();
+        assert_eq!(names, vec![("a", "A2", true), ("c", "C", false)]);
+        let mut bad = json!({"userscript_set": [{"name": "no id"}]});
         assert!(apply_config_ops(&mut cfg, &take_config_ops(&mut bad)).is_err());
     }
 

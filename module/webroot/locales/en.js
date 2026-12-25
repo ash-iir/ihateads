@@ -793,6 +793,7 @@
  "Connects to": "Connects to",
  "Only the site it runs on": "Only the site it runs on",
  "Edit script": "Edit script",
+ "Domains": "Domains",
  "Mobile sites": "Mobile sites",
  "Also run on the m. and mobile. versions of the sites this script names.": "Also run on the m. and mobile. versions of the sites this script names.",
  "Desktop mode": "Desktop mode",
@@ -847,6 +848,7 @@
  "Custom rules saved": "Custom rules saved",
  "HTTPS MITM enabled": "HTTPS MITM enabled",
  "HTTPS MITM disabled": "HTTPS MITM disabled",
+ "{n} changed": "{n} changed",
  "Saved {n} MITM apps": {
   "one": "Saved {n} MITM app",
   "other": "Saved {n} MITM apps"
@@ -862,6 +864,7 @@
  "DNS switched to {name}": "DNS switched to {name}",
  "DNS save failed: {msg}": "DNS save failed: {msg}",
  "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.": "Turn off the system Root CA? IHateAds removes its certificate and Certificate Transparency changes now. HTTPS filtering stops; DNS filtering, firewall and VPN keep working.",
+ "Turn off": "Turn off",
  "Root CA is being installed. Open browsers restart to load it.": "Root CA is being installed. Open browsers restart to load it.",
  "Root CA and Certificate Transparency changes are being removed": "Root CA and Certificate Transparency changes are being removed",
  "Anti-Adblock Bypass enabled": "Anti-Adblock Bypass enabled",
@@ -1000,11 +1003,11 @@
  "Shortcut sent to your launcher": "Shortcut sent to your launcher",
  "Could not create the shortcut": "Could not create the shortcut",
  "Nothing added": "Nothing added",
- "{n} changed": "{n} changed",
  "Enter a number from {lo} to {hi}": "Enter a number from {lo} to {hi}",
  "“{v}” is not valid here": "“{v}” is not valid here",
  "Added": "Added",
- "Put all advanced settings back to their defaults?": "Put all advanced settings back to their defaults?",
+ "Reset the Filtering settings on this tab to their defaults? Your added entries are kept.": "Reset the Filtering settings on this tab to their defaults? Your added entries are kept.",
+ "Reset the DNS settings on this tab to their defaults? Your added entries are kept.": "Reset the DNS settings on this tab to their defaults? Your added entries are kept.",
  "Advanced settings reset": "Advanced settings reset",
  "turns off in {n} min": "turns off in {n} min",
  "Recording": "Recording",
@@ -1150,7 +1153,6 @@
  "Wi-Fi blocked": "Wi-Fi blocked",
  "Mobile blocked": "Mobile blocked",
  "Requests": "Requests",
- "Domains": "Domains",
  "Block rate": "Block rate",
  "No DNS requests recorded for this app yet. Use the app, then pull to refresh.": "No DNS requests recorded for this app yet. Use the app, then pull to refresh.",
  "Apps that looked it up": "Apps that looked it up",
@@ -1167,6 +1169,7 @@
   "other": "Statistics kept for {n} days"
  },
  "Statistics kept until you reset them": "Statistics kept until you reset them",
+ "The update was interrupted while installing. Please try again.": "The update was interrupted while installing. Please try again.",
  "Auto (device language)": "Auto (device language)"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('en');
