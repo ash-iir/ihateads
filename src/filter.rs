@@ -256,12 +256,12 @@ impl std::hash::Hasher for DomainHasher {
             let mut buf = [0u8; 8];
             buf[..c.len()].copy_from_slice(c);
             self.0 = (self.0.rotate_left(5) ^ u64::from_le_bytes(buf))
-                .wrapping_mul(0x51_7cc1_b727_220a_95);
+                .wrapping_mul(0x517c_c1b7_2722_0a95);
         }
     }
     #[inline]
     fn write_u8(&mut self, b: u8) {
-        self.0 = (self.0.rotate_left(5) ^ b as u64).wrapping_mul(0x51_7cc1_b727_220a_95);
+        self.0 = (self.0.rotate_left(5) ^ b as u64).wrapping_mul(0x517c_c1b7_2722_0a95);
     }
     #[inline]
     fn finish(&self) -> u64 {
@@ -288,12 +288,10 @@ fn domain_hash(s: &str) -> u64 {
     const K: u64 = 0x9e37_79b9_7f4a_7c15;
     let b = s.as_bytes();
     let mut h: u64 = (b.len() as u64).wrapping_mul(K);
-    let mut chunks = b.chunks_exact(8);
-    for c in &mut chunks {
-        let w = u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]);
-        h = (h.rotate_left(23) ^ w).wrapping_mul(K);
+    let (chunks, rest) = b.as_chunks::<8>();
+    for c in chunks {
+        h = (h.rotate_left(23) ^ u64::from_le_bytes(*c)).wrapping_mul(K);
     }
-    let rest = chunks.remainder();
     if !rest.is_empty() {
         let mut buf = [0u8; 8];
         buf[..rest.len()].copy_from_slice(rest);
@@ -505,6 +503,8 @@ impl DomainSet {
         if kept_count == self.spans.len() {
             return;
         }
+        // The old index is not needed for the copy: free it first (lower peak memory).
+        self.table = Vec::new();
         let kept_bytes: usize = self
             .spans
             .iter()
@@ -524,7 +524,6 @@ impl DomainSet {
         new_spans.shrink_to_fit();
         self.arena = compact;
         self.spans = new_spans;
-        self.table = Vec::new();
         self.build_table();
     }
 }
