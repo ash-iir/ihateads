@@ -18,6 +18,9 @@
   // A browser opened via the module's Action button carries the token in ?t=.
   // Keep it for this tab so in-app navigation and reloads stay authorised.
   try {
+    // The daemon-served page carries the token in a <meta> (no inline script: CSP).
+    const mt = document.querySelector('meta[name="ihateads-token"]');
+    if (mt && /^[0-9a-f]{32}$/i.test(mt.content)) window.__WEBUI_TOKEN = mt.content;
     const qt = new URLSearchParams(location.search).get('t');
     if (qt && /^[0-9a-f]{32}$/i.test(qt)) window.__WEBUI_TOKEN = qt;
     // Drop ?t= from the address bar and history so the token is not kept in history or screenshots.
@@ -180,7 +183,7 @@
         const res = await fetch(API_BASE + '/', { signal: ctrl.signal });
         clearTimeout(timer);
         const html = await res.text();
-        const m = html.match(/__WEBUI_TOKEN='([^']+)'/);
+        const m = html.match(/<meta name="ihateads-token" content="([0-9a-f]{32})"/i) || html.match(/__WEBUI_TOKEN='([^']+)'/);
         if (m) window.__WEBUI_TOKEN = m[1];
       } catch (err) {
         // Daemon unreachable: the offline banner in api() will surface it.
@@ -1675,7 +1678,7 @@
           ? appIconUrl(a.package)
           : '';
         const icoHtml = iconUrl
-          ? `<img class="top-app-ico" loading="lazy" src="${iconUrl}" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="top-app-ico letter hidden" style="background:hsl(${hue},58%,32%)">${esc(initial)}</span>`
+          ? `<img class="top-app-ico" loading="lazy" src="${iconUrl}" alt="" data-ico-fallback><span class="top-app-ico letter hidden" style="background:hsl(${hue},58%,32%)">${esc(initial)}</span>`
           : `<span class="top-app-ico letter" style="background:hsl(${hue},58%,32%)">${esc(initial)}</span>`;
         const blkChip = val > 0 ? `<span class="bar-blocked-chip">${esc(t('{n} blocked', { n: val }))}</span>` : '';
         if (a.package || a.label) state.logApps[String(a.uid)] = { package: a.package, label: a.label };
@@ -2781,7 +2784,7 @@
     return `<label class="app-row${rowCls}">
       <input type="checkbox" ${dataAttr} ${checked ? 'checked' : ''}>
       <span class="app-ico-wrap">
-        <img class="app-ico" src="${iconUrl}" loading="lazy" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')">
+        <img class="app-ico" src="${iconUrl}" loading="lazy" alt="" data-ico-fallback>
         <span class="app-avatar hidden" style="background:hsl(${hue},58%,32%)">${esc(initial)}</span>
       </span>
       <span class="app-info">
@@ -2854,7 +2857,7 @@
     const hue = appAvatarHue(a.package);
     const iconUrl = appIconUrl(a.package);
     return `<span class="app-ico-wrap">
-      <img class="app-ico" src="${iconUrl}" loading="lazy" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')">
+      <img class="app-ico" src="${iconUrl}" loading="lazy" alt="" data-ico-fallback>
       <span class="app-avatar hidden" style="background:hsl(${hue},58%,32%)">${esc(initial)}</span>
     </span>
     <span class="app-info">
@@ -8311,6 +8314,16 @@
     return { uid: Number(uid), label, package: pkg.startsWith('uid.') ? '' : pkg };
   }
 
+  // An app icon that cannot load gives way to its letter avatar (the next element). One
+  // capture listener instead of inline onerror attributes, which the page's CSP blocks.
+  // The icons are loading="lazy", so they only load (and fail) once they are in the page.
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!img || img.tagName !== 'IMG' || !img.hasAttribute('data-ico-fallback')) return;
+    img.classList.add('hidden');
+    if (img.nextElementSibling) img.nextElementSibling.classList.remove('hidden');
+  }, true);
+
   // `iv` = icon source version: bumped when the daemon's icons change (#25: icons now come
   // from Android's PackageManager), so the WebView does not keep a cached wrong image.
   // `k` = the daemon's icon key (from /api/status or /api/apps): icon URLs never carry the API
@@ -8326,7 +8339,7 @@
     const initial = esc((info.label.trim()[0] || '?').toUpperCase());
     if (!info.package) return `<span class="${cls} letter" style="background:hsl(${hue},58%,32%)">${initial}</span>`;
     const url = appIconUrl(info.package);
-    return `<img class="${cls}" loading="lazy" src="${url}" alt="" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="${cls} letter hidden" style="background:hsl(${hue},58%,32%)">${initial}</span>`;
+    return `<img class="${cls}" loading="lazy" src="${url}" alt="" data-ico-fallback><span class="${cls} letter hidden" style="background:hsl(${hue},58%,32%)">${initial}</span>`;
   }
 
   // ---- generic action menu -------------------------------------------------

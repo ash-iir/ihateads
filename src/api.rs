@@ -2804,24 +2804,30 @@ async fn serve_static(
             if mime.starts_with("text/html") && !may_inject_token {
                 write_raw(stream, 200, mime, &bytes).await
             } else if mime.starts_with("text/html") {
-                let token = crate::config::webui_token();
-                let inject = format!("<script>window.__WEBUI_TOKEN='{}';</script></head>", token);
-                let html = String::from_utf8_lossy(&bytes).replacen("</head>", &inject, 1);
-                let html = if html.contains("__WEBUI_TOKEN") {
-                    html
-                } else {
-                    // Fallback for pages without a </head> tag
-                    format!(
-                        "{}\n<script>window.__WEBUI_TOKEN='{}';</script>",
-                        html, token
-                    )
-                };
+                let html = inject_webui_token(
+                    &String::from_utf8_lossy(&bytes),
+                    &crate::config::webui_token(),
+                );
                 write_raw(stream, 200, mime, html.as_bytes()).await
             } else {
                 write_raw(stream, 200, mime, &bytes).await
             }
         }
         Err(_) => write_json(stream, 404, &json!({ "ok": false, "error": "not found" })).await,
+    }
+}
+
+/// Puts the WebUI token into the served page as `<meta name="ihateads-token">` (app.js reads
+/// it). A meta tag, not an inline script: the page's Content-Security-Policy allows no inline
+/// script besides its own hashed ones.
+fn inject_webui_token(html: &str, token: &str) -> String {
+    let token: String = token.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    let meta = format!("<meta name=\"ihateads-token\" content=\"{token}\">");
+    if html.contains("</head>") {
+        html.replacen("</head>", &format!("{meta}</head>"), 1)
+    } else {
+        // Pages without a </head> tag
+        format!("{html}\n{meta}")
     }
 }
 
@@ -5461,6 +5467,31 @@ pub(crate) mod fuzz_hooks {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn webui_token_is_a_meta_tag_not_a_script() {
+        let tok = "0123456789abcdef0123456789abcdef";
+        let out = inject_webui_token(
+            "<html><head><title>x</title></head><body></body></html>",
+            tok,
+        );
+        assert_eq!(
+            out,
+            "<html><head><title>x</title><meta name=\"ihateads-token\" content=\"0123456789abcdef0123456789abcdef\"></head><body></body></html>"
+        );
+        assert!(!out.contains("<script"));
+        // Only the first </head> is used; a page without one gets the tag at the end.
+        assert_eq!(
+            inject_webui_token("a</head></head>", tok)
+                .matches("ihateads-token")
+                .count(),
+            1
+        );
+        assert!(inject_webui_token("<p>x</p>", tok)
+            .ends_with("content=\"0123456789abcdef0123456789abcdef\">"));
+        // Anything but hex is dropped, so the value can never leave the attribute.
+        assert!(inject_webui_token("</head>", "ab\"><script>").contains("content=\"ab\""));
+    }
+
     #[test]
     fn v147_report_png_checked() {
         use base64::Engine as _;

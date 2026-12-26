@@ -97,6 +97,20 @@ jobs:
             for (const m of html.matchAll(/(?:src|href)="([^"?#:]+)(?:\?[^"]*)?"/g)) {
               if (!fs.existsSync("module/webroot/" + m[1])) { console.log(`::error::index.html references missing ${m[1]}`); bad++; }
             }
+            // Content-Security-Policy: every inline <script> must be listed by its hash,
+            // and no page markup may use inline event handlers (the policy blocks them).
+            // (No single quotes in this script: it runs inside a shell single-quoted string.)
+            const csp = (html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/) || [])[1] || "";
+            const scriptSrc = (csp.match(/(?:^|;)\s*script-src([^;]*)/) || [])[1] || "";
+            if (!scriptSrc || /unsafe-inline/.test(scriptSrc)) { console.log("::error::index.html needs a CSP script-src without unsafe-inline"); bad++; }
+            for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+              const h = "\x27sha256-" + require("crypto").createHash("sha256").update(m[1], "utf8").digest("base64") + "\x27";
+              if (!scriptSrc.includes(h)) { console.log(`::error::inline script not in the CSP: add ${h} to script-src in index.html`); bad++; }
+            }
+            for (const f of ["module/webroot/index.html", "module/webroot/app.js", "module/webroot/i18n.js"]) {
+              const m = fs.readFileSync(f, "utf8").match(/<[a-z][^<>]*\son[a-z]+\s*=\s*["\x27\\]/i);
+              if (m) { console.log(`::error file=${f}::inline event handler (blocked by the CSP): ${m[0].slice(0, 80)}`); bad++; }
+            }
             process.exit(bad ? 1 : 0);
           '
 
