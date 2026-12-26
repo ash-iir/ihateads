@@ -239,6 +239,60 @@ struct DomainSet {
     arena: String,
     spans: Vec<(u32, u32)>,
     sorted: bool,
+    /// Open-addressing index over `spans` for the per-query lookup (built by `finalize`):
+    /// slot = `span index + 1`, 0 = empty; a hit is always confirmed against the arena.
+    table: Vec<u32>,
+}
+
+/// Hasher for the user's own domain sets (checked on every query): multiply-rotate,
+/// much cheaper than the default SipHash for short keys that come from the user.
+#[derive(Default, Clone, Copy)]
+struct DomainHasher(u64);
+
+impl std::hash::Hasher for DomainHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        for c in bytes.chunks(8) {
+            let mut buf = [0u8; 8];
+            buf[..c.len()].copy_from_slice(c);
+            self.0 = (self.0.rotate_left(5) ^ u64::from_le_bytes(buf))
+                .wrapping_mul(0x51_7cc1_b727_220a_95);
+        }
+    }
+    #[inline]
+    fn write_u8(&mut self, b: u8) {
+        self.0 = (self.0.rotate_left(5) ^ b as u64).wrapping_mul(0x51_7cc1_b727_220a_95);
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+type DomainNameSet = HashSet<String, std::hash::BuildHasherDefault<DomainHasher>>;
+
+/// Fast 64-bit hash of a domain name (multiply-rotate over 8-byte words), used only for
+/// the in-memory lookup table; the high bits pick the slot.
+#[inline]
+fn domain_hash(s: &str) -> u64 {
+    const K: u64 = 0x9e37_79b9_7f4a_7c15;
+    let b = s.as_bytes();
+    let mut h: u64 = (b.len() as u64).wrapping_mul(K);
+    let mut chunks = b.chunks_exact(8);
+    for c in &mut chunks {
+        let w = u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]);
+        h = (h.rotate_left(23) ^ w).wrapping_mul(K);
+    }
+    let rest = chunks.remainder();
+    if !rest.is_empty() {
+        let mut buf = [0u8; 8];
+        buf[..rest.len()].copy_from_slice(rest);
+        h = (h.rotate_left(23) ^ u64::from_le_bytes(buf)).wrapping_mul(K);
+    }
+    // Final mix so every input bit reaches the high bits.
+    h ^= h >> 29;
+    h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    h ^ (h >> 32)
 }
 
 impl DomainSet {
@@ -250,6 +304,7 @@ impl DomainSet {
         self.arena.push_str(dom);
         self.spans.push((start as u32, dom.len() as u32));
         self.sorted = false;
+        self.table = Vec::new();
     }
 
     #[inline]
@@ -264,6 +319,7 @@ impl DomainSet {
             self.arena.clear();
             self.arena.shrink_to_fit();
             self.spans.shrink_to_fit();
+            self.table = Vec::new();
             self.sorted = true;
             return;
         }
@@ -299,6 +355,48 @@ impl DomainSet {
         self.arena = compact;
         self.spans = unique_spans;
         self.sorted = true;
+        self.build_table();
+    }
+
+    /// (Re)builds the lookup table: load factor 3/8 .. 3/4, 4 bytes per slot.
+    fn build_table(&mut self) {
+        let n = self.spans.len();
+        if n == 0 || n >= u32::MAX as usize {
+            self.table = Vec::new();
+            return;
+        }
+        let cap = (n + n / 3 + 1).next_power_of_two().max(16);
+        let mask = cap - 1;
+        let shift = 64 - cap.trailing_zeros();
+        let mut table = vec![0u32; cap];
+        for (i, &span) in self.spans.iter().enumerate() {
+            let mut slot = (domain_hash(self.slice(span)) >> shift) as usize;
+            while table[slot] != 0 {
+                slot = (slot + 1) & mask;
+            }
+            table[slot] = i as u32 + 1;
+        }
+        self.table = table;
+    }
+
+    /// Index in `spans` through the lookup table.
+    #[inline]
+    fn table_lookup(&self, domain: &str) -> Option<usize> {
+        let cap = self.table.len();
+        let mask = cap - 1;
+        let shift = 64 - cap.trailing_zeros();
+        let mut slot = (domain_hash(domain) >> shift) as usize;
+        loop {
+            let e = self.table[slot];
+            if e == 0 {
+                return None;
+            }
+            let i = (e - 1) as usize;
+            if self.slice(self.spans[i]) == domain {
+                return Some(i);
+            }
+            slot = (slot + 1) & mask;
+        }
     }
 
     #[inline]
@@ -317,6 +415,9 @@ impl DomainSet {
         if !self.sorted {
             return None;
         }
+        if !self.table.is_empty() {
+            return self.table_lookup(domain);
+        }
         self.spans
             .binary_search_by(|&span| self.slice(span).cmp(domain))
             .ok()
@@ -324,7 +425,9 @@ impl DomainSet {
 
     #[inline]
     fn contains(&self, domain: &str) -> bool {
-        if self.sorted {
+        if !self.table.is_empty() {
+            self.table_lookup(domain).is_some()
+        } else if self.sorted {
             self.spans
                 .binary_search_by(|&span| self.slice(span).cmp(domain))
                 .is_ok()
@@ -337,7 +440,7 @@ impl DomainSet {
         &self,
         domain: &str,
         allowed: &DomainSet,
-        custom_allowed: &HashSet<String>,
+        custom_allowed: &DomainNameSet,
     ) -> bool {
         if allowed.contains(domain) || custom_allowed.contains(domain) {
             return false;
@@ -357,36 +460,55 @@ impl DomainSet {
 
     /// Prune subdomains whose parent domain is already in `self`, unless an exact or
     /// intermediate suffix is present in `allowed` or `custom_allowed`.
-    fn prune_covered_subdomains(&mut self, allowed: &DomainSet, custom_allowed: &HashSet<String>) {
+    #[cfg(test)]
+    fn prune_covered_subdomains(&mut self, allowed: &DomainSet, custom_allowed: &DomainNameSet) {
+        self.prune_covered_subdomains_keeping(allowed, custom_allowed, |_| false);
+    }
+
+    /// `prune_covered_subdomains`, but entries for which `keep_anyway` is true are kept.
+    fn prune_covered_subdomains_keeping(
+        &mut self,
+        allowed: &DomainSet,
+        custom_allowed: &DomainNameSet,
+        keep_anyway: impl Fn(&str) -> bool,
+    ) {
         if !self.sorted || self.spans.is_empty() {
             return;
         }
-        let mut kept_bytes: usize = 0;
-        let mut kept_count: usize = 0;
-        for &span in &self.spans {
-            let dom = self.slice(span);
-            if !self.is_covered_by_parent(dom, allowed, custom_allowed) {
-                kept_bytes += span.1 as usize;
-                kept_count += 1;
-            }
-        }
+        // One check per entry; the copy pass reuses the result.
+        let keep: Vec<bool> = self
+            .spans
+            .iter()
+            .map(|&span| {
+                let d = self.slice(span);
+                !self.is_covered_by_parent(d, allowed, custom_allowed) || keep_anyway(d)
+            })
+            .collect();
+        let kept_count = keep.iter().filter(|k| **k).count();
         if kept_count == self.spans.len() {
             return;
         }
+        let kept_bytes: usize = self
+            .spans
+            .iter()
+            .zip(&keep)
+            .filter(|(_, k)| **k)
+            .map(|(span, _)| span.1 as usize)
+            .sum();
         let mut compact = String::with_capacity(kept_bytes);
         let mut new_spans: Vec<(u32, u32)> = Vec::with_capacity(kept_count);
-        for &span in &self.spans {
-            let dom = self.slice(span);
-            if !self.is_covered_by_parent(dom, allowed, custom_allowed) {
-                let start = compact.len() as u32;
-                compact.push_str(dom);
-                new_spans.push((start, span.1));
-            }
+        for (&span, _) in self.spans.iter().zip(&keep).filter(|(_, k)| **k) {
+            let start = compact.len() as u32;
+            compact.push_str(self.slice(span));
+            new_spans.push((start, span.1));
         }
+        drop(keep);
         compact.shrink_to_fit();
         new_spans.shrink_to_fit();
         self.arena = compact;
         self.spans = new_spans;
+        self.table = Vec::new();
+        self.build_table();
     }
 }
 
@@ -398,8 +520,8 @@ struct FilterState {
     important_blocked_domains: DomainSet,
     /// `*.d` / `||*.d^`: blocks subdomains of d, not d itself.
     subdomain_blocked: DomainSet,
-    custom_blocked_domains: HashSet<String>,
-    custom_allowed_domains: HashSet<String>,
+    custom_blocked_domains: DomainNameSet,
+    custom_allowed_domains: DomainNameSet,
     url_rules: UrlRuleSet,
     url_allow_rules: UrlRuleSet,
     third_party_blocked_domains: DomainSet,
@@ -416,7 +538,7 @@ struct FilterState {
     domain_cosmetic_except: HashMap<String, HashSet<String>>,
     has_entity_cosmetic: bool,
     /// Normalized rules cancelled by `$badfilter` (cleared after loading).
-    badfilters: HashSet<String>,
+    badfilters: Badfilters,
     /// Scam warning page (v1.0.150): one bit per entry of `blocked_domains` /
     /// `important_blocked_domains`, set when that entry (or a parent) is on a security list.
     /// Empty when the page is off or no security list is enabled.
@@ -692,23 +814,43 @@ impl FilterEngine {
             .iter()
             .filter(|l| l.enabled && !crate::webfilter::is_web_only_list(l))
         {
-            if let Ok(content) = std::fs::read_to_string(list_cache_path(&dir, &list.name)) {
-                collect_badfilters(&content, &mut next.badfilters);
-            }
+            for_each_list_line(&list_cache_path(&dir, &list.name), |line| {
+                collect_badfilter_line(line, &mut next.badfilters)
+            });
         }
         collect_badfilters(&config.custom_block.join("\n"), &mut next.badfilters);
 
-        // Pass 2: the rules.
+        // Pass 2: the rules (files are streamed line by line, never held whole). Hosts of
+        // the security lists are hashed in the same read for the scam warning page.
+        let mut security_hashes: Vec<u64> = Vec::new();
         for list in &config.filter_lists {
             if !list.enabled || crate::webfilter::is_web_only_list(list) {
                 continue;
             }
             let path = list_cache_path(&dir, &list.name);
-            if let Ok(content) = std::fs::read_to_string(&path) {
-                let cosmetic_only = is_cosmetic_only_list(&list.name, &list.url);
-                parse_filter_content(&content, &mut next, false, cosmetic_only);
+            let cosmetic_only = is_cosmetic_only_list(&list.name, &list.url);
+            let security = config.scam_warning_page && crate::scam::is_security_list(&list.url);
+            for_each_list_line(&path, |line| {
+                parse_rule_line(line, &mut next, false, false, cosmetic_only);
+                if security {
+                    crate::scam::collect_security_hashes(line, &mut security_hashes);
+                }
+            });
+        }
+        if config.scam_warning_page {
+            // Security lists that only feed the HTTPS engine still mark DNS entries.
+            for list in config.filter_lists.iter().filter(|l| {
+                l.enabled
+                    && crate::webfilter::is_web_only_list(l)
+                    && crate::scam::is_security_list(&l.url)
+            }) {
+                for_each_list_line(&list_cache_path(&dir, &list.name), |line| {
+                    crate::scam::collect_security_hashes(line, &mut security_hashes)
+                });
             }
         }
+        security_hashes.sort_unstable();
+        security_hashes.dedup();
 
         // Built-in Essential Push & Messaging Safety Allowlist (overrideable by custom_block)
         for dom in ESSENTIAL_PUSH_ALLOWLIST {
@@ -723,7 +865,7 @@ impl FilterEngine {
         for rule in &config.custom_allow {
             parse_rule_line(rule, &mut next, true, true, false);
         }
-        next.badfilters = HashSet::new();
+        next.badfilters = Badfilters::default();
 
         next.url_rules.finalize();
         next.url_allow_rules.finalize();
@@ -737,10 +879,15 @@ impl FilterEngine {
         next.subdomain_blocked.finalize();
         next.third_party_blocked_domains.finalize();
         next.third_party_allowed_domains.finalize();
-        next.blocked_domains
-            .prune_covered_subdomains(&next.allowed_domains, &next.custom_allowed_domains);
+        // Security-list hosts stay even under a listed parent, so their own entry (and the
+        // scam warning page) is found for them.
+        next.blocked_domains.prune_covered_subdomains_keeping(
+            &next.allowed_domains,
+            &next.custom_allowed_domains,
+            |d| crate::scam::entry_is_security(d, &security_hashes),
+        );
         if config.scam_warning_page {
-            build_scam_bits(&mut next, config, &dir);
+            build_scam_bits(&mut next, security_hashes);
         }
         next.custom_blocked_domains.shrink_to_fit();
         next.custom_allowed_domains.shrink_to_fit();
@@ -864,7 +1011,7 @@ impl FilterEngine {
     /// True when page-level ad-space collapsing must be skipped for this site: the user
     /// allowlisted it (`custom_allow`) or it is on the curated essential-service allowlist.
     pub fn is_collapse_exempt_site(&self, domain: &str) -> bool {
-        let norm = normalize_domain(domain);
+        let norm = query_domain(domain);
         if norm.is_empty() {
             return true;
         }
@@ -881,7 +1028,7 @@ impl FilterEngine {
     /// is on a security list (scam warning page). Never true for a domain the lists do not
     /// already block, nor for the user's own block rules or a temporarily allowed host.
     pub fn is_scam_domain(&self, domain: &str) -> bool {
-        let norm = normalize_domain(domain);
+        let norm = query_domain(domain);
         if norm.is_empty() {
             return false;
         }
@@ -905,7 +1052,7 @@ impl FilterEngine {
     }
 
     pub fn check_domain(&self, domain: &str) -> BlockDecision {
-        let norm = normalize_domain(domain);
+        let norm = query_domain(domain);
         if norm.is_empty() {
             return BlockDecision {
                 blocked: false,
@@ -933,7 +1080,7 @@ impl FilterEngine {
     }
 
     pub fn check_url(&self, domain: &str, url: &str) -> BlockDecision {
-        let norm = normalize_domain(domain);
+        let norm = query_domain(domain);
         let guard = match self.state.read() {
             Ok(g) => g,
             Err(_) => {
@@ -955,7 +1102,7 @@ impl FilterEngine {
         initiator_domain: Option<&str>,
         is_third_party: bool,
     ) -> BlockDecision {
-        let norm = normalize_domain(domain);
+        let norm = query_domain(domain);
         let Ok(guard) = self.state.read() else {
             return BlockDecision {
                 blocked: false,
@@ -1062,7 +1209,7 @@ impl FilterEngine {
     /// site's own rules, `:style()` rules and the always-on generic bucket. Token-matched
     /// generic selectors are added per page by `page_cosmetic_css`.
     pub fn cosmetic_css(&self, domain: &str) -> Option<String> {
-        let norm = normalize_domain(domain);
+        let norm = query_domain(domain);
         let guard = self.state.read().ok()?;
         let keys = cosmetic_keys(&norm, guard.has_entity_cosmetic);
         let excluded = Self::cosmetic_exclusions(&guard, &keys);
@@ -1189,7 +1336,7 @@ impl FilterEngine {
         }
         idx.sort_unstable();
         idx.dedup();
-        let norm = normalize_domain(domain);
+        let norm = query_domain(domain);
         let keys = cosmetic_keys(&norm, guard.has_entity_cosmetic);
         let excluded = Self::cosmetic_exclusions(&guard, &keys);
         let mut extra: Vec<&str> = Vec::new();
@@ -1967,91 +2114,96 @@ fn is_essential_service_domain(norm: &str) -> bool {
         return false;
     }
 
-    const EXACT_OR_SUB: &[&str] = &[
-        // Google / Android / Notification / Auth / Push / Play / CDN
-        "notifications.googleapis.com",
-        "mtalk.google.com",
-        "alt1-mtalk.google.com",
-        "alt2-mtalk.google.com",
-        "alt3-mtalk.google.com",
-        "alt4-mtalk.google.com",
-        "alt5-mtalk.google.com",
-        "alt6-mtalk.google.com",
-        "alt7-mtalk.google.com",
-        "alt8-mtalk.google.com",
-        "fcm.googleapis.com",
-        "firebaseinstallations.googleapis.com",
-        "firebaseremoteconfig.googleapis.com",
-        "android.clients.google.com",
-        "play.googleapis.com",
-        "accounts.google.com",
-        "oauth2.googleapis.com",
-        "connectivitycheck.gstatic.com",
-        "clients3.google.com",
-        "clients4.google.com",
-        "fonts.googleapis.com",
-        "fonts.gstatic.com",
-        "ssl.gstatic.com",
-        "www.gstatic.com",
-        "ajax.googleapis.com",
-        "maps.googleapis.com",
-        "translate.googleapis.com",
-        "youtubei.googleapis.com",
-        "s.youtube.com",
-        "gvt1.com",
-        "gvt2.com",
-        "dl.google.com",
-        "update.googleapis.com",
-        "lh3.googleusercontent.com",
-        "play-lh.googleusercontent.com",
-        "i.ytimg.com",
-        "yt3.ggpht.com",
-        "encrypted-tbn0.gstatic.com",
-        // Link / email / social redirects
-        "t.co",
-        "bit.ly",
-        "tinyurl.com",
-        "ow.ly",
-        "buff.ly",
-        "aka.ms",
-        "go.microsoft.com",
-        "l.facebook.com",
-        "lm.facebook.com",
-        "l.instagram.com",
-        "lnkd.in",
-        "redd.it",
-        "out.reddit.com",
-        "app.link",
-        "click.discord.com",
-        "urldefense.com",
-        "safelinks.protection.outlook.com",
-        // CAPTCHA / CDN / Auth / Messaging
-        "challenges.cloudflare.com",
-        "turnstile.cloudflare.com",
-        "cdnjs.cloudflare.com",
-        "hcaptcha.com",
-        "recaptcha.net",
-        "cdn.jsdelivr.net",
-        "unpkg.com",
-        "raw.githubusercontent.com",
-        "objects.githubusercontent.com",
-        "api.github.com",
-        "g.whatsapp.net",
-        "static.whatsapp.net",
-        "media.whatsapp.net",
-        "cdn.discordapp.com",
-        "media.discordapp.net",
-    ];
-    for &dom in EXACT_OR_SUB {
-        if norm == dom
-            || (norm.len() > dom.len()
-                && norm.ends_with(dom)
-                && norm.as_bytes()[norm.len() - dom.len() - 1] == b'.')
-        {
+    // Exact host or any parent of it on the list (one match per label, no list scan).
+    let mut rest = norm;
+    loop {
+        if is_essential_exact(rest) {
             return true;
         }
+        match rest.find('.') {
+            Some(pos) => rest = &rest[pos + 1..],
+            None => return false,
+        }
     }
-    false
+}
+
+fn is_essential_exact(d: &str) -> bool {
+    matches!(
+        d,
+        // Google / Android / Notification / Auth / Push / Play / CDN
+        "notifications.googleapis.com"
+        | "mtalk.google.com"
+        | "alt1-mtalk.google.com"
+        | "alt2-mtalk.google.com"
+        | "alt3-mtalk.google.com"
+        | "alt4-mtalk.google.com"
+        | "alt5-mtalk.google.com"
+        | "alt6-mtalk.google.com"
+        | "alt7-mtalk.google.com"
+        | "alt8-mtalk.google.com"
+        | "fcm.googleapis.com"
+        | "firebaseinstallations.googleapis.com"
+        | "firebaseremoteconfig.googleapis.com"
+        | "android.clients.google.com"
+        | "play.googleapis.com"
+        | "accounts.google.com"
+        | "oauth2.googleapis.com"
+        | "connectivitycheck.gstatic.com"
+        | "clients3.google.com"
+        | "clients4.google.com"
+        | "fonts.googleapis.com"
+        | "fonts.gstatic.com"
+        | "ssl.gstatic.com"
+        | "www.gstatic.com"
+        | "ajax.googleapis.com"
+        | "maps.googleapis.com"
+        | "translate.googleapis.com"
+        | "youtubei.googleapis.com"
+        | "s.youtube.com"
+        | "gvt1.com"
+        | "gvt2.com"
+        | "dl.google.com"
+        | "update.googleapis.com"
+        | "lh3.googleusercontent.com"
+        | "play-lh.googleusercontent.com"
+        | "i.ytimg.com"
+        | "yt3.ggpht.com"
+        | "encrypted-tbn0.gstatic.com"
+        // Link / email / social redirects
+        | "t.co"
+        | "bit.ly"
+        | "tinyurl.com"
+        | "ow.ly"
+        | "buff.ly"
+        | "aka.ms"
+        | "go.microsoft.com"
+        | "l.facebook.com"
+        | "lm.facebook.com"
+        | "l.instagram.com"
+        | "lnkd.in"
+        | "redd.it"
+        | "out.reddit.com"
+        | "app.link"
+        | "click.discord.com"
+        | "urldefense.com"
+        | "safelinks.protection.outlook.com"
+        // CAPTCHA / CDN / Auth / Messaging
+        | "challenges.cloudflare.com"
+        | "turnstile.cloudflare.com"
+        | "cdnjs.cloudflare.com"
+        | "hcaptcha.com"
+        | "recaptcha.net"
+        | "cdn.jsdelivr.net"
+        | "unpkg.com"
+        | "raw.githubusercontent.com"
+        | "objects.githubusercontent.com"
+        | "api.github.com"
+        | "g.whatsapp.net"
+        | "static.whatsapp.net"
+        | "media.whatsapp.net"
+        | "cdn.discordapp.com"
+        | "media.discordapp.net"
+    )
 }
 
 /// Domain-level decision shared by `check_domain` / `check_url` (None = no rule).
@@ -2115,22 +2267,10 @@ fn bit_set(bits: &[u64], i: usize) -> bool {
 
 /// Marks the blocked-set entries that are security-list hosts (see `FilterState::scam_bits`).
 /// The security domains are only hashed for this pass and dropped afterwards.
-fn build_scam_bits(next: &mut FilterState, config: &Config, dir: &std::path::Path) {
-    let mut hashes: Vec<u64> = Vec::new();
-    for list in config
-        .filter_lists
-        .iter()
-        .filter(|l| l.enabled && crate::scam::is_security_list(&l.url))
-    {
-        if let Ok(content) = std::fs::read_to_string(list_cache_path(dir, &list.name)) {
-            crate::scam::collect_security_hashes(&content, &mut hashes);
-        }
-    }
+fn build_scam_bits(next: &mut FilterState, hashes: Vec<u64>) {
     if hashes.is_empty() {
         return;
     }
-    hashes.sort_unstable();
-    hashes.dedup();
     let mut marked = 0usize;
     let mut mark = |set: &DomainSet| -> Vec<u64> {
         let mut bits = vec![0u64; set.len().div_ceil(64)];
@@ -2251,6 +2391,44 @@ fn matches_third_party_site_block(
     false
 }
 
+/// Calls `f` for every line of the file at `path` (line ending stripped), reading it in
+/// chunks instead of loading it whole. Lines that are not UTF-8 are skipped. False when the
+/// file can not be opened.
+fn for_each_list_line(path: &std::path::Path, mut f: impl FnMut(&str)) -> bool {
+    use std::io::BufRead;
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut r = std::io::BufReader::with_capacity(64 * 1024, file);
+    let mut buf: Vec<u8> = Vec::with_capacity(256);
+    loop {
+        buf.clear();
+        match r.read_until(b'\n', &mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let mut line: &[u8] = &buf;
+        if let Some(l) = line.strip_suffix(b"\n") {
+            line = l.strip_suffix(b"\r").unwrap_or(l);
+        }
+        if let Ok(l) = std::str::from_utf8(line) {
+            f(l);
+        }
+    }
+    true
+}
+
+/// `normalize_domain` for the per-query paths: borrows when the name is already clean
+/// (the usual case), so a lookup allocates nothing.
+fn query_domain(domain: &str) -> std::borrow::Cow<'_, str> {
+    let t = domain.trim().trim_end_matches('.');
+    if t.bytes().any(|b| b.is_ascii_uppercase()) {
+        std::borrow::Cow::Owned(t.to_ascii_lowercase())
+    } else {
+        std::borrow::Cow::Borrowed(t)
+    }
+}
+
 fn normalize_domain(domain: &str) -> String {
     domain.trim().trim_end_matches('.').to_ascii_lowercase()
 }
@@ -2288,7 +2466,7 @@ fn matches_domain_set_or_parent(domain: &str, set: &DomainSet) -> bool {
     false
 }
 
-fn matches_domain_or_parent(domain: &str, set: &HashSet<String>) -> bool {
+fn matches_domain_or_parent(domain: &str, set: &DomainNameSet) -> bool {
     if set.is_empty() {
         return false;
     }
@@ -2326,6 +2504,7 @@ fn is_valid_domain_token(s: &str) -> bool {
         .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_')
 }
 
+#[cfg(test)]
 fn parse_filter_content(
     content: &str,
     state: &mut FilterState,
@@ -2544,33 +2723,68 @@ fn badfilter_key(line: &str) -> String {
     }
 }
 
+/// Rules cancelled by `$badfilter` lines, normalised by `badfilter_key`.
+#[derive(Default)]
+struct Badfilters {
+    keys: DomainNameSet,
+    /// Every key plus its part before the last `$`: a line whose rule part is not here can
+    /// not be cancelled, so most lines skip building their key.
+    prefixes: DomainNameSet,
+}
+
+impl Badfilters {
+    fn insert(&mut self, key: String) {
+        if let Some((pre, _)) = key.rsplit_once('$') {
+            self.prefixes.insert(pre.to_string());
+        }
+        self.prefixes.insert(key.clone());
+        self.keys.insert(key);
+    }
+    fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+}
+
 /// First pass of `$badfilter` support (review filter #4): collect the rules cancelled by
 /// `...$badfilter` lines so the second pass skips them in every list.
-fn collect_badfilters(content: &str, out: &mut HashSet<String>) {
+fn collect_badfilters(content: &str, out: &mut Badfilters) {
     for line in content.lines() {
-        let l = line.trim();
-        if l.starts_with('!') || l.contains("##") || l.contains("#@#") {
-            continue;
-        }
-        if let Some((_, opts)) = l.rsplit_once('$') {
-            if opts
-                .split(',')
-                .any(|o| o.trim().eq_ignore_ascii_case("badfilter"))
-            {
-                out.insert(badfilter_key(l));
-            }
+        collect_badfilter_line(line, out);
+    }
+}
+
+#[inline]
+fn collect_badfilter_line(line: &str, out: &mut Badfilters) {
+    // Cheap reject first: only option lines can carry `badfilter`.
+    if !line.contains('$') {
+        return;
+    }
+    let l = line.trim();
+    if l.starts_with('!') || l.contains("##") || l.contains("#@#") {
+        return;
+    }
+    if let Some((_, opts)) = l.rsplit_once('$') {
+        if opts
+            .split(',')
+            .any(|o| o.trim().eq_ignore_ascii_case("badfilter"))
+        {
+            out.insert(badfilter_key(l));
         }
     }
 }
 
-fn is_badfiltered(line: &str, set: &HashSet<String>) -> bool {
+fn is_badfiltered(line: &str, set: &Badfilters) -> bool {
     if set.is_empty() {
         return false;
     }
     if !line.contains('$') {
-        return set.contains(line);
+        return set.keys.contains(line);
     }
-    set.contains(&badfilter_key(line))
+    let pre = line.trim().rsplit_once('$').map_or(line, |(p, _)| p);
+    if !set.prefixes.contains(pre) {
+        return false;
+    }
+    set.keys.contains(&badfilter_key(line))
 }
 
 /// Split a selector list on top-level commas (outside brackets, parens and quotes).
@@ -5232,7 +5446,7 @@ pub(crate) mod fuzz_hooks {
         for rule in custom_allow {
             parse_rule_line(rule, &mut next, true, true, false);
         }
-        next.badfilters = HashSet::new();
+        next.badfilters = Badfilters::default();
         next.url_rules.finalize();
         next.url_allow_rules.finalize();
         next.third_party_url_rules.finalize();
@@ -5608,6 +5822,49 @@ example.com##.promo-banner
         assert!(!set.contains("example.com"));
         assert!(matches_domain_set_or_parent("sub.ads.example.com", &set));
         assert!(!matches_domain_set_or_parent("good.example.com", &set));
+    }
+
+    #[test]
+    fn domain_set_table_agrees_with_sorted_search() {
+        let mut set = DomainSet::default();
+        let names: Vec<String> = (0..5000)
+            .map(|i| format!("h{}.d{}.example{}.com", i, i % 37, i % 5))
+            .collect();
+        for n in &names {
+            set.insert(n);
+        }
+        set.insert("a.b");
+        set.finalize();
+        assert!(!set.table.is_empty());
+        for (i, &span) in set.spans.iter().enumerate() {
+            assert_eq!(set.index_of(set.slice(span)), Some(i));
+        }
+        for n in &names {
+            assert!(set.contains(n));
+            // Near misses never match (hit is confirmed against the stored name).
+            assert!(!set.contains(&format!("{}x", n)));
+            assert!(!set.contains(&n[1..]));
+        }
+        assert!(!set.contains("") && !set.contains("b") && set.contains("a.b"));
+        // Pruning rebuilds the table for the entries that are left.
+        set.insert("example0.com");
+        set.finalize();
+        set.prune_covered_subdomains(&DomainSet::default(), &DomainNameSet::default());
+        assert!(set.contains("example0.com") && !set.contains("h0.d0.example0.com"));
+        assert!(set.contains("h1.d1.example1.com"));
+        for (i, &span) in set.spans.iter().enumerate() {
+            assert_eq!(set.index_of(set.slice(span)), Some(i));
+        }
+        assert!(is_essential_service_domain("fcm.googleapis.com"));
+        assert!(is_essential_service_domain("x.y.fcm.googleapis.com"));
+        assert!(!is_essential_service_domain("xfcm.googleapis.com"));
+        assert!(!is_essential_service_domain("googleapis.com"));
+        assert!(!is_essential_service_domain("beacons.gvt2.com"));
+        assert_eq!(query_domain(" Ads.Example.COM. "), "ads.example.com");
+        assert!(matches!(
+            query_domain("a.com"),
+            std::borrow::Cow::Borrowed("a.com")
+        ));
     }
 
     #[test]
@@ -6232,7 +6489,7 @@ nyteknik.se##html:style(overflow: visible !important)
         let mut state = FilterState::default();
         collect_badfilters(sample, &mut state.badfilters);
         parse_filter_content(sample, &mut state, false, false);
-        state.badfilters = HashSet::new();
+        state.badfilters = Badfilters::default();
         state.url_rules.finalize();
         state.generic.finalize();
         state.blocked_domains.finalize();
@@ -7039,6 +7296,73 @@ nyteknik.se##html:style(overflow: visible !important)
         assert_eq!(marked, 3);
         assert!(bytes > 0 && bytes <= 64);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn security_host_under_listed_parent_keeps_scam_page() {
+        let dir = std::env::temp_dir().join(format!("iha-scam-prune-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cfg = crate::config::Config::default();
+        let mk = |name: &str, url: &str| crate::config::FilterList {
+            name: name.to_string(),
+            url: url.to_string(),
+            enabled: true,
+            category: "dns".to_string(),
+            last_updated: 1,
+            rule_count: 0,
+        };
+        cfg.filter_lists = vec![
+            mk("Ads", "https://lists.example/ads.txt"),
+            mk(
+                "TIF",
+                "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt",
+            ),
+        ];
+        cfg.scam_warning_page = true;
+        // CRLF line endings and no final newline are read like LF files.
+        std::fs::write(
+            list_cache_path(&dir, "Ads"),
+            "||parent.example^\r\n||ads.parent.example^\r\n||x.example^",
+        )
+        .unwrap();
+        std::fs::write(list_cache_path(&dir, "TIF"), "||evil.parent.example^\n").unwrap();
+        let e = FilterEngine::new();
+        e.load_dns_from_dir(&cfg, &dir);
+        assert!(e.check_domain("x.example").blocked);
+        assert!(e.check_domain("ads.parent.example").blocked);
+        assert!(e.is_scam_domain("evil.parent.example"));
+        assert!(e.is_scam_domain("a.evil.parent.example"));
+        assert!(!e.is_scam_domain("parent.example"));
+        assert!(!e.is_scam_domain("ads.parent.example"));
+        {
+            let g = e.state.read().unwrap();
+            // The plain child is still pruned, the security one kept.
+            assert!(!g.blocked_domains.contains("ads.parent.example"));
+            assert!(g.blocked_domains.contains("evil.parent.example"));
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn badfilter_prefix_check_matches_full_keys() {
+        let mut b = Badfilters::default();
+        collect_badfilters(
+            "||a.example^$badfilter\n/x$y/$third-party,badfilter\n/p$q/$badfilter\n||c.example^$Script,BadFilter,domain=z.com\n",
+            &mut b,
+        );
+        for (line, cancelled) in [
+            ("||a.example^", true),
+            ("||a.example^$important", false),
+            ("/x$y/$third-party", true),
+            ("/x$y/$third-party,image", false),
+            ("/p$q/", true),
+            ("||c.example^$domain=z.com,script", true),
+            ("||c.example^$script", false),
+            ("||b.example^", false),
+        ] {
+            assert_eq!(is_badfiltered(line, &b), cancelled, "{}", line);
+            assert_eq!(b.keys.contains(&badfilter_key(line)), cancelled, "{}", line);
+        }
     }
 
     #[test]
