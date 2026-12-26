@@ -244,6 +244,18 @@ probe_health() {
     return 0
 }
 
+# After a live update the previous version (.iha_prev, about 11 MB) and post_update are kept so
+# service.sh can roll back when the new daemon dies or stops answering. The first good health
+# probe at least 2 min after the start (service.sh touches post_update then) ends that: delete
+# both, so the copy never stays on disk.
+end_update_probation() {
+    [ -f "$DATA_DIR/post_update" ] || return 0
+    [ -n "$(find "$DATA_DIR/post_update" -maxdepth 0 -mmin +2 2>/dev/null)" ] || return 0
+    rm -f "$DATA_DIR/post_update" 2>/dev/null
+    rm -rf "$MODDIR/.iha_prev" "$MODDIR/.iha_bad" 2>/dev/null
+    log "update confirmed healthy; previous version copy removed"
+}
+
 marker_fresh() {
     [ -e "$1" ] || return 1
     # Same rule as the daemon (main.rs): a marker older than 2 minutes is stale
@@ -505,6 +517,7 @@ while true; do
         if [ $((ticks % HEALTH_EVERY)) -eq 0 ]; then
             if probe_health; then
                 health_fails=0
+                end_update_probation
                 continue
             fi
             health_fails=$((health_fails + 1))
@@ -547,7 +560,7 @@ while true; do
     if [ "$respawns" -lt "$RESPAWN_MAX" ]; then
         respawns=$((respawns + 1))
         log "respawning daemon (${respawns}/${RESPAWN_MAX})"
-        run_bounded 300 env IHATEADS_IMMEDIATE=1 IHATEADS_FROM_SUPERVISOR=1 sh "$MODDIR/service.sh"
+        run_bounded 300 env IHATEADS_IMMEDIATE=1 IHATEADS_FROM_SUPERVISOR=1 IHATEADS_RESPAWN=1 sh "$MODDIR/service.sh"
     elif [ "$gave_up" -eq 0 ]; then
         gave_up=1
         # Retry after the window even though there is no pid file any more.

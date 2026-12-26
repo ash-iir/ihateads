@@ -194,6 +194,13 @@ rollback_failed_update() {
     IHATEADS_IMMEDIATE=1 exec sh "$MODDIR/service.sh"
 }
 
+# The supervisor respawns a daemon that died or stopped answering. While a live update is still
+# on probation (post_update), that means the new version failed: roll back now.
+if [ "${IHATEADS_RESPAWN:-0}" = "1" ] && [ -f "${DATA_DIR}/post_update" ]; then
+    echo "[ihateads-service] daemon failed after a live update; rolling back" >&2
+    rollback_failed_update
+fi
+
 # SIGTERM, then up to 5 s for its shutdown (settings flush, stats) before SIGKILL.
 stop_old_daemon() {
     kill "$1" 2>/dev/null || return 0
@@ -348,11 +355,15 @@ if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
     start_supervisor
     exit 1
 fi
-# Started fine: no rollback pending any more. The previous version's copy is only used by that
-# one rollback (it needs post_update), so drop it now instead of keeping a second full module
-# (binary + WebUI) on disk until the next update.
-rm -f "${DATA_DIR}/post_update" 2>/dev/null
-rm -rf "$MODDIR/.iha_prev" "$MODDIR/.iha_bad" 2>/dev/null
+# Started. After a live update, post_update and the previous version's copy stay until the
+# supervisor's first good health probe at least 2 min after this start (it then deletes both),
+# so a daemon that crashes, hangs or never answers later still rolls back. The new mtime starts
+# that 2 min window now, not at install time.
+if [ -f "${DATA_DIR}/post_update" ]; then
+    touch "${DATA_DIR}/post_update" 2>/dev/null
+else
+    rm -rf "$MODDIR/.iha_prev" "$MODDIR/.iha_bad" 2>/dev/null
+fi
 
 # Issue #17: "system_ca_trust": false (WebUI: HTTPS Filtering -> System CA trust) or the
 # disable_ca file = DNS-only mode. Then there is no CA to wait for; cacert.sh itself checks the
