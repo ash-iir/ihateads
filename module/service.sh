@@ -166,23 +166,46 @@ if [ -f "$MODDIR/scripts/iptables.sh" ]; then
     sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
 fi
 
-# First start right after a live update failed: put the previous version back once and
-# start it (the marker goes first, so this can never loop).
+# The new version failed after a live update (daemon missing, exited during its start, or died /
+# hung later while the update is still on probation, see supervise.sh): put the previous version
+# back once and start it. post_update + .iha_prev stay until the supervisor's first good health
+# probe at least 2 min after the start. Every entry swapped is remembered: if any move fails,
+# all of them are put back, so the module is never left mixed or without its scripts, and
+# post_update stays for the next try. post_update goes only right before the exec, so a rolled
+# back version that fails as well can never loop.
 rollback_failed_update() {
     [ -f "${DATA_DIR}/post_update" ] && [ -s "$MODDIR/.iha_prev/bin/ihateadsd" ] \
         && [ -s "$MODDIR/.iha_prev/service.sh" ] && [ -s "$MODDIR/.iha_prev/module.prop" ] || return 0
-    rm -f "${DATA_DIR}/post_update"
     _bad_ver="$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)"
     rm -rf "$MODDIR/.iha_bad"
-    mkdir -p "$MODDIR/.iha_bad"
+    mkdir -p "$MODDIR/.iha_bad" || return 0
     _rb_ok=1
+    _rb_moved=""
     for _e in "$MODDIR"/.iha_prev/* "$MODDIR"/.iha_prev/.[!.]*; do
         [ -e "$_e" ] || continue
         _b="${_e##*/}"
-        [ -e "$MODDIR/$_b" ] && { mv -f "$MODDIR/$_b" "$MODDIR/.iha_bad/$_b" || _rb_ok=0; }
-        mv -f "$_e" "$MODDIR/$_b" || _rb_ok=0
+        if [ -e "$MODDIR/$_b" ] && ! mv -f "$MODDIR/$_b" "$MODDIR/.iha_bad/$_b"; then
+            _rb_ok=0
+            break
+        fi
+        if ! mv -f "$_e" "$MODDIR/$_b"; then
+            [ -e "$MODDIR/.iha_bad/$_b" ] && mv -f "$MODDIR/.iha_bad/$_b" "$MODDIR/$_b"
+            _rb_ok=0
+            break
+        fi
+        _rb_moved="$_rb_moved $_b"
     done
-    [ "$_rb_ok" -eq 1 ] && [ -s "$MODDIR/service.sh" ] && [ -s "$MODDIR/bin/ihateadsd" ] || return 0
+    if [ "$_rb_ok" -ne 1 ] || [ ! -s "$MODDIR/service.sh" ] || [ ! -s "$MODDIR/bin/ihateadsd" ]; then
+        # Undo in reverse: each previous-version entry back into .iha_prev, the current one back.
+        for _b in $_rb_moved; do
+            mv -f "$MODDIR/$_b" "$MODDIR/.iha_prev/$_b" 2>/dev/null
+            [ -e "$MODDIR/.iha_bad/$_b" ] && mv -f "$MODDIR/.iha_bad/$_b" "$MODDIR/$_b" 2>/dev/null
+        done
+        rmdir "$MODDIR/.iha_bad" 2>/dev/null
+        echo "[ihateads-service] rollback to the previous version failed; current version kept, retried on the next start" >&2
+        return 0
+    fi
+    rm -f "${DATA_DIR}/post_update"
     rm -rf "$MODDIR/.iha_bad" "$MODDIR/.iha_prev"
     echo "${_bad_ver:-unknown}" > "${DATA_DIR}/rolled_back_from" 2>/dev/null
     echo "[ihateads-service] new version ${_bad_ver} failed to start; previous version restored" >&2
