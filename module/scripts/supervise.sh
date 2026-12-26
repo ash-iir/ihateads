@@ -224,7 +224,34 @@ refresh_health_support() {
     [ "$_stamp" = "$HEALTH_BIN_STAMP" ] && return 0
     HEALTH_BIN_STAMP="$_stamp"
     HEALTH_SUPPORTED=0
-    "$DAEMON" --help 2>/dev/null </dev/null | grep -q -- '--health' && HEALTH_SUPPORTED=1
+    # Bounded like every other child: a binary that blocks (frozen cgroup, I/O stall, broken
+    # build) must never stop this last-resort watchdog. On a timeout the stamp is cleared, so
+    # the next probe asks again.
+    if command -v timeout >/dev/null 2>&1; then
+        _help="$(timeout 10 "$DAEMON" --help 2>/dev/null </dev/null)"
+        _hrc=$?
+    else
+        _help="$(run_bounded_out 10 "$DAEMON" --help)"
+        _hrc=$?
+    fi
+    case "$_hrc" in
+        124|137|143) HEALTH_BIN_STAMP=""; return 0 ;;
+    esac
+    case "$_help" in *--health*) HEALTH_SUPPORTED=1 ;; esac
+    return 0
+}
+
+# run_bounded_out <secs> <cmd...>: like run_bounded, but prints the child's stdout (no timeout
+# tool on this system). Returns 124 on timeout.
+run_bounded_out() {
+    _ro_t="$1"
+    shift
+    _ro_f="${RUN_DIR}/.ihateads_sup_out.$$"
+    run_bounded "$_ro_t" sh -c '"$@" > "$0" 2>/dev/null' "$_ro_f" "$@" 2>/dev/null
+    _ro_rc=$?
+    cat "$_ro_f" 2>/dev/null
+    rm -f "$_ro_f" 2>/dev/null
+    return "$_ro_rc"
 }
 
 # 0 = healthy or unknown, 1 = unresponsive (neither API nor DNS answered)
@@ -234,7 +261,7 @@ probe_health() {
     if command -v timeout >/dev/null 2>&1; then
         timeout 15 "$DAEMON" --health </dev/null >/dev/null 2>&1
     else
-        "$DAEMON" --health </dev/null >/dev/null 2>&1
+        run_bounded 15 "$DAEMON" --health
     fi
     rc=$?
     # 1 = no answer from API nor DNS; 124/137/143 = the probe itself hung (timeout)
