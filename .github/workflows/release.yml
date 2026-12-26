@@ -76,15 +76,22 @@ jobs:
             const fs = require("fs"), vm = require("vm");
             JSON.parse(fs.readFileSync("module/webroot/config.mmrl.json", "utf8"));
             const dir = "module/webroot/locales/";
+            const load = (code) => {
+              const window = {};
+              vm.runInNewContext(fs.readFileSync(dir + code + ".js", "utf8"), { window });
+              return window.IHA_LOCALES && window.IHA_LOCALES[code];
+            };
+            const enKeys = Object.keys(load("en") || {});
             let bad = 0;
             for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".js"))) {
               const code = f.slice(0, -3);
-              const window = {};
-              vm.runInNewContext(fs.readFileSync(dir + f, "utf8"), { window });
-              const m = window.IHA_LOCALES && window.IHA_LOCALES[code];
+              const m = load(code);
               const n = m ? Object.keys(m).length : 0;
               const badVals = m ? Object.values(m).filter((v) => typeof v !== "string" && (typeof v !== "object" || v === null)).length : 0;
-              if (!n || badVals) { console.log(`::error file=${dir + f}::locale ${code} did not load (${n} keys, ${badVals} bad values)`); bad++; }
+              if (!n || badVals) { console.log(`::error file=${dir + f}::locale ${code} did not load (${n} keys, ${badVals} bad values)`); bad++; continue; }
+              // A page loads only its own locale, so every locale must carry every key.
+              const missing = enKeys.filter((k) => m[k] == null || m[k] === "");
+              if (missing.length) { console.log(`::error file=${dir + f}::locale ${code} lacks ${missing.length} keys, e.g. ${JSON.stringify(missing[0])}`); bad++; }
             }
             const html = fs.readFileSync("module/webroot/index.html", "utf8");
             for (const m of html.matchAll(/(?:src|href)="([^"?#:]+)(?:\?[^"]*)?"/g)) {

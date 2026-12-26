@@ -1,7 +1,7 @@
 /* IHateAds WebUI internationalisation (i18n).
  *
- * Loaded by index.html BEFORE app.js. It picks the UI language synchronously, loads
- * locales/en.js (catalog + plural forms) and locales/<lang>.js with document.write so
+ * Loaded by index.html BEFORE app.js. It picks the UI language synchronously and loads
+ * locales/<lang>.js (en.js = English catalog + plural forms) with document.write so
  * that every string is available before app.js renders anything.
  *
  * Keys are the English source strings (gettext style), so a missing translation always
@@ -108,9 +108,9 @@
   try {
     if (document.readyState === 'loading') {
       var v = '?v=' + I18N_VERSION + (window.IHA_I18N_BUST ? '.' + window.IHA_I18N_BUST : '');
-      var tags = '<script src="locales/en.js' + v + '"><\/script>';
-      if (lang !== 'en') tags += '<script src="locales/' + lang + '.js' + v + '"><\/script>';
-      document.write(tags);
+      // Only the page's own locale: every locale carries every key (en.js is the English
+      // catalog itself), so a non-English page never needs the 72 KB English file.
+      document.write('<script src="locales/' + lang + '.js' + v + '"><\/script>');
     }
   } catch (e) { /* stays English */ }
 
