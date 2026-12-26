@@ -4731,8 +4731,8 @@ const TRANSPARENT_GIF_1X1: &[u8] = &[
     0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00, 0x3B,
 ];
 
-const JS_BAIT_STUB: &[u8] = b"/* ihateads */ window.canRunAds=true;window.isAdBlockActive=false;";
-const CSS_BAIT_STUB: &[u8] = b"/* ihateads */";
+const JS_BAIT_STUB: &[u8] = b"window.canRunAds=true;window.isAdBlockActive=false;";
+const CSS_BAIT_STUB: &[u8] = b"";
 
 const ANTI_ADBLOCK_SCRIPTLET: &str = r#"<script data-ihateads="anti-adblock">(function(){try{window.canRunAds=true;window.isAdBlockActive=false;window.adBlockDetected=false;window.adblock=false;window.adsbygoogle=window.adsbygoogle||[];window.googlefc=window.googlefc||{callbackQueue:[]};window.admiral=window.admiral||function(){};if(typeof window.__tcfapi!=='function'){window.__tcfapi=function(c,v,cb){try{if(typeof cb==='function')cb({gdprApplies:false,cmpLoaded:true,cmpStatus:'loaded',eventStatus:'tcloaded',tcString:''},true);}catch(e){}};}var b={on:function(){return this},onDetected:function(){return this},onNotDetected:function(f){try{if(f)f()}catch(e){}return this},check:function(){return false}};window.blockAdBlock=b;window.fuckAdBlock=b;window.sniffAdBlock=b;var mediaRe=/\.(m3u8|ts|mp4|m4s|webm|vtt|srt|woff2?)(\?|$)/i;var baitRe=/(whos\.amung\.us|monetag|adsterra|propellerads|hilltopads|exoclick|clickadu|popcash|adcash|googlesyndication|doubleclick|adservice|histats|popads|adsbygoogle|pagead|prebid|\/ads?\.js(\?|$)|blockadblock|fuckadblock|adblock[-_]?detect|detect[-_]?adblock|btloader\.com|error-report\.com|fundingchoicesmessages\.google\.com|ad-delivery\.net|getadmiral\.com|html-load\.com|css-load\.com|js-load\.com|ad-shield\.(?:io|team)|content-loader\.com)/i;var legitPopRe=/(accounts\.google\.com|appleid\.apple\.com|login\.microsoftonline\.com|github\.com|discord\.com|paypal\.com|stripe\.com|\/oauth|\/auth|\/login|\/signin|\/checkout)/i;var popRe=/(monetag|adsterra|propeller|hilltop|exoclick|clickadu|popcash|adcash|popads|popunder|doubleclick|googlesyndication)/i;var re=/ad\s*block(?:er|ing)?\s*(?:detected|enabled|is\s+attempting)|using\s+an?\s+ad\s*block(?:er)?|(?:disable|turn\s+off|pause)\s+(?:your\s+|my\s+)?ad\s*block(?:er)?|(?:please\s+)?allow\s+ads\s+(?:on\s+this\s+site|to\s+continue)|supported\s+by\s+ads|(?:add\s+us\s+to|whitelist)\s+(?:your\s+)?(?:ad\s*block(?:er)?(?:'s)?\s*)?(?:allowlist|whitelist|this\s+site)|dns[- ]based\s*ad\s*blocker|error-report\.com/i;if(typeof window.alert==='function'){var _al=window.alert.bind(window);window.alert=function(m){try{if(re.test(String(m||'')))return;}catch(e){}return _al(m);};}if(typeof window.confirm==='function'){var _cf=window.confirm.bind(window);window.confirm=function(m){try{if(re.test(String(m||'')))return false;}catch(e){}return _cf(m);};}var lastGesture=0;if(typeof document==='object'&&document&&typeof document.addEventListener==='function'){var markG=function(){lastGesture=Date.now();};document.addEventListener('pointerdown',markG,true);document.addEventListener('touchstart',markG,true);document.addEventListener('keydown',markG,true);}function hasGesture(){return Date.now()-lastGesture<1500;}function isBait(u){var s=String(u||'');return s.length>0&&!mediaRe.test(s)&&baitRe.test(s);}function isCrossOrigin(u){try{var loc=typeof location!=='undefined'?location:null;var base=loc&&loc.href?loc.href:'https://localhost/';var parsed=new URL(u,base);return!!(loc&&loc.hostname&&parsed.hostname&&parsed.hostname!==loc.hostname);}catch(e){return false;}}if(typeof window.open==='function'){var _wo=window.open.bind(window);window.open=function(u,t,f){try{var s=String(u||'').trim();if(!s||s==='about:blank'){return{closed:false,close:function(){this.closed=true;},focus:function(){},blur:function(){},postMessage:function(){},location:{href:s},document:{open:function(){},write:function(){},writeln:function(){},close:function(){}}};}if(isCrossOrigin(s)&&!legitPopRe.test(s)&&(isBait(s)||popRe.test(s)||!hasGesture())){return{closed:false,close:function(){this.closed=true;},focus:function(){},blur:function(){},postMessage:function(){},location:{href:s},document:{open:function(){},write:function(){},writeln:function(){},close:function(){}}};}}catch(e){}return _wo(u,t,f);};}if(typeof HTMLAnchorElement==='function'&&HTMLAnchorElement.prototype&&typeof HTMLAnchorElement.prototype.click==='function'){var _ac=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){try{var tgt=String(this.target||'').toLowerCase();var href=String(this.href||'');if((tgt==='_blank'||this.isConnected===false)&&href&&isCrossOrigin(href)&&!legitPopRe.test(href)&&(isBait(href)||popRe.test(href)||!hasGesture())){return;}}catch(e){}return _ac.apply(this,arguments);};}if(typeof window.fetch==='function'){var _f=window.fetch.bind(window);window.fetch=function(inp,init){var u='';try{u=typeof inp==='string'?inp:(inp&&inp.url?inp.url:String(inp||''));if(isBait(u)){return Promise.resolve(new Response('/* ihateads */',{status:200,statusText:'OK',headers:{'Content-Type':'application/javascript'}}));}}catch(e){}var noCors=!!((init&&init.mode==='no-cors')||(inp&&typeof inp==='object'&&inp.mode==='no-cors'));var p=_f(inp,init);if(noCors&&isCrossOrigin(u)){return p.catch(function(){return new Response('',{status:200,statusText:'OK'});});}return p;};}if(typeof navigator==='object'&&navigator&&typeof navigator.sendBeacon==='function'){var _sb=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=function(u,d){try{if(isBait(u))return true;}catch(e){}return _sb(u,d);};}if(typeof XMLHttpRequest==='function'){var _xo=XMLHttpRequest.prototype.open,_xs=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.open=function(m,u){try{this._ihaBait=isBait(u);}catch(e){}return _xo.apply(this,arguments);};XMLHttpRequest.prototype.send=function(){if(this._ihaBait){var x=this;try{['readyState','status','statusText','responseText','response'].forEach(function(k,i){Object.defineProperty(x,k,{configurable:true,get:function(){return[4,200,'OK','/* ihateads */','/* ihateads */'][i];}});});}catch(e){}setTimeout(function(){try{if(typeof x.onreadystatechange==='function')x.onreadystatechange();if(typeof x.onload==='function')x.onload(new Event('load'));if(typeof x.onloadend==='function')x.onloadend(new Event('loadend'));x.dispatchEvent(new Event('load'));}catch(e){}},0);return;}return _xs.apply(this,arguments);};}if(typeof HTMLImageElement==='function'){var idesc=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');if(idesc&&idesc.set){Object.defineProperty(HTMLImageElement.prototype,'src',{configurable:true,get:function(){return idesc.get?idesc.get.call(this):'';},set:function(v){if(isBait(v)){var img=this;try{Object.defineProperty(img,'naturalWidth',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'naturalHeight',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'width',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'height',{configurable:true,get:function(){return 1;}});Object.defineProperty(img,'complete',{configurable:true,get:function(){return true;}});}catch(e){}setTimeout(function(){try{if(typeof img.onload==='function')img.onload(new Event('load'));img.dispatchEvent(new Event('load'));}catch(e){}},0);return;}return idesc.set.call(this,v);}});}}function hookInsert(orig){return function(n){try{if(n&&n.tagName==='SCRIPT'&&n.src&&isBait(n.src)){n.removeAttribute('src');var r=orig.apply(this,arguments);setTimeout(function(){try{if(typeof n.onload==='function')n.onload(new Event('load'));n.dispatchEvent(new Event('load'));}catch(e){}},0);return r;}}catch(e){}return orig.apply(this,arguments);};}if(typeof Node==='function'){Node.prototype.appendChild=hookInsert(Node.prototype.appendChild);Node.prototype.insertBefore=hookInsert(Node.prototype.insertBefore);}var _srMap=new WeakMap();if(typeof Element==='function'&&Element.prototype&&typeof Element.prototype.attachShadow==='function'){var _as=Element.prototype.attachShadow;Element.prototype.attachShadow=function(init){var sr=_as.call(this,init);try{if(!(this.getAttribute&&this.getAttribute('data-ihateads'))){_srMap.set(this,sr);}}catch(e){}return sr;};}var tm=0;var safeTxtRe=/\b(terms\s+and\s+conditions|terms\s+of\s+service|terms\s+of\s+use|user\s+agreement|create\s+account|sign\s+in|log\s+in|sign\s+up|verify\s+you\s+are\s+human|captcha|cloudflare)\b/i;var protectSel='article,main,video,input,textarea,select,[contenteditable="true"],form[role="search"],[role="search"],[role="combobox"],iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha"],iframe[src*="recaptcha"],.cf-turnstile,.g-recaptcha,.h-captcha';function isGoogleSearch(){try{var lh=(location&&location.hostname)?location.hostname.toLowerCase():'';var lp=(location&&location.pathname)?location.pathname:'';return/(^|\.)google\.[a-z.]+$/i.test(lh)&&(lp==='/'||lp.indexOf('/search')===0);}catch(e){return false;}}function isShell(el){if(el.getAttribute&&el.getAttribute('data-ihateads'))return true;var tn=(el.tagName||'').toUpperCase(),id=(el.id||'').toLowerCase();return tn==='HTML'||tn==='BODY'||tn==='MAIN'||tn==='FORM'||tn==='INPUT'||tn==='TEXTAREA'||tn==='SELECT'||tn==='SHREDDIT-APP'||id==='screen-root'||id==='root'||id==='__next'||(el.matches&&el.matches(protectSel))||!!(el.querySelector&&el.querySelector(protectSel));}function txtOf(el){var sr=el.shadowRoot||_srMap.get(el);return((sr?sr.textContent:el.innerText)||'').slice(0,1200);}function hideWall(el,sr){try{if(el._ihaHid&&el.style&&el.style.display==='none')return;el._ihaHid=true;if(el.style){el.style.setProperty('display','none','important');el.style.setProperty('visibility','hidden','important');el.style.setProperty('opacity','0','important');el.style.setProperty('pointer-events','none','important');el.style.setProperty('width','0','important');el.style.setProperty('height','0','important');}if(sr&&!sr._ihaCss){sr._ihaCss=true;var st=document.createElement('style');st.textContent=':host,*{display:none!important;visibility:hidden!important;pointer-events:none!important;opacity:0!important;}';sr.appendChild(st);}}catch(e){}}function unblurAndUnlock(){try{if(document.documentElement){if(document.documentElement.style.overflow)document.documentElement.style.removeProperty('overflow');if(document.documentElement.style.position)document.documentElement.style.removeProperty('position');}if(document.body){if(document.body.style.overflow)document.body.style.removeProperty('overflow');if(document.body.style.position)document.body.style.removeProperty('position');var bc=document.body.children;for(var j=0;j<bc.length;j++){if(bc[j].style&&bc[j].style.filter!=='none'&&getComputedStyle(bc[j]).filter!=='none')bc[j].style.setProperty('filter','none','important');}}}catch(e){}}function sweep(){tm=0;try{if(isGoogleSearch())return;var els=Array.prototype.slice.call(document.querySelectorAll('div,section,aside,dialog,[role="dialog"],[role="alertdialog"]'));if(document.documentElement){var dc=document.documentElement.children;for(var d=0;d<dc.length;d++){if(els.indexOf(dc[d])===-1)els.push(dc[d]);}}if(document.body){var bc=document.body.children;for(var k=0;k<bc.length;k++){if(els.indexOf(bc[k])===-1)els.push(bc[k]);}}var vw=window.innerWidth||0,vh=window.innerHeight||0;for(var i=0;i<els.length;i++){var el=els[i];if(isShell(el))continue;var sr=el.shadowRoot||_srMap.get(el);if(sr){var stxt=txtOf(el);if(!safeTxtRe.test(stxt)&&re.test(stxt)){hideWall(el,sr);unblurAndUnlock();continue;}}var st=getComputedStyle(el),pos=st.position;if((pos==='fixed'||pos==='sticky'||pos==='absolute')&&el.offsetWidth>=vw*0.5&&el.offsetHeight>=vh*0.3){var t=txtOf(el);if(!safeTxtRe.test(t)&&re.test(t)){hideWall(el,sr);unblurAndUnlock();continue;}}}}catch(e){}}function sched(){if(!tm)tm=setTimeout(sweep,200)}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',sched,{once:true})}else{sched()}new MutationObserver(sched).observe(document.documentElement||document,{childList:true,subtree:true});}catch(e){}})();</script>"#;
 
@@ -4831,7 +4831,7 @@ pub fn build_blocked_response(target: &str, accept: Option<&str>, anti_adblock: 
             || acc.contains("ecmascript")
         {
             let mut out = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\nX-Blocked-By: IHateAds\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
                 JS_BAIT_STUB.len()
             )
             .into_bytes();
@@ -4841,7 +4841,7 @@ pub fn build_blocked_response(target: &str, accept: Option<&str>, anti_adblock: 
 
         if path.ends_with(".css") || acc.contains("text/css") {
             let mut out = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/css; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\nX-Blocked-By: IHateAds\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Type: text/css; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
                 CSS_BAIT_STUB.len()
             )
             .into_bytes();
@@ -4858,7 +4858,7 @@ pub fn build_blocked_response(target: &str, accept: Option<&str>, anti_adblock: 
         let is_img_accept = acc.starts_with("image/") && !acc.contains("text/html");
         if is_img_ext || is_img_accept {
             let mut out = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: image/gif\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\nX-Blocked-By: IHateAds\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Type: image/gif\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
                 TRANSPARENT_GIF_1X1.len()
             )
             .into_bytes();
@@ -4867,7 +4867,7 @@ pub fn build_blocked_response(target: &str, accept: Option<&str>, anti_adblock: 
         }
     }
 
-    b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\nX-Blocked-By: IHateAds\r\n\r\n"
+    b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         .to_vec()
 }
 
@@ -4896,7 +4896,7 @@ fn keep_alive_stub(mut resp: Vec<u8>, is_head: bool) -> Vec<u8> {
 /// Response for a request a web filter rule redirects to a stand-in resource (`$redirect`).
 pub fn build_redirect_response(r: &crate::webfilter::Redirect) -> Vec<u8> {
     let mut out = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\nX-Blocked-By: IHateAds\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         r.mime,
         r.body.len()
     )
@@ -6675,7 +6675,7 @@ pub fn is_frame_document_request(sec_fetch_dest: Option<&str>) -> bool {
 /// Response for a blocked frame document: an empty page that asks the parent to collapse it.
 pub fn build_blocked_frame_response() -> Vec<u8> {
     let mut out = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\nX-Blocked-By: IHateAds\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         BLOCKED_FRAME_HTML.len()
     )
     .into_bytes();
@@ -7293,7 +7293,7 @@ mod tests {
                 "GET /x.js HTTP/1.1\r\nHost: pay.scam-a.example\r\nSec-Fetch-Dest: {}\r\nAccept: text/html\r\n\r\n", dest)).await;
             assert!(!r.contains("name=\"token\""), "{}: {}", dest, r);
             assert!(
-                r.contains("X-Blocked-By: IHateAds") || r.starts_with("HTTP/1.1 204"),
+                r.starts_with("HTTP/1.1 2") && !r.contains("frame-ancestors"),
                 "{}: {}",
                 dest,
                 r
@@ -7796,7 +7796,7 @@ mod tests {
         let css_str = String::from_utf8(css_resp).unwrap();
         assert!(css_str.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(css_str.contains("Content-Type: text/css; charset=utf-8\r\n"));
-        assert!(css_str.ends_with("/* ihateads */"));
+        assert!(css_str.ends_with("\r\n\r\n") && css_str.contains("Content-Length: 0\r\n"));
 
         // 1x1 transparent GIF bait stub (43 bytes)
         let img_resp = build_blocked_response("/pixel/track.png?id=1", None, true);
@@ -8510,7 +8510,7 @@ mod tests {
         assert!(resp.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(resp.contains("Content-Type: text/html"));
         assert!(resp.contains("Cache-Control: no-store"));
-        assert!(resp.contains("X-Blocked-By: IHateAds"));
+        assert!(!resp.contains("X-Blocked-By"));
         assert!(resp
             .contains("Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'"));
         let (head, body) = resp.split_once("\r\n\r\n").unwrap();
@@ -9087,7 +9087,8 @@ mod tests {
             .unwrap();
         assert!(stub.starts_with("HTTP/1.1 200 OK"));
         assert!(stub.contains("application/javascript"));
-        assert!(stub.contains("/* ihateads */"));
+        assert!(stub.contains("window.canRunAds=true"));
+        assert!(!stub.to_ascii_lowercase().contains("ihateads"));
     }
 
     #[test]

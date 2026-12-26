@@ -830,10 +830,14 @@ async fn v131_web_network_rules_block_and_redirect() {
             )
             .await
             .unwrap();
-        let mut buf = Vec::new();
-        let _ = tokio::time::timeout(Duration::from_secs(5), browser.read_to_end(&mut buf)).await;
-        let resp = String::from_utf8_lossy(&buf).to_string();
-        assert!(resp.contains("X-Blocked-By: IHateAds"), "{host}: {resp}");
+        // Blocked: answered by the proxy itself (the upstream side never replies here).
+        let (head, body) =
+            tokio::time::timeout(Duration::from_secs(5), read_cl_response(&mut browser))
+                .await
+                .unwrap_or_default();
+        let resp = format!("{head}\r\n\r\n{}", String::from_utf8_lossy(&body));
+        assert!(resp.starts_with("HTTP/1.1 "), "{host}: {resp}");
+        assert!(!resp.contains("IHateAds"), "{host}: {resp}");
         if want.is_empty() {
             // Plain block: the usual stand-in (here the 1x1 image, anti-adblock is on).
             assert!(!resp.contains("application/javascript"), "{resp}");
