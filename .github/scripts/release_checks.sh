@@ -6,6 +6,8 @@
 #   - the tag is not vX.Y.Z or vX.Y.Z-channel.N;
 #   - module.prop and module/module.prop differ in version= or versionCode=;
 #   - a stable tag differs from module/module.prop version=;
+#   - Cargo.toml [package] version or the ihateadsd entry in Cargo.lock differs from
+#     module/module.prop version= (the daemon reports that version);
 #   - a canary tag whose X.Y.Z differs from module/module.prop version= (it would ship a build
 #     named after a newer version with the previous version's code);
 #   - versionCode is not higher than the one of the newest earlier stable tag
@@ -47,6 +49,16 @@ TOP_CODE="$(prop "$ROOT/module.prop" versionCode)"
 case "$MOD_CODE" in ''|*[!0-9]*) fail "module/module.prop versionCode='$MOD_CODE' is not a number" ;; esac
 [ "$TOP_VER" = "$MOD_VER" ] || fail "module.prop version=$TOP_VER differs from module/module.prop version=$MOD_VER"
 [ "$TOP_CODE" = "$MOD_CODE" ] || fail "module.prop versionCode=$TOP_CODE differs from module/module.prop versionCode=$MOD_CODE"
+
+# The daemon's --version, startup log and exports use the crate version.
+if [ -f "$ROOT/Cargo.toml" ]; then
+    CARGO_VER="$(awk '/^\[/ { p = ($0 == "[package]") } p && /^version[[:space:]]*=/ { gsub(/.*=[[:space:]]*"|".*/, ""); print; exit }' "$ROOT/Cargo.toml")"
+    [ "$CARGO_VER" = "${MOD_VER#v}" ] || fail "Cargo.toml version=$CARGO_VER differs from module/module.prop version=$MOD_VER"
+fi
+if [ -f "$ROOT/Cargo.lock" ]; then
+    LOCK_VER="$(awk '/^name = "ihateadsd"$/ { f = 1; next } f && /^version = / { gsub(/.*= "|".*/, ""); print; exit }' "$ROOT/Cargo.lock")"
+    [ "$LOCK_VER" = "${MOD_VER#v}" ] || fail "Cargo.lock ihateadsd version=$LOCK_VER differs from module/module.prop version=$MOD_VER"
+fi
 
 if [ "$TAG" = "$BASE" ]; then
     [ "$TAG" = "$MOD_VER" ] || fail "tag $TAG does not match module/module.prop version=$MOD_VER"
