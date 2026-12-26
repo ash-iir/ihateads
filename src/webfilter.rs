@@ -579,11 +579,30 @@ fn page_classes_and_ids(html: &[u8]) -> (Vec<String>, Vec<String>) {
 }
 
 /// Wraps scriptlet code in a `<script>` element (without nonce; the caller adds it), keeping
-/// the code from ending the element early.
+/// the code from ending the element early (`</script` in any letter case) or switching the
+/// HTML parser into its "double escaped" script state (`<!--`), which would swallow the page.
 pub fn script_tag(code: &str) -> String {
-    let safe = code
-        .replace("</script", "<\\/script")
-        .replace("</SCRIPT", "<\\/SCRIPT");
+    let mut safe = String::with_capacity(code.len() + 16);
+    let mut rest = code;
+    while let Some(i) = rest.find('<') {
+        safe.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        if tail
+            .as_bytes()
+            .get(1..8)
+            .is_some_and(|b| b.eq_ignore_ascii_case(b"/script"))
+        {
+            safe.push_str("<\\/");
+            rest = &tail[2..];
+        } else if let Some(r) = tail.strip_prefix("<!--") {
+            safe.push_str("<\\!--");
+            rest = r;
+        } else {
+            safe.push('<');
+            rest = &tail[1..];
+        }
+    }
+    safe.push_str(rest);
     // uBlock Origin's scriptlets (their `safeSelf` helper) read a `scriptletGlobals` object that
     // the injecting extension defines; an empty one is what they expect without logging. It sits
     // in an outer scope so the library may still declare its own.
@@ -804,6 +823,16 @@ mod tests {
         assert!(t.contains("var scriptletGlobals={};"), "{}", t);
         assert!(!t[..t.len() - 9].contains("</script"));
         assert!(t.starts_with("<script data-ihateads=\"scriptlets\">"));
+    }
+
+    #[test]
+    fn script_tag_escapes_any_case_close_and_comment_open() {
+        let t = script_tag("a(\"</ScRiPt><img src=x>\"); b(\"<!--<script>\"); c(1<2);");
+        let inner = &t[..t.len() - "</script>".len()];
+        assert!(!inner.to_ascii_lowercase().contains("</script"), "{t}");
+        assert!(!inner.contains("<!--"), "{t}");
+        assert!(t.contains("<\\/ScRiPt>"), "{t}");
+        assert!(t.contains("c(1<2)"), "{t}");
     }
 
     #[test]
