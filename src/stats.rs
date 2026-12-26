@@ -70,8 +70,9 @@ pub fn registrable_domain(domain: &str) -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueryLog {
     pub timestamp: u64,
-    /// "dns", "https", or "sni" (a connection reset by the SNI check)
-    pub kind: String,
+    /// "dns", "https", or "sni" (a connection reset by the SNI check); static, so a log
+    /// entry allocates no string for it.
+    pub kind: std::borrow::Cow<'static, str>,
     pub domain: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -567,7 +568,7 @@ impl Stats {
         if self.logging_enabled.load(Ordering::Relaxed) {
             self.push_log(QueryLog {
                 timestamp: unix_now(),
-                kind: "dns".to_string(),
+                kind: std::borrow::Cow::Borrowed("dns"),
                 domain: domain.to_string(),
                 url: None,
                 blocked,
@@ -619,7 +620,7 @@ impl Stats {
     #[allow(clippy::too_many_arguments)]
     fn record_https_kind(
         &self,
-        kind: &str,
+        kind: &'static str,
         domain: &str,
         url: Option<&str>,
         blocked: bool,
@@ -638,7 +639,7 @@ impl Stats {
         if self.logging_enabled.load(Ordering::Relaxed) {
             self.push_log(QueryLog {
                 timestamp: unix_now(),
-                kind: kind.to_string(),
+                kind: std::borrow::Cow::Borrowed(kind),
                 domain: domain.to_string(),
                 url: url.map(sanitize_logged_url),
                 blocked,
@@ -791,7 +792,10 @@ impl Stats {
             }
             d.last = now;
             d.last_blocked = blocked;
-            d.reason = reason.map(|r| r.to_string());
+            // Repeat lookups mostly keep their reason: no new string then.
+            if d.reason.as_deref() != reason {
+                d.reason = reason.map(|r| r.to_string());
+            }
             return;
         }
         if map.len() >= MAX_DOMAINS_PER_APP {
