@@ -3650,10 +3650,12 @@ impl DnsContext {
             set.spawn(async move {
                 let addr: SocketAddr = r.parse().ok()?;
                 let sock = UdpSocket::bind("0.0.0.0:0").await.ok()?;
+                // Connected: the kernel drops datagrams from any other source.
+                sock.connect(addr).await.ok()?;
                 let res = tokio::time::timeout(budget, async {
-                    sock.send_to(&q, addr).await.ok()?;
+                    sock.send(&q).await.ok()?;
                     let mut buf = [0u8; 512];
-                    let (n, _) = sock.recv_from(&mut buf).await.ok()?;
+                    let n = sock.recv(&mut buf).await.ok()?;
                     if n < DNS_HEADER_LEN || !response_matches_query(&buf[..n], &q) {
                         return None;
                     }
@@ -4245,9 +4247,22 @@ fn split_host_port(authority: &str, default_port: u16) -> (String, u16) {
     (authority.to_string(), default_port)
 }
 
+/// An unpredictable 16-bit DNS query ID (SipHash with the process's random keys over a
+/// counter and the clock).
+fn random_query_id() -> u16 {
+    use std::hash::{BuildHasher, Hasher};
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u64(SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    if let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        h.write_u128(d.as_nanos());
+    }
+    h.finish() as u16
+}
+
 fn build_simple_a_query(domain: &str) -> Vec<u8> {
     let mut pkt = Vec::with_capacity(64);
-    pkt.extend_from_slice(&0x1337u16.to_be_bytes()); // ID
+    pkt.extend_from_slice(&random_query_id().to_be_bytes()); // ID
     pkt.extend_from_slice(&FLAG_RD.to_be_bytes()); // RD=1
     pkt.extend_from_slice(&1u16.to_be_bytes()); // QDCOUNT=1
     pkt.extend_from_slice(&[0u8; 6]); // AN/NS/AR = 0
@@ -6306,6 +6321,16 @@ mod tests {
         let mut nx = build_blocked_response(&q, &parsed, "nxdomain");
         zero_response_ttls(&mut nx);
         assert_eq!(extract_response_ttl(&nx), None);
+    }
+
+    #[test]
+    fn bootstrap_query_ids_are_random() {
+        let ids: std::collections::HashSet<u16> = (0..64)
+            .map(|_| {
+                u16::from_be_bytes(build_simple_a_query("dns.example")[..2].try_into().unwrap())
+            })
+            .collect();
+        assert!(ids.len() > 32, "{} distinct ids", ids.len());
     }
 
     #[test]
