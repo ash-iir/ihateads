@@ -256,6 +256,11 @@ fn picker_cfg() -> Config {
     c
 }
 
+/// The key the picker scriptlet on a page of `host` carries.
+fn picker_key(host: &str) -> String {
+    crate::userscripts::issue_page_key(PICKER_KEY_ID, host).unwrap()
+}
+
 async fn picker_post(extra_headers: &str, host: &str, body: &str) -> (String, SharedConfig) {
     let (mut b, _s, _h, config) = spawn_for(picker_cfg(), host).await;
     let req = format!(
@@ -293,7 +298,7 @@ async fn f6_picker_rejects_other_domain_even_with_token() {
     let body = r#"{"rule":"bank.example##body"}"#;
     let hdrs = format!(
         "Content-Type: application/json\r\nOrigin: https://evil.example\r\nSec-Fetch-Site: same-origin\r\nX-IHateAds-Picker: {}\r\n",
-        picker_token()
+        picker_key("evil.example")
     );
     let (s, config) = picker_post(&hdrs, "evil.example", body).await;
     assert!(s.starts_with("HTTP/1.1 400"), "{}", s);
@@ -312,7 +317,7 @@ async fn f6_picker_rejects_wrong_token_and_cross_origin() {
     assert!(s.starts_with("HTTP/1.1 403"), "{}", s);
     let hdrs = format!(
         "Content-Type: application/json\r\nOrigin: https://ads.example\r\nX-IHateAds-Picker: {}\r\n",
-        picker_token()
+        picker_key("news.example")
     );
     let (s, _) = picker_post(&hdrs, "news.example", body).await;
     assert!(s.starts_with("HTTP/1.1 403"), "{}", s);
@@ -323,7 +328,7 @@ async fn f6_picker_accepts_own_host_same_origin_with_token() {
     let body = r#"{"rule":"news.example##div.promo > span"}"#;
     let hdrs = format!(
         "Content-Type: application/json\r\nOrigin: https://news.example\r\nSec-Fetch-Site: same-origin\r\nX-IHateAds-Picker: {}\r\n",
-        picker_token()
+        picker_key("news.example")
     );
     let (s, config) = picker_post(&hdrs, "news.example", body).await;
     assert!(s.starts_with("HTTP/1.1 200"), "{}", s);
@@ -876,6 +881,20 @@ fn us_install_url_rejects_local_hosts() {
         }
     }
     assert!(validate_userscript_install_url("https://me.github.io/x.user.js").is_ok());
+}
+
+#[tokio::test]
+async fn picker_add_refuses_the_boot_token_and_other_hosts_keys() {
+    let body = r#"{"rule":"news.example##.x1"}"#;
+    for key in [picker_token().to_string(), picker_key("other.example")] {
+        let hdrs = format!(
+            "Content-Type: application/json\r\nOrigin: https://news.example\r\nSec-Fetch-Site: same-origin\r\nX-IHateAds-Picker: {}\r\n",
+            key
+        );
+        let (s, config) = picker_post(&hdrs, "news.example", body).await;
+        assert!(s.starts_with("HTTP/1.1 403"), "{}", s);
+        assert!(config.read().await.custom_block.is_empty());
+    }
 }
 
 // ---- HTML rewrite placement and header bytes --------------------------------------------------

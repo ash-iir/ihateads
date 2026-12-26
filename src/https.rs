@@ -3151,7 +3151,7 @@ where
             };
 
             let get_hdr = |name: &str| req.get(name).map(|v| v.to_string());
-            let checked = validate_picker_request(&get_hdr, &domain)
+            let checked = validate_picker_add(&get_hdr, &domain)
                 .map_err(|e| ("HTTP/1.1 403 Forbidden", e))
                 .and_then(|()| {
                     parse_and_validate_picker_body(&body_bytes, &domain)
@@ -3181,12 +3181,7 @@ where
                         }
                         other => {
                             if let Some(Ok(_)) = other {
-                                let flt_clone = filter.clone();
-                                let shared = config.clone();
-                                let _ = tokio::task::spawn_blocking(move || {
-                                    flt_clone.load_from_shared(&shared);
-                                })
-                                .await;
+                                schedule_picker_rebuild(filter.clone(), config.clone());
                             }
                             let json = serde_json::json!({ "ok": true, "rule": rule }).to_string();
                             ("HTTP/1.1 200 OK", json)
@@ -5677,7 +5672,7 @@ fn format_script_tag_with_nonce(tag: &str, csp_nonce: Option<&str>) -> String {
     }
 }
 
-const ELEMENT_PICKER_SCRIPTLET: &str = r#"<script data-ihateads="element-picker">(function(){try{if(window!==window.top||window.__ihaPickerInit)return;window.__ihaPickerInit=true;var host=document.createElement('div');host.setAttribute('data-ihateads','picker-host');host.style.cssText='all:initial;display:block;position:fixed;top:0;left:0;width:0;height:0;overflow:visible;z-index:2147483647;pointer-events:none;';var sr=host.attachShadow({mode:'closed'});var style=document.createElement('style');var nc=document.currentScript&&(document.currentScript.nonce||document.currentScript.getAttribute('nonce'));if(nc)style.setAttribute('nonce',nc);style.textContent='*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif}.fab{pointer-events:auto;position:fixed;right:16px;bottom:84px;width:48px;height:48px;border-radius:9999px;background:#131316;color:#fafafa;border:2px solid #f43f5e;display:flex;align-items:center;justify-content:center;font-size:21px;box-shadow:0 6px 20px rgba(0,0,0,0.55);cursor:pointer;user-select:none}.banner{pointer-events:none;position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.14);border-radius:9999px;padding:7px 14px;font-size:12px;font-weight:600;display:none;white-space:nowrap}.hl{pointer-events:none;position:fixed;border:2px solid #f43f5e;background:rgba(244,63,94,0.18);border-radius:4px;display:none}.bar{pointer-events:auto;position:fixed;left:10px;right:10px;bottom:14px;background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:10px 12px;display:none;flex-direction:column;gap:8px;box-shadow:0 8px 28px rgba(0,0,0,0.6)}.sel{font-family:monospace;font-size:11px;color:#a1a1aa;background:#09090b;padding:6px 8px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.btns{display:flex;gap:6px;flex-wrap:wrap}.btn{flex:1;min-width:74px;padding:8px 10px;border-radius:9999px;border:1px solid rgba(255,255,255,0.12);background:#1c1c21;color:#fafafa;font-size:12px;font-weight:600;cursor:pointer}.btn:disabled{opacity:.4}.btn-danger{background:#f43f5e;border-color:#f43f5e;color:#fff}.toast{pointer-events:none;position:fixed;bottom:72px;left:50%;transform:translateX(-50%);background:#10b981;color:#09090b;font-size:12px;font-weight:700;padding:6px 14px;border-radius:9999px;display:none}';var fab=document.createElement('button');fab.className='fab';fab.type='button';fab.textContent='🎯';fab.style.cssText='position:fixed;right:16px;bottom:84px;width:48px;height:48px;z-index:2147483647;display:flex;align-items:center;justify-content:center;border-radius:9999px;background:#131316;color:#fafafa;border:2px solid #f43f5e;font-size:21px;box-shadow:0 6px 20px rgba(0,0,0,0.55);pointer-events:auto;cursor:pointer;padding:0;margin:0;';var banner=document.createElement('div');banner.className='banner';banner.textContent='Tap any popup or ad to block';var hl=document.createElement('div');hl.className='hl';var bar=document.createElement('div');bar.className='bar';var selEl=document.createElement('div');selEl.className='sel';var btns=document.createElement('div');btns.className='btns';var bParent=document.createElement('button');bParent.className='btn';bParent.type='button';bParent.textContent='⬆️ Parent';var bChild=document.createElement('button');bChild.className='btn';bChild.type='button';bChild.textContent='⬇️ Child';bChild.disabled=true;var bBlock=document.createElement('button');bBlock.className='btn btn-danger';bBlock.type='button';bBlock.textContent='❌ Block Forever';var bCancel=document.createElement('button');bCancel.className='btn';bCancel.type='button';bCancel.textContent='Cancel';btns.appendChild(bParent);btns.appendChild(bChild);btns.appendChild(bBlock);btns.appendChild(bCancel);bar.appendChild(selEl);bar.appendChild(btns);var toast=document.createElement('div');toast.className='toast';sr.appendChild(style);sr.appendChild(fab);sr.appendChild(banner);sr.appendChild(hl);sr.appendChild(bar);sr.appendChild(toast);var picking=false,curEl=null,curSel='',down=[];function mount(){var root=document.documentElement||document.body;if(root&&!host.isConnected)root.appendChild(host);}if(document.documentElement)mount();document.addEventListener('DOMContentLoaded',mount,{once:true});window.addEventListener('load',mount,{once:true});setInterval(mount,1500);function esc(s){return typeof CSS!=='undefined'&&CSS.escape?CSS.escape(s):s.replace(/[^a-zA-Z0-9_-]/g,'\\$&');}function isHash(s){if(!s)return true;if(/^(css|sc|jsx|emotion)-[a-z0-9]+$/i.test(s))return true;if(/^[a-zA-Z0-9]{5,14}$/.test(s)&&((/[A-Z]/.test(s)&&/[a-z]/.test(s))||/\d/.test(s)))return true;return false;}function partSel(el){if(!el||el===document.body||el===document.documentElement)return'';if(el.id&&!isHash(el.id))return'#'+esc(el.id);var tn=(el.tagName||'div').toLowerCase();var attrs=['data-testid','data-ad-slot','data-ad','aria-label','role'];for(var i=0;i<attrs.length;i++){var v=el.getAttribute&&el.getAttribute(attrs[i]);if(v&&v.length<60)return tn+'['+attrs[i]+'="'+v.replace(/"/g,'')+'"]';}var cls=Array.prototype.slice.call(el.classList||[]).filter(function(c){return c&&c.length<40&&!/^[0-9]/.test(c)&&!isHash(c);}).slice(0,2);if(cls.length)return tn+'.'+cls.map(esc).join('.');var p=el.parentElement;if(p){var same=Array.prototype.filter.call(p.children,function(c){return c.tagName===el.tagName;});if(same.length>1){var idx=same.indexOf(el)+1;return tn+':nth-of-type('+idx+')';}}return tn;}function genSel(el){if(!el||el===document.body||el===document.documentElement)return'';var s=partSel(el);if(!s)return'';if(s.charAt(0)==='#'||s.indexOf('[')!==-1||s.indexOf('.')!==-1)return s;var cur=el.parentElement,parts=[s],depth=0;while(cur&&cur!==document.body&&cur!==document.documentElement&&depth<2){var ps=partSel(cur);if(ps){parts.unshift(ps);if(ps.charAt(0)==='#'||ps.indexOf('[')!==-1||ps.indexOf('.')!==-1)break;}cur=cur.parentElement;depth++;}return parts.join(' > ');}function selectEl(el){if(!el||el===host||el===document.body||el===document.documentElement)return;curEl=el;curSel=genSel(el);if(!curSel)return;var r=el.getBoundingClientRect();hl.style.display='block';hl.style.left=r.left+'px';hl.style.top=r.top+'px';hl.style.width=r.width+'px';hl.style.height=r.height+'px';selEl.textContent=curSel;bar.style.display='flex';}function exitPick(){picking=false;curEl=null;curSel='';down=[];bChild.disabled=true;banner.style.display='none';hl.style.display='none';bar.style.display='none';fab.style.display='flex';}fab.addEventListener('click',function(e){e.stopPropagation();picking=true;fab.style.display='none';banner.style.display='block';});bCancel.addEventListener('click',function(e){e.stopPropagation();exitPick();});bParent.addEventListener('click',function(e){e.stopPropagation();if(curEl&&curEl.parentElement&&curEl.parentElement!==document.body&&curEl.parentElement!==document.documentElement){down.push(curEl);selectEl(curEl.parentElement);bChild.disabled=false;}});bChild.addEventListener('click',function(e){e.stopPropagation();var c=down.pop();if(c&&c.isConnected){selectEl(c);}else if(!c&&curEl&&curEl.firstElementChild){selectEl(curEl.firstElementChild);}bChild.disabled=!down.length&&!(curEl&&curEl.firstElementChild);});bBlock.addEventListener('click',function(e){e.stopPropagation();if(!curEl||!curSel)return;var targetEl=curEl;var rule=location.hostname+'##'+curSel;targetEl.style.setProperty('display','none','important');exitPick();fetch('/__ihateads_picker__/add',{method:'POST',headers:{'Content-Type':'application/json','X-IHateAds-Picker':'__IHA_PICKER_TOKEN__'},body:JSON.stringify({rule:rule})}).then(function(r){if(r.ok){toast.textContent='Blocked forever!';toast.style.display='block';setTimeout(function(){toast.style.display='none';},2200);}}).catch(function(){});});document.addEventListener('click',function(e){if(!picking)return;if(e.target===host||host.contains(e.target))return;e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();down=[];selectEl(e.target);bChild.disabled=!(curEl&&curEl.firstElementChild);},true);}catch(e){}})();</script>"#;
+const ELEMENT_PICKER_SCRIPTLET: &str = r#"<script data-ihateads="element-picker">(function(){try{try{document.currentScript.textContent='';}catch(e){}if(window!==window.top||window.__ihaPickerInit)return;window.__ihaPickerInit=true;var host=document.createElement('div');host.setAttribute('data-ihateads','picker-host');host.style.cssText='all:initial;display:block;position:fixed;top:0;left:0;width:0;height:0;overflow:visible;z-index:2147483647;pointer-events:none;';var sr=host.attachShadow({mode:'closed'});var style=document.createElement('style');var nc=document.currentScript&&(document.currentScript.nonce||document.currentScript.getAttribute('nonce'));if(nc)style.setAttribute('nonce',nc);style.textContent='*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif}.fab{pointer-events:auto;position:fixed;right:16px;bottom:84px;width:48px;height:48px;border-radius:9999px;background:#131316;color:#fafafa;border:2px solid #f43f5e;display:flex;align-items:center;justify-content:center;font-size:21px;box-shadow:0 6px 20px rgba(0,0,0,0.55);cursor:pointer;user-select:none}.banner{pointer-events:none;position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.14);border-radius:9999px;padding:7px 14px;font-size:12px;font-weight:600;display:none;white-space:nowrap}.hl{pointer-events:none;position:fixed;border:2px solid #f43f5e;background:rgba(244,63,94,0.18);border-radius:4px;display:none}.bar{pointer-events:auto;position:fixed;left:10px;right:10px;bottom:14px;background:#131316;color:#fafafa;border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:10px 12px;display:none;flex-direction:column;gap:8px;box-shadow:0 8px 28px rgba(0,0,0,0.6)}.sel{font-family:monospace;font-size:11px;color:#a1a1aa;background:#09090b;padding:6px 8px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.btns{display:flex;gap:6px;flex-wrap:wrap}.btn{flex:1;min-width:74px;padding:8px 10px;border-radius:9999px;border:1px solid rgba(255,255,255,0.12);background:#1c1c21;color:#fafafa;font-size:12px;font-weight:600;cursor:pointer}.btn:disabled{opacity:.4}.btn-danger{background:#f43f5e;border-color:#f43f5e;color:#fff}.toast{pointer-events:none;position:fixed;bottom:72px;left:50%;transform:translateX(-50%);background:#10b981;color:#09090b;font-size:12px;font-weight:700;padding:6px 14px;border-radius:9999px;display:none}';var fab=document.createElement('button');fab.className='fab';fab.type='button';fab.textContent='🎯';fab.style.cssText='position:fixed;right:16px;bottom:84px;width:48px;height:48px;z-index:2147483647;display:flex;align-items:center;justify-content:center;border-radius:9999px;background:#131316;color:#fafafa;border:2px solid #f43f5e;font-size:21px;box-shadow:0 6px 20px rgba(0,0,0,0.55);pointer-events:auto;cursor:pointer;padding:0;margin:0;';var banner=document.createElement('div');banner.className='banner';banner.textContent='Tap any popup or ad to block';var hl=document.createElement('div');hl.className='hl';var bar=document.createElement('div');bar.className='bar';var selEl=document.createElement('div');selEl.className='sel';var btns=document.createElement('div');btns.className='btns';var bParent=document.createElement('button');bParent.className='btn';bParent.type='button';bParent.textContent='⬆️ Parent';var bChild=document.createElement('button');bChild.className='btn';bChild.type='button';bChild.textContent='⬇️ Child';bChild.disabled=true;var bBlock=document.createElement('button');bBlock.className='btn btn-danger';bBlock.type='button';bBlock.textContent='❌ Block Forever';var bCancel=document.createElement('button');bCancel.className='btn';bCancel.type='button';bCancel.textContent='Cancel';btns.appendChild(bParent);btns.appendChild(bChild);btns.appendChild(bBlock);btns.appendChild(bCancel);bar.appendChild(selEl);bar.appendChild(btns);var toast=document.createElement('div');toast.className='toast';sr.appendChild(style);sr.appendChild(fab);sr.appendChild(banner);sr.appendChild(hl);sr.appendChild(bar);sr.appendChild(toast);var picking=false,curEl=null,curSel='',down=[];function mount(){var root=document.documentElement||document.body;if(root&&!host.isConnected)root.appendChild(host);}if(document.documentElement)mount();document.addEventListener('DOMContentLoaded',mount,{once:true});window.addEventListener('load',mount,{once:true});setInterval(mount,1500);function esc(s){return typeof CSS!=='undefined'&&CSS.escape?CSS.escape(s):s.replace(/[^a-zA-Z0-9_-]/g,'\\$&');}function isHash(s){if(!s)return true;if(/^(css|sc|jsx|emotion)-[a-z0-9]+$/i.test(s))return true;if(/^[a-zA-Z0-9]{5,14}$/.test(s)&&((/[A-Z]/.test(s)&&/[a-z]/.test(s))||/\d/.test(s)))return true;return false;}function partSel(el){if(!el||el===document.body||el===document.documentElement)return'';if(el.id&&!isHash(el.id))return'#'+esc(el.id);var tn=(el.tagName||'div').toLowerCase();var attrs=['data-testid','data-ad-slot','data-ad','aria-label','role'];for(var i=0;i<attrs.length;i++){var v=el.getAttribute&&el.getAttribute(attrs[i]);if(v&&v.length<60)return tn+'['+attrs[i]+'="'+v.replace(/"/g,'')+'"]';}var cls=Array.prototype.slice.call(el.classList||[]).filter(function(c){return c&&c.length<40&&!/^[0-9]/.test(c)&&!isHash(c);}).slice(0,2);if(cls.length)return tn+'.'+cls.map(esc).join('.');var p=el.parentElement;if(p){var same=Array.prototype.filter.call(p.children,function(c){return c.tagName===el.tagName;});if(same.length>1){var idx=same.indexOf(el)+1;return tn+':nth-of-type('+idx+')';}}return tn;}function genSel(el){if(!el||el===document.body||el===document.documentElement)return'';var s=partSel(el);if(!s)return'';if(s.charAt(0)==='#'||s.indexOf('[')!==-1||s.indexOf('.')!==-1)return s;var cur=el.parentElement,parts=[s],depth=0;while(cur&&cur!==document.body&&cur!==document.documentElement&&depth<2){var ps=partSel(cur);if(ps){parts.unshift(ps);if(ps.charAt(0)==='#'||ps.indexOf('[')!==-1||ps.indexOf('.')!==-1)break;}cur=cur.parentElement;depth++;}return parts.join(' > ');}function selectEl(el){if(!el||el===host||el===document.body||el===document.documentElement)return;curEl=el;curSel=genSel(el);if(!curSel)return;var r=el.getBoundingClientRect();hl.style.display='block';hl.style.left=r.left+'px';hl.style.top=r.top+'px';hl.style.width=r.width+'px';hl.style.height=r.height+'px';selEl.textContent=curSel;bar.style.display='flex';}function exitPick(){picking=false;curEl=null;curSel='';down=[];bChild.disabled=true;banner.style.display='none';hl.style.display='none';bar.style.display='none';fab.style.display='flex';}fab.addEventListener('click',function(e){e.stopPropagation();picking=true;fab.style.display='none';banner.style.display='block';});bCancel.addEventListener('click',function(e){e.stopPropagation();exitPick();});bParent.addEventListener('click',function(e){e.stopPropagation();if(curEl&&curEl.parentElement&&curEl.parentElement!==document.body&&curEl.parentElement!==document.documentElement){down.push(curEl);selectEl(curEl.parentElement);bChild.disabled=false;}});bChild.addEventListener('click',function(e){e.stopPropagation();var c=down.pop();if(c&&c.isConnected){selectEl(c);}else if(!c&&curEl&&curEl.firstElementChild){selectEl(curEl.firstElementChild);}bChild.disabled=!down.length&&!(curEl&&curEl.firstElementChild);});bBlock.addEventListener('click',function(e){e.stopPropagation();if(!curEl||!curSel)return;var targetEl=curEl;var rule=location.hostname+'##'+curSel;targetEl.style.setProperty('display','none','important');exitPick();fetch('/__ihateads_picker__/add',{method:'POST',headers:{'Content-Type':'application/json','X-IHateAds-Picker':'__IHA_PICKER_TOKEN__'},body:JSON.stringify({rule:rule})}).then(function(r){if(r.ok){toast.textContent='Blocked forever!';toast.style.display='block';setTimeout(function(){toast.style.display='none';},2200);}}).catch(function(){});});document.addEventListener('click',function(e){if(!picking)return;if(e.target===host||host.contains(e.target))return;e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();down=[];selectEl(e.target);bChild.disabled=!(curEl&&curEl.firstElementChild);},true);}catch(e){}})();</script>"#;
 
 /// `Accept-Encoding` sent upstream for a page that may get injected: `br` and `gzip` (in that
 /// order) when the client accepts them, else `identity`. The proxy can decode both, but a body it
@@ -5782,8 +5777,31 @@ pub fn picker_token() -> &'static str {
 }
 
 /// The element-picker scriptlet with this boot's token filled in.
-fn element_picker_scriptlet() -> String {
-    ELEMENT_PICKER_SCRIPTLET.replace("__IHA_PICKER_TOKEN__", picker_token())
+/// The element-picker scriptlet with a fresh page key for `host` (see `issue_page_key`).
+fn element_picker_scriptlet(host: &str) -> Option<String> {
+    let key = crate::userscripts::issue_page_key(PICKER_KEY_ID, host)?;
+    Some(ELEMENT_PICKER_SCRIPTLET.replacen("__IHA_PICKER_TOKEN__", &key, 1))
+}
+
+/// Page-key id of the element picker (never a valid script id).
+const PICKER_KEY_ID: &str = "#element-picker";
+
+/// Picker rules added close together share one filter rebuild, this long after the first.
+const PICKER_REBUILD_DELAY: Duration = Duration::from_secs(2);
+
+/// Rebuilds the filter engines once for a burst of picker adds (the page already hides the
+/// element itself).
+fn schedule_picker_rebuild(filter: Arc<FilterEngine>, config: SharedConfig) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static PENDING: AtomicBool = AtomicBool::new(false);
+    if PENDING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    tokio::spawn(async move {
+        tokio::time::sleep(PICKER_REBUILD_DELAY).await;
+        PENDING.store(false, Ordering::Release);
+        let _ = tokio::task::spawn_blocking(move || filter.load_from_shared(&config)).await;
+    });
 }
 
 /// Most rules the picker may add per minute, and the custom-rule count above which it stops.
@@ -5827,6 +5845,27 @@ fn validate_picker_request(
     if !ct_eq(token.trim().as_bytes(), picker_token().as_bytes()) {
         return Err("missing or wrong picker token");
     }
+    picker_request_shape_ok(get, host)
+}
+
+/// `POST /__ihateads_picker__/add`: the page key the picker on this page got (it never sits
+/// in the page's DOM), plus the same request shape checks.
+fn validate_picker_add(
+    get: &dyn Fn(&str) -> Option<String>,
+    host: &str,
+) -> Result<(), &'static str> {
+    let key = get("x-ihateads-picker");
+    if !crate::userscripts::check_page_key(key.as_deref(), PICKER_KEY_ID, host) {
+        return Err("missing or wrong picker token");
+    }
+    picker_request_shape_ok(get, host)
+}
+
+/// JSON content type and same-origin `Sec-Fetch-Site` / `Origin` when the browser sends them.
+fn picker_request_shape_ok(
+    get: &dyn Fn(&str) -> Option<String>,
+    host: &str,
+) -> Result<(), &'static str> {
     let ct = get("content-type").unwrap_or_default().to_ascii_lowercase();
     if !ct.trim_start().starts_with("application/json") {
         return Err("content type must be application/json");
@@ -6368,7 +6407,7 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
         privacy_shield,
         &script_refs,
         csp_nonce.as_deref(),
-        element_picker,
+        element_picker.then_some(domain.as_str()),
         !is_youtube_domain(&domain) && !is_reddit_domain(&domain),
     );
     // Scriptlets go in last at the start of `<head>`, so they run before every other script.
@@ -6622,7 +6661,7 @@ pub fn inject_html_payload(
         privacy_shield,
         userscripts,
         csp_nonce,
-        element_picker,
+        element_picker.then_some(""),
         true,
     )
 }
@@ -6636,11 +6675,15 @@ fn inject_html_payload_checked(
     privacy_shield: bool,
     userscripts: &[&UserScript],
     csp_nonce: Option<&str>,
-    element_picker: bool,
+    element_picker: Option<&str>,
     scroll_unlock: bool,
 ) -> Vec<u8> {
     let has_css = css.map(|c| !c.is_empty()).unwrap_or(false);
-    if (!has_css && !anti_adblock && !privacy_shield && userscripts.is_empty() && !element_picker)
+    if (!has_css
+        && !anti_adblock
+        && !privacy_shield
+        && userscripts.is_empty()
+        && element_picker.is_none())
         || html.is_empty()
     {
         return html.to_vec();
@@ -6725,7 +6768,7 @@ fn inject_html_payload_checked(
     }
 
     // 3. Inject matched UserScripts and optional Element Picker before `</body>` (fallback `</head>` / `</html>`).
-    if !userscripts.is_empty() || element_picker {
+    if !userscripts.is_empty() || element_picker.is_some() {
         let us_pos = rfind_ascii_case_insensitive(&current, b"</body>")
             .or_else(|| find_outside_raw_text(&current, b"</head>"))
             .or_else(|| rfind_ascii_case_insensitive(&current, b"</html>"));
@@ -6800,11 +6843,8 @@ fn inject_html_payload_checked(
                 bundle.push_str(&safe_code);
                 bundle.push_str("}catch(e){}})();</script>");
             }
-            if element_picker {
-                bundle.push_str(&format_script_tag_with_nonce(
-                    &element_picker_scriptlet(),
-                    csp_nonce,
-                ));
+            if let Some(picker) = element_picker.and_then(element_picker_scriptlet) {
+                bundle.push_str(&format_script_tag_with_nonce(&picker, csp_nonce));
             }
             let mut next = Vec::with_capacity(current.len() + bundle.len() + start_bundle.len());
             match head_pos {
@@ -8484,9 +8524,12 @@ mod tests {
         assert!(on.contains("attachShadow"));
         assert!(on.contains("/__ihateads_picker__/add"));
         assert!(on.contains("</script></body>"));
-        // The per-boot token is filled in (no placeholder left).
+        // A page key is filled in (no placeholder left) and the script clears its own text.
         assert!(!on.contains("__IHA_PICKER_TOKEN__"));
-        assert!(on.contains(&format!("'X-IHateAds-Picker':'{}'", picker_token())));
+        let i = on.find("'X-IHateAds-Picker':'").unwrap() + "'X-IHateAds-Picker':'".len();
+        assert!(on[i..i + 32].bytes().all(|b| b.is_ascii_hexdigit()));
+        assert!(!on.contains(&format!("'X-IHateAds-Picker':'{}'", picker_token())));
+        assert!(on.contains("document.currentScript.textContent=''"));
     }
 
     #[test]
