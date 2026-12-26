@@ -4970,11 +4970,71 @@ fn send_udp_v6_raw(fd: RawFd, data: &[u8], to: SocketAddrV6) -> std::io::Result<
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
-static TPROXY_V6_REPLY_FDS: OnceLock<Mutex<HashMap<SocketAddrV6, Arc<OwnedFd>>>> = OnceLock::new();
+static TPROXY_V6_REPLY_FDS: OnceLock<Mutex<ReplyFdCache>> = OnceLock::new();
+/// Cached reply sockets (one per spoofed source address).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const TPROXY_V6_REPLY_FDS_MAX: usize = 16;
+
+/// Least-recently-used cache of reply sockets: (socket, last use).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+type ReplyFdCache = LruSmall<SocketAddrV6, Arc<OwnedFd>>;
+
+/// A small map that evicts its least recently used entry when full.
+struct LruSmall<K, V> {
+    map: HashMap<K, (V, u64)>,
+    tick: u64,
+    max: usize,
+}
+
+impl<K: std::hash::Hash + Eq + Clone, V: Clone> LruSmall<K, V> {
+    fn new(max: usize) -> Self {
+        Self {
+            map: HashMap::with_capacity(max),
+            tick: 0,
+            max,
+        }
+    }
+
+    fn get(&mut self, k: &K) -> Option<V> {
+        self.tick += 1;
+        let t = self.tick;
+        self.map.get_mut(k).map(|(v, used)| {
+            *used = t;
+            v.clone()
+        })
+    }
+
+    fn insert(&mut self, k: K, v: V) {
+        if self.map.len() >= self.max && !self.map.contains_key(&k) {
+            if let Some(oldest) = self
+                .map
+                .iter()
+                .min_by_key(|(_, (_, used))| *used)
+                .map(|(k, _)| k.clone())
+            {
+                self.map.remove(&oldest);
+            }
+        }
+        self.tick += 1;
+        self.map.insert(k, (v, self.tick));
+    }
+
+    fn remove(&mut self, k: &K) {
+        self.map.remove(k);
+    }
+}
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn create_tproxy_v6_reply_fd(orig_dst: SocketAddrV6) -> std::io::Result<Arc<OwnedFd>> {
-    let raw_fd = unsafe { libc::socket(libc::AF_INET6, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0) };
+    // Non-blocking: called on an async worker; a full send buffer drops the reply (the client
+    // retransmits) instead of blocking the thread.
+    let raw_fd = unsafe {
+        libc::socket(
+            libc::AF_INET6,
+            libc::SOCK_DGRAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
+            0,
+        )
+    };
     if raw_fd < 0 {
         return Err(std::io::Error::last_os_error());
     }
@@ -5006,29 +5066,23 @@ fn create_tproxy_v6_reply_fd(orig_dst: SocketAddrV6) -> std::io::Result<Arc<Owne
 }
 
 /// Send an IPv6 DNS reply spoofed from `orig_dst` (the carrier's IPv6 DNS IP:53) back to `client`,
-/// reusing up to 4 cached `SO_MARK=TPROXY_V6_MARK` `IPV6_TRANSPARENT` sockets so 5G replies take 1 `sendto`.
+/// reusing up to `TPROXY_V6_REPLY_FDS_MAX` cached `SO_MARK=TPROXY_V6_MARK` `IPV6_TRANSPARENT`
+/// sockets so 5G replies take 1 `sendto`.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn send_tproxy_v6_reply(
     orig_dst: SocketAddrV6,
     client: SocketAddrV6,
     resp: &[u8],
 ) -> std::io::Result<()> {
-    let cache = TPROXY_V6_REPLY_FDS.get_or_init(|| Mutex::new(HashMap::with_capacity(4)));
-    let cached = cache
-        .lock()
-        .ok()
-        .and_then(|map| map.get(&orig_dst).cloned());
+    let cache =
+        TPROXY_V6_REPLY_FDS.get_or_init(|| Mutex::new(LruSmall::new(TPROXY_V6_REPLY_FDS_MAX)));
+    let cached = cache.lock().ok().and_then(|mut map| map.get(&orig_dst));
 
     let sock_fd = match cached {
         Some(fd) => fd,
         None => {
             let new_fd = create_tproxy_v6_reply_fd(orig_dst)?;
             if let Ok(mut map) = cache.lock() {
-                if map.len() >= 4 {
-                    if let Some(evict_key) = map.keys().next().cloned() {
-                        map.remove(&evict_key);
-                    }
-                }
                 map.insert(orig_dst, new_fd.clone());
             }
             new_fd
@@ -5036,6 +5090,10 @@ fn send_tproxy_v6_reply(
     };
 
     if let Err(err) = send_udp_v6_raw(sock_fd.as_raw_fd(), resp, client) {
+        if err.kind() == std::io::ErrorKind::WouldBlock {
+            // Send buffer full: dropped like a lost datagram; the socket stays usable.
+            return Ok(());
+        }
         if let Ok(mut map) = cache.lock() {
             map.remove(&orig_dst);
         }
@@ -6330,6 +6388,23 @@ mod tests {
         let mut nx = build_blocked_response(&q, &parsed, "nxdomain");
         zero_response_ttls(&mut nx);
         assert_eq!(extract_response_ttl(&nx), None);
+    }
+
+    #[test]
+    fn small_lru_evicts_least_recently_used() {
+        let mut c = LruSmall::new(3);
+        c.insert(1, "a");
+        c.insert(2, "b");
+        c.insert(3, "c");
+        assert_eq!(c.get(&1), Some("a"));
+        c.insert(4, "d");
+        assert_eq!(c.get(&2), None, "least recently used evicted");
+        assert_eq!(c.get(&1), Some("a"));
+        assert_eq!(c.get(&3), Some("c"));
+        c.insert(3, "c2");
+        assert_eq!(c.map.len(), 3);
+        c.remove(&3);
+        assert_eq!(c.get(&3), None);
     }
 
     #[test]
