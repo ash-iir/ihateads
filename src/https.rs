@@ -4867,8 +4867,7 @@ pub fn build_blocked_response(target: &str, accept: Option<&str>, anti_adblock: 
         }
     }
 
-    b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        .to_vec()
+    b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
 }
 
 /// A stub block response made reusable on a kept-alive connection: `Connection: keep-alive`
