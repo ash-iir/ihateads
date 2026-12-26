@@ -13,11 +13,21 @@ DAEMON="${MODDIR}/bin/ihateadsd"
 T0="$(date +%s 2>/dev/null)"
 step() { echo "- [+$(( $(date +%s 2>/dev/null) - T0 ))s] $*"; }
 
+# True if /proc/<pid>/cmdline contains <text> (`cat` in a command substitution, never `tr`
+# reading the file: toybox tr spins on a pid that exits meanwhile).
+pid_cmdline_has() {
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    _pch_c="$(cat "/proc/$1/cmdline" 2>/dev/null)"
+    case "$_pch_c" in *"$2"*) return 0 ;; esac
+    return 1
+}
+
 daemon_running() {
     for _pf in "$RUN_PID_FILE" "$PID_FILE"; do
         [ -f "$_pf" ] || continue
         PID="$(cat "$_pf" 2>/dev/null)"
-        [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && return 0
+        # A reused pid of another process does not count.
+        [ -n "$PID" ] && pid_cmdline_has "$PID" ihateadsd && return 0
     done
     # PID file can be stale (e.g. after an in-app update); fall back to the process name.
     pidof ihateadsd >/dev/null 2>&1
