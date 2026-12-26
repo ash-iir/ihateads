@@ -2293,8 +2293,10 @@ impl DnsContext {
         };
         let mut bypass = bypass;
         let mut zero_ttl = bypass;
+        // Parsed once for the per-app rules and the lookup itself.
+        let parsed_query = parse_dns_query(query);
         if !app_rules.is_empty() {
-            if let Ok(parsed) = parse_dns_query(query) {
+            if let Ok(parsed) = &parsed_query {
                 if app_rules.iter().any(|r| r.matches(&parsed.qname)) {
                     // A per-app answer must never be cached by netd and shared with other apps.
                     zero_ttl = true;
@@ -2308,7 +2310,7 @@ impl DnsContext {
                         if let Some(r) = rule {
                             if r.is_block() && !bypass {
                                 let started = Instant::now();
-                                let mut resp = build_blocked_response(query, &parsed, block_mode);
+                                let mut resp = build_blocked_response(query, parsed, block_mode);
                                 zero_response_ttls(&mut resp);
                                 self.record(
                                     &parsed.qname,
@@ -2318,7 +2320,7 @@ impl DnsContext {
                                     started,
                                     Some(u),
                                 );
-                                return Some(enforce_udp_limit(resp, query, &parsed, is_tcp));
+                                return Some(enforce_udp_limit(resp, query, parsed, is_tcp));
                             } else if !r.is_block() {
                                 bypass = true;
                             }
@@ -2328,7 +2330,7 @@ impl DnsContext {
             }
         }
         let resp = self
-            .handle_query_impl(query, is_tcp, uid, bypass, blocked_ttl_val)
+            .handle_query_impl(query, parsed_query, is_tcp, uid, bypass, blocked_ttl_val)
             .await?;
         if zero_ttl {
             // Never let netd cache (and share with other apps) an answer meant for one app.
@@ -2342,13 +2344,14 @@ impl DnsContext {
     async fn handle_query_impl(
         self: &Arc<Self>,
         query: &[u8],
+        parsed_query: Result<DnsQuestion, &'static str>,
         is_tcp: bool,
         client_uid: Option<u32>,
         bypass: bool,
         blocked_ttl_val: u32,
     ) -> Option<Vec<u8>> {
         let started = Instant::now();
-        let parsed = match parse_dns_query(query) {
+        let parsed = match parsed_query {
             Ok(q) => q,
             Err(e) if e == ERR_DOT_IN_LABEL => return build_formerr_header(query),
             Err(_) => return None,
@@ -3306,14 +3309,20 @@ impl DnsContext {
             let attempt_res = tokio::time::timeout_at(deadline, async {
                 let sock = UdpSocket::bind(bind_addr).await?;
                 sock.connect(addr).await?;
-                let mut buf = vec![0u8; UPSTREAM_UDP_RECV_BUF];
+                // Reserved, not zero-filled: the datagram is written into the spare capacity.
+                let mut buf: Vec<u8> = Vec::with_capacity(UPSTREAM_UDP_RECV_BUF);
                 let mut rto = PLAIN_RETRANSMIT_INITIAL;
                 loop {
                     sock.send(query).await?;
                     let resend_at = tokio::time::Instant::now() + rto;
                     // Wait for a reply to *this* query; ignore stray/mismatched datagrams.
-                    while let Ok(r) = tokio::time::timeout_at(resend_at, sock.recv(&mut buf)).await
-                    {
+                    loop {
+                        buf.clear();
+                        let Ok(r) =
+                            tokio::time::timeout_at(resend_at, sock.recv_buf(&mut buf)).await
+                        else {
+                            break;
+                        };
                         let n = r?;
                         // ID + QR + same question (review #3): a stray or spoofed datagram
                         // for another question is ignored, not accepted as the answer.
