@@ -4649,7 +4649,7 @@ async fn run_udp_loop(sock: Arc<UdpSocket>, ctx: Arc<DnsContext>) {
 async fn run_tcp_loop(listener: TcpListener, ctx: Arc<DnsContext>) {
     loop {
         match listener.accept().await {
-            Ok((stream, _peer)) => {
+            Ok((stream, peer)) => {
                 // Bounded connection count (review #4); over the cap the connection is closed
                 // at once and the client retries over UDP / later.
                 let Ok(slot) = Arc::clone(&ctx.tcp_client_slots).try_acquire_owned() else {
@@ -4660,7 +4660,7 @@ async fn run_tcp_loop(listener: TcpListener, ctx: Arc<DnsContext>) {
                 let ctx_c = ctx.clone();
                 tokio::spawn(async move {
                     let _slot = slot;
-                    handle_tcp_client(stream, ctx_c).await;
+                    handle_tcp_client(stream, peer, ctx_c).await;
                 });
             }
             Err(e) => {
@@ -4671,7 +4671,15 @@ async fn run_tcp_loop(listener: TcpListener, ctx: Arc<DnsContext>) {
     }
 }
 
-async fn handle_tcp_client(mut stream: TcpStream, ctx: Arc<DnsContext>) {
+async fn handle_tcp_client(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<DnsContext>) {
+    // The app (or netd) behind this connection, by its exact socket tuple, so Bypass, per-app
+    // rules and the per-app log apply over TCP too. Redirected connections carry their
+    // original destination; TPROXY ones keep it as the local address.
+    let dst = crate::https::get_original_dst(&stream).or_else(|| stream.local_addr().ok());
+    let uid = match dst {
+        Some(dst) => crate::sockdiag::tcp_uid_async(peer, dst).await,
+        None => None,
+    };
     loop {
         let frame =
             match tokio::time::timeout(TCP_CLIENT_IDLE_TIMEOUT, read_tcp_dns_frame(&mut stream))
@@ -4681,7 +4689,7 @@ async fn handle_tcp_client(mut stream: TcpStream, ctx: Arc<DnsContext>) {
                 _ => break,
             };
 
-        if let Some(resp) = ctx.handle_query(&frame, true).await {
+        if let Some(resp) = ctx.handle_query_with_uid(&frame, true, uid).await {
             if write_tcp_dns_frame(&mut stream, &resp).await.is_err() {
                 break;
             }

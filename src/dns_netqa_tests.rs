@@ -990,3 +990,25 @@ async fn netqa_pool_waiter_wakes_on_checkin() {
     assert!(waited < Duration::from_millis(150), "{:?}", waited);
     assert_eq!(dot.accepted.load(Ordering::SeqCst), 1, "no extra handshake");
 }
+
+/// DNS over TCP still answers with the connection's app looked up first (smoke test; the
+/// sandbox user is not an app uid, so the per-app paths themselves are covered elsewhere).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn netqa_tcp_client_with_attribution_answers() {
+    let mut cfg = Config::default();
+    cfg.filter_lists.clear();
+    cfg.custom_block = vec!["blocked.example".to_string()];
+    let ctx = ctx_with(cfg, None);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(run_tcp_loop(listener, ctx));
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    let q = make_query(0x0909, "blocked.example", QTYPE_A);
+    write_tcp_dns_frame(&mut s, &q).await.unwrap();
+    let r = tokio::time::timeout(Duration::from_secs(3), read_tcp_dns_frame(&mut s))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&r[..2], &q[..2]);
+    assert_eq!(first_ip(&r), "Some(0.0.0.0)");
+}
