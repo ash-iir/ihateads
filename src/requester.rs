@@ -44,18 +44,40 @@ fn align4(n: usize) -> usize {
     (n + 3) & !3
 }
 
-/// Parse a buffer of netlink messages carrying `unix_diag_msg` records.
-/// Returns (sockets, done).
-pub fn parse_unix_diag(buf: &[u8], out: &mut Vec<UnixSock>) -> bool {
+/// Where a netlink dump stands after one buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DumpState {
+    /// More messages follow.
+    More,
+    /// The dump ended normally (`NLMSG_DONE`).
+    Done,
+    /// The kernel refused the dump (`NLMSG_ERROR`) or a message was cut: the table is unknown.
+    Failed,
+}
+
+/// Parse a buffer of netlink messages carrying `unix_diag_msg` records into `out`.
+pub fn parse_unix_diag(buf: &[u8], out: &mut Vec<UnixSock>) -> DumpState {
     let mut pos = 0usize;
     while pos + 16 <= buf.len() {
         let len = u32::from_ne_bytes([buf[pos], buf[pos + 1], buf[pos + 2], buf[pos + 3]]) as usize;
         let ty = u16::from_ne_bytes([buf[pos + 4], buf[pos + 5]]);
         if len < 16 || pos + len > buf.len() {
-            return true;
+            return DumpState::Failed;
         }
-        if ty == NLMSG_DONE || ty == NLMSG_ERROR {
-            return true;
+        if ty == NLMSG_DONE {
+            return DumpState::Done;
+        }
+        if ty == NLMSG_ERROR {
+            // `struct nlmsgerr { int error; ... }`: 0 is a plain acknowledgement.
+            let err = buf
+                .get(pos + 16..pos + 20)
+                .map(|e| i32::from_ne_bytes([e[0], e[1], e[2], e[3]]))
+                .unwrap_or(-1);
+            return if err == 0 {
+                DumpState::Done
+            } else {
+                DumpState::Failed
+            };
         }
         if ty == SOCK_DIAG_BY_FAMILY {
             let body = &buf[pos + 16..pos + len];
@@ -96,7 +118,7 @@ pub fn parse_unix_diag(buf: &[u8], out: &mut Vec<UnixSock>) -> bool {
         }
         pos += align4(len);
     }
-    false
+    DumpState::More
 }
 
 /// From a socket table, the owner UIDs of clients currently connected to netd's DNS proxy
@@ -182,9 +204,13 @@ fn dump_unix_established() -> Option<Vec<UnixSock>> {
             if n <= 0 {
                 break;
             }
-            if parse_unix_diag(&buf[..n as usize], &mut out) {
-                ok = true;
-                break;
+            match parse_unix_diag(&buf[..n as usize], &mut out) {
+                DumpState::More => {}
+                DumpState::Done => {
+                    ok = true;
+                    break;
+                }
+                DumpState::Failed => break,
             }
         }
         libc::close(fd);
@@ -328,7 +354,7 @@ mod tests {
         buf.extend(msg(500, Some("/dev/socket/fwmarkd"), 600, 0)); // unrelated
         buf.extend(msg(600, None, 500, 10999));
         let mut socks = Vec::new();
-        assert!(!parse_unix_diag(&buf, &mut socks));
+        assert_eq!(parse_unix_diag(&buf, &mut socks), DumpState::More);
         assert_eq!(socks.len(), 6);
         let mut uids = dnsproxyd_client_uids(&socks);
         uids.sort();
@@ -341,7 +367,24 @@ mod tests {
         m[0..4].copy_from_slice(&20u32.to_ne_bytes());
         m[4..6].copy_from_slice(&NLMSG_DONE.to_ne_bytes());
         let mut socks = Vec::new();
-        assert!(parse_unix_diag(&m, &mut socks));
+        assert_eq!(parse_unix_diag(&m, &mut socks), DumpState::Done);
         assert!(socks.is_empty());
+    }
+
+    #[test]
+    fn error_or_truncated_dump_is_a_failure() {
+        let mut m = vec![0u8; 36];
+        m[0..4].copy_from_slice(&36u32.to_ne_bytes());
+        m[4..6].copy_from_slice(&NLMSG_ERROR.to_ne_bytes());
+        m[16..20].copy_from_slice(&(-13i32).to_ne_bytes()); // EACCES
+        let mut socks = Vec::new();
+        assert_eq!(parse_unix_diag(&m, &mut socks), DumpState::Failed);
+        // An acknowledgement (error 0) ends the dump normally.
+        m[16..20].copy_from_slice(&0i32.to_ne_bytes());
+        assert_eq!(parse_unix_diag(&m, &mut socks), DumpState::Done);
+        // A message longer than what arrived.
+        let mut cut = msg(100, None, 200, 10_100);
+        cut.truncate(cut.len() - 4);
+        assert_eq!(parse_unix_diag(&cut, &mut socks), DumpState::Failed);
     }
 }
