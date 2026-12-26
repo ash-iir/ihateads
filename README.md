@@ -33,6 +33,8 @@ Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **
 
 **Open the WebUI:** tap **WebUI** next to IHateAds in KernelSU or APatch. On Magisk, use KsuWebUI or MMRL.
 
+The module includes an offline animated banner. Some managers show a still image or only the text description.
+
 <a name="verify"></a>
 <details>
 <summary><b>Verify a download (optional)</b></summary>
