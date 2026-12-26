@@ -39,6 +39,19 @@ jobs:
           else
             TAG="$(sed -n 's/^version=//p' module.prop | head -n 1 | tr -d '\r')"
           fi
+          # A manual run only (re)publishes an existing tag, built from that tag's commit:
+          # it can never create a new release from another branch.
+          if [ "$EVENT_NAME" != "push" ]; then
+            TAG_SHA="$(git rev-parse -q --verify "refs/tags/${TAG}^{commit}" 2>/dev/null || true)"
+            if [ -z "$TAG_SHA" ]; then
+              echo "::error::tag ${TAG} does not exist; push the tag to release"
+              exit 1
+            fi
+            if [ "$TAG_SHA" != "$GITHUB_SHA" ]; then
+              echo "::error::tag ${TAG} points at ${TAG_SHA}, this run is on ${GITHUB_SHA}"
+              exit 1
+            fi
+          fi
           sh .github/scripts/release_checks.sh "$TAG"
 
       - name: Install Rust stable
@@ -265,6 +278,10 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           STRIP="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          if [ ! -x "$STRIP" ]; then
+            echo "::error::llvm-strip not found at $STRIP"
+            exit 1
+          fi
 
           rm -rf dist stage_module
           mkdir -p dist stage_module
@@ -297,7 +314,7 @@ jobs:
 
           for abi in arm64-v8a armeabi-v7a x86_64 x86; do
             bin="stage_module/bin/${abi}/ihateadsd"
-            [ -x "$STRIP" ] && "$STRIP" --strip-all "$bin" || true
+            "$STRIP" --strip-all "$bin"
             chmod 0755 "$bin"
             file "$bin"
             ls -lh "$bin"
