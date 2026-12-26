@@ -3928,6 +3928,15 @@ impl UrlRuleSet {
             let host = &rest[..end];
             if is_valid_domain_token(host) {
                 self.by_host.entry(host.into()).or_default().push(idx);
+                // `||host*` / `||host` with nothing after it also match longer host names
+                // (`host` is then only the start of one): index those by a token too.
+                let open_end = end == rest.len() || rest.as_bytes()[end] == b'*';
+                if open_end {
+                    match host_label_token(host).or_else(|| best_pattern_token(&pat)) {
+                        Some(tok) => self.by_token.entry(tok.into()).or_default().push(idx),
+                        None => self.fallback.push(idx),
+                    }
+                }
                 self.rules.push(UrlRule {
                     pattern: pat.into_boxed_str(),
                     mask,
@@ -3968,12 +3977,19 @@ impl UrlRuleSet {
         if self.rules.is_empty() {
             return false;
         }
+        // No host given: the URL's own.
+        let host = if host.is_empty() { url_host(url) } else { host };
         if !self.by_host.is_empty() && !host.is_empty() {
-            for cand in domain_ancestors(host) {
+            let mut cand = host;
+            loop {
                 if let Some(list) = self.by_host.get(cand) {
                     if list.iter().any(|&i| self.rule_ok(i, url, req_type)) {
                         return true;
                     }
+                }
+                match cand.find('.') {
+                    Some(pos) if pos + 1 < cand.len() => cand = &cand[pos + 1..],
+                    _ => break,
                 }
             }
         }
@@ -3996,6 +4012,24 @@ impl UrlRuleSet {
             .iter()
             .any(|&i| self.rule_ok(i, url, req_type))
     }
+}
+
+/// A whole label (>= 3 letters / digits, followed by a `.`) of the host part of a `||host`
+/// pattern: `||` starts at a label, so it is a whole token of every URL the rule matches.
+fn host_label_token(host: &str) -> Option<&str> {
+    let (complete, _) = host.rsplit_once('.')?;
+    complete
+        .split('.')
+        .filter(|l| l.len() >= 3 && l.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .max_by_key(|l| l.len())
+}
+
+/// Lower-case host of an URL (`scheme://host[:port]/...`, or the start of a bare one).
+fn url_host(url: &str) -> &str {
+    let start = url.find("://").map_or(0, |i| i + 3);
+    let rest = &url[start..];
+    let end = rest.find(['/', '?', '#', ':']).unwrap_or(rest.len());
+    rest[..end].trim_end_matches('.')
 }
 
 /// The longest alphanumeric run (>= 3 chars) in a pattern that is delimited on both
@@ -6783,6 +6817,40 @@ nyteknik.se##html:style(overflow: visible !important)
         assert!(glob_match(b"ads^", b"ads/x", true));
         assert!(glob_match(b"ads^", b"ads", true));
         assert!(!glob_match(b"ads^", b"adsx", true));
+    }
+
+    #[test]
+    fn open_ended_host_url_rules_match_longer_hosts() {
+        let mut u = UrlRuleSet::default();
+        for r in [
+            "||ads.livetv*.me^",
+            "||open.adhost",
+            "||cdn.example.com/x",
+            "||v.newsportal*.ru^",
+        ] {
+            assert!(u.add(r, 0));
+        }
+        u.finalize();
+        let m = |url: &str, host: &str| u.matches(url, host, 0, false);
+        assert!(m("https://ads.livetv5.me/a", "ads.livetv5.me"));
+        assert!(m("https://open.adhost.net/p", "open.adhost.net"));
+        assert!(m("https://open.adhost/p", "open.adhost"));
+        assert!(m("https://v.newsportal1.ru/", "v.newsportal1.ru"));
+        assert!(!m("https://ads.livetv.org/a", "ads.livetv.org"));
+        // A separator after the host still needs the whole host.
+        assert!(!m(
+            "https://cdn.example.com.evil.net/x",
+            "cdn.example.com.evil.net"
+        ));
+        assert!(!m("https://cdn.example.co/x", "cdn.example.co"));
+        // No host given: taken from the URL.
+        assert!(m("https://cdn.example.com/x", ""));
+        assert!(m("https://sub.cdn.example.com/x", ""));
+        // Essential hosts still get the rules anchored on them.
+        assert!(u.matches("https://open.adhost/p", "open.adhost", 0, true));
+        assert_eq!(url_host("https://A.b.c./x"), "A.b.c");
+        assert_eq!(host_label_token("ads.livetv"), Some("ads"));
+        assert_eq!(host_label_token("v.newsportal"), None);
     }
 
     #[test]
