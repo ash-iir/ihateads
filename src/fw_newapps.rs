@@ -450,8 +450,10 @@ mod tests {
             list.push_str(&format!("com.p{} {} 0 /p\n", i, 10100 + i));
         }
         let full = apps(&list);
-        let mut cfg = crate::config::Config::default();
-        cfg.fw_new_apps_wifi = true;
+        let mut cfg = crate::config::Config {
+            fw_new_apps_wifi: true,
+            ..Default::default()
+        };
         // A partial read: the apps it missed stay known.
         let partial = apps("com.p0 10100 0 /p\ncom.p1 10101 0 /p\n");
         let (changed, next) = apply_scan(&mut cfg, &full, &partial);
@@ -472,8 +474,10 @@ mod tests {
         }
         let full = apps(&list);
         let known = apps("com.p0 10100 0 /p\n");
-        let mut cfg = crate::config::Config::default();
-        cfg.fw_new_apps_mobile = true;
+        let mut cfg = crate::config::Config {
+            fw_new_apps_mobile: true,
+            ..Default::default()
+        };
         let (changed, next) = apply_scan(&mut cfg, &known, &full);
         assert!(!changed);
         assert!(cfg.firewall_rules.is_empty());
