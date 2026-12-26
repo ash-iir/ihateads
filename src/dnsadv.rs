@@ -197,8 +197,11 @@ const NET_DNS_RETRY_AFTER: Duration = Duration::from_secs(10);
 enum NetDnsCache {
     /// Fresh for this network generation.
     Fresh(Vec<String>),
-    /// Old (other generation or too old) but usable while a refresh runs.
+    /// Too old but from this network: usable while a refresh runs.
     Stale(Vec<String>),
+    /// From the previous network: never used for this one (its DNS server may be unreachable
+    /// here, or another host with that private address).
+    OtherNetwork,
     /// Nothing usable yet.
     Empty,
 }
@@ -213,6 +216,8 @@ fn net_dns_cached(generation: u64) -> NetDnsCache {
         NetDnsCache::Fresh(g.servers.clone())
     } else if g.servers.is_empty() {
         NetDnsCache::Empty
+    } else if g.generation != generation {
+        NetDnsCache::OtherNetwork
     } else {
         NetDnsCache::Stale(g.servers.clone())
     }
@@ -251,7 +256,8 @@ async fn dump_network_dns() -> Option<Vec<String>> {
 /// The DNS servers of the networks in use (refreshed after a network change or a minute).
 ///
 /// Only one refresh runs at a time (single flight, bounded by a deadline). While it runs,
-/// other callers get the previous list at once; only a caller with no list at all waits.
+/// other callers get this network's previous list at once; a caller with no list for this
+/// network waits for the refresh.
 pub async fn network_dns_servers(generation: u64) -> Vec<String> {
     network_dns_servers_with(generation, dump_network_dns).await
 }
@@ -264,7 +270,7 @@ where
     let stale = match net_dns_cached(generation) {
         NetDnsCache::Fresh(list) => return list,
         NetDnsCache::Stale(list) => Some(list),
-        NetDnsCache::Empty => None,
+        NetDnsCache::OtherNetwork | NetDnsCache::Empty => None,
     };
     let guard = match (NET_DNS_REFRESH.try_lock(), stale) {
         (Ok(g), _) => g,
@@ -275,7 +281,7 @@ where
             let _ = tokio::time::timeout(NET_DNS_DUMP_TIMEOUT, NET_DNS_REFRESH.lock()).await;
             return match net_dns_cached(generation) {
                 NetDnsCache::Fresh(l) | NetDnsCache::Stale(l) => l,
-                NetDnsCache::Empty => Vec::new(),
+                NetDnsCache::OtherNetwork | NetDnsCache::Empty => Vec::new(),
             };
         }
     };
@@ -291,7 +297,7 @@ where
     drop(guard);
     match net_dns_cached(generation) {
         NetDnsCache::Fresh(l) | NetDnsCache::Stale(l) => l,
-        NetDnsCache::Empty => Vec::new(),
+        NetDnsCache::OtherNetwork | NetDnsCache::Empty => Vec::new(),
     }
 }
 
@@ -520,7 +526,8 @@ mod tests {
         }
         assert_eq!(calls.load(Ordering::SeqCst), 1);
 
-        // Network changed: one caller refreshes, the others get the old list meanwhile.
+        // Network changed: one caller refreshes; the others wait for it instead of using the
+        // previous network's servers.
         let c = calls.clone();
         let slow = tokio::spawn(async move {
             network_dns_servers_with(8, move || async move {
@@ -539,8 +546,8 @@ mod tests {
         .await;
         assert_eq!(
             quick,
-            vec!["192.168.1.1:53".to_string()],
-            "stale list while refreshing"
+            vec!["10.0.0.1:53".to_string()],
+            "previous network's list used"
         );
         assert_eq!(slow.await.unwrap(), vec!["10.0.0.1:53".to_string()]);
         assert_eq!(calls.load(Ordering::SeqCst), 2);
@@ -561,6 +568,28 @@ mod tests {
         .await;
         assert_eq!(again, vec!["10.0.0.1:53".to_string()]);
         assert_eq!(calls.load(Ordering::SeqCst), 3);
+
+        // Same network, list only too old: served at once while one caller refreshes.
+        if let Ok(mut g) = NET_DNS.write() {
+            g.at = Instant::now().checked_sub(NET_DNS_MAX_AGE * 2);
+        }
+        let c5 = calls.clone();
+        let slow = tokio::spawn(async move {
+            network_dns_servers_with(9, move || async move {
+                c5.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                Some(vec!["10.0.0.2:53".to_string()])
+            })
+            .await
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let quick = network_dns_servers_with(9, || async { None }).await;
+        assert_eq!(
+            quick,
+            vec!["10.0.0.1:53".to_string()],
+            "same-network stale list"
+        );
+        assert_eq!(slow.await.unwrap(), vec!["10.0.0.2:53".to_string()]);
     }
 
     #[test]
