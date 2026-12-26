@@ -2670,8 +2670,8 @@
     renderAdvanced();
     if (typeof renderTrustedWifi === 'function') renderTrustedWifi();
     if (state.apps) {
-      renderFirewallApps();
-      renderExcludedApps();
+      renderFirewallApps(true);
+      renderExcludedApps(true);
     }
 
     const mode = cfg.upstream_mode || 'doh';
@@ -2706,7 +2706,7 @@
       const wgWasOn = state.wgOn;
       state.wgOn = !!p.enabled && isWg;
       syncNoVpnUI();
-      if (wgWasOn !== state.wgOn && state.apps && state.appsMode === 'exclude') renderExcludedApps();
+      if (wgWasOn !== state.wgOn && state.apps && state.appsMode === 'exclude') renderExcludedApps(true);
       const vmRadio = document.querySelector(`input[name="proxy_vpn_mode"][value="${state.vpnMode}"]`);
       if (vmRadio) vmRadio.checked = true;
       $('vpn-include-count').textContent = state.vpnIncludeUids.size;
@@ -2953,17 +2953,25 @@
     if (document.activeElement !== $('focus-start')) $('focus-start').value = fwHHMM(f.sched_start);
     if (document.activeElement !== $('focus-end')) $('focus-end').value = fwHHMM(f.sched_end);
   }
+  // The app rows only show the Focus mark: redraw the rows whose mark changed.
+  function renderFocusRows(a, b) {
+    if (!state.apps || state.appsMode !== 'firewall') return;
+    const sa = new Set(a);
+    const sb = new Set(b);
+    [...sa].filter((u) => !sb.has(u)).concat([...sb].filter((u) => !sa.has(u))).forEach(renderFirewallRow);
+  }
   async function saveFocus(patch, okMsg) {
     const prev = { ...focusState(), uids: [...focusState().uids] };
     state.focus = { ...prev, ...patch };
     renderFocus();
-    if (state.apps && state.appsMode === 'firewall') renderFirewallApps();
+    renderFocusRows(prev.uids, focusState().uids);
     try {
       await savePartialConfig({ focus_mode: state.focus }, okMsg);
     } catch (err) {
+      const failed = focusState().uids;
       state.focus = prev;
       renderFocus();
-      if (state.apps && state.appsMode === 'firewall') renderFirewallApps();
+      renderFocusRows(failed, prev.uids);
       toast(t('Firewall save failed: {msg}', { msg: err.message }));
     }
   }
@@ -2996,43 +3004,76 @@
     </div>`;
   }
 
-  function renderFirewallApps() {
-    const el = $('fw-list');
-    if (!el) return;
-    if (!state.apps) {
-      el.innerHTML = `<p class="empty">${esc(t('Loading installed apps…'))}</p>`;
-      return;
+  // App lists keep the HTML of each row they drew, so a chip tap redraws one row (focus stays
+  // on the tapped control) and a config reload that changes nothing leaves the DOM alone.
+  function listFocusKey(el) {
+    const a = document.activeElement;
+    if (!a || a === el || !el.contains(a)) return null;
+    const attrs = [...a.attributes].filter((x) => x.name.startsWith('data-'));
+    if (!attrs.length) return null;
+    return a.tagName.toLowerCase() + attrs.map((x) => `[${x.name}="${String(x.value).replace(/["\\]/g, '\\$&')}"]`).join('');
+  }
+  function restoreListFocus(el, key) {
+    if (!key) return;
+    const n = el.querySelector(key);
+    if (n && document.activeElement !== n) {
+      try { n.focus({ preventScroll: true }); } catch (_) { n.focus(); }
     }
-    const scoped = state.apps.filter(matchesAppScope);
-    const fwCnt = countInstalledFirewall();
-    $('fw-total-count').textContent = scoped.length;
-    $('fw-blocked-chip').textContent = fwCnt;
-    $('fw-tab-count').textContent = fwCnt;
-    $('fw-count-badge').textContent = fwCnt;
-    const q = $('fw-search').value.trim().toLowerCase();
-    const filtered = scoped.filter((a) => {
-      const rule = state.firewallMap.get(a.uid);
-      const isBlocked = fwBlocksAny(rule);
-      if (state.fwFilter === 'blocked' && !isBlocked) return false;
-      return matchesAppQuery(a, q);
+  }
+  // view = { html, rows: [row HTML], apps: [app per row] } of what `el` shows now.
+  function writeAppList(el, view, rows, apps, keep) {
+    const html = rows.join('');
+    if (keep && view.html === html && el.childElementCount === rows.length) return;
+    const key = listFocusKey(el);
+    el.innerHTML = html;
+    view.html = html;
+    view.rows = rows;
+    view.apps = apps;
+    restoreListFocus(el, key);
+  }
+  function writeAppListEmpty(el, view, html, keep) {
+    if (keep && view.html === html) return;
+    el.innerHTML = html;
+    view.html = html;
+    view.rows = null;
+    view.apps = null;
+  }
+  // Redraws the rows of `uid` only; false when the whole list has to be drawn instead.
+  function patchAppListRows(el, view, uid, visible, rowHtml) {
+    if (!view.rows || el.childElementCount !== view.rows.length) return false;
+    const idx = [];
+    view.apps.forEach((a, i) => { if (a.uid === uid) idx.push(i); });
+    if (!idx.length || !idx.every((i) => visible(view.apps[i]))) return false;
+    const key = listFocusKey(el);
+    idx.forEach((i) => {
+      const next = rowHtml(view.apps[i]);
+      if (next === view.rows[i]) return;
+      el.children[i].outerHTML = next;
+      view.rows[i] = next;
     });
-    if (!filtered.length) {
-      el.innerHTML = `<p class="empty">${esc(t('No matching apps found.'))}</p>`;
-      return;
-    }
-    el.innerHTML = filtered
-      .map((a) => {
-        const r = state.firewallMap.get(a.uid) || fwNormalize({ uid: a.uid });
-        const wifiOn = !!r.block_wifi;
-        const mobOn = !!r.block_mobile;
-        const open = state.fwOpenUid === a.uid;
-        const tags = [
-          r.block_roaming ? `<span class="fw-tag">${esc(t('Roaming'))}</span>` : '',
-          r.block_lan ? `<span class="fw-tag">${esc(t('LAN'))}</span>` : '',
-          r.sched_days ? `<span class="fw-tag fw-tag-time">${esc(fwScheduleLabel(r))}</span>` : '',
-        ].join('');
-        const name = a.label || a.package || `UID ${Number(a.uid)}`;
-        return `<div class="fw-item${open ? ' open' : ''}"><div class="app-row${fwBlocksAny(r) ? ' excluded-checked' : ''}">
+    view.html = view.rows.join('');
+    restoreListFocus(el, key);
+    return true;
+  }
+
+  const fwView = { html: null, rows: null, apps: null };
+  function fwAppVisible(a, q) {
+    if (!matchesAppScope(a)) return false;
+    if (state.fwFilter === 'blocked' && !fwBlocksAny(state.firewallMap.get(a.uid))) return false;
+    return matchesAppQuery(a, q);
+  }
+  function fwItemHTML(a) {
+    const r = state.firewallMap.get(a.uid) || fwNormalize({ uid: a.uid });
+    const wifiOn = !!r.block_wifi;
+    const mobOn = !!r.block_mobile;
+    const open = state.fwOpenUid === a.uid;
+    const tags = [
+      r.block_roaming ? `<span class="fw-tag">${esc(t('Roaming'))}</span>` : '',
+      r.block_lan ? `<span class="fw-tag">${esc(t('LAN'))}</span>` : '',
+      r.sched_days ? `<span class="fw-tag fw-tag-time">${esc(fwScheduleLabel(r))}</span>` : '',
+    ].join('');
+    const name = a.label || a.package || `UID ${Number(a.uid)}`;
+    return `<div class="fw-item${open ? ' open' : ''}"><div class="app-row${fwBlocksAny(r) ? ' excluded-checked' : ''}">
           ${renderAppIconHTML(a)}
           <div class="fw-toggles" role="group" aria-label="${esc(name)}">
             <button type="button" class="fw-chip${wifiOn ? ' fw-on' : ''}" data-fw-wifi="${Number(a.uid)}" aria-pressed="${!!wifiOn}" aria-label="${esc(t('Block Wi-Fi for {app}', { app: name }))}">${esc(t('Wi-Fi'))}</button>
@@ -3041,51 +3082,64 @@
             <button type="button" class="fw-more" data-fw-more="${Number(a.uid)}" aria-expanded="${open}" aria-label="${esc(t('More firewall options'))}">${open ? '▴' : '▾'}</button>
           </div>
         </div>${tags ? `<div class="fw-tags">${tags}</div>` : ''}${open ? renderFwDetail(a, r) : ''}</div>`;
-      })
-      .join('');
+  }
+  function fwUpdateCounts() {
+    const fwCnt = countInstalledFirewall();
+    $('fw-blocked-chip').textContent = fwCnt;
+    $('fw-tab-count').textContent = fwCnt;
+    $('fw-count-badge').textContent = fwCnt;
   }
 
-  function renderExcludedApps() {
-    const el = $('excl-list');
+  // keep: leave the list as it is when it would come out the same (config reloads).
+  function renderFirewallApps(keep) {
+    const el = $('fw-list');
+    if (!el) return;
+    keep = keep === true;
     if (!state.apps) {
-      el.innerHTML = `<p class="empty">${esc(t('Loading installed apps…'))}</p>`;
+      writeAppListEmpty(el, fwView, `<p class="empty">${esc(t('Loading installed apps…'))}</p>`, keep);
       return;
     }
     const scoped = state.apps.filter(matchesAppScope);
-    const exclCnt = countInstalledUids(state.excludedUids);
-    const gameCnt = countInstalledUids(state.gamingUids);
-    const vpnCnt = countInstalledUids(state.vpnIncludeUids);
-    $('excl-total-count').textContent = scoped.length;
-    $('excluded-app-count').textContent = exclCnt;
-    $('excluded-tab-count').textContent = exclCnt;
-    $('settings-excluded-pill').textContent = exclCnt;
-    $('gaming-app-count').textContent = gameCnt;
-    $('vpn-include-count').textContent = vpnCnt;
-    $('chip-vpn-include-filter').classList.toggle('hidden', state.vpnMode !== 'include');
-    syncNoVpnUI();
-
-    const q = $('excl-search').value.trim().toLowerCase();
-    const filtered = scoped.filter((a) => {
-      if (state.exclFilter === 'excluded' && !state.excludedUids.has(a.uid)) return false;
-      if (state.exclFilter === 'gaming' && !state.gamingUids.has(a.uid)) return false;
-      if (state.exclFilter === 'vpn' && !state.vpnIncludeUids.has(a.uid)) return false;
-      if (state.exclFilter === 'novpn' && !state.vpnExcludeUids.has(a.uid)) return false;
-      return matchesAppQuery(a, q);
-    });
+    $('fw-total-count').textContent = scoped.length;
+    fwUpdateCounts();
+    const q = $('fw-search').value.trim().toLowerCase();
+    const filtered = scoped.filter((a) => fwAppVisible(a, q));
     if (!filtered.length) {
-      el.innerHTML = `<p class="empty">${esc(t('No matching apps found.'))}</p>`;
+      writeAppListEmpty(el, fwView, `<p class="empty">${esc(t('No matching apps found.'))}</p>`, keep);
       return;
     }
+    writeAppList(el, fwView, filtered.map(fwItemHTML), filtered, keep);
+  }
+  // One app changed (chip tap, options): redraw its row only.
+  function renderFirewallRow(uid) {
+    const el = $('fw-list');
+    if (!el) return;
+    const q = $('fw-search').value.trim().toLowerCase();
+    if (!state.apps || !patchAppListRows(el, fwView, uid, (a) => fwAppVisible(a, q), fwItemHTML)) {
+      renderFirewallApps();
+      return;
+    }
+    fwUpdateCounts();
+  }
+
+  const exclView = { html: null, rows: null, apps: null };
+  function exclAppVisible(a, q) {
+    if (!matchesAppScope(a)) return false;
+    if (state.exclFilter === 'excluded' && !state.excludedUids.has(a.uid)) return false;
+    if (state.exclFilter === 'gaming' && !state.gamingUids.has(a.uid)) return false;
+    if (state.exclFilter === 'vpn' && !state.vpnIncludeUids.has(a.uid)) return false;
+    if (state.exclFilter === 'novpn' && !state.vpnExcludeUids.has(a.uid)) return false;
+    return matchesAppQuery(a, q);
+  }
+  function exclItemHTML(a) {
     const showVpn = state.vpnMode === 'include';
     const showNoVpn = noVpnAvailable();
-    el.innerHTML = filtered
-      .map((a) => {
-        const isExcl = state.excludedUids.has(a.uid);
-        const isGame = state.gamingUids.has(a.uid);
-        const isDns = state.dnsDirectUids.has(a.uid);
-        const isVpn = state.vpnIncludeUids.has(a.uid);
-        const name = a.label || a.package || `UID ${Number(a.uid)}`;
-        return `<div class="app-row${isExcl ? ' excluded-checked' : ''}">
+    const isExcl = state.excludedUids.has(a.uid);
+    const isGame = state.gamingUids.has(a.uid);
+    const isDns = state.dnsDirectUids.has(a.uid);
+    const isVpn = state.vpnIncludeUids.has(a.uid);
+    const name = a.label || a.package || `UID ${Number(a.uid)}`;
+    return `<div class="app-row${isExcl ? ' excluded-checked' : ''}">
           <input type="checkbox" data-excl-uid="${Number(a.uid)}" ${isExcl ? 'checked' : ''} aria-label="${esc(t('Bypass {app}', { app: name }))}">
           ${renderAppIconHTML(a)}
           <div class="fw-toggles" role="group" aria-label="${esc(name)}">
@@ -3095,8 +3149,49 @@
             ${showNoVpn && !isExcl ? `<button type="button" class="fw-chip${state.vpnExcludeUids.has(a.uid) ? ' vpn-on' : ''}" data-novpn-uid="${Number(a.uid)}" aria-pressed="${state.vpnExcludeUids.has(a.uid)}" aria-label="${esc(t('No VPN for {app}', { app: name }))}">${esc(t('No VPN'))}</button>` : ''}
           </div>
         </div>`;
-      })
-      .join('');
+  }
+  function exclUpdateCounts() {
+    const exclCnt = countInstalledUids(state.excludedUids);
+    $('excluded-app-count').textContent = exclCnt;
+    $('excluded-tab-count').textContent = exclCnt;
+    $('settings-excluded-pill').textContent = exclCnt;
+    $('gaming-app-count').textContent = countInstalledUids(state.gamingUids);
+    $('vpn-include-count').textContent = countInstalledUids(state.vpnIncludeUids);
+  }
+
+  // keep: leave the list as it is when it would come out the same (config reloads).
+  function renderExcludedApps(keep) {
+    const el = $('excl-list');
+    keep = keep === true;
+    if (!state.apps) {
+      writeAppListEmpty(el, exclView, `<p class="empty">${esc(t('Loading installed apps…'))}</p>`, keep);
+      return;
+    }
+    const scoped = state.apps.filter(matchesAppScope);
+    $('excl-total-count').textContent = scoped.length;
+    exclUpdateCounts();
+    $('chip-vpn-include-filter').classList.toggle('hidden', state.vpnMode !== 'include');
+    syncNoVpnUI();
+
+    const q = $('excl-search').value.trim().toLowerCase();
+    const filtered = scoped.filter((a) => exclAppVisible(a, q));
+    if (!filtered.length) {
+      writeAppListEmpty(el, exclView, `<p class="empty">${esc(t('No matching apps found.'))}</p>`, keep);
+      return;
+    }
+    writeAppList(el, exclView, filtered.map(exclItemHTML), filtered, keep);
+  }
+  // One app changed (chip tap): redraw its row only.
+  function renderExcludedRow(uid) {
+    const el = $('excl-list');
+    if (!el) return;
+    const q = $('excl-search').value.trim().toLowerCase();
+    if (!state.apps || !patchAppListRows(el, exclView, uid, (a) => exclAppVisible(a, q), exclItemHTML)) {
+      renderExcludedApps();
+      return;
+    }
+    exclUpdateCounts();
+    syncNoVpnUI();
   }
 
   // WireGuard-only exclude (v1.0.130): in Exclude mode with WireGuard on, "No VPN" keeps an
@@ -5091,7 +5186,7 @@
       const local = new Map([...fwPending.keys()].map((uid) => [uid, state.firewallMap.get(uid)]));
       if (res && res.config) applyConfigUI(res.config);
       local.forEach((rule, uid) => (rule ? state.firewallMap.set(uid, rule) : state.firewallMap.delete(uid)));
-      if (state.apps) renderFirewallApps();
+      if (state.apps) renderFirewallApps(true);
       $('fw-tab-count').textContent = state.firewallMap.size;
       $('fw-count-badge').textContent = state.firewallMap.size;
       $('fw-blocked-chip').textContent = state.firewallMap.size;
@@ -5105,8 +5200,10 @@
     const more = e.target.closest('[data-fw-more]');
     if (more) {
       const uid = Number(more.dataset.fwMore);
-      state.fwOpenUid = state.fwOpenUid === uid ? null : uid;
-      renderFirewallApps();
+      const prevOpen = state.fwOpenUid;
+      state.fwOpenUid = prevOpen === uid ? null : uid;
+      if (prevOpen != null && prevOpen !== uid) renderFirewallRow(prevOpen);
+      renderFirewallRow(uid);
       return;
     }
     const day = e.target.closest('[data-fw-day]');
@@ -5116,7 +5213,7 @@
       const days = (cur.sched_days ^ (1 << Number(day.dataset.fwDay))) & 127;
       // The last day switched off turns the schedule off (the rule applies all the time again).
       fwSetRule(uid, { sched_days: days });
-      renderFirewallApps();
+      renderFirewallRow(uid);
       scheduleFirewallSave();
       return;
     }
@@ -5134,7 +5231,7 @@
     const uid = Number((wBtn || mBtn).dataset.fwWifi || (wBtn || mBtn).dataset.fwMobile);
     const cur = state.firewallMap.get(uid) || fwNormalize({ uid });
     fwSetRule(uid, wBtn ? { block_wifi: !cur.block_wifi } : { block_mobile: !cur.block_mobile });
-    renderFirewallApps();
+    renderFirewallRow(uid);
     scheduleFirewallSave();
   });
   $('fw-list').addEventListener('change', (e) => {
@@ -5155,7 +5252,7 @@
       fwSetRule(uid, { [el.dataset.fwTime]: fwMin(el.value) });
     }
     else return;
-    renderFirewallApps();
+    renderFirewallRow(uid);
     scheduleFirewallSave();
   });
   $('fw-focus')?.addEventListener('click', (e) => {
@@ -5243,7 +5340,7 @@
       const uid = Number(gBtn.dataset.gameUid);
       if (state.gamingUids.has(uid)) state.gamingUids.delete(uid);
       else state.gamingUids.add(uid);
-      renderExcludedApps();
+      renderExcludedRow(uid);
       $('excl-save-badge').textContent = t('Saving…');
       clearTimeout(gameSaveTimer);
       gameSaveTimer = setTimeout(async () => {
@@ -5267,7 +5364,7 @@
       const uid = Number(dBtn.dataset.dnsdirectUid);
       if (state.dnsDirectUids.has(uid)) state.dnsDirectUids.delete(uid);
       else state.dnsDirectUids.add(uid);
-      renderExcludedApps();
+      renderExcludedRow(uid);
       $('excl-save-badge').textContent = t('Saving…');
       clearTimeout(dnsDirectSaveTimer);
       dnsDirectSaveTimer = setTimeout(async () => {
@@ -5290,7 +5387,7 @@
       const uid = Number(nBtn.dataset.novpnUid);
       if (state.vpnExcludeUids.has(uid)) state.vpnExcludeUids.delete(uid);
       else state.vpnExcludeUids.add(uid);
-      renderExcludedApps();
+      renderExcludedRow(uid);
       renderVpnScopeUI();
       $('excl-save-badge').textContent = t('Saving…');
       clearTimeout(noVpnSaveTimer);
@@ -5314,7 +5411,7 @@
       const uid = Number(vBtn.dataset.vpnUid);
       if (state.vpnIncludeUids.has(uid)) state.vpnIncludeUids.delete(uid);
       else state.vpnIncludeUids.add(uid);
-      renderExcludedApps();
+      renderExcludedRow(uid);
       $('excl-save-badge').textContent = t('Saving…');
       clearTimeout(vpnSaveTimer);
       vpnSaveTimer = setTimeout(async () => {
