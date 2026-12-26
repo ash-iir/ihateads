@@ -4,6 +4,8 @@ use rcgen::{
     ExtendedKeyUsagePurpose, IsCa, KeyPair, KeyUsagePurpose, SanType,
 };
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use rustls::server::{ClientHello, ResolvesServerCert, ServerSessionMemoryCache};
+use rustls::sign::{CertifiedKey, SigningKey};
 use rustls::ServerConfig;
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
@@ -12,6 +14,10 @@ use std::sync::{Arc, Mutex};
 use time::{Duration, OffsetDateTime};
 
 const LEAF_CACHE_CAPACITY: usize = 512;
+/// TLS sessions kept for resumption, shared by every filtered site.
+const SESSION_CACHE_SIZE: usize = 4096;
+/// Server configs kept for hosts reached without a usable SNI name (IP addresses).
+const IP_CONFIG_CAPACITY: usize = 64;
 /// Subject of a newly generated Root CA: a neutral name, so the CA in the trust store and the
 /// issuer of every filtered site's certificate do not name the module (issue #28).
 const CA_COMMON_NAME: &str = "Local Root CA";
@@ -20,16 +26,16 @@ const CA_COMMON_NAME: &str = "Local Root CA";
 const LEGACY_CA_COMMON_NAME: &str = "IHateAds Root CA";
 const LEGACY_CA_ORG_NAME: &str = "IHateAds";
 
-/// LRU of leaf configs. A hit only pushes a (host, generation) mark onto `order`; stale marks
+/// LRU of leaf certificates (or configs). A hit only pushes a (host, generation) mark onto `order`; stale marks
 /// are skipped on eviction and dropped when the queue is compacted, so `get` is O(1).
-struct LruCertCache {
+struct LruCertCache<V: Clone> {
     capacity: usize,
-    map: HashMap<Arc<str>, (Arc<ServerConfig>, u64)>,
+    map: HashMap<Arc<str>, (V, u64)>,
     order: VecDeque<(Arc<str>, u64)>,
     gen: u64,
 }
 
-impl LruCertCache {
+impl<V: Clone> LruCertCache<V> {
     fn new(capacity: usize) -> Self {
         Self {
             capacity: capacity.max(1),
@@ -55,7 +61,7 @@ impl LruCertCache {
             .retain(|(k, g)| map.get(k).is_some_and(|(_, live)| live == g));
     }
 
-    fn get(&mut self, host: &str) -> Option<Arc<ServerConfig>> {
+    fn get(&mut self, host: &str) -> Option<V> {
         let (key_arc, (cfg, _)) = self.map.get_key_value(host)?;
         let (key_arc, cfg) = (key_arc.clone(), cfg.clone());
         let g = self.touch(key_arc);
@@ -65,7 +71,7 @@ impl LruCertCache {
         Some(cfg)
     }
 
-    fn insert(&mut self, host: &str, cfg: Arc<ServerConfig>) {
+    fn insert(&mut self, host: &str, cfg: V) {
         if let Some(existing_key) = self.map.get_key_value(host).map(|(k, _)| k.clone()) {
             let g = self.touch(existing_key.clone());
             self.map.insert(existing_key, (cfg, g));
@@ -100,11 +106,59 @@ pub struct CaAuthority {
     ca_pem: String,
     subject_hash_old: String,
     cacert_path: PathBuf,
-    cache: Mutex<LruCertCache>,
+    cache: Mutex<LruCertCache<Arc<CertifiedKey>>>,
     /// One key pair for every leaf of this run: a new host only needs a signature.
     leaf_key: KeyPair,
+    /// `leaf_key` as rustls signs with it, shared by every leaf.
+    leaf_signer: Arc<dyn SigningKey>,
     /// Held while a leaf is made, so parallel first connections to a host make it once.
     signing: Mutex<()>,
+    /// One server config for every host with an SNI name: the leaf is picked from the SNI
+    /// during the handshake, and all sites share one session cache.
+    shared: Arc<ServerConfig>,
+    /// Hosts reached without a usable SNI name (IP addresses) get a config of their own.
+    ip_configs: Mutex<LruCertCache<Arc<ServerConfig>>>,
+}
+
+/// Picks the leaf for the SNI name of a handshake on the shared config.
+#[derive(Debug)]
+struct SniResolver(std::sync::Weak<CaAuthority>);
+
+impl ResolvesServerCert for SniResolver {
+    fn resolve(&self, hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+        let ca = self.0.upgrade()?;
+        ca.certified_key(hello.server_name()?).ok()
+    }
+}
+
+/// Always the same leaf (a host without an SNI name).
+#[derive(Debug)]
+struct FixedResolver(Arc<CertifiedKey>);
+
+impl ResolvesServerCert for FixedResolver {
+    fn resolve(&self, _hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+        Some(self.0.clone())
+    }
+}
+
+/// A server config for the filtered connections: HTTP/1.1 only, so clients never upgrade
+/// to H2 over the filtered TLS.
+fn mitm_server_config(resolver: Arc<dyn ResolvesServerCert>) -> ServerConfig {
+    let mut cfg = ServerConfig::builder()
+        .with_no_client_auth()
+        .with_cert_resolver(resolver);
+    cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+    cfg
+}
+
+/// Whether a handshake for `host` carries it as its SNI name (rustls ignores an IP address
+/// or a malformed name there), so the shared config can find the leaf.
+fn has_sni_name(host: &str) -> bool {
+    host.parse::<IpAddr>().is_err() && rustls::pki_types::DnsName::try_from(host).is_ok()
+}
+
+fn normalize_host(host: &str) -> String {
+    host.trim().trim_end_matches('.').to_ascii_lowercase()
 }
 
 impl CaAuthority {
@@ -193,17 +247,29 @@ impl CaAuthority {
             }
         }
 
-        Ok(Arc::new(Self {
-            ca_cert,
-            ca_key,
-            ca_der,
-            ca_pem,
-            subject_hash_old,
-            cacert_path,
-            cache: Mutex::new(LruCertCache::new(LEAF_CACHE_CAPACITY)),
-            leaf_key: KeyPair::generate()
-                .map_err(|e| format!("failed to generate leaf key: {}", e))?,
-            signing: Mutex::new(()),
+        let leaf_key =
+            KeyPair::generate().map_err(|e| format!("failed to generate leaf key: {}", e))?;
+        let leaf_signer = rustls::crypto::ring::sign::any_ecdsa_type(&PrivateKeyDer::Pkcs8(
+            PrivatePkcs8KeyDer::from(leaf_key.serialize_der()),
+        ))
+        .map_err(|e| format!("failed to load leaf key: {}", e))?;
+        Ok(Arc::new_cyclic(|me| {
+            let mut shared = mitm_server_config(Arc::new(SniResolver(me.clone())));
+            shared.session_storage = ServerSessionMemoryCache::new(SESSION_CACHE_SIZE);
+            Self {
+                ca_cert,
+                ca_key,
+                ca_der,
+                ca_pem,
+                subject_hash_old,
+                cacert_path,
+                cache: Mutex::new(LruCertCache::new(LEAF_CACHE_CAPACITY)),
+                leaf_key,
+                leaf_signer,
+                signing: Mutex::new(()),
+                shared: Arc::new(shared),
+                ip_configs: Mutex::new(LruCertCache::new(IP_CONFIG_CAPACITY)),
+            }
         }))
     }
 
@@ -230,47 +296,74 @@ impl CaAuthority {
         self.cache.lock().map(|c| c.len()).unwrap_or(0)
     }
 
-    /// Returns a cached or freshly signed `rustls::ServerConfig` for `host` (DNS name or IP).
+    /// The `rustls::ServerConfig` to accept a filtered connection to `host` (DNS name or IP)
+    /// with. The leaf is signed here when it is not cached yet, so a host that cannot get one
+    /// is known before the handshake. Hosts with an SNI name share one config.
     pub fn server_config_for_host(&self, host: &str) -> Result<Arc<ServerConfig>, String> {
-        let norm = host.trim().trim_end_matches('.').to_ascii_lowercase();
+        let norm = normalize_host(host);
+        if has_sni_name(&norm) {
+            self.certified_key(&norm)?;
+            return Ok(self.shared.clone());
+        }
+        if let Some(cfg) = self
+            .ip_configs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&norm)
+        {
+            return Ok(cfg);
+        }
+        let leaf = self.certified_key(&norm)?;
+        let cfg = Arc::new(mitm_server_config(Arc::new(FixedResolver(leaf))));
+        self.ip_configs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(&norm, cfg.clone());
+        Ok(cfg)
+    }
+
+    /// The cached or freshly signed leaf (with the CA) for `host`. Signing is single-flight:
+    /// parallel first connections to a host make one leaf.
+    fn certified_key(&self, host: &str) -> Result<Arc<CertifiedKey>, String> {
+        let norm = normalize_host(host);
         if norm.is_empty() {
             return Err("empty hostname for leaf certificate".to_string());
         }
-
         if let Ok(mut cache) = self.cache.lock() {
-            if let Some(cfg) = cache.get(&norm) {
-                return Ok(cfg);
+            if let Some(k) = cache.get(&norm) {
+                return Ok(k);
             }
         }
         let _signing = self.signing.lock().unwrap_or_else(|e| e.into_inner());
         if let Ok(mut cache) = self.cache.lock() {
-            if let Some(cfg) = cache.get(&norm) {
-                return Ok(cfg);
+            if let Some(k) = cache.get(&norm) {
+                return Ok(k);
             }
         }
-
-        let (leaf_der, leaf_key_der) = self.sign_leaf_cert(&norm)?;
-        let mut server_cfg = ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(vec![leaf_der, self.ca_der.clone()], leaf_key_der)
-            .map_err(|e| format!("failed to build rustls ServerConfig for {}: {}", norm, e))?;
-
-        // Force HTTP/1.1 over MITM TLS so clients don't upgrade to H2.
-        server_cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
-        let arc_cfg = Arc::new(server_cfg);
-
+        let leaf_der = self.sign_leaf_der(&norm)?;
+        let key = Arc::new(CertifiedKey::new(
+            vec![leaf_der, self.ca_der.clone()],
+            self.leaf_signer.clone(),
+        ));
         if let Ok(mut cache) = self.cache.lock() {
-            cache.insert(&norm, arc_cfg.clone());
+            cache.insert(&norm, key.clone());
         }
-
-        Ok(arc_cfg)
+        Ok(key)
     }
 
     /// Dynamically sign a leaf X.509 certificate for `host` (DNS or IP).
+    #[cfg(test)]
     pub fn sign_leaf_cert(
         &self,
         host: &str,
     ) -> Result<(CertificateDer<'static>, PrivateKeyDer<'static>), String> {
+        let leaf_der = self.sign_leaf_der(host)?;
+        let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.leaf_key.serialize_der()));
+        Ok((leaf_der, key_der))
+    }
+
+    /// Signs a leaf certificate for `host` (DNS or IP) with the shared leaf key.
+    fn sign_leaf_der(&self, host: &str) -> Result<CertificateDer<'static>, String> {
         let mut params = CertificateParams::default();
         params.is_ca = IsCa::NoCa;
         params.use_authority_key_identifier_extension = true;
@@ -300,9 +393,7 @@ impl CaAuthority {
             .signed_by(&self.leaf_key, &self.ca_cert, &self.ca_key)
             .map_err(|e| format!("failed to sign leaf cert for {}: {}", host, e))?;
 
-        let leaf_der = leaf_cert.der().clone();
-        let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.leaf_key.serialize_der()));
-        Ok((leaf_der, key_der))
+        Ok(leaf_cert.der().clone())
     }
 }
 
@@ -875,6 +966,77 @@ mod tests {
                 & 0o777;
             assert_eq!(m, 0o600);
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Full in-memory handshake; returns the leaf the server presented.
+    fn handshake_leaf(
+        server_cfg: Arc<ServerConfig>,
+        root: CertificateDer<'static>,
+        name: &str,
+    ) -> Vec<u8> {
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(root).unwrap();
+        let client_cfg = Arc::new(
+            rustls::ClientConfig::builder()
+                .with_root_certificates(roots)
+                .with_no_client_auth(),
+        );
+        let sn = rustls::pki_types::ServerName::try_from(name.to_string()).unwrap();
+        let mut client = rustls::ClientConnection::new(client_cfg, sn).unwrap();
+        let mut server = rustls::ServerConnection::new(server_cfg).unwrap();
+        let mut buf = Vec::new();
+        for _ in 0..16 {
+            if !client.is_handshaking() && !server.is_handshaking() {
+                break;
+            }
+            buf.clear();
+            client.write_tls(&mut buf).unwrap();
+            if !buf.is_empty() {
+                server.read_tls(&mut std::io::Cursor::new(&buf)).unwrap();
+                server.process_new_packets().unwrap();
+            }
+            buf.clear();
+            server.write_tls(&mut buf).unwrap();
+            if !buf.is_empty() {
+                client.read_tls(&mut std::io::Cursor::new(&buf)).unwrap();
+                client.process_new_packets().unwrap();
+            }
+        }
+        assert!(!client.is_handshaking(), "handshake with {} failed", name);
+        client.peer_certificates().unwrap()[0].as_ref().to_vec()
+    }
+
+    #[test]
+    fn named_hosts_share_one_config_and_get_their_own_leaf() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let dir = temp_dir("shared_cfg");
+        let ca = CaAuthority::load_or_generate_in(&dir).expect("generate CA");
+        let a = ca.server_config_for_host("a.example").unwrap();
+        let b = ca.server_config_for_host("B.Example.").unwrap();
+        assert!(Arc::ptr_eq(&a, &b), "one config for every SNI name");
+        let has = |der: &[u8], s: &str| der.windows(s.len()).any(|w| w == s.as_bytes());
+        let leaf_a = handshake_leaf(a.clone(), ca.ca_der().clone(), "a.example");
+        let leaf_b = handshake_leaf(b, ca.ca_der().clone(), "b.example");
+        assert!(has(&leaf_a, "a.example") && !has(&leaf_a, "b.example"));
+        assert!(has(&leaf_b, "b.example") && !has(&leaf_b, "a.example"));
+        // A name whose leaf was never made beforehand (or was evicted) is signed on demand.
+        let leaf_c = handshake_leaf(a, ca.ca_der().clone(), "c.example");
+        assert!(has(&leaf_c, "c.example"));
+        // The leaf is made once per host.
+        let k1 = ca.certified_key("a.example").unwrap();
+        let k2 = ca.certified_key("A.EXAMPLE").unwrap();
+        assert!(Arc::ptr_eq(&k1, &k2));
+        // An IP address is never an SNI name: it gets its own config, reused while cached.
+        let ip1 = ca.server_config_for_host("1.1.1.1").unwrap();
+        let ip2 = ca.server_config_for_host("1.1.1.1").unwrap();
+        assert!(Arc::ptr_eq(&ip1, &ip2));
+        assert!(!Arc::ptr_eq(
+            &ip1,
+            &ca.server_config_for_host("x.example").unwrap()
+        ));
+        assert!(has_sni_name("a.example") && has_sni_name("under_score.example"));
+        assert!(!has_sni_name("1.1.1.1") && !has_sni_name("::1") && !has_sni_name("bad name"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
