@@ -4156,3 +4156,9 @@ html[data-ui-theme="editorial"] #tab-https .card-head .btn { min-height: 34px; p
     transition: none !important;
   }
 }
+@media (max-width: 359px) {
+  /* Narrow phones: long nav labels (de, ru) lose less to the ellipsis; the chart link drops below the totals instead of squeezing them. */
+  .bottom-nav .nav-btn > span { font-size: .6875rem; letter-spacing: -.015em; }
+  .activity-head { flex-wrap: wrap; }
+  .activity-link { white-space: nowrap; }
+}
