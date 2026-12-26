@@ -397,12 +397,7 @@ jobs:
             -in dist/SHA256SUMS.txt -sigfile dist/SHA256SUMS.txt.sig
           ls -l dist/SHA256SUMS.txt.sig
 
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ihateads-${{ steps.meta.outputs.tag }}-universal
-          path: dist/*
-
+      # Publish from dist directly. The signed release already stores the ZIP and checksums.
       - name: Extract Release Notes from CHANGELOG.md
         env:
           TAG: ${{ steps.meta.outputs.tag }}
