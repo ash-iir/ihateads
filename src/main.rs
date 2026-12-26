@@ -306,7 +306,11 @@ async fn async_main() {
     // Create the WebUI token now (it used to appear only on the first API request), so the
     // Action button's `--update-lists` works on a fresh install before the WebUI was opened.
     let _ = crate::config::webui_token();
-    let tstatus = crate::config::apply_network_tuning(&cfg.tuning);
+    let tuning = cfg.tuning.clone();
+    let apply = move || crate::config::apply_network_tuning(&tuning);
+    let tstatus = tokio::task::spawn_blocking(apply)
+        .await
+        .unwrap_or_else(|_| crate::config::read_tuning_status());
     eprintln!(
         "[tuning] cc={} (bbr_avail={}) tfo={} wg_mtu={}",
         tstatus.congestion_control, tstatus.bbr_available, tstatus.tcp_fastopen, cfg.tuning.wg_mtu

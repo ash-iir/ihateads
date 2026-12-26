@@ -960,7 +960,9 @@ async fn handle_connection(
                         filter.wake_auto_update();
                     }
                     if val.get("tuning").is_some() {
-                        crate::config::apply_network_tuning(&updated.tuning);
+                        let tuning = updated.tuning.clone();
+                        let apply = move || crate::config::apply_network_tuning(&tuning);
+                        let _ = tokio::task::spawn_blocking(apply).await;
                     }
                     if val.get("trusted_wifi").is_some() {
                         crate::trusted_wifi::request_recheck();
@@ -1094,7 +1096,9 @@ async fn handle_connection(
                     .await
                     .unwrap_or_else(|_| filter.stats())
             };
-            crate::config::apply_network_tuning(&updated.tuning);
+            let tuning = updated.tuning.clone();
+            let apply = move || crate::config::apply_network_tuning(&tuning);
+            let _ = tokio::task::spawn_blocking(apply).await;
             filter.wake_auto_update();
             crate::config::update_module_prop_status(
                 true,
