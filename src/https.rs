@@ -3576,7 +3576,7 @@ where
                 let req_close = req.wants_close();
                 let req_chunked = req.is_chunked();
                 let req_content_len = req.content_length().unwrap_or(0);
-                let mut can_keepalive = !req_close && !req_chunked && req_content_len <= 64 * 1024;
+                let can_keepalive = !req_close && !req_chunked && req_content_len <= 64 * 1024;
                 if can_keepalive && req_content_len > 0 {
                     client.set_timeout(Some(BODY_IDLE_TIMEOUT));
                     if client.read_exact_vec(req_content_len).await.is_err() {
@@ -3586,21 +3586,19 @@ where
                 // Blocked ad iframe documents get a tiny stub that tells the parent page
                 // (collapse-ads scriptlet) to collapse the now-empty frame box.
                 let resp = if let Some(r) = &web_redirect {
-                    can_keepalive = false;
                     build_redirect_response(r)
                 } else if collapse_empty_ads && is_frame_document_request(req.get("sec-fetch-dest"))
                 {
-                    can_keepalive = false;
                     build_blocked_frame_response()
                 } else {
-                    let r = build_blocked_response(&target, accept, eff_anti_adblock);
-                    if can_keepalive && r.starts_with(b"HTTP/1.1 204 No Content") {
-                        b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: keep-alive\r\nX-Blocked-By: IHateAds\r\n\r\n"
-                            .to_vec()
-                    } else {
-                        can_keepalive = false;
-                        r
-                    }
+                    build_blocked_response(&target, accept, eff_anti_adblock)
+                };
+                // Every stub has an exact length, so the connection stays open for the next
+                // request (no new local and upstream handshake per blocked request).
+                let resp = if can_keepalive {
+                    keep_alive_stub(resp, is_head)
+                } else {
+                    resp
                 };
                 client.inner.write_all(&resp).await?;
                 client.inner.flush().await?;
@@ -4871,6 +4869,28 @@ pub fn build_blocked_response(target: &str, accept: Option<&str>, anti_adblock: 
 
     b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\nX-Blocked-By: IHateAds\r\n\r\n"
         .to_vec()
+}
+
+/// A stub block response made reusable on a kept-alive connection: `Connection: keep-alive`
+/// instead of `close`, and no body for a HEAD request (its headers still give the length).
+fn keep_alive_stub(mut resp: Vec<u8>, is_head: bool) -> Vec<u8> {
+    const CLOSE: &[u8] = b"\r\nConnection: close\r\n";
+    const KEEP: &[u8] = b"\r\nConnection: keep-alive\r\n";
+    let Some(end) = resp.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return resp;
+    };
+    if is_head {
+        resp.truncate(end + 4);
+    }
+    let head = &resp[..end + 2];
+    let Some(i) = head.windows(CLOSE.len()).position(|w| w == CLOSE) else {
+        return resp;
+    };
+    let mut out = Vec::with_capacity(resp.len() + KEEP.len() - CLOSE.len());
+    out.extend_from_slice(&resp[..i]);
+    out.extend_from_slice(KEEP);
+    out.extend_from_slice(&resp[i + CLOSE.len()..]);
+    out
 }
 
 /// Response for a request a web filter rule redirects to a stand-in resource (`$redirect`).
@@ -9903,5 +9923,54 @@ mod stream_flush_tests {
         drop(up);
         task.await.unwrap().unwrap();
         assert_eq!(probe.0.lock().unwrap().0.len(), 100_000);
+    }
+}
+
+#[cfg(test)]
+mod keep_alive_stub_tests {
+    use super::*;
+
+    fn split(resp: &[u8]) -> (String, Vec<u8>) {
+        let end = resp.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        (
+            String::from_utf8(resp[..end].to_vec()).unwrap(),
+            resp[end..].to_vec(),
+        )
+    }
+
+    fn content_length(head: &str) -> usize {
+        head.lines()
+            .find_map(|l| l.strip_prefix("Content-Length: "))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap()
+    }
+
+    #[test]
+    fn every_stub_keeps_the_connection_with_an_exact_length() {
+        let stubs = [
+            build_blocked_response("/ad.js", None, true),
+            build_blocked_response("/ad.css", None, true),
+            build_blocked_response("/ad.gif", None, true),
+            build_blocked_response("/ad", None, false),
+            build_blocked_frame_response(),
+        ];
+        for stub in stubs {
+            let (head, body) = split(&keep_alive_stub(stub, false));
+            assert!(head.contains("\r\nConnection: keep-alive\r\n"), "{}", head);
+            assert!(!head.contains("Connection: close"), "{}", head);
+            assert_eq!(content_length(&head), body.len(), "{}", head);
+        }
+    }
+
+    #[test]
+    fn head_request_stub_has_no_body() {
+        let stub = build_blocked_response("/ad.js", None, true);
+        let (_, full_body) = split(&stub);
+        let (head, body) = split(&keep_alive_stub(stub, true));
+        assert!(body.is_empty());
+        assert_eq!(content_length(&head), full_body.len());
+        assert!(head.contains("Connection: keep-alive"));
     }
 }
