@@ -184,6 +184,10 @@ pub fn normalize_dns_block_mode(raw: &str) -> String {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FirewallRule {
     pub uid: u32,
+    /// Package that owned `uid` when the rule was made. A rule whose package is gone is
+    /// dropped, so an app that later gets the same uid never inherits it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pkg: String,
     #[serde(default)]
     pub block_wifi: bool,
     #[serde(default)]
@@ -216,6 +220,36 @@ impl FirewallRule {
         self.sched_days &= 0x7f;
         self.sched_start = self.sched_start.min(1439);
         self.sched_end = self.sched_end.min(1439);
+    }
+}
+
+impl Config {
+    /// Drops uid-keyed per-app settings of uninstalled apps (`app_ids` = uid % 100000), so an app that
+    /// gets a recycled uid starts clean. Lists where an empty list means "all apps" are kept.
+    /// Returns true when something changed.
+    pub fn forget_app_ids(&mut self, app_ids: &std::collections::BTreeSet<u32>) -> bool {
+        if app_ids.is_empty() {
+            return false;
+        }
+        let gone = |u: &u32| *u >= 10_000 && app_ids.contains(&(*u % 100_000));
+        let mut changed = false;
+        for list in [
+            &mut self.https_uids,
+            &mut self.excluded_uids,
+            &mut self.dns_direct_uids,
+            &mut self.quic_allowed_uids,
+            &mut self.gaming_uids,
+            &mut self.focus_mode.uids,
+            &mut self.proxy.vpn_exclude_uids,
+        ] {
+            let n = list.len();
+            list.retain(|u| !gone(u));
+            changed |= list.len() != n;
+        }
+        let n = self.app_rules.len();
+        self.app_rules.retain(|r| !gone(&r.uid));
+        changed |= self.app_rules.len() != n;
+        changed
     }
 }
 

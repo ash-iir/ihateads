@@ -2091,6 +2091,7 @@ fn apply_config_ops(
                 let n = |k: &str| v.get(k).and_then(|b| b.as_u64()).unwrap_or(0);
                 let mut rule = crate::config::FirewallRule {
                     uid,
+                    pkg: crate::fw_newapps::package_of(uid).unwrap_or_default(),
                     block_wifi: b("block_wifi"),
                     block_mobile: b("block_mobile"),
                     block_roaming: b("block_roaming"),
