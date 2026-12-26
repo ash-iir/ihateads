@@ -148,9 +148,18 @@ IHateAds offre les huit fonctionnalités, gratuitement et sous licence MIT. Voic
 
 Quatre designs véritablement distincts, et pas seulement des couleurs d'accentuation, à changer d'un geste dans **Settings → Appearance**. Adaptée aux écrans AMOLED, disponible en **16 langues** avec prise en charge complète de l'écriture de droite à gauche (RTL).
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/home-dark.webp"><img src="../.github/assets/screens/home-light.webp" width="24%" alt="Accueil : état de la protection, part des requêtes bloquées et les dernières 24 heures"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/filters-dark.webp"><img src="../.github/assets/screens/filters-light.webp" width="24%" alt="Listes de filtres : listes DNS avec nombre de règles et dernière mise à jour"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/logs-dark.webp"><img src="../.github/assets/screens/logs-light.webp" width="24%" alt="Journal DNS en direct : chaque requête avec son appli, bloquée ou autorisée, avec Autoriser ou Bloquer en un geste"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/settings-dark.webp"><img src="../.github/assets/screens/settings-light.webp" width="24%" alt="Réglages : serveur DNS, filtrage HTTPS, certificats et confidentialité"></picture>
+</div>
+
+<div align="center"><sub>Accueil · Listes de filtres · Journal des requêtes en direct · Réglages, avec le thème Swiss OLED (clair ou sombre, comme votre thème GitHub). Données d'exemple.</sub></div>
+
 <div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="Les quatre thèmes de la WebUI sous forme de nuanciers : Spatial Glass, Swiss OLED, Material Expressive et Aurora Alive."></div>
 
-<sub>Les nuanciers reprennent les couleurs propres à chaque thème de la WebUI. Onglets : <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>Les nuanciers reprennent les couleurs propres à chaque thème de la WebUI. Onglets : <b>Accueil</b> · <b>Filtres</b> · <b>Applis</b> · <b>Journaux</b> · <b>Réglages</b></sub>
 
 <details>
 <summary><b>Les 4 thèmes et les 16 langues</b></summary>

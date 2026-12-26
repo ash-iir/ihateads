@@ -148,9 +148,18 @@ IHateAds ये आठों काम करता है, MIT के तहत
 
 चार बिल्कुल अलग डिज़ाइन, सिर्फ़ ऐक्सेंट रंग नहीं, जिन्हें **Settings → Appearance** में एक टैप से बदला जा सकता है। AMOLED के अनुकूल, **16 भाषाओं** में और पूरे RTL सपोर्ट के साथ।
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/home-dark.webp"><img src="../.github/assets/screens/home-light.webp" width="24%" alt="होम: सुरक्षा की स्थिति, ब्लॉक हुई क्वेरी का हिस्सा और पिछले 24 घंटे"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/filters-dark.webp"><img src="../.github/assets/screens/filters-light.webp" width="24%" alt="फ़िल्टर सूचियाँ: नियमों की संख्या और आख़िरी अपडेट के साथ DNS सूचियाँ"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/logs-dark.webp"><img src="../.github/assets/screens/logs-light.webp" width="24%" alt="लाइव DNS लॉग: हर क्वेरी उसके ऐप के साथ, ब्लॉक या अनुमति, एक टैप में अनुमति दें या ब्लॉक करें"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/settings-dark.webp"><img src="../.github/assets/screens/settings-light.webp" width="24%" alt="सेटिंग्स: DNS सर्वर, HTTPS फ़िल्टरिंग, सर्टिफ़िकेट और प्राइवेसी"></picture>
+</div>
+
+<div align="center"><sub>होम · फ़िल्टर सूचियाँ · लाइव क्वेरी लॉग · सेटिंग्स, Swiss OLED थीम में (आपकी GitHub थीम के अनुसार लाइट या डार्क)। नमूना डेटा।</sub></div>
+
 <div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="WebUI की चार थीम, रंगों के नमूनों के रूप में: Spatial Glass, Swiss OLED, Material Expressive और Aurora Alive।"></div>
 
-<sub>नमूनों में हर थीम के WebUI वाले अपने रंग इस्तेमाल हुए हैं। टैब: <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>नमूनों में हर थीम के WebUI वाले अपने रंग इस्तेमाल हुए हैं। टैब: <b>होम</b> · <b>फ़िल्टर</b> · <b>ऐप्स</b> · <b>लॉग</b> · <b>सेटिंग्स</b></sub>
 
 <details>
 <summary><b>4 थीम और 16 भाषाएँ</b></summary>

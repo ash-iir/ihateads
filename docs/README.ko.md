@@ -148,9 +148,18 @@ IHateAds는 여덟 가지를 모두 MIT 라이선스로 무료 제공합니다. 
 
 강조 색상만 다른 것이 아니라 완전히 다른 네 가지 디자인을 **Settings → Appearance**에서 탭 한 번으로 전환할 수 있습니다. AMOLED에 최적화되어 있으며, 완전한 RTL을 포함해 **16개 언어**를 지원합니다.
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/home-dark.webp"><img src="../.github/assets/screens/home-light.webp" width="24%" alt="홈: 보호 상태, 차단 비율, 최근 24시간"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/filters-dark.webp"><img src="../.github/assets/screens/filters-light.webp" width="24%" alt="필터 목록: 규칙 수와 마지막 업데이트가 표시된 DNS 목록"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/logs-dark.webp"><img src="../.github/assets/screens/logs-light.webp" width="24%" alt="실시간 DNS 로그: 각 조회와 해당 앱, 차단 또는 허용, 한 번 탭으로 허용 또는 차단"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/settings-dark.webp"><img src="../.github/assets/screens/settings-light.webp" width="24%" alt="설정: DNS 서버, HTTPS 필터링, 인증서, 개인정보 보호"></picture>
+</div>
+
+<div align="center"><sub>홈 · 필터 목록 · 실시간 쿼리 로그 · 설정, Swiss OLED 테마(GitHub 테마에 따라 라이트 또는 다크). 예시 데이터입니다.</sub></div>
+
 <div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="네 가지 WebUI 테마의 색상 견본: Spatial Glass, Swiss OLED, Material Expressive, Aurora Alive."></div>
 
-<sub>견본에는 WebUI에 쓰인 각 테마 고유의 색상이 사용되었습니다. 탭: <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>견본에는 WebUI에 쓰인 각 테마 고유의 색상이 사용되었습니다. 탭: <b>홈</b> · <b>필터</b> · <b>앱</b> · <b>로그</b> · <b>설정</b></sub>
 
 <details>
 <summary><b>4가지 테마와 16개 언어</b></summary>

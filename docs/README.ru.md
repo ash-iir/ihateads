@@ -148,9 +148,18 @@ IHateAds умеет все восемь пунктов, бесплатно по�
 
 Четыре разных дизайна, а не просто другие акцентные цвета, переключаются одним касанием в **Settings → Appearance**. Подходит для AMOLED, **16 языков** с полной поддержкой RTL.
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/home-dark.webp"><img src="../.github/assets/screens/home-light.webp" width="24%" alt="Главная: статус защиты, доля заблокированных запросов и последние 24 часа"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/filters-dark.webp"><img src="../.github/assets/screens/filters-light.webp" width="24%" alt="Списки фильтров: DNS-списки с числом правил и временем обновления"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/logs-dark.webp"><img src="../.github/assets/screens/logs-light.webp" width="24%" alt="Журнал DNS в реальном времени: каждый запрос с приложением, заблокирован или разрешён, Разрешить или Заблокировать одним касанием"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/settings-dark.webp"><img src="../.github/assets/screens/settings-light.webp" width="24%" alt="Настройки: DNS-сервер, фильтрация HTTPS, сертификаты и конфиденциальность"></picture>
+</div>
+
+<div align="center"><sub>Главная · Списки фильтров · Журнал запросов в реальном времени · Настройки в теме Swiss OLED (светлая или тёмная, как ваша тема GitHub). Пример данных.</sub></div>
+
 <div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="Четыре темы WebUI в виде цветовых образцов: Spatial Glass, Swiss OLED, Material Expressive и Aurora Alive."></div>
 
-<sub>Образцы используют собственные цвета каждой темы из WebUI. Вкладки: <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>Образцы используют собственные цвета каждой темы из WebUI. Вкладки: <b>Главная</b> · <b>Фильтры</b> · <b>Приложения</b> · <b>Журналы</b> · <b>Настройки</b></sub>
 
 <details>
 <summary><b>4 темы и 16 языков</b></summary>

@@ -148,9 +148,18 @@ IHateAds は 8 項目すべてに対応し、MIT ライセンスで無料です�
 
 アクセントカラーの違いにとどまらない 4 つの独立したデザインを、**Settings → Appearance** からワンタップで切り替えられます。AMOLED に最適化され、完全な RTL 対応の **16 言語**で利用できます。
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/home-dark.webp"><img src="../.github/assets/screens/home-light.webp" width="24%" alt="ホーム：保護の状態、ブロック率、直近 24 時間"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/filters-dark.webp"><img src="../.github/assets/screens/filters-light.webp" width="24%" alt="フィルターリスト：ルール数と最終更新つきの DNS リスト"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/logs-dark.webp"><img src="../.github/assets/screens/logs-light.webp" width="24%" alt="ライブ DNS ログ：各クエリとそのアプリ、ブロックか許可か、ワンタップで許可またはブロック"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/settings-dark.webp"><img src="../.github/assets/screens/settings-light.webp" width="24%" alt="設定：DNS サーバー、HTTPS フィルタリング、証明書、プライバシー"></picture>
+</div>
+
+<div align="center"><sub>ホーム · フィルターリスト · ライブ クエリログ · 設定（Swiss OLED テーマ、GitHub のテーマに合わせてライトまたはダーク）。サンプルデータです。</sub></div>
+
 <div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="WebUI の 4 つのテーマのカラースウォッチ：Spatial Glass、Swiss OLED、Material Expressive、Aurora Alive。"></div>
 
-<sub>スウォッチには、WebUI の各テーマ固有の色を使用しています。タブ：<b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>スウォッチには、WebUI の各テーマ固有の色を使用しています。タブ：<b>ホーム</b> · <b>フィルター</b> · <b>アプリ</b> · <b>ログ</b> · <b>設定</b></sub>
 
 <details>
 <summary><b>4 つのテーマと 16 の言語</b></summary>

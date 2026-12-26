@@ -148,9 +148,18 @@ IHateAds làm được cả tám điều, miễn phí theo giấy phép MIT. Dư
 
 Bốn thiết kế khác biệt thực sự, không chỉ là màu nhấn, chuyển đổi chỉ bằng một chạm trong **Settings → Appearance**. Thân thiện với AMOLED, có **16 ngôn ngữ** với hỗ trợ RTL đầy đủ.
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/home-dark.webp"><img src="../.github/assets/screens/home-light.webp" width="24%" alt="Trang chủ: trạng thái bảo vệ, tỷ lệ truy vấn bị chặn và 24 giờ qua"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/filters-dark.webp"><img src="../.github/assets/screens/filters-light.webp" width="24%" alt="Danh sách bộ lọc: các danh sách DNS kèm số quy tắc và lần cập nhật gần nhất"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/logs-dark.webp"><img src="../.github/assets/screens/logs-light.webp" width="24%" alt="Nhật ký DNS trực tiếp: mỗi truy vấn kèm ứng dụng, bị chặn hay được cho phép, Cho phép hoặc Chặn chỉ với một chạm"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/settings-dark.webp"><img src="../.github/assets/screens/settings-light.webp" width="24%" alt="Cài đặt: máy chủ DNS, lọc HTTPS, chứng chỉ và quyền riêng tư"></picture>
+</div>
+
+<div align="center"><sub>Trang chủ · Danh sách bộ lọc · Nhật ký truy vấn trực tiếp · Cài đặt, giao diện Swiss OLED (sáng hoặc tối theo giao diện GitHub của bạn). Dữ liệu mẫu.</sub></div>
+
 <div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="Bốn chủ đề WebUI dưới dạng mẫu màu: Spatial Glass, Swiss OLED, Material Expressive và Aurora Alive."></div>
 
-<sub>Các mẫu màu dùng chính màu sắc của từng chủ đề trong WebUI. Các tab: <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>Các mẫu màu dùng chính màu sắc của từng chủ đề trong WebUI. Các tab: <b>Trang chủ</b> · <b>Bộ lọc</b> · <b>Ứng dụng</b> · <b>Nhật ký</b> · <b>Cài đặt</b></sub>
 
 <details>
 <summary><b>4 chủ đề và 16 ngôn ngữ</b></summary>

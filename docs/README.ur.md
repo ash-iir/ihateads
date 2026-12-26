@@ -148,9 +148,18 @@ IHateAds آٹھوں کام کرتا ہے، MIT لائسنس کے تحت مفت۔
 
 چار الگ ڈیزائن، صرف مختلف رنگ نہیں، **Settings → Appearance** میں ایک ٹیپ سے بدلیں۔ AMOLED کے لیے موزوں، **16 زبانوں** میں مکمل RTL سپورٹ کے ساتھ۔
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/home-dark.webp"><img src="../.github/assets/screens/home-light.webp" width="24%" alt="ہوم: تحفظ کی حالت، بلاک ہونے والی کوئریز کا حصہ اور پچھلے 24 گھنٹے"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/filters-dark.webp"><img src="../.github/assets/screens/filters-light.webp" width="24%" alt="فلٹر فہرستیں: قواعد کی تعداد اور آخری اپ ڈیٹ کے ساتھ DNS فہرستیں"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/logs-dark.webp"><img src="../.github/assets/screens/logs-light.webp" width="24%" alt="لائیو DNS لاگ: ہر کوئری اپنی ایپ کے ساتھ، بلاک یا اجازت شدہ، ایک ٹیپ میں اجازت دیں یا بلاک کریں"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/settings-dark.webp"><img src="../.github/assets/screens/settings-light.webp" width="24%" alt="ترتیبات: DNS سرور، HTTPS فلٹرنگ، سرٹیفکیٹ اور پرائیویسی"></picture>
+</div>
+
+<div align="center"><sub>ہوم · فلٹر فہرستیں · لائیو کوئری لاگز · ترتیبات، Swiss OLED تھیم میں (آپ کی GitHub تھیم کے مطابق لائٹ یا ڈارک)۔ نمونہ ڈیٹا۔</sub></div>
+
 <div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="WebUI کی چار تھیمز رنگوں کے نمونوں کی صورت میں: Spatial Glass، Swiss OLED، Material Expressive اور Aurora Alive۔"></div>
 
-<sub>نمونوں میں ہر تھیم کے اپنے WebUI رنگ استعمال ہوئے ہیں۔ ٹیبز: <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>نمونوں میں ہر تھیم کے اپنے WebUI رنگ استعمال ہوئے ہیں۔ ٹیبز: <b>ہوم</b> · <b>فلٹرز</b> · <b>ایپس</b> · <b>لاگز</b> · <b>ترتیبات</b></sub>
 
 <details>
 <summary><b>4 تھیمز اور 16 زبانیں</b></summary>

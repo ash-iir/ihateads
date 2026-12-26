@@ -148,9 +148,18 @@ IHateAds hace las ocho cosas, gratis y bajo licencia MIT. Así se comparan un bl
 
 Cuatro diseños realmente distintos, no solo colores de acento, que se cambian con un toque en **Settings → Appearance**. Apta para AMOLED, en **16 idiomas** con soporte RTL completo.
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/home-dark.webp"><img src="../.github/assets/screens/home-light.webp" width="24%" alt="Inicio: estado de la protección, porcentaje de consultas bloqueadas y las últimas 24 horas"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/filters-dark.webp"><img src="../.github/assets/screens/filters-light.webp" width="24%" alt="Listas de filtros: listas DNS con número de reglas y última actualización"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/logs-dark.webp"><img src="../.github/assets/screens/logs-light.webp" width="24%" alt="Registro DNS en vivo: cada consulta con su app, bloqueada o permitida, con Permitir o Bloquear en un toque"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/settings-dark.webp"><img src="../.github/assets/screens/settings-light.webp" width="24%" alt="Ajustes: servidor DNS, filtrado HTTPS, certificados y privacidad"></picture>
+</div>
+
+<div align="center"><sub>Inicio · Listas de filtros · Registro de consultas en vivo · Ajustes, con el tema Swiss OLED (claro u oscuro, como tu tema de GitHub). Datos de ejemplo.</sub></div>
+
 <div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="Los cuatro temas de la WebUI como muestras de color: Spatial Glass, Swiss OLED, Material Expressive y Aurora Alive."></div>
 
-<sub>Las muestras usan los colores propios de cada tema en la WebUI. Pestañas: <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>Las muestras usan los colores propios de cada tema en la WebUI. Pestañas: <b>Inicio</b> · <b>Filtros</b> · <b>Apps</b> · <b>Registros</b> · <b>Ajustes</b></sub>
 
 <details>
 <summary><b>Los 4 temas y los 16 idiomas</b></summary>

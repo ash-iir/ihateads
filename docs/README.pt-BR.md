@@ -148,9 +148,18 @@ O IHateAds faz as oito coisas, de graça e sob a licença MIT. Veja como se comp
 
 Quatro designs realmente diferentes, não apenas cores de destaque, alternados com um toque em **Settings → Appearance**. Ideal para AMOLED, em **16 idiomas** com suporte completo a RTL.
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/home-dark.webp"><img src="../.github/assets/screens/home-light.webp" width="24%" alt="Início: status da proteção, parcela de consultas bloqueadas e as últimas 24 horas"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/filters-dark.webp"><img src="../.github/assets/screens/filters-light.webp" width="24%" alt="Listas de filtros: listas DNS com número de regras e última atualização"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/logs-dark.webp"><img src="../.github/assets/screens/logs-light.webp" width="24%" alt="Log de DNS ao vivo: cada consulta com o app, bloqueada ou permitida, com Permitir ou Bloquear em um toque"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/settings-dark.webp"><img src="../.github/assets/screens/settings-light.webp" width="24%" alt="Configurações: servidor DNS, filtragem HTTPS, certificados e privacidade"></picture>
+</div>
+
+<div align="center"><sub>Início · Listas de filtros · Logs de consultas ao vivo · Configurações, no tema Swiss OLED (claro ou escuro, como o seu tema do GitHub). Dados de exemplo.</sub></div>
+
 <div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="Os quatro temas da WebUI como amostras de cores: Spatial Glass, Swiss OLED, Material Expressive e Aurora Alive."></div>
 
-<sub>As amostras usam as cores de cada tema na própria WebUI. Abas: <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>As amostras usam as cores de cada tema na própria WebUI. Abas: <b>Início</b> · <b>Filtros</b> · <b>Apps</b> · <b>Logs</b> · <b>Configurações</b></sub>
 
 <details>
 <summary><b>Os 4 temas e os 16 idiomas</b></summary>

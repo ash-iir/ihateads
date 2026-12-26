@@ -148,9 +148,18 @@
 
 四套截然不同的設計，而不只是換個強調色，在 **Settings → Appearance** 中一鍵切換。適合 AMOLED，支援 **16 種語言**，完整支援 RTL。
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/home-dark.webp"><img src="../.github/assets/screens/home-light.webp" width="24%" alt="首頁：防護狀態、封鎖比例和最近 24 小時"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/filters-dark.webp"><img src="../.github/assets/screens/filters-light.webp" width="24%" alt="過濾清單：DNS 清單及其規則數和上次更新時間"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/logs-dark.webp"><img src="../.github/assets/screens/logs-light.webp" width="24%" alt="即時 DNS 記錄：每筆查詢及其應用程式、已封鎖或已放行，一鍵放行或封鎖"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/settings-dark.webp"><img src="../.github/assets/screens/settings-light.webp" width="24%" alt="設定：DNS 伺服器、HTTPS 過濾、憑證和隱私"></picture>
+</div>
+
+<div align="center"><sub>首頁 · 過濾清單 · 即時查詢記錄 · 設定，Swiss OLED 主題（淺色或深色，跟隨你的 GitHub 主題）。範例資料。</sub></div>
+
 <div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="以色塊展示的四款 WebUI 主題：Spatial Glass、Swiss OLED、Material Expressive 和 Aurora Alive。"></div>
 
-<sub>色塊均採用 WebUI 中各主題自身的配色。分頁：<b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>色塊均採用 WebUI 中各主題自身的配色。分頁：<b>首頁</b> · <b>過濾</b> · <b>應用程式</b> · <b>記錄</b> · <b>設定</b></sub>
 
 <details>
 <summary><b>4 款主題與 16 種語言</b></summary>

@@ -148,9 +148,18 @@ IHateAds beherrscht alle acht Punkte, kostenlos unter MIT-Lizenz. So schneiden e
 
 Vier eigenständige Designs, nicht bloß andere Akzentfarben, umschaltbar mit einem Fingertipp unter **Settings → Appearance**. AMOLED-freundlich, in **16 Sprachen** mit vollständiger RTL-Unterstützung.
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/home-dark.webp"><img src="../.github/assets/screens/home-light.webp" width="24%" alt="Start: Schutzstatus, Anteil blockierter Anfragen und die letzten 24 Stunden"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/filters-dark.webp"><img src="../.github/assets/screens/filters-light.webp" width="24%" alt="Filterlisten: DNS-Listen mit Regelanzahl und letzter Aktualisierung"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/logs-dark.webp"><img src="../.github/assets/screens/logs-light.webp" width="24%" alt="Live-DNS-Protokoll: jede Anfrage mit ihrer App, blockiert oder erlaubt, mit Erlauben oder Blockieren per Tipp"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/settings-dark.webp"><img src="../.github/assets/screens/settings-light.webp" width="24%" alt="Einstellungen: DNS-Server, HTTPS-Filterung, Zertifikate und Datenschutz"></picture>
+</div>
+
+<div align="center"><sub>Start · Filterlisten · Live-Anfrageprotokoll · Einstellungen im Theme Swiss OLED (hell oder dunkel, passend zu Ihrem GitHub-Theme). Beispieldaten.</sub></div>
+
 <div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="Die vier WebUI-Themes als Farbfelder: Spatial Glass, Swiss OLED, Material Expressive und Aurora Alive."></div>
 
-<sub>Die Farbfelder verwenden die jeweiligen Theme-Farben aus der WebUI. Tabs: <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>Die Farbfelder verwenden die jeweiligen Theme-Farben aus der WebUI. Tabs: <b>Start</b> · <b>Filter</b> · <b>Apps</b> · <b>Protokolle</b> · <b>Einstellungen</b></sub>
 
 <details>
 <summary><b>Die 4 Themes und 16 Sprachen</b></summary>

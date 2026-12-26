@@ -148,9 +148,18 @@ IHateAds bisa melakukan kedelapan hal ini, gratis di bawah lisensi MIT. Berikut 
 
 Empat desain yang benar-benar berbeda, bukan sekadar warna aksen, diganti sekali ketuk di **Settings → Appearance**. Ramah AMOLED, tersedia dalam **16 bahasa** dengan dukungan RTL penuh.
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/home-dark.webp"><img src="../.github/assets/screens/home-light.webp" width="24%" alt="Beranda: status perlindungan, persentase kueri yang diblokir, dan 24 jam terakhir"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/filters-dark.webp"><img src="../.github/assets/screens/filters-light.webp" width="24%" alt="Daftar Filter: daftar DNS dengan jumlah aturan dan pembaruan terakhir"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/logs-dark.webp"><img src="../.github/assets/screens/logs-light.webp" width="24%" alt="Log DNS langsung: setiap kueri beserta aplikasinya, diblokir atau diizinkan, dengan Izinkan atau Blokir sekali ketuk"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/settings-dark.webp"><img src="../.github/assets/screens/settings-light.webp" width="24%" alt="Pengaturan: server DNS, pemfilteran HTTPS, sertifikat, dan privasi"></picture>
+</div>
+
+<div align="center"><sub>Beranda · Daftar Filter · Log Kueri Langsung · Pengaturan, dengan tema Swiss OLED (terang atau gelap, mengikuti tema GitHub Anda). Data contoh.</sub></div>
+
 <div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="Empat tema WebUI sebagai contoh warna: Spatial Glass, Swiss OLED, Material Expressive, dan Aurora Alive."></div>
 
-<sub>Contoh warna memakai warna asli setiap tema dari WebUI. Tab: <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>Contoh warna memakai warna asli setiap tema dari WebUI. Tab: <b>Beranda</b> · <b>Filter</b> · <b>Aplikasi</b> · <b>Log</b> · <b>Pengaturan</b></sub>
 
 <details>
 <summary><b>4 tema dan 16 bahasa</b></summary>

@@ -148,9 +148,18 @@
 
 أربعة تصاميم مختلفة فعلًا، لا مجرد ألوان مميزة، تبدّل بينها بضغطة واحدة من **Settings → Appearance**. ملائمة لشاشات AMOLED، ومتاحة بـ **16 لغة** مع دعم كامل للكتابة من اليمين إلى اليسار.
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/home-dark.webp"><img src="../.github/assets/screens/home-light.webp" width="24%" alt="الرئيسية: حالة الحماية ونسبة الاستعلامات المحظورة وآخر 24 ساعة"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/filters-dark.webp"><img src="../.github/assets/screens/filters-light.webp" width="24%" alt="قوائم التصفية: قوائم DNS مع عدد القواعد وآخر تحديث"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/logs-dark.webp"><img src="../.github/assets/screens/logs-light.webp" width="24%" alt="سجل DNS المباشر: كل استعلام مع تطبيقه، محظور أو مسموح، مع سماح أو حظر بلمسة واحدة"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/settings-dark.webp"><img src="../.github/assets/screens/settings-light.webp" width="24%" alt="الإعدادات: خادم DNS وتصفية HTTPS والشهادات والخصوصية"></picture>
+</div>
+
+<div align="center"><sub>الرئيسية · قوائم التصفية · سجل الاستعلامات المباشر · الإعدادات بسمة Swiss OLED (فاتحة أو داكنة حسب سمة GitHub لديك). بيانات توضيحية.</sub></div>
+
 <div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="سمات WebUI الأربع على شكل عينات ألوان: Spatial Glass وSwiss OLED وMaterial Expressive وAurora Alive."></div>
 
-<sub>تستخدم العينات الألوان الخاصة بكل سمة في WebUI. علامات التبويب: <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>تستخدم العينات الألوان الخاصة بكل سمة في WebUI. علامات التبويب: <b>الرئيسية</b> · <b>التصفية</b> · <b>التطبيقات</b> · <b>السجلات</b> · <b>الإعدادات</b></sub>
 
 <details>
 <summary><b>السمات الأربع واللغات الست عشرة</b></summary>

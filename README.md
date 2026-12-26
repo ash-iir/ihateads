@@ -148,9 +148,18 @@ IHateAds does all eight, free under MIT. Here is how a hosts-file blocker, a VPN
 
 Four distinct designs, not just accent colors, switched in one tap under **Settings → Appearance**. AMOLED-friendly, in **16 languages** with full RTL.
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/screens/home-dark.webp"><img src=".github/assets/screens/home-light.webp" width="24%" alt="Home: protection status, share of blocked lookups and the last 24 hours"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/screens/filters-dark.webp"><img src=".github/assets/screens/filters-light.webp" width="24%" alt="Filter Lists: DNS lists with rule counts and last update"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/screens/logs-dark.webp"><img src=".github/assets/screens/logs-light.webp" width="24%" alt="Live DNS log: each lookup with its app, blocked or allowed, and a one-tap Allow or Block"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/screens/settings-dark.webp"><img src=".github/assets/screens/settings-light.webp" width="24%" alt="Settings: DNS server, HTTPS filtering, certificates and privacy"></picture>
+</div>
+
+<div align="center"><sub>Home · Filter Lists · Live Query Logs · Settings, in the Swiss OLED theme (light or dark, like your GitHub theme). Sample data.</sub></div>
+
 <div align="center"><img src=".github/assets/design/themes.svg" width="640" alt="The four WebUI themes as color swatches: Spatial Glass, Swiss OLED, Material Expressive and Aurora Alive."></div>
 
-<sub>Swatches use each theme's own colors from the WebUI. Tabs: <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>Swatches use each theme's own colors from the WebUI. Tabs: <b>Home</b> · <b>Filters</b> · <b>Apps</b> · <b>Logs</b> · <b>Settings</b></sub>
 
 <details>
 <summary><b>The 4 themes and 16 languages</b></summary>

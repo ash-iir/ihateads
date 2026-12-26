@@ -148,9 +148,18 @@ IHateAds sekizini birden yapar, MIT lisansıyla ücretsiz. Hosts dosyası tabanl
 
 Yalnızca vurgu renkleri değil, birbirinden tamamen farklı dört tasarım; **Settings → Appearance** altından tek dokunuşla değiştirilir. AMOLED dostu, tam RTL desteğiyle **16 dilde**.
 
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/home-dark.webp"><img src="../.github/assets/screens/home-light.webp" width="24%" alt="Ana sayfa: koruma durumu, engellenen sorgu oranı ve son 24 saat"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/filters-dark.webp"><img src="../.github/assets/screens/filters-light.webp" width="24%" alt="Filtre listeleri: kural sayısı ve son güncellemeyle DNS listeleri"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/logs-dark.webp"><img src="../.github/assets/screens/logs-light.webp" width="24%" alt="Canlı DNS kaydı: her sorgu uygulamasıyla, engellendi veya izin verildi, tek dokunuşla İzin ver veya Engelle"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../.github/assets/screens/settings-dark.webp"><img src="../.github/assets/screens/settings-light.webp" width="24%" alt="Ayarlar: DNS sunucusu, HTTPS filtreleme, sertifikalar ve gizlilik"></picture>
+</div>
+
+<div align="center"><sub>Ana sayfa · Filtre listeleri · Canlı sorgu kayıtları · Ayarlar, Swiss OLED temasında (GitHub temanıza göre açık veya koyu). Örnek veriler.</sub></div>
+
 <div align="center"><img src="../.github/assets/design/themes.svg" width="640" alt="Renk örnekleri olarak dört WebUI teması: Spatial Glass, Swiss OLED, Material Expressive ve Aurora Alive."></div>
 
-<sub>Renk örnekleri her temanın WebUI'deki kendi renklerini kullanır. Sekmeler: <b>Dashboard</b> · <b>Filters</b> · <b>HTTPS</b> · <b>Logs</b> · <b>Settings</b></sub>
+<sub>Renk örnekleri her temanın WebUI'deki kendi renklerini kullanır. Sekmeler: <b>Ana sayfa</b> · <b>Filtreler</b> · <b>Uygulamalar</b> · <b>Kayıtlar</b> · <b>Ayarlar</b></sub>
 
 <details>
 <summary><b>4 tema ve 16 dil</b></summary>
