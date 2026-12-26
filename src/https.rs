@@ -1602,19 +1602,6 @@ async fn handle_plain_http(
     .await
 }
 
-async fn read_with_timeout<R: AsyncRead + Unpin>(
-    r: &mut R,
-    buf: &mut [u8],
-    timeout: Option<Duration>,
-) -> std::io::Result<usize> {
-    match timeout {
-        Some(t) => tokio::time::timeout(t, r.read(buf))
-            .await
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "read timeout"))?,
-        None => r.read(buf).await,
-    }
-}
-
 /// Enables TCP keepalive (idle 60 s, probe every 15 s, 4 probes) so a peer that vanished
 /// without FIN/RST (network switch, NAT drop) is detected in about two minutes (F7).
 fn set_tcp_keepalive(stream: &TcpStream) {
@@ -1735,27 +1722,6 @@ where
                 }
             }
         }
-    }
-}
-
-/// Copies a close-delimited body until EOF, with an idle timeout between reads.
-async fn copy_until_eof_idle<R, W>(
-    r: &mut R,
-    w: &mut W,
-    idle: Option<Duration>,
-) -> std::io::Result<()>
-where
-    R: AsyncRead + Unpin,
-    W: AsyncWrite + Unpin,
-{
-    let mut buf = vec![0u8; 65536];
-    loop {
-        let n = read_with_timeout(r, &mut buf, idle).await?;
-        if n == 0 {
-            return Ok(());
-        }
-        w.write_all(&buf[..n]).await?;
-        w.flush().await?;
     }
 }
 
@@ -1906,9 +1872,22 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
         Ok(())
     }
 
-    /// Streams exactly `len` bytes to `dst`, reading through the connection's own buffer
-    /// once any pre-buffered bytes in `self.buf` are written.
+    /// Streams exactly `len` bytes to `dst` and flushes it.
     async fn copy_exact_to<W: AsyncWrite + Unpin>(
+        &mut self,
+        len: usize,
+        dst: &mut W,
+    ) -> std::io::Result<()> {
+        self.copy_exact_unflushed(len, dst).await?;
+        dst.flush().await
+    }
+
+    /// Streams exactly `len` bytes to `dst`, reading through the connection's own buffer
+    /// once any pre-buffered bytes in `self.buf` are written. `dst` is flushed only before a
+    /// read that has to wait, so data never sits unsent while the upstream is quiet (streams,
+    /// SSE, long-poll), but a burst that is already in is written without a flush per read.
+    /// The caller flushes at the end.
+    async fn copy_exact_unflushed<W: AsyncWrite + Unpin>(
         &mut self,
         mut len: usize,
         dst: &mut W,
@@ -1927,7 +1906,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
             self.buf.reserve(CONN_READ_CHUNK);
         }
         while len > 0 {
-            let n = read_buf_limited(&mut self.inner, &mut self.buf, len, self.timeout).await?;
+            let n = match self.read_ready(len).await {
+                Some(r) => r?,
+                None => {
+                    dst.flush().await?;
+                    read_buf_limited(&mut self.inner, &mut self.buf, len, self.timeout).await?
+                }
+            };
             if n == 0 {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::UnexpectedEof,
@@ -1937,15 +1922,71 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
             let res = dst.write_all(&self.buf).await;
             self.buf.clear();
             res?;
-            dst.flush().await?;
             len -= n;
         }
         Ok(())
     }
 
-    /// Streams a chunked transfer-encoded body verbatim to `dst`.
+    /// Streams everything up to the upstream's EOF (or an idle timeout) to `dst`, through
+    /// the connection's own buffer; `dst` is flushed before a read that has to wait. The
+    /// caller flushes at the end.
+    async fn copy_until_eof_to<W: AsyncWrite + Unpin>(
+        &mut self,
+        dst: &mut W,
+    ) -> std::io::Result<()> {
+        if !self.buf.is_empty() {
+            dst.write_all(&self.buf).await?;
+            self.buf.clear();
+        }
+        if self.buf.capacity() < CONN_READ_CHUNK {
+            self.buf.reserve(CONN_READ_CHUNK);
+        }
+        loop {
+            let n = match self.read_ready(CONN_READ_CHUNK).await {
+                Some(r) => r?,
+                None => {
+                    dst.flush().await?;
+                    read_buf_limited(
+                        &mut self.inner,
+                        &mut self.buf,
+                        CONN_READ_CHUNK,
+                        self.timeout,
+                    )
+                    .await?
+                }
+            };
+            if n == 0 {
+                return Ok(());
+            }
+            let res = dst.write_all(&self.buf).await;
+            self.buf.clear();
+            res?;
+        }
+    }
+
+    /// Reads into `buf` only what is already available: `None` when a read would wait (then
+    /// nothing was read). Cancel-safe like `read_buf`.
+    async fn read_ready(&mut self, limit: usize) -> Option<std::io::Result<usize>> {
+        use std::future::Future as _;
+        use std::task::Poll;
+        let spare = self.buf.capacity() - self.buf.len();
+        let mut lim = (&mut self.inner).take(limit.min(spare).max(1) as u64);
+        let mut fut = std::pin::pin!(lim.read_buf(&mut self.buf));
+        std::future::poll_fn(|cx| match fut.as_mut().poll(cx) {
+            Poll::Ready(r) => Poll::Ready(Some(r)),
+            Poll::Pending => Poll::Ready(None),
+        })
+        .await
+    }
+
+    /// Streams a chunked transfer-encoded body verbatim to `dst` and flushes it. Like
+    /// `copy_exact_unflushed`, `dst` is flushed before waiting for the next chunk, not after
+    /// every chunk.
     async fn copy_chunked_to<W: AsyncWrite + Unpin>(&mut self, dst: &mut W) -> std::io::Result<()> {
         loop {
+            if find_crlf(&self.buf).is_none() {
+                dst.flush().await?;
+            }
             let size_line = self.read_line().await?;
             dst.write_all(&size_line).await?;
             let chunk_size = parse_chunk_size_line(&size_line)?;
@@ -1959,14 +2000,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
                         break;
                     }
                 }
-                return Ok(());
+                return dst.flush().await;
             }
 
             // Copy chunk payload, then the trailing `\r\n` (checked, finding 9).
-            self.copy_exact_to(chunk_size, dst).await?;
+            self.copy_exact_unflushed(chunk_size, dst).await?;
+            if self.buf.len() < 2 {
+                dst.flush().await?;
+            }
             self.expect_crlf().await?;
             dst.write_all(b"\r\n").await?;
-            dst.flush().await?;
         }
     }
 
@@ -4070,8 +4113,7 @@ where
                 client.inner.write_all(&upstream.buf).await?;
                 upstream.buf.clear();
             }
-            let idle = upstream.timeout;
-            let _ = copy_until_eof_idle(&mut upstream.inner, &mut client.inner, idle).await;
+            let _ = upstream.copy_until_eof_to(&mut client.inner).await;
             client.inner.flush().await?;
             return Ok(());
         }
@@ -9738,3 +9780,96 @@ mod https_audit_tests;
 #[cfg(test)]
 #[path = "https_review_fix_tests.rs"]
 mod https_review_fix_tests;
+
+#[cfg(test)]
+mod stream_flush_tests {
+    use super::*;
+    use std::pin::Pin;
+    use std::sync::{Arc, Mutex};
+    use std::task::{Context, Poll};
+
+    /// Records bytes written and, at every flush, how many bytes were out by then.
+    #[derive(Clone, Default)]
+    struct Probe(Arc<Mutex<(Vec<u8>, Vec<usize>)>>);
+
+    impl AsyncWrite for Probe {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<std::io::Result<usize>> {
+            self.0.lock().unwrap().0.extend_from_slice(buf);
+            Poll::Ready(Ok(buf.len()))
+        }
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            let mut g = self.0.lock().unwrap();
+            let n = g.0.len();
+            g.1.push(n);
+            Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn fixed_body_is_flushed_before_waiting_not_per_read() {
+        let (mut up, conn_side) = tokio::io::duplex(1 << 20);
+        let mut conn = ConnBuf::new(conn_side);
+        let probe = Probe::default();
+        let mut out = probe.clone();
+        up.write_all(&[1u8; 200_000]).await.unwrap();
+        let task = tokio::spawn(async move { conn.copy_exact_to(260_000, &mut out).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        {
+            // Several reads were ready at once: one flush, right before the copy had to wait,
+            // and everything that arrived is out.
+            let g = probe.0.lock().unwrap();
+            assert_eq!(g.0.len(), 200_000);
+            assert_eq!(g.1, vec![200_000]);
+        }
+        up.write_all(&[2u8; 60_000]).await.unwrap();
+        task.await.unwrap().unwrap();
+        let g = probe.0.lock().unwrap();
+        assert_eq!(g.0.len(), 260_000);
+        assert_eq!(*g.1.last().unwrap(), 260_000);
+        assert!(g.1.len() <= 4, "{:?}", g.1);
+    }
+
+    #[tokio::test]
+    async fn chunked_body_is_flushed_before_each_wait() {
+        let (mut up, conn_side) = tokio::io::duplex(1 << 20);
+        let mut conn = ConnBuf::new(conn_side);
+        let probe = Probe::default();
+        let mut out = probe.clone();
+        // Two events arrive together, then the stream goes quiet (SSE-like).
+        up.write_all(b"5\r\nhello\r\n5\r\nworld\r\n").await.unwrap();
+        let task = tokio::spawn(async move { conn.copy_chunked_to(&mut out).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        {
+            let g = probe.0.lock().unwrap();
+            assert_eq!(&g.0[..], b"5\r\nhello\r\n5\r\nworld\r\n");
+            assert_eq!(g.1.last().copied(), Some(g.0.len()));
+        }
+        up.write_all(b"1\r\n!\r\n0\r\n\r\n").await.unwrap();
+        task.await.unwrap().unwrap();
+        let g = probe.0.lock().unwrap();
+        assert_eq!(&g.0[..], b"5\r\nhello\r\n5\r\nworld\r\n1\r\n!\r\n0\r\n\r\n");
+        assert_eq!(g.1.last().copied(), Some(g.0.len()));
+    }
+
+    #[tokio::test]
+    async fn close_delimited_body_is_flushed_before_waiting() {
+        let (mut up, conn_side) = tokio::io::duplex(1 << 20);
+        let mut conn = ConnBuf::new(conn_side);
+        let probe = Probe::default();
+        let mut out = probe.clone();
+        up.write_all(&[7u8; 100_000]).await.unwrap();
+        let task = tokio::spawn(async move { conn.copy_until_eof_to(&mut out).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(probe.0.lock().unwrap().1, vec![100_000]);
+        drop(up);
+        task.await.unwrap().unwrap();
+        assert_eq!(probe.0.lock().unwrap().0.len(), 100_000);
+    }
+}
