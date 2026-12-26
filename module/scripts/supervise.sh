@@ -63,14 +63,13 @@ log() {
 }
 
 set_prop_desc() {
-    for prop in "$MODDIR/module.prop"; do
-        [ -f "$prop" ] || continue
-        if grep -q '^description=' "$prop" 2>/dev/null; then
-            awk -v d="$1" '/^description=/ { print "description=" d; next } { print }' "$prop" > "$prop.sup.tmp" 2>/dev/null \
-                && mv -f "$prop.sup.tmp" "$prop" 2>/dev/null
-            rm -f "$prop.sup.tmp" 2>/dev/null
-        fi
-    done
+    prop="$MODDIR/module.prop"
+    [ -f "$prop" ] || return 0
+    if grep -q '^description=' "$prop" 2>/dev/null; then
+        awk -v d="$1" '/^description=/ { print "description=" d; next } { print }' "$prop" > "$prop.sup.tmp" 2>/dev/null \
+            && mv -f "$prop.sup.tmp" "$prop" 2>/dev/null
+        rm -f "$prop.sup.tmp" 2>/dev/null
+    fi
 }
 
 # run_bounded <secs> <cmd...>: run a child with a deadline (v1.0.123). The supervisor is the

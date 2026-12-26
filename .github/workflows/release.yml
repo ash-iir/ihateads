@@ -43,9 +43,42 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
 
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Check Rust formatting
+        run: cargo fmt --check
+
+      - name: Check WebUI files
+        # A syntax error in a WebUI script or locale would ship a blank WebUI.
+        run: |
+          set -e
+          for f in module/webroot/*.js module/webroot/locales/*.js; do
+            node --check "$f"
+          done
+          node -e '
+            const fs = require("fs"), vm = require("vm");
+            JSON.parse(fs.readFileSync("module/webroot/config.mmrl.json", "utf8"));
+            const dir = "module/webroot/locales/";
+            let bad = 0;
+            for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".js"))) {
+              const code = f.slice(0, -3);
+              const window = {};
+              vm.runInNewContext(fs.readFileSync(dir + f, "utf8"), { window });
+              const m = window.IHA_LOCALES && window.IHA_LOCALES[code];
+              const n = m ? Object.keys(m).length : 0;
+              const badVals = m ? Object.values(m).filter((v) => typeof v !== "string" && (typeof v !== "object" || v === null)).length : 0;
+              if (!n || badVals) { console.log(`::error file=${dir + f}::locale ${code} did not load (${n} keys, ${badVals} bad values)`); bad++; }
+            }
+            const html = fs.readFileSync("module/webroot/index.html", "utf8");
+            for (const m of html.matchAll(/(?:src|href)="([^"?#:]+)(?:\?[^"]*)?"/g)) {
+              if (!fs.existsSync("module/webroot/" + m[1])) { console.log(`::error::index.html references missing ${m[1]}`); bad++; }
+            }
+            process.exit(bad ? 1 : 0);
+          '
 
       - name: Run cargo test
         # --locked only: a lockfile drift must fail the release, not be hidden
@@ -63,6 +96,7 @@ jobs:
           for f in module/*.sh module/scripts/*.sh; do
             sh -n "$f"
           done
+          shellcheck -s sh -S error module/*.sh module/scripts/*.sh build_module.sh .github/scripts/release_checks.sh
 
   # The 4 Android ABIs build in parallel, at the same time as the tests.
   compile:
