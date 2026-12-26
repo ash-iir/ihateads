@@ -58,8 +58,10 @@ fn name_from_url(url: &str) -> String {
     let b = seg.as_bytes();
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&seg[i + 1..i + 3], 16) {
+        if b[i] == b'%' {
+            // On bytes: a `%` followed by a multi-byte character must not split it.
+            let hex = b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok());
+            if let Some(v) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
                 out.push(v);
                 i += 3;
                 continue;
@@ -305,6 +307,14 @@ async fn finish_file(_path: &Path) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn percent_before_multibyte_character_does_not_panic() {
+        assert_eq!(name_from_url("https://x/f%\u{20ac}.mp4"), "f%\u{20ac}.mp4");
+        assert_eq!(name_from_url("https://x/f%a\u{20ac}.mp4"), "f%a\u{20ac}.mp4");
+        assert_eq!(name_from_url("https://x/a%41.mp4"), "aA.mp4");
+        assert_eq!(name_from_url("https://x/a%4"), "a%4");
+    }
 
     #[test]
     fn names_are_cleaned_and_typed() {

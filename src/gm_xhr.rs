@@ -505,6 +505,25 @@ fn gunzip(data: &[u8], max: usize, cap: usize) -> Result<Vec<u8>, String> {
 const GUNZIP_INLINE_MAX: usize = 64 * 1024;
 
 /// Make one script request. `page_host` is the site the script runs on.
+/// Request target with non-ASCII bytes percent-encoded, as browsers send them.
+fn encode_non_ascii(path: &str) -> std::borrow::Cow<'_, str> {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    if path.is_ascii() {
+        return std::borrow::Cow::Borrowed(path);
+    }
+    let mut out = String::with_capacity(path.len() * 3);
+    for b in path.bytes() {
+        if b.is_ascii() {
+            out.push(char::from(b));
+        } else {
+            out.push('%');
+            out.push(char::from(HEX[usize::from(b >> 4)]));
+            out.push(char::from(HEX[usize::from(b & 15)]));
+        }
+    }
+    std::borrow::Cow::Owned(out)
+}
+
 pub async fn perform(
     req: &XhrReq,
     page_host: &str,
@@ -584,7 +603,12 @@ async fn perform_inner(
         } else {
             format!("{}:{}", host, port)
         };
-        let mut head = format!("{} {} HTTP/1.1\r\nHost: {}\r\n", method, path, host_hdr);
+        let mut head = format!(
+            "{} {} HTTP/1.1\r\nHost: {}\r\n",
+            method,
+            encode_non_ascii(&path),
+            host_hdr
+        );
         for (k, v) in &headers {
             head.push_str(k);
             head.push_str(": ");
@@ -756,6 +780,12 @@ pub fn headers_b64(h: &[(String, String)]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn non_ascii_request_target_is_percent_encoded() {
+        assert_eq!(super::encode_non_ascii("/a/b?c=d"), "/a/b?c=d");
+        assert_eq!(super::encode_non_ascii("/f%\u{20ac}.mp4"), "/f%%E2%82%AC.mp4");
+    }
+
     use super::*;
 
     #[tokio::test]
