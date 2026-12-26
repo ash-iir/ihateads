@@ -42,8 +42,9 @@ pub async fn tcp_uid_async(local: SocketAddr, remote: SocketAddr) -> Option<u32>
         .flatten()
 }
 
-/// UID of the UDP socket bound to `local`. A socket connected to `remote` wins; otherwise an
-/// unconnected socket on `local` (or on the wildcard address with that port) counts.
+/// UID of the UDP socket bound to `local`. A socket connected to `remote` wins (with `remote`
+/// unknown, any one socket bound exactly to `local`); otherwise an unconnected socket on `local`
+/// (or on the wildcard address with that port) counts.
 /// `None` when nothing or more than one owner matches. Blocking.
 #[allow(dead_code)] // shared helper for DNS attribution
 pub fn udp_uid(local: SocketAddr, remote: Option<SocketAddr>) -> Option<u32> {
@@ -204,7 +205,7 @@ pub(crate) fn udp_uid_in(
                 .is_some_and(|rh| r.eq_ignore_ascii_case(rh))
             {
                 0
-            } else if r.eq_ignore_ascii_case(&unconnected_hex) {
+            } else if remote_hex.is_none() || r.eq_ignore_ascii_case(&unconnected_hex) {
                 1
             } else {
                 continue;
@@ -523,6 +524,24 @@ mod tests {
         // Same local port, other local address, connected elsewhere: not ours.
         let t3 = format!("{HDR}{}", row(sa("10.0.0.6:5353"), r, "01", 10300, 4));
         assert_eq!(udp_uid_in(&t3, l, Some(r), false), None);
+        // Remote unknown: a socket bound exactly to `local` counts, connected or not.
+        assert_eq!(
+            udp_uid_in(&t, l, None, false),
+            None,
+            "two owners on `local`"
+        );
+        let t4 = format!(
+            "{HDR}{}{}",
+            row(sa("0.0.0.0:5353"), any, "07", 1000, 1),
+            row(l, r, "01", 10200, 3)
+        );
+        assert_eq!(udp_uid_in(&t4, l, None, false), Some(10200));
+        let t5 = format!(
+            "{HDR}{}{}",
+            row(l, r, "01", 10200, 3),
+            row(l, sa("1.1.1.1:53"), "01", 10300, 5)
+        );
+        assert_eq!(udp_uid_in(&t5, l, None, false), None, "ambiguous");
     }
 
     #[test]

@@ -203,9 +203,92 @@ pub fn pending_lookup_uids() -> Vec<u32> {
         .unwrap_or_default()
 }
 
+/// The latest dump and when it started.
+pub(crate) struct PendingSnapshot {
+    started: std::time::Instant,
+    uids: Vec<u32>,
+}
+
+static PENDING_SHARED: tokio::sync::Mutex<Option<PendingSnapshot>> =
+    tokio::sync::Mutex::const_new(None);
+
+/// [`pending_lookup_uids`] for a query that reached the resolver at `arrived`, shared by a
+/// burst: a dump that started after `arrived` already shows every lookup netd had open for
+/// this query, so it is reused instead of dumping again. Runs off the async workers.
+pub async fn pending_lookup_uids_since(arrived: std::time::Instant) -> Vec<u32> {
+    pending_shared_since(&PENDING_SHARED, arrived, || async {
+        tokio::task::spawn_blocking(pending_lookup_uids)
+            .await
+            .unwrap_or_default()
+    })
+    .await
+}
+
+pub(crate) async fn pending_shared_since<F, Fut>(
+    slot: &tokio::sync::Mutex<Option<PendingSnapshot>>,
+    arrived: std::time::Instant,
+    dump: F,
+) -> Vec<u32>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Vec<u32>>,
+{
+    // One dump at a time; queries waiting behind it reuse it when it is recent enough.
+    let mut g = slot.lock().await;
+    if let Some(snap) = g.as_ref() {
+        if snap.started >= arrived {
+            return snap.uids.clone();
+        }
+    }
+    let started = std::time::Instant::now();
+    let uids = dump().await;
+    *g = Some(PendingSnapshot {
+        started,
+        uids: uids.clone(),
+    });
+    uids
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn pending_dump_is_shared_only_when_newer_than_the_query() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use std::time::{Duration, Instant};
+        let slot = Arc::new(tokio::sync::Mutex::new(None));
+        let dumps = Arc::new(AtomicUsize::new(0));
+        let run = |arrived: Instant| {
+            let slot = slot.clone();
+            let dumps = dumps.clone();
+            tokio::spawn(async move {
+                pending_shared_since(&slot, arrived, || async move {
+                    let n = dumps.fetch_add(1, Ordering::SeqCst) as u32;
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    vec![10_000 + n]
+                })
+                .await
+            })
+        };
+        // First query dumps; a burst arriving while it runs shares one second dump.
+        let first = run(Instant::now());
+        while dumps.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let burst: Vec<_> = (0..20).map(|_| run(Instant::now())).collect();
+        assert_eq!(first.await.unwrap(), vec![10_000]);
+        for b in burst {
+            assert_eq!(b.await.unwrap(), vec![10_001]);
+        }
+        assert_eq!(dumps.load(Ordering::SeqCst), 2);
+        // An older query reuses the newer dump; a newer one never reuses an older dump.
+        let old = Instant::now() - Duration::from_secs(1);
+        assert_eq!(run(old).await.unwrap(), vec![10_001]);
+        assert_eq!(run(Instant::now()).await.unwrap(), vec![10_002]);
+        assert_eq!(dumps.load(Ordering::SeqCst), 3);
+    }
 
     fn attr(ty: u16, data: &[u8]) -> Vec<u8> {
         let mut v = Vec::new();

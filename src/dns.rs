@@ -2204,6 +2204,7 @@ impl DnsContext {
         is_tcp: bool,
         client_uid: Option<u32>,
     ) -> Option<Vec<u8>> {
+        let arrived = Instant::now();
         let (enabled, excluded_apps, app_rules, block_mode, cfg_ttl) = {
             let cfg = self.config.read().await;
             crate::dnsadv::sync_block_ips(&cfg.block_ip4, &cfg.block_ip6);
@@ -2244,10 +2245,8 @@ impl DnsContext {
                     ) =>
             {
                 // A dump of every unix socket on the phone: only when a feature needs the app,
-                // and off the async workers.
-                let pending = tokio::task::spawn_blocking(crate::requester::pending_lookup_uids)
-                    .await
-                    .unwrap_or_default();
+                // off the async workers, and one dump serves a whole burst of lookups.
+                let pending = crate::requester::pending_lookup_uids_since(arrived).await;
                 let apps: Vec<u32> = pending.into_iter().filter(|p| *p >= 10_000).collect();
                 if !excluded_apps.is_empty()
                     && !apps.is_empty()
@@ -4425,22 +4424,28 @@ async fn bind_dns_listener(
     }
 }
 
+/// UID of the socket on local port `port_hex` (`:PPPP`), when exactly one owner has it.
 fn parse_proc_net_udp_uid(contents: &str, port_hex: &str) -> Option<u32> {
+    let mut found: Option<u32> = None;
     for line in contents.lines().skip(1) {
         let mut cols = line.split_whitespace();
-        let _sl = cols.next()?;
-        let local_addr = cols.next()?;
+        let Some(local_addr) = cols.nth(1) else {
+            continue;
+        };
         if !local_addr.ends_with(port_hex) {
             continue;
         }
         // Columns: 0:sl 1:local_address 2:rem_address 3:st 4:tx_queue:rx_queue 5:tr:tm->when 6:retrnsmt 7:uid
-        if let Some(uid_str) = cols.nth(5) {
-            if let Ok(uid) = uid_str.parse::<u32>() {
-                return Some(uid);
+        if let Some(uid) = cols.nth(5).and_then(|u| u.parse::<u32>().ok()) {
+            match found {
+                None => found = Some(uid),
+                Some(prev) if prev == uid => {}
+                // Two owners share the port: the sender is unknown.
+                Some(_) => return None,
             }
         }
     }
-    None
+    found
 }
 
 /// Whether a lookup sent by netd must be attributed to the app waiting on it: only for
@@ -4514,22 +4519,36 @@ pub async fn lookup_local_udp_uid_async(peer: SocketAddr) -> Option<u32> {
 const UID_LOOKUP_PARALLEL: usize = 16;
 const UID_LOOKUP_WAIT: Duration = Duration::from_millis(250);
 
-/// Best-effort lookup of the local app UID for a UDP DNS peer by scanning `/proc/net/udp{,6}`.
+/// Best-effort lookup of the local app UID for a UDP DNS peer by scanning `/proc/net/udp{,6}`:
+/// the socket bound exactly to `peer` (its address and port); only when there is none, a
+/// socket on that port alone, and then only if a single owner has that port.
 pub fn lookup_local_udp_uid(peer: SocketAddr) -> Option<u32> {
-    let port_hex = format!(":{:04X}", peer.port());
-    let paths = if peer.is_ipv6() {
-        ["/proc/net/udp6", "/proc/net/udp"]
+    let peer = crate::sockdiag::normalize(peer);
+    let read = |p: &str| std::fs::read_to_string(p).ok();
+    // (table, is the v6 table); IPv4 peers may also sit on a dual-stack socket in udp6.
+    let tables: Vec<(String, bool)> = if peer.is_ipv6() {
+        read("/proc/net/udp6")
+            .map(|c| (c, true))
+            .into_iter()
+            .collect()
     } else {
-        ["/proc/net/udp", "/proc/net/udp6"]
+        [
+            read("/proc/net/udp").map(|c| (c, false)),
+            read("/proc/net/udp6").map(|c| (c, true)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     };
-    for path in paths {
-        if let Ok(contents) = std::fs::read_to_string(path) {
-            if let Some(uid) = parse_proc_net_udp_uid(&contents, &port_hex) {
-                return Some(uid);
-            }
+    for (c, v6) in &tables {
+        if let Some(uid) = crate::sockdiag::udp_uid_in(c, peer, None, *v6) {
+            return Some(uid);
         }
     }
-    None
+    let port_hex = format!(":{:04X}", peer.port());
+    tables
+        .iter()
+        .find_map(|(c, _)| parse_proc_net_udp_uid(c, &port_hex))
 }
 
 async fn run_udp_loop(sock: Arc<UdpSocket>, ctx: Arc<DnsContext>) {
@@ -6227,6 +6246,13 @@ mod tests {
         assert_eq!(parse_proc_net_udp_uid(sample, ":9F1A"), Some(10189));
         assert_eq!(parse_proc_net_udp_uid(sample, ":0035"), Some(0));
         assert_eq!(parse_proc_net_udp_uid(sample, ":FFFF"), None);
+        // Same port, two owners (another address): the sender is unknown.
+        let two = format!(
+            "{}  14: 0A000005:9F1A 00000000:0000 07 00000000:00000000 00:00000000 00000000 10200        0 12347 2 0000000000000000 0\n",
+            sample
+        );
+        assert_eq!(parse_proc_net_udp_uid(&two, ":9F1A"), None);
+        assert_eq!(parse_proc_net_udp_uid(&two, ":0035"), Some(0));
     }
 
     #[tokio::test]
