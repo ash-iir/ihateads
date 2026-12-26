@@ -1,7 +1,7 @@
 //! `GM_xmlhttpRequest` for remote UserScripts.
 //!
 //! A page cannot read another site's response (CORS), so a script's cross-origin request goes
-//! to the same-origin virtual endpoint `POST /__ihateads_us__/xhr` and the daemon makes it.
+//! to the same-origin virtual endpoint `POST <prefix>xhr` and the daemon makes it.
 //! Only hosts the script lists in `@connect` (or `self`, the page's own host) are reached,
 //! never IP literals, local names or private addresses, and the browser's cookies are never
 //! sent. Bodies are capped and every request has a time limit.
@@ -16,7 +16,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
-pub const XHR_PATH: &str = "/__ihateads_us__/xhr";
+pub const XHR_NAME: &str = "xhr";
 /// Largest request body a script may send (JSON envelope included).
 pub const MAX_REQ_BYTES: usize = 2 * 1024 * 1024;
 /// Largest text / JSON response handed back to a script (after dechunking and gzip).

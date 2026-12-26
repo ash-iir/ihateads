@@ -1,7 +1,7 @@
 //! `GM_download` straight to the phone's Download folder.
 //!
 //! A script with `@grant GM_download` asks the daemon (same-origin
-//! `POST /__ihateads_us__/dl`) to fetch a file and save it in the Download folder, so large
+//! `POST <prefix>dl`) to fetch a file and save it in the Download folder, so large
 //! files do not pass through page memory as a blob and the browser's "multiple downloads"
 //! prompt does not get in the way. The same rules as `GM_xmlhttpRequest` apply: https only,
 //! the script's `@connect` hosts (or the page host), public IPs only, no browser cookies.
@@ -11,7 +11,7 @@
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-pub const DL_PATH: &str = "/__ihateads_us__/dl";
+pub const DL_NAME: &str = "dl";
 
 #[derive(Debug, Deserialize)]
 pub struct DlReq {

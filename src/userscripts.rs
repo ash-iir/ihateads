@@ -4,9 +4,10 @@
 //! The daemon downloads each enabled remote script, parses its `==UserScript==`
 //! metadata block, wraps it with a small Greasemonkey API shim plus a
 //! `@match`/`@include`/`@exclude` URL guard, and caches the result on disk under
-//! `<data_dir>/userscripts/<id>.js`. Pages load it from the same-origin virtual
-//! path `/__ihateads_us__/<id>.js`, so large scripts are fetched once per site and
-//! cached by the browser instead of being inlined into every HTML response.
+//! `<data_dir>/userscripts/<id>.js`. Pages load it from a same-origin virtual
+//! path `<prefix><id>.js`, so large scripts are fetched once per site and cached by the
+//! browser instead of being inlined into every HTML response. The prefix is random per
+//! daemon start (`virtual_prefix`), so no fixed path reveals IHateAds to a site.
 
 use crate::config::{SharedConfig, UserScript};
 use serde::{Deserialize, Serialize};
@@ -15,8 +16,62 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Virtual same-origin path prefix served by the HTTPS MITM.
-pub const VIRTUAL_PREFIX: &str = "/__ihateads_us__/";
+/// Path prefix the wrappers are written with (`wrap_script` output and the copies on disk).
+/// Scripts and their endpoints are served under `virtual_prefix()` instead: a cached body
+/// gets it when it is loaded into memory, the installer when it is injected.
+pub const STORED_PREFIX: &str = "/__ihateads_us__/";
+
+/// Same-origin path prefix served by the HTTPS filter for userscripts and their endpoints
+/// (`kv`, `xhr`, `dl`, `err`, `inspect`, `install`). Random per daemon start, so a site
+/// cannot detect IHateAds or probe for installed scripts by a well-known path.
+pub fn virtual_prefix() -> &'static str {
+    static P: OnceLock<String> = OnceLock::new();
+    P.get_or_init(|| {
+        use ring::rand::SecureRandom;
+        const ABC: &[u8] = b"abcdefghijklmnopqrstuvwxyz234567";
+        let mut buf = [0u8; 16];
+        if ring::rand::SystemRandom::new().fill(&mut buf).is_err() {
+            // No system randomness: still unique per start, never the stored prefix.
+            let t = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+                ^ ((std::process::id() as u128) << 64);
+            for (i, b) in buf.iter_mut().enumerate() {
+                *b = (t >> ((i % 16) * 8)) as u8 ^ (i as u8).wrapping_mul(97);
+            }
+        }
+        let mut p = String::with_capacity(20);
+        p.push_str("/_");
+        for b in buf {
+            p.push(ABC[(b & 31) as usize] as char);
+        }
+        p.push('/');
+        p
+    })
+}
+
+/// `target` is the userscript endpoint `name` (for example `kv`) under `virtual_prefix()`;
+/// a query string is allowed when `query` is set.
+pub fn is_endpoint(target: &str, name: &str, query: bool) -> bool {
+    match target
+        .strip_prefix(virtual_prefix())
+        .and_then(|r| r.strip_prefix(name))
+    {
+        Some("") => true,
+        Some(q) => query && q.starts_with('?'),
+        None => false,
+    }
+}
+
+/// A wrapped script as served: the stored prefix replaced by this start's prefix.
+pub fn with_virtual_prefix(body: String) -> String {
+    if body.contains(STORED_PREFIX) {
+        body.replace(STORED_PREFIX, virtual_prefix())
+    } else {
+        body
+    }
+}
 
 /// Request header carrying the per-page key of a script's privileged calls (values,
 /// cross-origin requests, downloads). Lower case, as `ParsedHeaders::get` expects.
@@ -356,7 +411,7 @@ pub fn insert_cached_for_test(id: &str, src: &str) {
                 } else {
                     meta.version.clone()
                 },
-                body: Arc::new(body),
+                body: Arc::new(with_virtual_prefix(body)),
                 run_at_start: meta.run_at == "document-start",
                 connects: meta.connects.clone(),
                 stale: false,
@@ -436,7 +491,7 @@ pub fn load_from_disk(scripts: &[UserScript]) {
                 id,
                 CachedScript {
                     version,
-                    body: Arc::new(body),
+                    body: Arc::new(with_virtual_prefix(body)),
                     run_at_start,
                     rule: Arc::new(crate::us_match::UrlRule::from_meta(&meta)),
                     update_url: https_or_empty(&meta.update_url),
@@ -1057,7 +1112,7 @@ pub async fn update_remote(config: &SharedConfig) -> Vec<ScriptUpdateResult> {
                         id.clone(),
                         CachedScript {
                             version: version.clone(),
-                            body: Arc::new(body),
+                            body: Arc::new(with_virtual_prefix(body)),
                             run_at_start: meta.run_at == "document-start",
                             connects: meta.connects.clone(),
                             stale: false,
@@ -1109,6 +1164,34 @@ pub async fn update_remote(config: &SharedConfig) -> Vec<ScriptUpdateResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn virtual_prefix_is_random_looking_and_stable_per_start() {
+        let p = virtual_prefix();
+        assert_eq!(p.len(), 19, "{}", p);
+        assert!(p.starts_with("/_") && p.ends_with('/'));
+        assert!(p[2..18]
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b)));
+        assert_ne!(p, STORED_PREFIX);
+        assert!(!p.contains("ihateads"));
+        assert_eq!(virtual_prefix(), p);
+    }
+
+    #[test]
+    fn endpoints_answer_only_under_this_starts_prefix() {
+        let p = virtual_prefix();
+        assert!(is_endpoint(&format!("{p}kv"), "kv", true));
+        assert!(is_endpoint(&format!("{p}kv?id=x"), "kv", true));
+        assert!(!is_endpoint(&format!("{p}kv?id=x"), "kv", false));
+        assert!(!is_endpoint(&format!("{p}kvx"), "kv", true));
+        assert!(is_endpoint(&format!("{p}install"), "install", false));
+        assert!(!is_endpoint("/__ihateads_us__/kv", "kv", true));
+        assert!(!is_endpoint("/__ihateads_us__/install", "install", false));
+        let w = with_virtual_prefix(wrap_script("demo", SAMPLE, &parse_meta(SAMPLE)));
+        assert!(!w.contains(STORED_PREFIX));
+        assert!(w.contains(&format!("{p}kv")) && w.contains(&format!("{p}xhr")));
+    }
 
     const SAMPLE: &str = "// ==UserScript==\n// @name  Demo\n// @version 1.2.3\n// @match *://*.example.com/*\n// @exclude *://example.com/skip*\n// @run-at document-start\n// @grant GM_getValue\n// ==/UserScript==\nwindow.__demo=1;\n";
 

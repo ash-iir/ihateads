@@ -5,6 +5,14 @@ use super::*;
 use crate::config::Config;
 use tokio::io::{duplex, AsyncReadExt, AsyncWriteExt, DuplexStream};
 
+/// A request written with the stored prefix, sent under this start's prefix.
+fn vp(s: String) -> String {
+    s.replace(
+        crate::userscripts::STORED_PREFIX,
+        crate::userscripts::virtual_prefix(),
+    )
+}
+
 fn cfg() -> Config {
     let mut c = Config::default();
     c.filter_lists.clear();
@@ -612,14 +620,14 @@ async fn us_kv_rejects_page_code_without_the_script_key() {
     let id = "kv-nokey";
     let got = one_request(
         kv_cfg(id),
-        format!("GET /__ihateads_us__/kv?id={id} HTTP/1.1\r\nHost: news.example\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Dest: empty\r\n\r\n"),
+        vp(format!("GET /__ihateads_us__/kv?id={id} HTTP/1.1\r\nHost: news.example\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Dest: empty\r\n\r\n")),
     )
     .await;
     assert!(got.starts_with("HTTP/1.1 403"), "{}", got);
     // A made-up key is no better.
     let got = one_request(
         kv_cfg(id),
-        format!("GET /__ihateads_us__/kv?id={id} HTTP/1.1\r\nHost: news.example\r\nX-Iha-Us: 0123456789abcdef0123456789abcdef\r\n\r\n"),
+        vp(format!("GET /__ihateads_us__/kv?id={id} HTTP/1.1\r\nHost: news.example\r\nX-Iha-Us: 0123456789abcdef0123456789abcdef\r\n\r\n")),
     )
     .await;
     assert!(got.starts_with("HTTP/1.1 403"), "{}", got);
@@ -630,7 +638,7 @@ async fn us_script_load_carries_a_key_that_unlocks_kv_for_that_script_and_host_o
     let id = "kv-key";
     let js = one_request(
         kv_cfg(id),
-        format!("GET /__ihateads_us__/{id}.js?v=1 HTTP/1.1\r\nHost: news.example\r\nSec-Fetch-Dest: script\r\n\r\n"),
+        vp(format!("GET /__ihateads_us__/{id}.js?v=1 HTTP/1.1\r\nHost: news.example\r\nSec-Fetch-Dest: script\r\n\r\n")),
     )
     .await;
     assert!(
@@ -650,7 +658,7 @@ async fn us_script_load_carries_a_key_that_unlocks_kv_for_that_script_and_host_o
     assert!(key.chars().all(|c| c.is_ascii_hexdigit()), "{}", key);
 
     let kv = |k: &str, sid: &str| {
-        format!("GET /__ihateads_us__/kv?id={sid} HTTP/1.1\r\nHost: news.example\r\nSec-Fetch-Site: same-origin\r\nX-Iha-Us: {k}\r\n\r\n")
+        vp(format!("GET /__ihateads_us__/kv?id={sid} HTTP/1.1\r\nHost: news.example\r\nSec-Fetch-Site: same-origin\r\nX-Iha-Us: {k}\r\n\r\n"))
     };
     let got = one_request(kv_cfg(id), kv(&key, id)).await;
     assert!(got.starts_with("HTTP/1.1 200"), "{}", got);
@@ -676,7 +684,7 @@ async fn us_script_body_fetched_by_page_code_has_no_key() {
     let id = "kv-fetch";
     let js = one_request(
         kv_cfg(id),
-        format!("GET /__ihateads_us__/{id}.js HTTP/1.1\r\nHost: news.example\r\nSec-Fetch-Dest: empty\r\n\r\n"),
+        vp(format!("GET /__ihateads_us__/{id}.js HTTP/1.1\r\nHost: news.example\r\nSec-Fetch-Dest: empty\r\n\r\n")),
     )
     .await;
     assert!(
@@ -691,7 +699,8 @@ async fn us_script_body_fetched_by_page_code_has_no_key() {
 #[tokio::test]
 async fn us_xhr_and_dl_need_the_key_too() {
     let id = "xhr-nokey";
-    for path in ["/__ihateads_us__/xhr", "/__ihateads_us__/dl"] {
+    for path in ["xhr", "dl"] {
+        let path = format!("{}{path}", crate::userscripts::virtual_prefix());
         let body = format!(
             r#"{{"id":"{id}","url":"https://news.example/x","method":"GET","name":"x.html","headers":[]}}"#
         );
@@ -794,12 +803,12 @@ async fn overflow_without_original_destination_is_reset_not_hung() {
 async fn install_post(extra_headers: &str) -> (String, SharedConfig) {
     let (mut b, _s, _h, config) = spawn_for(picker_cfg(), "greasyfork.org").await;
     let body = r#"{"name":"t","url":"https://update.greasyfork.org/scripts/1/t.user.js"}"#;
-    let req = format!(
+    let req = vp(format!(
         "POST /__ihateads_us__/install HTTP/1.1\r\nHost: greasyfork.org\r\n{}Content-Length: {}\r\n\r\n{}",
         extra_headers,
         body.len(),
         body
-    );
+    ));
     b.write_all(req.as_bytes()).await.unwrap();
     let resp = read_some(&mut b, 1500).await;
     (String::from_utf8_lossy(&resp).to_string(), config)
@@ -973,12 +982,13 @@ async fn chunked_buffering_stays_within_its_limit() {
 #[tokio::test]
 async fn virtual_script_path_goes_upstream_for_scripts_not_on_this_site() {
     let (mut b, mut server, _h, _config) = spawn_for(cfg(), "probe.example").await;
-    b.write_all(b"GET /__ihateads_us__/adguard-extra.js HTTP/1.1\r\nHost: probe.example\r\nSec-Fetch-Dest: script\r\n\r\n")
+    b.write_all(vp("GET /__ihateads_us__/adguard-extra.js HTTP/1.1\r\nHost: probe.example\r\nSec-Fetch-Dest: script\r\n\r\n".into()).as_bytes())
         .await
         .unwrap();
     let up = read_some(&mut server, 1500).await;
     assert!(
-        String::from_utf8_lossy(&up).starts_with("GET /__ihateads_us__/adguard-extra.js"),
+        String::from_utf8_lossy(&up)
+            .starts_with(&vp("GET /__ihateads_us__/adguard-extra.js".into())),
         "{}",
         String::from_utf8_lossy(&up)
     );

@@ -2303,7 +2303,7 @@ impl ParsedHeaders {
     }
 }
 
-/// `POST /__ihateads_us__/xhr`: a remote UserScript's cross-origin request (see `gm_xhr`).
+/// `POST <prefix>xhr`: a remote UserScript's cross-origin request (see `gm_xhr`).
 /// Returns whether the connection must close.
 async fn us_xhr_endpoint<C>(
     client: &mut ConnBuf<C>,
@@ -2449,7 +2449,7 @@ const US_INSTALLER_KEY_ID: &str = "#us-installer";
 /// Placeholder for the installer's page key in `us_installer.js`.
 const US_INSTALLER_KEY_PLACEHOLDER: &str = "@@IHATEADS-US-INSTALLER-KEY@@";
 
-/// `POST /__ihateads_us__/install` comes from the installer this daemon put in the page:
+/// `POST <prefix>install` comes from the installer this daemon put in the page:
 /// same origin, JSON (a cross-site caller needs a preflight we never answer) and the
 /// installer's page key.
 fn us_install_request_ok(req: &ParsedHeaders, domain: &str) -> bool {
@@ -2480,10 +2480,17 @@ fn us_install_request_ok(req: &ParsedHeaders, domain: &str) -> bool {
 /// The installer scriptlet with a fresh page key for `host`; `None` when no key can be made.
 fn userscript_installer_scriptlet(host: &str) -> Option<String> {
     let key = crate::userscripts::issue_page_key(US_INSTALLER_KEY_ID, host)?;
-    Some(USERSCRIPT_INSTALLER_SCRIPTLET.replacen(US_INSTALLER_KEY_PLACEHOLDER, &key, 1))
+    Some(
+        USERSCRIPT_INSTALLER_SCRIPTLET
+            .replacen(US_INSTALLER_KEY_PLACEHOLDER, &key, 1)
+            .replace(
+                crate::userscripts::STORED_PREFIX,
+                crate::userscripts::virtual_prefix(),
+            ),
+    )
 }
 
-/// `POST /__ihateads_us__/dl`: `GM_download` saves a file in the Download folder.
+/// `POST <prefix>dl`: `GM_download` saves a file in the Download folder.
 async fn us_dl_endpoint<C>(
     client: &mut ConnBuf<C>,
     req: &ParsedHeaders,
@@ -2579,7 +2586,7 @@ where
     Ok(true)
 }
 
-/// `POST /__ihateads_us__/inspect` (script store pages): what a `.user.js` asks for, shown by
+/// `POST <prefix>inspect` (script store pages): what a `.user.js` asks for, shown by
 /// the in-page installer before the user installs it (sites, `@grant`, `@connect`, libraries).
 async fn us_inspect_endpoint<C>(
     client: &mut ConnBuf<C>,
@@ -2667,7 +2674,7 @@ pub fn userscript_meta_json(m: &crate::userscripts::Meta) -> serde_json::Value {
     })
 }
 
-/// `POST /__ihateads_us__/err`: a userscript reports an error (kept in memory for the WebUI).
+/// `POST <prefix>err`: a userscript reports an error (kept in memory for the WebUI).
 async fn us_err_endpoint<C>(
     client: &mut ConnBuf<C>,
     req: &ParsedHeaders,
@@ -2712,7 +2719,7 @@ where
     Ok(closes)
 }
 
-/// `GET|POST /__ihateads_us__/kv`: a remote UserScript's shared values (see `gm_values`).
+/// `GET|POST <prefix>kv`: a remote UserScript's shared values (see `gm_values`).
 /// Returns whether the connection must close.
 async fn us_kv_endpoint<C>(
     client: &mut ConnBuf<C>,
@@ -3009,8 +3016,7 @@ where
         // GM_setValue), answered only on sites where that script runs.
         if enabled
             && !domain.is_empty()
-            && (target == crate::gm_values::KV_PATH
-                || target.starts_with(&format!("{}?", crate::gm_values::KV_PATH)))
+            && crate::userscripts::is_endpoint(&target, crate::gm_values::KV_NAME, true)
         {
             if Box::pin(us_kv_endpoint(
                 client, &req, &domain, &method, &target, config,
@@ -3026,7 +3032,7 @@ where
         if enabled
             && !domain.is_empty()
             && is_userscript_store_domain(&domain)
-            && target == "/__ihateads_us__/inspect"
+            && crate::userscripts::is_endpoint(&target, "inspect", false)
         {
             if Box::pin(us_inspect_endpoint(client, &req, &domain, &method)).await? {
                 return Ok(());
@@ -3035,7 +3041,10 @@ where
         }
 
         // Same-origin endpoint where `GM_download` saves a file in the Download folder.
-        if enabled && !domain.is_empty() && target == crate::us_download::DL_PATH {
+        if enabled
+            && !domain.is_empty()
+            && crate::userscripts::is_endpoint(&target, crate::us_download::DL_NAME, false)
+        {
             if Box::pin(us_dl_endpoint(client, &req, &domain, &method, config)).await? {
                 return Ok(());
             }
@@ -3043,7 +3052,10 @@ where
         }
 
         // Same-origin endpoint where a remote UserScript reports its errors (WebUI error log).
-        if enabled && !domain.is_empty() && target == crate::us_errors::ERR_PATH {
+        if enabled
+            && !domain.is_empty()
+            && crate::userscripts::is_endpoint(&target, crate::us_errors::ERR_NAME, false)
+        {
             if Box::pin(us_err_endpoint(client, &req, &domain, &method)).await? {
                 return Ok(());
             }
@@ -3056,9 +3068,9 @@ where
         let us_virtual_id = if (is_get || is_head)
             && enabled
             && !domain.is_empty()
-            && target.starts_with(crate::userscripts::VIRTUAL_PREFIX)
+            && target.starts_with(crate::userscripts::virtual_prefix())
         {
-            let rest = &target[crate::userscripts::VIRTUAL_PREFIX.len()..];
+            let rest = &target[crate::userscripts::virtual_prefix().len()..];
             let name = rest.split(['?', '#']).next().unwrap_or("");
             let id = name.strip_suffix(".js").unwrap_or(name);
             match crate::userscripts::safe_id(id) {
@@ -3290,7 +3302,7 @@ where
         if enabled
             && !domain.is_empty()
             && method.eq_ignore_ascii_case("POST")
-            && target == crate::gm_xhr::XHR_PATH
+            && crate::userscripts::is_endpoint(&target, crate::gm_xhr::XHR_NAME, false)
         {
             if Box::pin(us_xhr_endpoint(client, &req, &domain, config)).await? {
                 return Ok(());
@@ -3303,7 +3315,7 @@ where
             && !domain.is_empty()
             && is_userscript_store_domain(&domain)
             && method.eq_ignore_ascii_case("POST")
-            && target == "/__ihateads_us__/install"
+            && crate::userscripts::is_endpoint(&target, "install", false)
         {
             let req_close = req.wants_close();
             let req_chunked = req.is_chunked();
@@ -4399,7 +4411,7 @@ pub fn is_reddit_domain(host: &str) -> bool {
 }
 
 /// Returns true for supported UserScript store/hosting domains where the 1-click installer
-/// scriptlet and `POST /__ihateads_us__/install` endpoint are active.
+/// scriptlet and `POST <prefix>install` endpoint are active.
 pub fn is_userscript_store_domain(host: &str) -> bool {
     let norm = host.trim().trim_end_matches('.');
     let norm = norm.split(':').next().unwrap_or(norm);
@@ -5426,7 +5438,7 @@ fn csp_add_nonce_to_policy(
 }
 
 /// What remote userscripts need from a page's CSP, added (never removed) only on pages that
-/// get a userscript: `'self'` for `connect-src` (their same-origin `/__ihateads_us__/` value,
+/// get a userscript: `'self'` for `connect-src` (their same-origin `<prefix>` value,
 /// cross-site request and error endpoints), and the `ihateads-us` Trusted Types policy name
 /// (used by `GM_addElement`). `'none'` directives are left alone.
 #[cfg(test)]
@@ -6860,7 +6872,7 @@ fn inject_html_payload_checked(
                     bundle.push_str("data-ihateads=\"userscript\" data-id=\"");
                     bundle.push_str(&safe_id);
                     bundle.push_str("\" src=\"");
-                    bundle.push_str(crate::userscripts::VIRTUAL_PREFIX);
+                    bundle.push_str(crate::userscripts::virtual_prefix());
                     bundle.push_str(&id);
                     bundle.push_str(".js?v=");
                     bundle.push_str(&ver);

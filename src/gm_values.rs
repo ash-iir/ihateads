@@ -3,14 +3,14 @@
 //! Script managers keep one value store per script, shared by every site the script runs on
 //! (a value set on one site can be read on another) and out of the page's own storage. The
 //! daemon keeps it in `<data_dir>/userscripts/<id>.values.json`; pages reach it through the
-//! same-origin `/__ihateads_us__/kv` endpoint, and only on sites where that script runs.
+//! same-origin `<prefix>kv` endpoint (`userscripts::virtual_prefix`), and only on sites where that script runs.
 
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-pub const KV_PATH: &str = "/__ihateads_us__/kv";
+pub const KV_NAME: &str = "kv";
 /// Largest stored object per script (serialized JSON).
 pub const MAX_STORE_BYTES: usize = 4 * 1024 * 1024;
 /// Largest single update request.

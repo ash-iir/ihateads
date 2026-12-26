@@ -1,7 +1,7 @@
 //! Recent errors of each userscript, for the WebUI (Site Scripts → script options).
 //!
 //! The wrapped script reports an error it throws (and uncaught errors from its own file)
-//! to the same-origin `POST /__ihateads_us__/err` endpoint. Only the site host, the
+//! to the same-origin `POST <prefix>err` endpoint. Only the site host, the
 //! message and the time are kept, in memory, at most `PER_SCRIPT` per script; nothing is
 //! written to disk and nothing leaves the phone.
 
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, OnceLock};
 
-pub const ERR_PATH: &str = "/__ihateads_us__/err";
+pub const ERR_NAME: &str = "err";
 const PER_SCRIPT: usize = 20;
 const MAX_SCRIPTS: usize = 256;
 const MAX_MSG: usize = 300;
