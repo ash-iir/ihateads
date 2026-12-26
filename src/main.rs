@@ -1088,6 +1088,60 @@ async fn run_netlink_listener(afd: tokio::io::unix::AsyncFd<std::os::fd::OwnedFd
 /// Pure-Rust network fingerprint from `/proc/net/route`, `/proc/net/ipv6_route`,
 /// `/proc/net/if_inet6`, and `/proc/net/fib_trie` (zero subprocess forks).
 /// Detects Dual-SIM 5G carrier switches, IPv4/IPv6 PDP address renewals, and hotspot state changes.
+/// Global IPv6 addresses (`iface:addr`, sorted) from `/proc/net/if_inet6` for the network
+/// fingerprint. Temporary (privacy) addresses are left out: they are replaced regularly while
+/// the network stays the same.
+fn v6_fingerprint_addrs(raw: &str) -> Vec<String> {
+    const IFA_F_TEMPORARY: u32 = 0x01;
+    let mut v6s: Vec<String> = Vec::new();
+    for line in raw.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        // Global-scope IPv6 addresses have scope == "00"
+        if cols.len() >= 6 && cols[3] == "00" {
+            let flags = u32::from_str_radix(cols[4], 16).unwrap_or(0);
+            if flags & IFA_F_TEMPORARY != 0 {
+                continue;
+            }
+            let iface = cols[5];
+            if iface != "lo" && iface != "dummy0" {
+                v6s.push(format!("{}:{}", iface, cols[0]));
+            }
+        }
+    }
+    v6s.sort();
+    v6s
+}
+
+#[cfg(test)]
+mod v6_fingerprint_tests {
+    #[test]
+    fn temporary_addresses_do_not_change_the_fingerprint() {
+        let a = "\
+20010db8000000000000000000000001 0f 40 00 00 wlan0
+20010db80000000011223344aabbccdd 0f 40 00 01 wlan0
+fe800000000000000000000000000001 0f 40 20 80 wlan0
+00000000000000000000000000000001 01 80 10 80 lo
+";
+        let b = a.replace("11223344aabbccdd", "99887766eeff0011");
+        assert_eq!(
+            super::v6_fingerprint_addrs(a),
+            vec!["wlan0:20010db8000000000000000000000001".to_string()]
+        );
+        assert_eq!(
+            super::v6_fingerprint_addrs(a),
+            super::v6_fingerprint_addrs(&b)
+        );
+        let c = a.replace(
+            "0000000000000001 0f 40 00 00",
+            "0000000000000002 0f 40 00 00",
+        );
+        assert_ne!(
+            super::v6_fingerprint_addrs(a),
+            super::v6_fingerprint_addrs(&c)
+        );
+    }
+}
+
 fn read_proc_net_fingerprint() -> Option<String> {
     let mut routes: Vec<String> = Vec::new();
     if let Ok(raw) = std::fs::read_to_string("/proc/net/route") {
@@ -1141,20 +1195,9 @@ fn read_proc_net_fingerprint() -> Option<String> {
     v4_addrs.sort();
     v4_addrs.dedup();
 
-    let mut v6s: Vec<String> = Vec::new();
-    if let Ok(raw) = std::fs::read_to_string("/proc/net/if_inet6") {
-        for line in raw.lines() {
-            let cols: Vec<&str> = line.split_whitespace().collect();
-            // Global-scope IPv6 addresses have scope == "00"
-            if cols.len() >= 6 && cols[3] == "00" {
-                let iface = cols[5];
-                if iface != "lo" && iface != "dummy0" {
-                    v6s.push(format!("{}:{}", iface, cols[0]));
-                }
-            }
-        }
-    }
-    v6s.sort();
+    let v6s = std::fs::read_to_string("/proc/net/if_inet6")
+        .map(|raw| v6_fingerprint_addrs(&raw))
+        .unwrap_or_default();
 
     if routes.is_empty() && v6_routes.is_empty() && v4_addrs.is_empty() && v6s.is_empty() {
         return None;
