@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio_rustls::TlsConnector;
 
 /// A list download fails when no byte arrives for this long (connect + headers keep 60 s).
 const LIST_BODY_IDLE: Duration = Duration::from_secs(30);
@@ -4434,40 +4433,49 @@ fn count_non_comment_lines(content: &str) -> usize {
         .count()
 }
 
-/// Resolve IPv4 A records directly via UDP/53 (bypassing Android `netd` so list updates
-/// never stall or loop through local DNS interception).
+/// IPv4 addresses for the daemon's own downloads (filter lists, userscripts, VPN API), never
+/// through Android `netd` (whose lookups are redirected back into IHateAds). Asks the user's
+/// own upstream first (DoH/DoT and proxy as set); falls back to direct UDP/53 unless the user
+/// allows only encrypted DNS.
 pub(crate) async fn resolve_ipv4_udp(host: &str) -> Vec<std::net::Ipv4Addr> {
     if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
         return vec![ip];
     }
-    let mut query = Vec::with_capacity(64);
-    query.extend_from_slice(&[
-        0x42, 0x19, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    ]);
-    for label in host.trim_end_matches('.').split('.') {
-        if label.is_empty() || label.len() > 63 {
-            return Vec::new();
+    match crate::dns::upstream_a_lookup(host).await {
+        Ok(resp) => {
+            let ips = parse_udp_a_answers(&resp);
+            if !ips.is_empty() {
+                return ips;
+            }
         }
-        query.push(label.len() as u8);
-        query.extend_from_slice(label.as_bytes());
+        Err(false) => return Vec::new(),
+        Err(true) => {}
     }
-    query.push(0);
-    query.extend_from_slice(&[0x00, 0x01, 0x00, 0x01]); // QTYPE=A, QCLASS=IN
+    resolve_ipv4_direct_udp(host).await
+}
 
+/// A records straight from public resolvers over UDP/53: random query ID, connected socket
+/// (the kernel drops datagrams from any other source) and the question checked in the answer.
+pub(crate) async fn resolve_ipv4_direct_udp(host: &str) -> Vec<std::net::Ipv4Addr> {
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        return vec![ip];
+    }
+    let Some(query) = build_a_query(host) else {
+        return Vec::new();
+    };
     for resolver in ["8.8.8.8:53", "1.1.1.1:53"] {
         let Ok(sock) = tokio::net::UdpSocket::bind("0.0.0.0:0").await else {
             continue;
         };
-        if sock.send_to(&query, resolver).await.is_err() {
+        if sock.connect(resolver).await.is_err() || sock.send(&query).await.is_err() {
             continue;
         }
         let mut buf = [0u8; 512];
-        let Ok(Ok((n, _))) =
-            tokio::time::timeout(Duration::from_secs(2), sock.recv_from(&mut buf)).await
+        let Ok(Ok(n)) = tokio::time::timeout(Duration::from_secs(2), sock.recv(&mut buf)).await
         else {
             continue;
         };
-        if n < 12 || buf[0] != 0x42 || buf[1] != 0x19 {
+        if !a_answer_matches(&buf[..n], &query) {
             continue;
         }
         let ips = parse_udp_a_answers(&buf[..n]);
@@ -4476,6 +4484,33 @@ pub(crate) async fn resolve_ipv4_udp(host: &str) -> Vec<std::net::Ipv4Addr> {
         }
     }
     Vec::new()
+}
+
+/// An A/IN query for `host` with a random ID; `None` for a name that is not valid.
+fn build_a_query(host: &str) -> Option<Vec<u8>> {
+    let mut query = Vec::with_capacity(64);
+    query.extend_from_slice(&crate::dns::random_query_id().to_be_bytes());
+    query.extend_from_slice(&0x0100u16.to_be_bytes()); // RD
+    query.extend_from_slice(&1u16.to_be_bytes()); // QDCOUNT
+    query.extend_from_slice(&[0u8; 6]); // AN/NS/AR
+    for label in host.trim_end_matches('.').split('.') {
+        if label.is_empty() || label.len() > 63 {
+            return None;
+        }
+        query.push(label.len() as u8);
+        query.extend_from_slice(label.as_bytes());
+    }
+    query.push(0);
+    query.extend_from_slice(&[0x00, 0x01, 0x00, 0x01]); // QTYPE=A, QCLASS=IN
+    Some(query)
+}
+
+/// A reply to `query`: same ID, QR set, and the same question (names compared ignoring case).
+fn a_answer_matches(resp: &[u8], query: &[u8]) -> bool {
+    if resp.len() < query.len() || resp[..2] != query[..2] || resp[2] & 0x80 == 0 {
+        return false;
+    }
+    resp[4..6] == query[4..6] && resp[12..query.len()].eq_ignore_ascii_case(&query[12..])
 }
 
 /// IPv4 addresses of the A records (class IN) in the Answer section of a UDP DNS reply.
@@ -4643,12 +4678,7 @@ pub(crate) async fn fetch_url_with_headers(
             let tcp = connect_prefer_ipv4(&host, port).await?;
             let mut buf = Vec::with_capacity(64 * 1024);
             if is_https {
-                let mut root_store = rustls::RootCertStore::empty();
-                root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-                let tls_cfg = rustls::ClientConfig::builder()
-                    .with_root_certificates(root_store)
-                    .with_no_client_auth();
-                let connector = TlsConnector::from(Arc::new(tls_cfg));
+                let connector = crate::gm_xhr::tls_connector();
                 let server_name = ServerName::try_from(host.clone())
                     .map_err(|_| format!("invalid TLS host: {}", host))?;
                 let mut stream = connector
@@ -5136,12 +5166,7 @@ async fn fetch_list_to_tmp(
             tokio::time::timeout_at(deadline, async {
                 let tcp = connect_prefer_ipv4(&host, port).await?;
                 if is_https {
-                    let mut root_store = rustls::RootCertStore::empty();
-                    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-                    let tls_cfg = rustls::ClientConfig::builder()
-                        .with_root_certificates(root_store)
-                        .with_no_client_auth();
-                    let connector = TlsConnector::from(Arc::new(tls_cfg));
+                    let connector = crate::gm_xhr::tls_connector();
                     let server_name = ServerName::try_from(host.clone())
                         .map_err(|_| format!("invalid TLS host: {}", host))?;
                     let mut s = connector
@@ -7640,5 +7665,41 @@ mod scam_size_probe {
                 on, tif, st.domain_rules, blocked, marked, bytes, t.elapsed().as_millis());
         }
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod direct_udp_lookup_tests {
+    use super::*;
+
+    fn reply_to(query: &[u8]) -> Vec<u8> {
+        let mut r = query.to_vec();
+        r[2] |= 0x80; // QR
+        r[7] = 1; // ANCOUNT
+        r.extend_from_slice(&[0xC0, 0x0C, 0, 1, 0, 1]); // name, A, IN
+        r.extend_from_slice(&[0, 0, 0, 60, 0, 4, 192, 0, 2, 9]); // TTL, length, address
+        r
+    }
+
+    #[test]
+    fn query_ids_are_random_and_names_checked() {
+        let a = build_a_query("Lists.Example.").unwrap();
+        let b = build_a_query("lists.example").unwrap();
+        assert!(build_a_query("bad..name").is_none());
+        assert_eq!(a[2..4], [0x01, 0x00]);
+        assert_ne!(a[..2], b[..2], "fixed query id");
+        let resp = reply_to(&a);
+        assert!(a_answer_matches(&resp, &a));
+        assert_eq!(
+            parse_udp_a_answers(&resp),
+            vec![std::net::Ipv4Addr::new(192, 0, 2, 9)]
+        );
+        // Another ID, a query echoed back or another name is not an answer.
+        assert!(!a_answer_matches(&reply_to(&b), &a));
+        assert!(!a_answer_matches(&a, &a));
+        let other = build_a_query("other.example").unwrap();
+        let mut spoofed = reply_to(&other);
+        spoofed[..2].copy_from_slice(&a[..2]);
+        assert!(!a_answer_matches(&spoofed, &a));
     }
 }

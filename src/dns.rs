@@ -1849,20 +1849,47 @@ static BOOTSTRAP_CTX: Mutex<Option<std::sync::Weak<DnsContext>>> = Mutex::new(No
 /// bootstrap cache, then direct UDP/53 to the bootstrap / fallback servers from the daemon's
 /// own sockets. Never goes through netd, the local DNS listener or a proxy.
 pub async fn resolve_direct(host: String) -> Option<IpAddr> {
-    let ctx = BOOTSTRAP_CTX
-        .lock()
-        .ok()
-        .and_then(|g| g.as_ref().and_then(std::sync::Weak::upgrade));
-    match ctx {
+    match running_ctx() {
         Some(ctx) => {
             let fallback = ctx.config.read().await.fallback_dns.clone();
             ctx.resolve_bootstrap(&host, &fallback).await.ok()
         }
-        None => crate::filter::resolve_ipv4_udp(&host)
+        None => crate::filter::resolve_ipv4_direct_udp(&host)
             .await
             .first()
             .copied()
             .map(IpAddr::V4),
+    }
+}
+
+fn running_ctx() -> Option<Arc<DnsContext>> {
+    BOOTSTRAP_CTX
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().and_then(std::sync::Weak::upgrade))
+}
+
+/// Answer to an A query for `host` from the user's own upstream (DoH/DoT, proxy and strict
+/// mode as set), for the daemon's own downloads. `Err(plain_ok)` when the DNS server is not
+/// running or the lookup failed; `plain_ok` is false when only encrypted DNS is allowed.
+pub async fn upstream_a_lookup(host: &str) -> Result<Vec<u8>, bool> {
+    let ctx = running_ctx().ok_or(true)?;
+    let (mode, upstream, fallback, proxy) = {
+        let cfg = ctx.config.read().await;
+        (
+            cfg.upstream_mode.clone(),
+            cfg.upstream_dns.clone(),
+            cfg.fallback_dns.clone(),
+            cfg.proxy.clone(),
+        )
+    };
+    let encrypted = mode.eq_ignore_ascii_case("doh") || mode.eq_ignore_ascii_case("dot");
+    let strict = encrypted && ctx.snapshot().await.strict_encrypted_dns;
+    let query = build_simple_a_query(&host.trim_end_matches('.').to_ascii_lowercase());
+    let lookup = ctx.forward_upstream(&query, &mode, &upstream, &fallback, &proxy);
+    match tokio::time::timeout(ctx.lookup_budget(), lookup).await {
+        Ok(Ok(resp)) if response_matches_question(&resp, &query) => Ok(resp),
+        _ => Err(!strict),
     }
 }
 
@@ -4396,7 +4423,7 @@ fn split_host_port(authority: &str, default_port: u16) -> (String, u16) {
 
 /// An unpredictable 16-bit DNS query ID (SipHash with the process's random keys over a
 /// counter and the clock).
-fn random_query_id() -> u16 {
+pub(crate) fn random_query_id() -> u16 {
     use std::hash::{BuildHasher, Hasher};
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
