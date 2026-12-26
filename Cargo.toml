@@ -33,7 +33,9 @@ strip = true
 panic = "unwind"  # keep unwind so the task supervisor in main.rs can catch and restart a panicked engine
 
 # Hot paths built for speed, the rest stays size-optimised: the daemon (DNS / rule matching,
-# HTML rewrite), the HTTPS filter engine and its regexes, TLS and the decompressors.
+# HTML rewrite), the HTTPS filter engine and its regexes, and the decompressors.
+# rustls / ring stay size-optimised: record encryption runs in ring's assembly (AES-GCM,
+# GHASH, ChaCha20-Poly1305), so their Rust code is handshake logic, not a per-byte path.
 [profile.release.package.ihateadsd]
 opt-level = 3
 [profile.release.package.adblock]
@@ -43,10 +45,6 @@ opt-level = 3
 [profile.release.package.aho-corasick]
 opt-level = 3
 [profile.release.package.memchr]
-opt-level = 3
-[profile.release.package.rustls]
-opt-level = 3
-[profile.release.package.ring]
 opt-level = 3
 [profile.release.package.brotli-decompressor]
 opt-level = 3
