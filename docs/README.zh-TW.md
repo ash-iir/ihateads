@@ -19,7 +19,7 @@
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[安裝](#install) · [功能](#features) · [比較](#compare) · [常見問題](#faq) · [解除安裝](#uninstall)
+[安裝](#install) · [功能](#features) · [比較](#compare) · [常見問題](#faq) · [疑難排解](#troubleshooting) · [解除安裝](#uninstall)
 
 </div>
 
@@ -273,14 +273,14 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 
 </details>
 
-<details>
-<summary><b>有功能不正常，我該怎麼辦？</b></summary>
+## <a name="troubleshooting"></a>疑難排解
 
-1. 開啟 WebUI，確認保護狀態為 **On**。
-2. 輕觸模組的 **Action** 按鈕重新整理過濾清單。
-3. 仍未解決？將保護切換為 **Off**（網路仍可正常使用），然後[回報 issue](https://github.com/ash-iir/ihateads/issues)，並附上你的手機型號、Android 版本和 root 管理器。
-
-</details>
+- **網站或應用程式異常。** 在 **記錄** 中找到被封鎖的項目並點 **放行**。如果只是某個網站在已過濾的瀏覽器中異常，把它加到 **設定 → 防護 → HTTPS 過濾與繞過 → 繞過的網域**。如果某個應用程式在開啟 HTTPS 過濾後異常，在 **應用程式 → HTTPS** 中關閉它並點 **儲存應用程式**；想讓某個應用程式完全不被過濾，把它加到 **應用程式 → 繞過 / VPN**。
+- **仍然有廣告。** 確認防護已開啟（**首頁**），並點模組的 **Action** 按鈕更新過濾清單。如果 Android 的私人 DNS 設成了主機名稱，請改為 **關閉** 或 **自動**。
+- **Magisk 上沒有 WebUI 按鈕。** 點模組的 **Action** 按鈕：它會更新清單並在瀏覽器中開啟 WebUI。KsuWebUI 和 MMRL 也可以。如果 WebUI 顯示已鎖定，請從 root 管理器重新開啟。
+- **只要 DNS 封鎖。** 關閉 **設定 → 防護 → HTTPS 過濾與繞過 → 在系統中安裝根憑證**：不會安裝任何憑證，HTTPS 過濾暫停（見[常見問題](#faq)）。
+- **記錄。** IHateAds 不寫記錄檔，記錄只保存在記憶體中。**記錄** 顯示每筆查詢及其應用程式。頁面出問題時，**設定 → 進階設定 → 除錯** 會記錄被過濾的請求（**儲存 HAR 檔案** 把檔案存到 Download）和每個頁面的記錄。
+- **回報問題。** 請[提交錯誤回報](https://github.com/ash-iir/ihateads/issues/new/choose)，寫明手機、Android 版本、root 管理器和 IHateAds 版本。附上 HAR 檔案或 **記錄** 截圖會很有幫助；請先移除個人資訊。等待期間關閉防護，網路仍可正常使用。
 
 ## <a name="uninstall"></a>解除安裝
 

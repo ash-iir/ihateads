@@ -19,7 +19,7 @@
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[安装](#install) · [功能](#features) · [对比](#compare) · [常见问题](#faq) · [卸载](#uninstall)
+[安装](#install) · [功能](#features) · [对比](#compare) · [常见问题](#faq) · [故障排除](#troubleshooting) · [卸载](#uninstall)
 
 </div>
 
@@ -273,14 +273,14 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 
 </details>
 
-<details>
-<summary><b>有功能不正常，我该怎么办？</b></summary>
+## <a name="troubleshooting"></a>故障排除
 
-1. 打开 WebUI，确认保护状态为 **On**。
-2. 点按模块的 **Action** 按钮刷新过滤列表。
-3. 仍未解决？将保护切换为 **Off**（网络仍可正常使用），然后[提交 issue](https://github.com/ash-iir/ihateads/issues)，并附上你的手机型号、Android 版本和 root 管理器。
-
-</details>
+- **网站或应用异常。** 在 **日志** 中找到被拦截的条目并点 **放行**。如果只是某个网站在已过滤的浏览器中异常，把它加到 **设置 → 防护 → HTTPS 过滤与绕过 → 绕过的域名**。如果某个应用在开启 HTTPS 过滤后异常，在 **应用 → HTTPS** 中关闭它并点 **保存应用**；想让某个应用完全不被过滤，把它加到 **应用 → 绕过 / VPN**。
+- **仍然有广告。** 确认防护已开启（**首页**），并点模块的 **Action** 按钮更新过滤列表。如果 Android 的私人 DNS 设成了主机名，请改为 **关闭** 或 **自动**。
+- **Magisk 上没有 WebUI 按钮。** 点模块的 **Action** 按钮：它会更新列表并在浏览器中打开 WebUI。KsuWebUI 和 MMRL 也可以。如果 WebUI 提示已锁定，请从 root 管理器重新打开。
+- **只要 DNS 拦截。** 关闭 **设置 → 防护 → HTTPS 过滤与绕过 → 在系统中安装根证书**：不会安装任何证书，HTTPS 过滤暂停（见[常见问题](#faq)）。
+- **日志。** IHateAds 不写日志文件，日志只保存在内存中。**日志** 显示每条查询及其应用。页面出问题时，**设置 → 高级设置 → 调试** 会记录被过滤的请求（**保存 HAR 文件** 把文件存到 Download）和每个页面的日志。
+- **报告问题。** 请[提交错误报告](https://github.com/ash-iir/ihateads/issues/new/choose)，写明手机、Android 版本、root 管理器和 IHateAds 版本。附上 HAR 文件或 **日志** 截图会很有帮助；请先删除个人信息。等待期间关闭防护，网络仍可正常使用。
 
 ## <a name="uninstall"></a>卸载
 

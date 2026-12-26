@@ -19,7 +19,7 @@ A root module for KernelSU, Magisk and APatch: DNS and in-page HTTPS filtering, 
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[Install](#install) · [Features](#features) · [Compare](#compare) · [FAQ](#faq) · [Uninstall](#uninstall)
+[Install](#install) · [Features](#features) · [Compare](#compare) · [FAQ](#faq) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall)
 
 </div>
 
@@ -273,14 +273,14 @@ Not yet. Listing in the [KernelSU Modules](https://modules.kernelsu.org) catalog
 
 </details>
 
-<details>
-<summary><b>Something isn't working. What should I try?</b></summary>
+## <a name="troubleshooting"></a>Troubleshooting
 
-1. Open the WebUI and check that protection is **On**.
-2. Tap the module's **Action** button to refresh the filter lists.
-3. Still stuck? Switch protection **Off** (the internet keeps working) and [open an issue](https://github.com/ash-iir/ihateads/issues) with your phone model, Android version and root manager.
-
-</details>
+- **A site or app breaks.** In **Logs**, find the blocked entry and tap **Allow**. If one site breaks in a filtered browser, add it to **Settings → Protection → HTTPS Filtering & Bypass → Bypassed Domains**. If an app breaks after you turned on HTTPS filtering for it, switch it off under **Apps → HTTPS** and tap **Save Apps**; to leave an app fully unfiltered, add it under **Apps → Bypass / VPN**.
+- **Ads still show.** Check that protection is on (**Home**) and tap the module's **Action** button to update the filter lists. If Android's Private DNS is set to a hostname, set it to **Off** or **Automatic**.
+- **No WebUI button on Magisk.** Tap the module's **Action** button: it updates the lists and opens the WebUI in your browser. KsuWebUI and MMRL work too. If the WebUI says it is locked, open it again from the root manager.
+- **DNS blocking only.** Turn off **Settings → Protection → HTTPS Filtering & Bypass → Install Root CA in System**: no certificate is installed and HTTPS filtering pauses (see the [FAQ](#faq)).
+- **Logs.** IHateAds writes no log file; logs stay in RAM. **Logs** shows every lookup with its app. For a page problem, **Settings → Advanced settings → Debug** records the filtered requests (**Save HAR file** puts the file in Download) and a per-page log.
+- **Report a problem.** [Open a bug report](https://github.com/ash-iir/ihateads/issues/new/choose) with your phone, Android version, root manager and IHateAds version. A HAR file or a screenshot of **Logs** helps; remove anything personal first. Switching protection off keeps the internet working while you wait.
 
 ## <a name="uninstall"></a>Uninstall
 

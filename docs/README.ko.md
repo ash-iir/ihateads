@@ -19,7 +19,7 @@ KernelSU, Magisk, APatch용 루트 모듈입니다. DNS 및 페이지 내 HTTPS 
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[설치](#install) · [기능](#features) · [비교](#compare) · [FAQ](#faq) · [제거](#uninstall)
+[설치](#install) · [기능](#features) · [비교](#compare) · [FAQ](#faq) · [문제 해결](#troubleshooting) · [제거](#uninstall)
 
 </div>
 
@@ -273,14 +273,14 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 
 </details>
 
-<details>
-<summary><b>제대로 작동하지 않습니다. 무엇을 해 봐야 하나요?</b></summary>
+## <a name="troubleshooting"></a>문제 해결
 
-1. WebUI를 열고 보호가 **On** 상태인지 확인하세요.
-2. 모듈의 **Action** 버튼을 탭해 필터 목록을 새로 고치세요.
-3. 그래도 해결되지 않나요? 보호를 **Off**로 전환하고(인터넷은 계속 작동) 휴대폰 모델, Android 버전, 루트 관리자 정보를 포함해 [이슈를 등록하세요](https://github.com/ash-iir/ihateads/issues).
-
-</details>
+- **사이트나 앱이 제대로 동작하지 않음.** **로그**에서 차단된 항목을 찾아 **허용**를 탭하세요. 필터링 중인 브라우저에서 사이트 하나만 문제라면 **설정 → 보호 → HTTPS 필터링 및 우회 → 우회 도메인**에 추가하세요. HTTPS 필터링을 켠 뒤 앱이 동작하지 않으면 **앱 → HTTPS**에서 끄고 **앱 저장**를 탭하세요. 앱을 전혀 필터링하지 않으려면 **앱 → 우회 / VPN**에 추가하세요.
+- **광고가 계속 보임.** 보호가 켜져 있는지 확인하고(**홈**) 모듈의 **Action** 버튼을 탭해 필터 목록을 업데이트하세요. Android의 비공개 DNS가 호스트 이름으로 설정되어 있다면 **사용 안함** 또는 **자동**으로 바꾸세요.
+- **Magisk에 WebUI 버튼이 없음.** 모듈의 **Action** 버튼을 탭하세요. 목록을 업데이트하고 브라우저에서 WebUI를 엽니다. KsuWebUI와 MMRL도 사용할 수 있습니다. WebUI가 잠겨 있다고 나오면 루트 관리자에서 다시 여세요.
+- **DNS 차단만 사용.** **설정 → 보호 → HTTPS 필터링 및 우회 → 시스템에 루트 CA 설치**를 끄세요. 인증서가 설치되지 않고 HTTPS 필터링은 일시 중지됩니다([FAQ](#faq) 참고).
+- **로그.** IHateAds는 로그 파일을 쓰지 않으며 로그는 RAM에만 남습니다. **로그**에서 각 조회와 해당 앱을 볼 수 있습니다. 페이지 문제는 **설정 → 고급 설정 → 디버그**에서 필터링된 요청(**HAR 파일 저장**은 파일을 Download에 저장)과 페이지별 로그를 기록할 수 있습니다.
+- **문제 신고.** 휴대폰, Android 버전, 루트 관리자, IHateAds 버전을 적어 [버그 신고를 작성](https://github.com/ash-iir/ihateads/issues/new/choose)하세요. HAR 파일이나 **로그** 스크린샷이 도움이 되며, 개인 정보는 먼저 지우세요. 보호를 끄면 기다리는 동안에도 인터넷은 정상 동작합니다.
 
 ## <a name="uninstall"></a>제거
 

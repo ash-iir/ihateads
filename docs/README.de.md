@@ -19,7 +19,7 @@ Ein Root-Modul für KernelSU, Magisk und APatch: DNS- und HTTPS-Filterung direkt
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[Installation](#install) · [Funktionen](#features) · [Vergleich](#compare) · [FAQ](#faq) · [Deinstallieren](#uninstall)
+[Installation](#install) · [Funktionen](#features) · [Vergleich](#compare) · [FAQ](#faq) · [Fehlerbehebung](#troubleshooting) · [Deinstallieren](#uninstall)
 
 </div>
 
@@ -273,14 +273,14 @@ Noch nicht. Die Aufnahme in den Katalog [KernelSU Modules](https://modules.kerne
 
 </details>
 
-<details>
-<summary><b>Etwas funktioniert nicht. Was kann ich tun?</b></summary>
+## <a name="troubleshooting"></a>Fehlerbehebung
 
-1. Öffnen Sie die WebUI und prüfen Sie, ob der Schutz auf **On** steht.
-2. Tippen Sie auf die Schaltfläche **Action** des Moduls, um die Filterlisten zu aktualisieren.
-3. Hilft das nicht? Stellen Sie den Schutz auf **Off** (das Internet funktioniert weiter) und [eröffnen Sie ein Issue](https://github.com/ash-iir/ihateads/issues) mit Ihrem Smartphone-Modell, Ihrer Android-Version und Ihrem Root-Manager.
-
-</details>
+- **Eine Website oder App funktioniert nicht.** Suchen Sie unter **Protokolle** den blockierten Eintrag und tippen Sie auf **Erlauben**. Funktioniert eine einzelne Website in einem gefilterten Browser nicht, fügen Sie sie unter **Einstellungen → Schutz → HTTPS-Filterung & Ausnahmen → Umgangene Domains** hinzu. Funktioniert eine App nicht mehr, seit Sie die HTTPS-Filterung für sie eingeschaltet haben, schalten Sie sie unter **Apps → HTTPS** ab und tippen Sie auf **Apps speichern**; soll eine App gar nicht gefiltert werden, fügen Sie sie unter **Apps → Umgehen / VPN** hinzu.
+- **Es erscheint weiter Werbung.** Prüfen Sie, ob der Schutz eingeschaltet ist (**Start**), und tippen Sie auf die Schaltfläche **Action** des Moduls, um die Filterlisten zu aktualisieren. Ist Androids Privates DNS auf einen Hostnamen gesetzt, stellen Sie es auf **Aus** oder **Automatisch**.
+- **Keine WebUI-Schaltfläche unter Magisk.** Tippen Sie auf die Schaltfläche **Action** des Moduls: Sie aktualisiert die Listen und öffnet die WebUI in Ihrem Browser. KsuWebUI und MMRL funktionieren ebenfalls. Meldet die WebUI, dass sie gesperrt ist, öffnen Sie sie erneut aus dem Root-Manager.
+- **Nur DNS-Blockierung.** Schalten Sie **Einstellungen → Schutz → HTTPS-Filterung & Ausnahmen → Root-CA im System installieren** ab: Es wird kein Zertifikat installiert und die HTTPS-Filterung pausiert (siehe [FAQ](#faq)).
+- **Protokolle.** IHateAds schreibt keine Logdatei; Protokolle bleiben im RAM. **Protokolle** zeigt jede Anfrage mit ihrer App. Bei Problemen mit einer Seite zeichnet **Einstellungen → Erweiterte Einstellungen → Debug** die gefilterten Anfragen auf (**HAR-Datei speichern** legt die Datei unter Download ab) und führt ein Protokoll pro Seite.
+- **Problem melden.** [Erstellen Sie einen Fehlerbericht](https://github.com/ash-iir/ihateads/issues/new/choose) mit Smartphone, Android-Version, Root-Manager und IHateAds-Version. Eine HAR-Datei oder ein Screenshot von **Protokolle** hilft; entfernen Sie vorher alles Persönliche. Wenn Sie den Schutz abschalten, funktioniert das Internet in der Zwischenzeit weiter.
 
 ## <a name="uninstall"></a>Deinstallieren
 

@@ -19,7 +19,7 @@ Un módulo root para KernelSU, Magisk y APatch: filtrado DNS y HTTPS dentro de l
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[Instalación](#install) · [Funciones](#features) · [Comparativa](#compare) · [Preguntas frecuentes](#faq) · [Desinstalar](#uninstall)
+[Instalación](#install) · [Funciones](#features) · [Comparativa](#compare) · [Preguntas frecuentes](#faq) · [Solución de problemas](#troubleshooting) · [Desinstalar](#uninstall)
 
 </div>
 
@@ -273,14 +273,14 @@ Todavía no. Está previsto incluirlo en el catálogo de [KernelSU Modules](http
 
 </details>
 
-<details>
-<summary><b>Algo no funciona. ¿Qué puedo probar?</b></summary>
+## <a name="troubleshooting"></a>Solución de problemas
 
-1. Abre la WebUI y comprueba que la protección esté en **On**.
-2. Toca el botón **Action** del módulo para actualizar las listas de filtros.
-3. ¿Sigue sin funcionar? Pon la protección en **Off** (internet sigue funcionando) y [abre una incidencia](https://github.com/ash-iir/ihateads/issues) indicando el modelo de tu teléfono, la versión de Android y el gestor de root.
-
-</details>
+- **Un sitio o una app falla.** En **Registros**, busca la entrada bloqueada y toca **Permitir**. Si falla un solo sitio en un navegador filtrado, añádelo en **Ajustes → Protección → Filtrado HTTPS y omisiones → Dominios omitidos**. Si una app falla desde que activaste su filtrado HTTPS, desactívala en **Apps → HTTPS** y toca **Guardar apps**; para no filtrar nunca una app, añádela en **Apps → Omitir / VPN**.
+- **Siguen saliendo anuncios.** Comprueba que la protección está activada (**Inicio**) y toca el botón **Action** del módulo para actualizar las listas de filtros. Si el DNS privado de Android tiene un nombre de host, ponlo en **Desactivado** o **Automático**.
+- **No hay botón WebUI en Magisk.** Toca el botón **Action** del módulo: actualiza las listas y abre la WebUI en tu navegador. KsuWebUI y MMRL también funcionan. Si la WebUI dice que está bloqueada, ábrela de nuevo desde el gestor root.
+- **Solo bloqueo DNS.** Desactiva **Ajustes → Protección → Filtrado HTTPS y omisiones → Instalar CA raíz en el sistema**: no se instala ningún certificado y el filtrado HTTPS se pausa (consulta las [preguntas frecuentes](#faq)).
+- **Registros.** IHateAds no escribe ningún archivo de registro; los registros se quedan en la RAM. **Registros** muestra cada consulta con su app. Para un problema en una página, **Ajustes → Ajustes avanzados → Depuración** graba las peticiones filtradas (**Guardar archivo HAR** guarda el archivo en Download) y un registro por página.
+- **Informar de un problema.** [Abre un informe de error](https://github.com/ash-iir/ihateads/issues/new/choose) con tu teléfono, versión de Android, gestor root y versión de IHateAds. Ayuda un archivo HAR o una captura de **Registros**; quita antes cualquier dato personal. Si desactivas la protección, internet sigue funcionando mientras tanto.
 
 ## <a name="uninstall"></a>Desinstalar
 

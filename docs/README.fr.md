@@ -19,7 +19,7 @@ Un module root pour KernelSU, Magisk et APatch : filtrage DNS et HTTPS au sein d
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[Installation](#install) · [Fonctionnalités](#features) · [Comparatif](#compare) · [FAQ](#faq) · [Désinstaller](#uninstall)
+[Installation](#install) · [Fonctionnalités](#features) · [Comparatif](#compare) · [FAQ](#faq) · [Dépannage](#troubleshooting) · [Désinstaller](#uninstall)
 
 </div>
 
@@ -273,14 +273,14 @@ Pas encore. Le référencement dans le catalogue [KernelSU Modules](https://modu
 
 </details>
 
-<details>
-<summary><b>Quelque chose ne fonctionne pas. Que puis-je essayer ?</b></summary>
+## <a name="troubleshooting"></a>Dépannage
 
-1. Ouvrez la WebUI et vérifiez que la protection est sur **On**.
-2. Touchez le bouton **Action** du module pour actualiser les listes de filtres.
-3. Toujours bloqué ? Passez la protection sur **Off** (Internet continue de fonctionner) et [ouvrez un ticket](https://github.com/ash-iir/ihateads/issues) en indiquant le modèle de votre téléphone, votre version d'Android et votre gestionnaire root.
-
-</details>
+- **Un site ou une appli ne fonctionne plus.** Dans **Journaux**, trouvez l'entrée bloquée et touchez **Autoriser**. Si un seul site ne fonctionne plus dans un navigateur filtré, ajoutez-le dans **Réglages → Protection → Filtrage HTTPS et contournements → Domaines contournés**. Si une appli ne fonctionne plus depuis que vous avez activé son filtrage HTTPS, désactivez-la dans **Applis → HTTPS** et touchez **Enregistrer les applis** ; pour ne jamais filtrer une appli, ajoutez-la dans **Applis → Contournement / VPN**.
+- **Des pubs s'affichent encore.** Vérifiez que la protection est active (**Accueil**) et touchez le bouton **Action** du module pour mettre à jour les listes de filtres. Si le DNS privé d'Android est réglé sur un nom d'hôte, réglez-le sur **Désactivé** ou **Automatique**.
+- **Pas de bouton WebUI sous Magisk.** Touchez le bouton **Action** du module : il met à jour les listes et ouvre la WebUI dans votre navigateur. KsuWebUI et MMRL fonctionnent aussi. Si la WebUI indique qu'elle est verrouillée, rouvrez-la depuis le gestionnaire root.
+- **Blocage DNS uniquement.** Désactivez **Réglages → Protection → Filtrage HTTPS et contournements → Installer l’AC racine dans le système** : aucun certificat n'est installé et le filtrage HTTPS est mis en pause (voir la [FAQ](#faq)).
+- **Journaux.** IHateAds n'écrit aucun fichier journal ; les journaux restent en RAM. **Journaux** affiche chaque requête avec son appli. Pour un problème de page, **Réglages → Réglages avancés → Débogage** enregistre les requêtes filtrées (**Enregistrer le fichier HAR** place le fichier dans Download) et un journal par page.
+- **Signaler un problème.** [Ouvrez un rapport de bug](https://github.com/ash-iir/ihateads/issues/new/choose) avec votre téléphone, la version d'Android, le gestionnaire root et la version d'IHateAds. Un fichier HAR ou une capture de **Journaux** aide ; retirez d'abord toute donnée personnelle. Désactiver la protection garde Internet fonctionnel en attendant.
 
 ## <a name="uninstall"></a>Désinstaller
 

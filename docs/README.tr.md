@@ -19,7 +19,7 @@ KernelSU, Magisk ve APatch için bir root modülü: DNS ve sayfa içi HTTPS filt
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[Kurulum](#install) · [Özellikler](#features) · [Karşılaştırma](#compare) · [SSS](#faq) · [Kaldırma](#uninstall)
+[Kurulum](#install) · [Özellikler](#features) · [Karşılaştırma](#compare) · [SSS](#faq) · [Sorun giderme](#troubleshooting) · [Kaldırma](#uninstall)
 
 </div>
 
@@ -273,14 +273,14 @@ Henüz değil. [KernelSU Modules](https://modules.kernelsu.org) kataloğunda ve 
 
 </details>
 
-<details>
-<summary><b>Bir şey çalışmıyor. Ne denemeliyim?</b></summary>
+## <a name="troubleshooting"></a>Sorun giderme
 
-1. WebUI'yi açın ve korumanın **On** durumda olduğunu kontrol edin.
-2. Filtre listelerini yenilemek için modülün **Action** düğmesine dokunun.
-3. Sorun devam mı ediyor? Korumayı **Off** konumuna getirin (internet çalışmaya devam eder) ve telefon modelinizi, Android sürümünüzü ve root yöneticinizi belirterek [bir issue açın](https://github.com/ash-iir/ihateads/issues).
-
-</details>
+- **Bir site veya uygulama bozuldu.** **Kayıtlar** bölümünde engellenen kaydı bulun ve **İzin ver** düğmesine dokunun. Filtrelenen bir tarayıcıda tek bir site bozuluyorsa onu **Ayarlar → Koruma → HTTPS filtreleme ve atlatma → Atlanan alan adları** altına ekleyin. Bir uygulama, HTTPS filtrelemesini açtıktan sonra bozulduysa **Uygulamalar → HTTPS** altında kapatıp **Uygulamaları kaydet** düğmesine dokunun; bir uygulamanın hiç filtrelenmemesi için onu **Uygulamalar → Atlat / VPN** altına ekleyin.
+- **Reklamlar hâlâ görünüyor.** Korumanın açık olduğunu kontrol edin (**Ana sayfa**) ve filtre listelerini güncellemek için modülün **Action** düğmesine dokunun. Android'in Özel DNS ayarı bir ana makine adına ayarlıysa onu **Kapalı** veya **Otomatik** yapın.
+- **Magisk'te WebUI düğmesi yok.** Modülün **Action** düğmesine dokunun: listeleri günceller ve WebUI'yi tarayıcınızda açar. KsuWebUI ve MMRL de çalışır. WebUI kilitli olduğunu söylerse onu kök yöneticisinden yeniden açın.
+- **Yalnızca DNS engelleme.** **Ayarlar → Koruma → HTTPS filtreleme ve atlatma → Kök CA’yı sisteme yükle** seçeneğini kapatın: hiçbir sertifika kurulmaz ve HTTPS filtreleme duraklar (bkz. [SSS](#faq)).
+- **Kayıtlar.** IHateAds günlük dosyası yazmaz; kayıtlar RAM'de kalır. **Kayıtlar** her sorguyu uygulamasıyla gösterir. Bir sayfa sorunu için **Ayarlar → Gelişmiş ayarlar → Hata ayıklama** filtrelenen istekleri (**HAR dosyasını kaydet** dosyayı Download klasörüne koyar) ve sayfa başına bir kaydı tutar.
+- **Sorun bildirme.** Telefonunuz, Android sürümünüz, kök yöneticiniz ve IHateAds sürümünüzle [bir hata raporu açın](https://github.com/ash-iir/ihateads/issues/new/choose). Bir HAR dosyası veya **Kayıtlar** ekran görüntüsü yardımcı olur; önce kişisel her şeyi çıkarın. Korumayı kapatmak beklerken internetin çalışmasını sağlar.
 
 ## <a name="uninstall"></a>Kaldırma
 

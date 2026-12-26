@@ -19,7 +19,7 @@ Một module root cho KernelSU, Magisk và APatch: lọc DNS và lọc HTTPS nga
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[Cài đặt](#install) · [Tính năng](#features) · [So sánh](#compare) · [Câu hỏi thường gặp](#faq) · [Gỡ cài đặt](#uninstall)
+[Cài đặt](#install) · [Tính năng](#features) · [So sánh](#compare) · [Câu hỏi thường gặp](#faq) · [Khắc phục sự cố](#troubleshooting) · [Gỡ cài đặt](#uninstall)
 
 </div>
 
@@ -273,14 +273,14 @@ Chưa có. Việc đưa lên danh mục [KernelSU Modules](https://modules.kerne
 
 </details>
 
-<details>
-<summary><b>Có gì đó không hoạt động. Tôi nên thử gì?</b></summary>
+## <a name="troubleshooting"></a>Khắc phục sự cố
 
-1. Mở WebUI và kiểm tra xem tính năng bảo vệ đang **On** chưa.
-2. Chạm vào nút **Action** của module để làm mới các danh sách bộ lọc.
-3. Vẫn chưa được? Chuyển bảo vệ sang **Off** (internet vẫn hoạt động) và [mở một issue](https://github.com/ash-iir/ihateads/issues) kèm theo mẫu điện thoại, phiên bản Android và trình quản lý root của bạn.
-
-</details>
+- **Trang web hoặc ứng dụng bị lỗi.** Trong **Nhật ký**, tìm mục bị chặn và chạm **Cho phép**. Nếu chỉ một trang lỗi trong trình duyệt được lọc, thêm trang đó vào **Cài đặt → Bảo vệ → Lọc HTTPS & bỏ qua → Tên miền bỏ qua**. Nếu một ứng dụng lỗi sau khi bạn bật lọc HTTPS cho nó, tắt nó trong **Ứng dụng → HTTPS** rồi chạm **Lưu ứng dụng**; để ứng dụng hoàn toàn không bị lọc, thêm nó vào **Ứng dụng → Bỏ qua / VPN**.
+- **Vẫn còn quảng cáo.** Kiểm tra bảo vệ đang bật (**Trang chủ**) và chạm nút **Action** của mô-đun để cập nhật danh sách bộ lọc. Nếu DNS riêng của Android đặt theo tên máy chủ, hãy chuyển sang **Tắt** hoặc **Tự động**.
+- **Không có nút WebUI trên Magisk.** Chạm nút **Action** của mô-đun: nút này cập nhật danh sách và mở WebUI trong trình duyệt. KsuWebUI và MMRL cũng dùng được. Nếu WebUI báo đang bị khóa, hãy mở lại từ trình quản lý root.
+- **Chỉ chặn DNS.** Tắt **Cài đặt → Bảo vệ → Lọc HTTPS & bỏ qua → Cài CA gốc vào hệ thống**: không cài chứng chỉ nào và lọc HTTPS tạm dừng (xem [Câu hỏi thường gặp](#faq)).
+- **Nhật ký.** IHateAds không ghi tệp nhật ký; nhật ký chỉ nằm trong RAM. **Nhật ký** hiển thị mỗi truy vấn kèm ứng dụng. Khi một trang có vấn đề, **Cài đặt → Cài đặt nâng cao → Gỡ lỗi** ghi lại các yêu cầu được lọc (**Lưu tệp HAR** lưu tệp vào Download) và nhật ký theo từng trang.
+- **Báo lỗi.** [Mở một báo cáo lỗi](https://github.com/ash-iir/ihateads/issues/new/choose) kèm điện thoại, phiên bản Android, trình quản lý root và phiên bản IHateAds. Tệp HAR hoặc ảnh chụp **Nhật ký** sẽ giúp ích; hãy xóa mọi thông tin cá nhân trước. Tắt bảo vệ vẫn giữ internet hoạt động trong lúc chờ.
 
 ## <a name="uninstall"></a>Gỡ cài đặt
 

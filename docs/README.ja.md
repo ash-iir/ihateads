@@ -19,7 +19,7 @@ KernelSU・Magisk・APatch 向けの root モジュールです。DNS フィル�
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[インストール](#install) · [機能](#features) · [比較](#compare) · [FAQ](#faq) · [アンインストール](#uninstall)
+[インストール](#install) · [機能](#features) · [比較](#compare) · [FAQ](#faq) · [トラブルシューティング](#troubleshooting) · [アンインストール](#uninstall)
 
 </div>
 
@@ -273,14 +273,14 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 
 </details>
 
-<details>
-<summary><b>うまく動作しません。何を試せばよいですか？</b></summary>
+## <a name="troubleshooting"></a>トラブルシューティング
 
-1. WebUI を開き、保護が **On** になっているか確認します。
-2. モジュールの **Action** ボタンをタップして、フィルターリストを更新します。
-3. それでも解決しない場合は、保護を **Off** にして（インターネットは引き続き使えます）、端末の機種、Android のバージョン、root マネージャーを添えて [Issue を作成](https://github.com/ash-iir/ihateads/issues)してください。
-
-</details>
+- **サイトやアプリが正しく動かない。** **ログ** でブロックされた項目を探し、**許可** をタップします。フィルタリング中のブラウザーで特定のサイトだけ動かない場合は、**設定 → 保護 → HTTPS フィルタリングとバイパス → バイパスするドメイン** に追加します。HTTPS フィルタリングをオンにしたアプリが動かなくなった場合は、**アプリ → HTTPS** でオフにして **アプリを保存** をタップします。アプリをまったくフィルタリングしないなら **アプリ → バイパス / VPN** に追加します。
+- **まだ広告が表示される。** 保護がオンか確認し（**ホーム**）、モジュールの **Action** ボタンでフィルターリストを更新します。Android のプライベート DNS にホスト名が設定されている場合は、**オフ** または **自動** にします。
+- **Magisk に WebUI ボタンがない。** モジュールの **Action** ボタンをタップすると、リストを更新してブラウザーで WebUI を開きます。KsuWebUI や MMRL でも使えます。WebUI がロックされていると表示されたら、root マネージャーから開き直してください。
+- **DNS ブロックだけ使いたい。** **設定 → 保護 → HTTPS フィルタリングとバイパス → システムにルート CA をインストール** をオフにします。証明書はインストールされず、HTTPS フィルタリングは一時停止します（[FAQ](#faq) を参照）。
+- **ログ。** IHateAds はログファイルを書きません。ログは RAM にのみ保持されます。**ログ** には各クエリとそのアプリが表示されます。ページの問題は **設定 → 詳細設定 → デバッグ** で、フィルタリングしたリクエスト（**HARファイルを保存** でファイルを Download に保存）とページごとのログを記録できます。
+- **問題を報告する。** スマートフォン、Android のバージョン、root マネージャー、IHateAds のバージョンを添えて[バグ報告を作成](https://github.com/ash-iir/ihateads/issues/new/choose)してください。HAR ファイルや **ログ** のスクリーンショットがあると助かります。個人情報は先に削除してください。保護をオフにしても、その間インターネットは使えます。
 
 ## <a name="uninstall"></a>アンインストール
 

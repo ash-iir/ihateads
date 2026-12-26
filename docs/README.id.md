@@ -19,7 +19,7 @@ Modul root untuk KernelSU, Magisk, dan APatch: penyaringan DNS dan HTTPS langsun
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[Instalasi](#install) · [Fitur](#features) · [Perbandingan](#compare) · [FAQ](#faq) · [Copot pemasangan](#uninstall)
+[Instalasi](#install) · [Fitur](#features) · [Perbandingan](#compare) · [FAQ](#faq) · [Pemecahan masalah](#troubleshooting) · [Copot pemasangan](#uninstall)
 
 </div>
 
@@ -273,14 +273,14 @@ Belum. Pencantuman di katalog [KernelSU Modules](https://modules.kernelsu.org) d
 
 </details>
 
-<details>
-<summary><b>Ada yang tidak berfungsi. Apa yang harus saya coba?</b></summary>
+## <a name="troubleshooting"></a>Pemecahan masalah
 
-1. Buka WebUI dan pastikan perlindungan dalam posisi **On**.
-2. Ketuk tombol **Action** modul untuk memperbarui daftar filter.
-3. Masih bermasalah? Ubah perlindungan ke **Off** (internet tetap berjalan) lalu [buka issue](https://github.com/ash-iir/ihateads/issues) dengan menyertakan model ponsel, versi Android, dan root manager Anda.
-
-</details>
+- **Situs atau aplikasi rusak.** Di **Log**, cari entri yang diblokir lalu ketuk **Izinkan**. Jika hanya satu situs yang rusak di browser yang difilter, tambahkan di **Pengaturan → Perlindungan → Pemfilteran HTTPS & Bypass → Domain yang Di-bypass**. Jika aplikasi rusak setelah Anda menyalakan pemfilteran HTTPS untuknya, matikan di **Aplikasi → HTTPS** lalu ketuk **Simpan Aplikasi**; agar aplikasi sama sekali tidak difilter, tambahkan di **Aplikasi → Bypass / VPN**.
+- **Iklan masih muncul.** Pastikan perlindungan menyala (**Beranda**) dan ketuk tombol **Action** modul untuk memperbarui daftar filter. Jika DNS Pribadi Android diatur ke nama host, ubah ke **Nonaktif** atau **Otomatis**.
+- **Tidak ada tombol WebUI di Magisk.** Ketuk tombol **Action** modul: tombol ini memperbarui daftar dan membuka WebUI di browser Anda. KsuWebUI dan MMRL juga bisa. Jika WebUI menyatakan terkunci, buka lagi dari pengelola root.
+- **Hanya blokir DNS.** Matikan **Pengaturan → Perlindungan → Pemfilteran HTTPS & Bypass → Pasang Root CA di Sistem**: tidak ada sertifikat yang dipasang dan pemfilteran HTTPS dijeda (lihat [FAQ](#faq)).
+- **Log.** IHateAds tidak menulis file log; log hanya ada di RAM. **Log** menampilkan setiap kueri beserta aplikasinya. Untuk masalah halaman, **Pengaturan → Pengaturan lanjutan → Debug** merekam permintaan yang difilter (**Simpan file HAR** menyimpan file ke Download) dan log per halaman.
+- **Laporkan masalah.** [Buka laporan bug](https://github.com/ash-iir/ihateads/issues/new/choose) dengan ponsel, versi Android, pengelola root, dan versi IHateAds Anda. File HAR atau tangkapan layar **Log** sangat membantu; hapus dulu semua data pribadi. Mematikan perlindungan membuat internet tetap berjalan sambil menunggu.
 
 ## <a name="uninstall"></a>Copot pemasangan
 
