@@ -20,10 +20,13 @@ const CA_COMMON_NAME: &str = "Local Root CA";
 const LEGACY_CA_COMMON_NAME: &str = "IHateAds Root CA";
 const LEGACY_CA_ORG_NAME: &str = "IHateAds";
 
+/// LRU of leaf configs. A hit only pushes a (host, generation) mark onto `order`; stale marks
+/// are skipped on eviction and dropped when the queue is compacted, so `get` is O(1).
 struct LruCertCache {
     capacity: usize,
-    map: HashMap<Arc<str>, Arc<ServerConfig>>,
-    order: VecDeque<Arc<str>>,
+    map: HashMap<Arc<str>, (Arc<ServerConfig>, u64)>,
+    order: VecDeque<(Arc<str>, u64)>,
+    gen: u64,
 }
 
 impl LruCertCache {
@@ -32,39 +35,55 @@ impl LruCertCache {
             capacity: capacity.max(1),
             map: HashMap::with_capacity(capacity.min(64)),
             order: VecDeque::with_capacity(capacity.min(64)),
+            gen: 0,
         }
     }
 
-    fn get(&mut self, host: &str) -> Option<Arc<ServerConfig>> {
-        let (key_arc, cfg) = self.map.get_key_value(host)?;
-        let cfg = cfg.clone();
-        let key_arc = key_arc.clone();
-        if let Some(pos) = self.order.iter().position(|k| k.as_ref() == host) {
-            self.order.remove(pos);
+    fn touch(&mut self, key: Arc<str>) -> u64 {
+        self.gen += 1;
+        self.order.push_back((key, self.gen));
+        if self.order.len() > self.capacity.saturating_mul(4).max(16) {
+            self.compact();
         }
-        self.order.push_back(key_arc);
+        self.gen
+    }
+
+    /// Drops stale marks, keeping the live ones in use order.
+    fn compact(&mut self) {
+        let map = &self.map;
+        self.order
+            .retain(|(k, g)| map.get(k).is_some_and(|(_, live)| live == g));
+    }
+
+    fn get(&mut self, host: &str) -> Option<Arc<ServerConfig>> {
+        let (key_arc, (cfg, _)) = self.map.get_key_value(host)?;
+        let (key_arc, cfg) = (key_arc.clone(), cfg.clone());
+        let g = self.touch(key_arc);
+        if let Some(e) = self.map.get_mut(host) {
+            e.1 = g;
+        }
         Some(cfg)
     }
 
     fn insert(&mut self, host: &str, cfg: Arc<ServerConfig>) {
         if let Some(existing_key) = self.map.get_key_value(host).map(|(k, _)| k.clone()) {
-            if let Some(pos) = self.order.iter().position(|k| k.as_ref() == host) {
-                self.order.remove(pos);
-            }
-            self.order.push_back(existing_key.clone());
-            self.map.insert(existing_key, cfg);
+            let g = self.touch(existing_key.clone());
+            self.map.insert(existing_key, (cfg, g));
             return;
         }
         while self.map.len() >= self.capacity {
-            if let Some(evicted) = self.order.pop_front() {
-                self.map.remove(&evicted);
-            } else {
-                break;
+            match self.order.pop_front() {
+                Some((k, g)) => {
+                    if self.map.get(&k).is_some_and(|(_, live)| *live == g) {
+                        self.map.remove(&k);
+                    }
+                }
+                None => break,
             }
         }
         let key: Arc<str> = Arc::from(host);
-        self.order.push_back(key.clone());
-        self.map.insert(key, cfg);
+        let g = self.touch(key.clone());
+        self.map.insert(key, (cfg, g));
     }
 
     #[allow(dead_code)]
@@ -82,6 +101,10 @@ pub struct CaAuthority {
     subject_hash_old: String,
     cacert_path: PathBuf,
     cache: Mutex<LruCertCache>,
+    /// One key pair for every leaf of this run: a new host only needs a signature.
+    leaf_key: KeyPair,
+    /// Held while a leaf is made, so parallel first connections to a host make it once.
+    signing: Mutex<()>,
 }
 
 impl CaAuthority {
@@ -178,6 +201,9 @@ impl CaAuthority {
             subject_hash_old,
             cacert_path,
             cache: Mutex::new(LruCertCache::new(LEAF_CACHE_CAPACITY)),
+            leaf_key: KeyPair::generate()
+                .map_err(|e| format!("failed to generate leaf key: {}", e))?,
+            signing: Mutex::new(()),
         }))
     }
 
@@ -211,6 +237,12 @@ impl CaAuthority {
             return Err("empty hostname for leaf certificate".to_string());
         }
 
+        if let Ok(mut cache) = self.cache.lock() {
+            if let Some(cfg) = cache.get(&norm) {
+                return Ok(cfg);
+            }
+        }
+        let _signing = self.signing.lock().unwrap_or_else(|e| e.into_inner());
         if let Ok(mut cache) = self.cache.lock() {
             if let Some(cfg) = cache.get(&norm) {
                 return Ok(cfg);
@@ -264,14 +296,12 @@ impl CaAuthority {
         };
         params.subject_alt_names = vec![san];
 
-        let leaf_key =
-            KeyPair::generate().map_err(|e| format!("failed to generate leaf key: {}", e))?;
         let leaf_cert = params
-            .signed_by(&leaf_key, &self.ca_cert, &self.ca_key)
+            .signed_by(&self.leaf_key, &self.ca_cert, &self.ca_key)
             .map_err(|e| format!("failed to sign leaf cert for {}: {}", host, e))?;
 
         let leaf_der = leaf_cert.der().clone();
-        let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(leaf_key.serialize_der()));
+        let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.leaf_key.serialize_der()));
         Ok((leaf_der, key_der))
     }
 }
@@ -687,6 +717,16 @@ mod tests {
         assert!(lru.get("b.example").is_none());
         assert!(lru.get("a.example").is_some());
         assert!(lru.get("c.example").is_some());
+
+        // Many hits keep the mark queue bounded and the order right.
+        for _ in 0..1000 {
+            lru.get("a.example");
+        }
+        assert!(lru.order.len() <= 16 + 1, "{}", lru.order.len());
+        lru.insert("d.example", c1.clone());
+        assert!(lru.get("c.example").is_none());
+        assert!(lru.get("a.example").is_some());
+        assert!(lru.get("d.example").is_some());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
