@@ -2218,6 +2218,7 @@ impl DnsContext {
     }
 
     /// Process a single raw DNS query packet and return the wire response.
+    #[allow(dead_code)] // used by the tests
     pub async fn handle_query(self: &Arc<Self>, query: &[u8], is_tcp: bool) -> Option<Vec<u8>> {
         self.handle_query_with_uid(query, is_tcp, None).await
     }

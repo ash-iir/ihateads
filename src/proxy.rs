@@ -1491,6 +1491,7 @@ async fn resolve_nordvpn_endpoint_by_pubkey(
     Some(addr)
 }
 
+#[allow(dead_code)] // used by the tests
 fn find_nordvpn_station_by_pubkey(json_bytes: &[u8], pubkey_b64: &str) -> Option<(String, IpAddr)> {
     find_nordvpn_station_in(json_bytes, pubkey_b64)
 }
