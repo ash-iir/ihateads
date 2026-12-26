@@ -890,6 +890,22 @@ fn compressed_pages_are_never_rewritten_inline() {
     ));
 }
 
+#[test]
+fn header_obs_text_and_folding_survive_forwarding() {
+    let raw = b"HTTP/1.1 200 OK\r\nContent-Disposition: attachment; filename=\"caf\xe9.txt\"\r\nX-Long: a\r\n  b\r\nSet-Cookie: k=\xff\xfe";
+    let p = ParsedHeaders::parse(raw).unwrap();
+    assert_eq!(p.get("x-long"), Some("a b"));
+    let out = p.serialize();
+    let want: &[u8] = b"filename=\"caf\xe9.txt\"";
+    assert!(out.windows(want.len()).any(|w| w == want));
+    assert!(out.windows(6).any(|w| w == b"k=\xff\xfe\r\n"));
+    assert!(!out.windows(3).any(|w| w == "\u{FFFD}".as_bytes()));
+    // UTF-8 headers are unchanged.
+    let p = ParsedHeaders::parse("HTTP/1.1 200 OK\r\nX-Name: Zoë".as_bytes()).unwrap();
+    assert_eq!(p.get("x-name"), Some("Zoë"));
+    assert!(p.serialize().ends_with("X-Name: Zoë\r\n\r\n".as_bytes()));
+}
+
 #[tokio::test]
 async fn read_exact_vec_allocates_the_body_size_once() {
     let (mut w, r) = duplex(1 << 16);

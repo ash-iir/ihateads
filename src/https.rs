@@ -2103,18 +2103,38 @@ where
 struct ParsedHeaders {
     first_line: String,
     headers: Vec<(String, String)>,
+    /// The block was not UTF-8 (obs-text such as Latin-1 file names): each byte was read as
+    /// one char U+0000..U+00FF and `serialize` writes it back as that byte.
+    latin1: bool,
 }
 
 impl ParsedHeaders {
     fn parse(raw: &[u8]) -> Option<Self> {
-        let text = String::from_utf8_lossy(raw);
+        let (text, latin1) = match std::str::from_utf8(raw) {
+            Ok(t) => (std::borrow::Cow::Borrowed(t), false),
+            Err(_) => (
+                std::borrow::Cow::Owned(raw.iter().map(|&b| b as char).collect::<String>()),
+                true,
+            ),
+        };
         let mut lines = text.split("\r\n");
         let first_line = lines.next()?.to_string();
         if first_line.is_empty() {
             return None;
         }
-        let mut headers = Vec::new();
+        let mut headers: Vec<(String, String)> = Vec::new();
         for line in lines {
+            if line.starts_with([' ', '\t']) {
+                // obs-fold: a continuation of the previous value, joined with one space.
+                if let Some((_, v)) = headers.last_mut() {
+                    let more = line.trim();
+                    if !more.is_empty() {
+                        v.push(' ');
+                        v.push_str(more);
+                    }
+                }
+                continue;
+            }
             if let Some((k, v)) = line.split_once(':') {
                 headers.push((k.trim().to_string(), v.trim().to_string()));
             }
@@ -2122,7 +2142,22 @@ impl ParsedHeaders {
         Some(Self {
             first_line,
             headers,
+            latin1,
         })
+    }
+
+    fn push_text(&self, out: &mut Vec<u8>, s: &str) {
+        if !self.latin1 {
+            out.extend_from_slice(s.as_bytes());
+            return;
+        }
+        let mut b = [0u8; 4];
+        for ch in s.chars() {
+            match u8::try_from(ch as u32) {
+                Ok(byte) => out.push(byte),
+                Err(_) => out.extend_from_slice(ch.encode_utf8(&mut b).as_bytes()),
+            }
+        }
     }
 
     fn get(&self, name: &str) -> Option<&str> {
@@ -2212,12 +2247,12 @@ impl ParsedHeaders {
 
     fn serialize(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(512);
-        out.extend_from_slice(self.first_line.as_bytes());
+        self.push_text(&mut out, &self.first_line);
         out.extend_from_slice(b"\r\n");
         for (k, v) in &self.headers {
-            out.extend_from_slice(k.as_bytes());
+            self.push_text(&mut out, k);
             out.extend_from_slice(b": ");
-            out.extend_from_slice(v.as_bytes());
+            self.push_text(&mut out, v);
             out.extend_from_slice(b"\r\n");
         }
         out.extend_from_slice(b"\r\n");
