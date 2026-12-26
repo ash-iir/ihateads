@@ -35,7 +35,6 @@ use std::os::fd::{AsRawFd, RawFd};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 
 /// How long to wait for the app's first bytes. TLS and HTTP clients speak first and send at
@@ -49,6 +48,8 @@ const HTTP_HEAD_MAX: usize = 8 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// Per-direction copy buffer. Small on purpose: many app connections stay open and idle.
 const SPLICE_BUF: usize = 16 * 1024;
+/// First peek size; enough for a typical ClientHello or HTTP request head.
+const FIRST_PEEK: usize = 2048;
 /// After one direction closed, the other may stay quiet this long before both are closed.
 const HALF_CLOSE_GRACE: Duration = Duration::from_secs(120);
 /// Connections handled at once; above it new ones are reset instead of stalling `accept`.
@@ -333,12 +334,20 @@ enum FirstBytes {
 /// Peeks (without consuming) the app's first bytes, waiting briefly for the rest of a
 /// ClientHello or HTTP request head that arrives in several segments.
 async fn peek_first(client: &TcpStream) -> FirstBytes {
-    let mut buf = vec![0u8; crate::https::PEEK_MAX];
+    // Most first segments fit a small buffer; grow to the full size only for a large or
+    // multi-segment ClientHello.
+    let mut buf = vec![0u8; FIRST_PEEK];
     let mut n = match tokio::time::timeout(FIRST_DATA_WAIT, client.peek(&mut buf)).await {
         Err(_) => return FirstBytes::Silent,
         Ok(Err(_)) | Ok(Ok(0)) => return FirstBytes::Closed,
         Ok(Ok(n)) => n,
     };
+    if n == buf.len() || needs_more(&buf[..n]) {
+        buf.resize(crate::https::PEEK_MAX, 0);
+        if let Ok(Ok(m)) = tokio::time::timeout(FIRST_DATA_WAIT, client.peek(&mut buf)).await {
+            n = n.max(m);
+        }
+    }
     let deadline = tokio::time::Instant::now() + HELLO_WAIT;
     while needs_more(&buf[..n]) && tokio::time::Instant::now() < deadline {
         // `peek` returns at once while any data is queued, so pace the re-checks.
@@ -431,14 +440,15 @@ async fn handle_conn(
         reset_now(client);
         return;
     }
-    let head = match peek_first(&client).await {
+    // Only the name is kept: the peeked bytes are freed before the connection is spliced.
+    let host = match peek_first(&client).await {
         FirstBytes::Closed => return,
-        FirstBytes::Silent => Vec::new(),
-        FirstBytes::Data(b) => b,
+        FirstBytes::Silent => None,
+        FirstBytes::Data(head) => requested_name(&head),
     };
     // Exact 4-tuple: the app socket is `peer` -> `dst` (dual-stack sockets included).
     let uid = crate::sockdiag::tcp_uid_async(peer, dst).await;
-    if let Some(host) = requested_name(&head) {
+    if let Some(host) = host {
         let v = {
             let cfg = config.read().await;
             verdict(&cfg, &filter, &host, uid)
@@ -466,25 +476,48 @@ fn ms_since(start: tokio::time::Instant) -> u64 {
     start.elapsed().as_millis().min(u64::MAX as u128) as u64
 }
 
-async fn pump<R, W>(
-    r: &mut R,
-    w: &mut W,
+/// Copies `r` to `w` until `r` ends. The buffer exists only while data is flowing: an idle
+/// connection holds none.
+async fn pump(
+    r: &TcpStream,
+    w: &TcpStream,
     last: &AtomicU64,
     start: tokio::time::Instant,
-) -> std::io::Result<()>
-where
-    R: AsyncRead + Unpin,
-    W: AsyncWrite + Unpin,
-{
-    let mut buf = vec![0u8; SPLICE_BUF];
+) -> std::io::Result<()> {
+    use std::io::ErrorKind::WouldBlock;
+    let mut buf: Vec<u8> = Vec::new();
     loop {
-        let n = r.read(&mut buf).await?;
+        if buf.is_empty() {
+            r.readable().await?;
+            buf = vec![0u8; SPLICE_BUF];
+        }
+        let n = match r.try_read(&mut buf) {
+            Ok(n) => n,
+            Err(e) if e.kind() == WouldBlock => {
+                // Drained: give the buffer back until the next data arrives.
+                buf = Vec::new();
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         if n == 0 {
             // Pass the FIN on (half-close) and let the other direction finish.
-            let _ = w.shutdown().await;
+            // SAFETY: plain syscall on a socket this connection owns.
+            unsafe {
+                libc::shutdown(w.as_raw_fd(), libc::SHUT_WR);
+            }
             return Ok(());
         }
-        w.write_all(&buf[..n]).await?;
+        let mut off = 0;
+        while off < n {
+            w.writable().await?;
+            match w.try_write(&buf[off..n]) {
+                Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+                Ok(m) => off += m,
+                Err(e) if e.kind() == WouldBlock => {}
+                Err(e) => return Err(e),
+            }
+        }
         last.store(ms_since(start), Ordering::Relaxed);
     }
 }
@@ -493,16 +526,14 @@ where
 /// connection is open in both directions; an error on either side resets both (so the app
 /// sees a server reset as a reset); after one side closed, the other gets
 /// `HALF_CLOSE_GRACE` of inactivity.
-async fn splice(mut client: TcpStream, mut upstream: TcpStream) {
+async fn splice(client: TcpStream, upstream: TcpStream) {
     let (cfd, ufd) = (client.as_raw_fd(), upstream.as_raw_fd());
-    // Borrowed halves: unlike owned halves they send no FIN when dropped, so a reset below
-    // reaches the peer as a reset and not as an orderly close.
-    let (mut cr, mut cw) = client.split();
-    let (mut ur, mut uw) = upstream.split();
+    // Shared references send no FIN when dropped, so a reset below reaches the peer as a
+    // reset and not as an orderly close.
     let start = tokio::time::Instant::now();
     let last = AtomicU64::new(0);
-    let up = pump(&mut cr, &mut uw, &last, start);
-    let down = pump(&mut ur, &mut cw, &last, start);
+    let up = pump(&client, &upstream, &last, start);
+    let down = pump(&upstream, &client, &last, start);
     tokio::pin!(up);
     tokio::pin!(down);
     let first = tokio::select! {
@@ -548,6 +579,7 @@ async fn splice(mut client: TcpStream, mut upstream: TcpStream) {
 mod tests {
     use super::*;
     use crate::config::{AppRule, FirewallRule};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// Minimal ClientHello carrying `host` as SNI (same layout as the https.rs test helper).
     fn client_hello(host: &str) -> Vec<u8> {
@@ -932,6 +964,24 @@ mod tests {
         // Nothing is sent: after FIRST_DATA_WAIT (auto-advanced) the connection counts as silent.
         tokio::time::pause();
         assert!(matches!(peek_first(&side).await, FirstBytes::Silent));
+    }
+
+    #[tokio::test]
+    async fn large_first_segment_is_read_past_the_small_peek() {
+        let lst = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = lst.local_addr().unwrap();
+        let mut app = TcpStream::connect(addr).await.unwrap();
+        let (side, _) = lst.accept().await.unwrap();
+        let mut req = b"GET / HTTP/1.1\r\nX-Pad: ".to_vec();
+        req.extend(std::iter::repeat_n(b'a', 3 * FIRST_PEEK));
+        req.extend_from_slice(b"\r\nHost: big.example.com\r\n\r\n");
+        app.write_all(&req).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let FirstBytes::Data(head) = peek_first(&side).await else {
+            panic!("no data");
+        };
+        assert_eq!(head.len(), req.len());
+        assert_eq!(requested_name(&head).as_deref(), Some("big.example.com"));
     }
 
     #[tokio::test]
