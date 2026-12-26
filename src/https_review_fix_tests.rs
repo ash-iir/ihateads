@@ -878,6 +878,18 @@ fn us_install_url_rejects_local_hosts() {
     assert!(validate_userscript_install_url("https://me.github.io/x.user.js").is_ok());
 }
 
+// ---- HTML rewrite placement and header bytes --------------------------------------------------
+
+#[test]
+fn compressed_pages_are_never_rewritten_inline() {
+    assert!(html_pipeline_runs_inline(10 * 1024, true));
+    assert!(!html_pipeline_runs_inline(9 * 1024, false));
+    assert!(!html_pipeline_runs_inline(
+        HTML_PIPELINE_INLINE_MAX + 1,
+        true
+    ));
+}
+
 #[tokio::test]
 async fn read_exact_vec_allocates_the_body_size_once() {
     let (mut w, r) = duplex(1 << 16);

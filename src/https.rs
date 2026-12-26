@@ -6326,10 +6326,17 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
 
 /// Runs `run_html_pipeline` inline for small bodies and on the blocking pool (bounded by a
 /// semaphore) for bigger ones.
+/// Only a small identity body is rewritten on the async worker. A compressed body's size says
+/// little about the page it decodes to (a few KiB can be megabytes), so it always goes to a
+/// blocking thread.
+fn html_pipeline_runs_inline(raw_len: usize, is_uncompressed: bool) -> bool {
+    is_uncompressed && raw_len <= HTML_PIPELINE_INLINE_MAX
+}
+
 async fn run_html_pipeline_offloaded(
     inp: HtmlPipelineInput,
 ) -> std::io::Result<HtmlPipelineOutput> {
-    if inp.raw_body.len() <= HTML_PIPELINE_INLINE_MAX {
+    if html_pipeline_runs_inline(inp.raw_body.len(), inp.is_uncompressed) {
         return Ok(run_html_pipeline(inp));
     }
     let _permit = html_pipeline_slots()
