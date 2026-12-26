@@ -5187,24 +5187,6 @@ fn userscript_domain_matches(domain: &str, pattern: &str) -> bool {
     domain.ends_with(&format!(".{}", pat))
 }
 
-fn escape_userscript_code(code: &str) -> String {
-    // Prevent `</script>` inside user JS from closing the outer `<script>` tag.
-    let mut out = String::with_capacity(code.len());
-    let bytes = code.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if i + 8 <= bytes.len() && bytes[i..i + 8].eq_ignore_ascii_case(b"</script") {
-            out.push_str("<\\/script");
-            i += 8;
-        } else {
-            let ch = code[i..].chars().next().unwrap();
-            out.push(ch);
-            i += ch.len_utf8();
-        }
-    }
-    out
-}
-
 /// Which kind of inline element a CSP check is about.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum CspKind {
@@ -6919,7 +6901,7 @@ fn inject_html_payload_checked(
                     bundle.push_str("\"></script>");
                     continue;
                 }
-                let safe_code = escape_userscript_code(&us.code);
+                let safe_code = crate::webfilter::escape_inline_script(&us.code);
                 bundle.push_str("<script ");
                 if let Some(n) = csp_nonce {
                     if !n.is_empty() {

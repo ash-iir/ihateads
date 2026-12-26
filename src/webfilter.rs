@@ -578,10 +578,10 @@ fn page_classes_and_ids(html: &[u8]) -> (Vec<String>, Vec<String>) {
     (classes.into_iter().collect(), ids.into_iter().collect())
 }
 
-/// Wraps scriptlet code in a `<script>` element (without nonce; the caller adds it), keeping
-/// the code from ending the element early (`</script` in any letter case) or switching the
-/// HTML parser into its "double escaped" script state (`<!--`), which would swallow the page.
-pub fn script_tag(code: &str) -> String {
+/// Script text that is safe inside an inline `<script>` element: it can neither end the
+/// element early (`</script` in any letter case) nor switch the HTML parser into its "double
+/// escaped" script state (`<!--`), which would swallow the rest of the page.
+pub fn escape_inline_script(code: &str) -> String {
     let mut safe = String::with_capacity(code.len() + 16);
     let mut rest = code;
     while let Some(i) = rest.find('<') {
@@ -603,6 +603,13 @@ pub fn script_tag(code: &str) -> String {
         }
     }
     safe.push_str(rest);
+    safe
+}
+
+/// Wraps scriptlet code in a `<script>` element (without nonce; the caller adds it); the code
+/// is escaped with [`escape_inline_script`].
+pub fn script_tag(code: &str) -> String {
+    let safe = escape_inline_script(code);
     // uBlock Origin's scriptlets (their `safeSelf` helper) read a `scriptletGlobals` object that
     // the injecting extension defines; an empty one is what they expect without logging. It sits
     // in an outer scope so the library may still declare its own.
@@ -628,6 +635,16 @@ pub fn test_library() -> Vec<Resource> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inline_script_escape_handles_close_tag_and_comment_open() {
+        let code = "var s='<!--<script>';var e='</SCRIPT>';a<b;";
+        let safe = escape_inline_script(code);
+        assert_eq!(safe, "var s='<\\!--<script>';var e='<\\/SCRIPT>';a<b;");
+        assert!(!safe.contains("<!--"));
+        assert!(!safe.to_ascii_lowercase().contains("</script"));
+        assert_eq!(escape_inline_script("\u{20ac}<"), "\u{20ac}<");
+    }
 
     fn engine_with(rules: &str) -> WebFilter {
         let w = WebFilter::new();
