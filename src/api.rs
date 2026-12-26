@@ -5489,7 +5489,7 @@ mod tests {
         assert!(inject_webui_token("<p>x</p>", tok)
             .ends_with("content=\"0123456789abcdef0123456789abcdef\">"));
         // Anything but hex is dropped, so the value can never leave the attribute.
-        assert!(inject_webui_token("</head>", "ab\"><script>").contains("content=\"ab\""));
+        assert!(inject_webui_token("</head>", "ab\"><svg>").contains("content=\"ab\">"));
     }
 
     #[test]
