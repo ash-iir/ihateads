@@ -1,0 +1,59 @@
+name: Bug report
+description: Something does not work as expected.
+labels: [bug]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Phone
+      description: Maker and model.
+      placeholder: e.g. Pixel 8
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+      placeholder: e.g. Android 15
+    validations:
+      required: true
+  - type: input
+    id: root
+    attributes:
+      label: Root manager and version
+      placeholder: e.g. KernelSU 1.0.5, APatch 11107, Magisk 29.0
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: IHateAds version
+      description: Shown next to the module in your root manager.
+      placeholder: e.g. v1.0.169
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you expected and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and screenshots
+      description: >-
+        Optional. A screenshot of Logs in the WebUI, or a HAR file from
+        Settings → Advanced settings → Debug → Save HAR file (saved in Download).
+        Remove anything personal before you attach it.

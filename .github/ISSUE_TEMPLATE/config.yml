@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Troubleshooting
+    url: https://github.com/ash-iir/ihateads#troubleshooting
+    about: Common fixes for broken sites, ads that still show, the WebUI on Magisk and logs.
+  - name: FAQ
+    url: https://github.com/ash-iir/ihateads#faq
+    about: Answers about Private DNS, other VPN apps, hotspot devices and certificates.
