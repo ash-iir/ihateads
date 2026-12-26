@@ -583,27 +583,32 @@ fn page_classes_and_ids(html: &[u8]) -> (Vec<String>, Vec<String>) {
 /// escaped" script state (`<!--`), which would swallow the rest of the page.
 pub fn escape_inline_script(code: &str) -> String {
     let mut safe = String::with_capacity(code.len() + 16);
+    push_escaped_inline_script(&mut safe, code);
+    safe
+}
+
+/// [`escape_inline_script`] written straight into `out` (no extra copy of the code).
+pub fn push_escaped_inline_script(out: &mut String, code: &str) {
     let mut rest = code;
     while let Some(i) = rest.find('<') {
-        safe.push_str(&rest[..i]);
+        out.push_str(&rest[..i]);
         let tail = &rest[i..];
         if tail
             .as_bytes()
             .get(1..8)
             .is_some_and(|b| b.eq_ignore_ascii_case(b"/script"))
         {
-            safe.push_str("<\\/");
+            out.push_str("<\\/");
             rest = &tail[2..];
         } else if let Some(r) = tail.strip_prefix("<!--") {
-            safe.push_str("<\\!--");
+            out.push_str("<\\!--");
             rest = r;
         } else {
-            safe.push('<');
+            out.push('<');
             rest = &tail[1..];
         }
     }
-    safe.push_str(rest);
-    safe
+    out.push_str(rest);
 }
 
 /// Wraps scriptlet code in a `<script>` element (without nonce; the caller adds it); the code

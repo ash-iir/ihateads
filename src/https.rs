@@ -1009,7 +1009,7 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
         crate::scam::note_page_shown();
         stats.record_https_for(
             host,
-            Some(&redact_url_for_log(&full_url)),
+            logged_url(stats, &full_url).as_deref(),
             true,
             Some("scam_page"),
             0,
@@ -1024,7 +1024,7 @@ async fn serve_scam_page<S: AsyncRead + AsyncWrite + Unpin>(
     } else {
         stats.record_https_for(
             host,
-            Some(&redact_url_for_log(&full_url)),
+            logged_url(stats, &full_url).as_deref(),
             true,
             Some("scam_list"),
             0,
@@ -2062,6 +2062,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
             self.read_exact_append(&mut out, chunk_size).await?;
             self.expect_crlf().await?;
         }
+    }
+}
+
+/// [`redact_url_for_log`] only when the query log is on (it is the URL's only reader), so a
+/// forwarded request costs no URL copy with logging off.
+fn logged_url(stats: &Stats, url: &str) -> Option<String> {
+    if stats.is_logging_enabled() {
+        Some(redact_url_for_log(url))
+    } else {
+        None
     }
 }
 
@@ -3482,7 +3492,7 @@ where
                 let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
                 stats.record_https_for(
                     &domain,
-                    Some(&redact_url_for_log(&full_url)),
+                    logged_url(stats, &full_url).as_deref(),
                     true,
                     Some("anti-adblock-loader"),
                     latency_ms,
@@ -3547,7 +3557,7 @@ where
                 let latency_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
                 stats.record_https_for(
                     &domain,
-                    Some(&redact_url_for_log(&full_url)),
+                    logged_url(stats, &full_url).as_deref(),
                     true,
                     decision.reason,
                     latency_ms,
@@ -3784,7 +3794,7 @@ where
         if !domain.is_empty() {
             stats.record_https_for(
                 &domain,
-                Some(&redact_url_for_log(&full_url)),
+                logged_url(stats, &full_url).as_deref(),
                 false,
                 None,
                 latency_ms,
@@ -6900,7 +6910,6 @@ fn inject_html_payload_checked(
                     bundle.push_str("\"></script>");
                     continue;
                 }
-                let safe_code = crate::webfilter::escape_inline_script(&us.code);
                 bundle.push_str("<script ");
                 if let Some(n) = csp_nonce {
                     if !n.is_empty() {
@@ -6912,7 +6921,7 @@ fn inject_html_payload_checked(
                 bundle.push_str("data-ihateads=\"userscript\" data-id=\"");
                 bundle.push_str(&safe_id);
                 bundle.push_str("\">(function(){try{");
-                bundle.push_str(&safe_code);
+                crate::webfilter::push_escaped_inline_script(&mut bundle, &us.code);
                 bundle.push_str("}catch(e){}})();</script>");
             }
             if let Some(picker) = element_picker.and_then(element_picker_scriptlet) {
