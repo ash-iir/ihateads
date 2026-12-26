@@ -541,25 +541,37 @@ fn hmac(alg: HashAlg, key: &[u8], msg: &[u8]) -> Vec<u8> {
     alg.digest(&outer)
 }
 
+/// Highest key-derivation iteration count accepted (real files use 2,048 to 600,000).
+const MAX_KDF_ITERATIONS: u64 = 1_000_000;
+/// Key-derivation iterations one parse may spend in total (all passwords, MAC and bags).
+const KDF_WORK_BUDGET: u64 = 8_000_000;
+
+thread_local! {
+    static KDF_WORK_LEFT: std::cell::Cell<u64> = const { std::cell::Cell::new(KDF_WORK_BUDGET) };
+}
+
+/// Takes `n` iterations from this parse's budget; false once it is spent.
+fn kdf_work(n: u64) -> bool {
+    KDF_WORK_LEFT.with(|w| match w.get().checked_sub(n) {
+        Some(left) => {
+            w.set(left);
+            true
+        }
+        None => false,
+    })
+}
+
 /// RFC 8018 PBKDF2 with HMAC-`alg`.
 fn pbkdf2(alg: HashAlg, password: &[u8], salt: &[u8], iterations: u32, len: usize) -> Vec<u8> {
-    let mut out = Vec::with_capacity(len);
-    let mut block = 1u32;
-    while out.len() < len {
-        let mut s = salt.to_vec();
-        s.extend_from_slice(&block.to_be_bytes());
-        let mut u = hmac(alg, password, &s);
-        let mut t = u.clone();
-        for _ in 1..iterations {
-            u = hmac(alg, password, &u);
-            for (ti, ui) in t.iter_mut().zip(u.iter()) {
-                *ti ^= ui;
-            }
-        }
-        out.extend_from_slice(&t);
-        block += 1;
-    }
-    out.truncate(len);
+    let mut out = vec![0u8; len];
+    let Some(iters) = std::num::NonZeroU32::new(iterations) else {
+        return out;
+    };
+    let algo = match alg {
+        HashAlg::Sha1 => ring::pbkdf2::PBKDF2_HMAC_SHA1,
+        HashAlg::Sha256 => ring::pbkdf2::PBKDF2_HMAC_SHA256,
+    };
+    ring::pbkdf2::derive(algo, iters, salt, password, &mut out);
     out
 }
 
@@ -589,11 +601,16 @@ fn pkcs12_kdf(
     for round in 0..c {
         let mut a = d.clone();
         a.extend_from_slice(&i_buf);
-        let mut h = alg.digest(&a);
+        let algo = match alg {
+            HashAlg::Sha1 => &ring::digest::SHA1_FOR_LEGACY_USE_ONLY,
+            HashAlg::Sha256 => &ring::digest::SHA256,
+        };
+        let mut h = ring::digest::digest(algo, &a);
         for _ in 1..iterations {
-            h = alg.digest(&h);
+            h = ring::digest::digest(algo, h.as_ref());
         }
-        out.extend_from_slice(&h);
+        let h = h.as_ref();
+        out.extend_from_slice(h);
         if round + 1 < c {
             let b: Vec<u8> = h.iter().cycle().take(v).copied().collect();
             for chunk in i_buf.chunks_mut(v) {
@@ -1320,6 +1337,7 @@ pub fn parse_input(data: &[u8], password: Option<&str>) -> Result<Parsed, CertEr
     if data.is_empty() {
         return Err(invalid("the file is empty"));
     }
+    KDF_WORK_LEFT.with(|w| w.set(KDF_WORK_BUDGET));
     let (format, ders) = extract(data, password)?;
     finish(format, ders)
 }
@@ -1542,10 +1560,13 @@ fn verify_mac(mac: &Tlv<'_>, safe: &[u8], cands: &[(Vec<u8>, Vec<u8>)]) -> Optio
     let digest = di.get(1)?.body;
     let salt = f.get(1)?.body;
     let iter = f.get(2).and_then(int_value).unwrap_or(1);
-    if iter == 0 || iter > 10_000_000 {
+    if iter == 0 || iter > MAX_KDF_ITERATIONS {
         return None;
     }
     for (i, (bmp, _)) in cands.iter().enumerate() {
+        if !kdf_work(iter) {
+            return None;
+        }
         let key = pkcs12_kdf(alg, bmp, salt, 3, iter as u32, alg.out_len());
         if hmac(alg, &key, safe) == digest {
             return Some(Some(i));
@@ -1569,7 +1590,7 @@ fn pbe_decrypt(
         .ok_or_else(bad)?;
     let params = parts.get(1).ok_or_else(bad)?;
     let iter_ok = |n: u64| -> Result<u32, CertError> {
-        if n == 0 || n > 10_000_000 {
+        if n == 0 || n > MAX_KDF_ITERATIONS || !kdf_work(n.saturating_mul(2)) {
             Err(CertError::Unsupported("PKCS#12 iteration count".into()))
         } else {
             Ok(n as u32)
@@ -1862,6 +1883,20 @@ mod tests {
     }
 
     // ---- primitives ----
+
+    #[test]
+    fn kdf_work_is_capped_per_parse() {
+        KDF_WORK_LEFT.with(|w| w.set(KDF_WORK_BUDGET));
+        assert!(kdf_work(MAX_KDF_ITERATIONS));
+        let mut n = 1;
+        while kdf_work(MAX_KDF_ITERATIONS) {
+            n += 1;
+        }
+        assert_eq!(n as u64, KDF_WORK_BUDGET / MAX_KDF_ITERATIONS);
+        // A new parse starts with a full budget.
+        let _ = parse_input(b"x", None);
+        assert!(kdf_work(MAX_KDF_ITERATIONS));
+    }
 
     #[test]
     fn digests_match_reference_vectors() {
