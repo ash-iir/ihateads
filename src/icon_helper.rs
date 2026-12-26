@@ -257,12 +257,12 @@ impl IconService {
         if tokio::runtime::Handle::try_current().is_err() {
             return;
         }
-        tokio::spawn(async move {
+        tokio::spawn(crate::supervise("icon-reaper", move || async move {
             loop {
                 tokio::time::sleep(Duration::from_secs(15)).await;
                 self.reap_idle(Duration::from_secs(IDLE_SECS)).await;
             }
-        });
+        }));
     }
 }
 

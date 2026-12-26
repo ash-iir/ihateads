@@ -219,7 +219,11 @@ fn apply_scan(cfg: &mut crate::config::Config, known: &AppMap, now: &AppMap) -> 
 }
 
 pub fn spawn(config: crate::config::SharedConfig) {
-    tokio::spawn(async move {
+    tokio::spawn(crate::supervise("new-apps", move || watch(config.clone())));
+}
+
+async fn watch(config: crate::config::SharedConfig) {
+    {
         let mut last_mtime = None;
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(20)).await;
@@ -255,7 +259,7 @@ pub fn spawn(config: crate::config::SharedConfig) {
             // Removed apps leave the known set too, so a reinstall counts as new.
             write_known(&path, &now);
         }
-    });
+    }
 }
 
 #[cfg(test)]
