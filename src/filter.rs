@@ -984,10 +984,13 @@ impl FilterEngine {
         let stats = next.stats.clone();
         // Swap under the lock, drop the old engine after releasing it, so DNS / HTTPS
         // checks never wait for the old state's deallocation (review filter #12).
-        let old = match self.state.write() {
-            Ok(mut guard) => Some(std::mem::replace(&mut *guard, next)),
-            Err(_) => None,
+        // A poisoned lock still takes the new engine (the stats returned describe it), and
+        // readers see it again: the state was replaced whole.
+        let old = {
+            let mut guard = self.state.write().unwrap_or_else(|e| e.into_inner());
+            std::mem::replace(&mut *guard, next)
         };
+        self.state.clear_poison();
         if let Ok(mut c) = self.cosmetic_cache.lock() {
             c.clear();
         }
@@ -1618,51 +1621,30 @@ impl FilterEngine {
                         )
                     }
                     Ok(ListFetch::Updated { rules: count }) => {
+                        // Old (collision-prone) cache name: remove it unless another list
+                        // still maps to that exact file (one stat, rarely one unlink).
                         let legacy = dir_c.join(legacy_sanitize_filename(&list.name));
-                        let write = tokio::task::spawn_blocking(move || {
-                            let r: std::io::Result<()> = Ok(());
-                            if legacy != path && legacy.is_file() {
-                                // Old (collision-prone) cache name: remove it unless another
-                                // list still maps to that exact file.
-                                let shared = all_names.iter().any(|n| {
-                                    let f =
-                                        std::path::Path::new(&sanitize_filename(n)).to_path_buf();
-                                    legacy.file_name() == f.file_name()
-                                });
-                                if !shared {
-                                    let _ = std::fs::remove_file(&legacy);
-                                }
+                        if legacy != path && legacy.is_file() {
+                            let shared = all_names.iter().any(|n| {
+                                let f = std::path::Path::new(&sanitize_filename(n)).to_path_buf();
+                                legacy.file_name() == f.file_name()
+                            });
+                            if !shared {
+                                let _ = std::fs::remove_file(&legacy);
                             }
-                            r
-                        })
-                        .await
-                        .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
-                        if let Err(e) = write {
-                            (
-                                None,
-                                ListUpdateResult {
-                                    name: list.name,
-                                    url: list.url,
-                                    ok: false,
-                                    rule_count: 0,
-                                    error: Some(format!("write error: {}", e)),
-                                    unchanged: false,
-                                },
-                            )
-                        } else {
-                            let now = unix_now();
-                            (
-                                Some((list.url.clone(), now, count, true)),
-                                ListUpdateResult {
-                                    name: list.name,
-                                    url: list.url,
-                                    ok: true,
-                                    rule_count: count,
-                                    error: None,
-                                    unchanged: false,
-                                },
-                            )
                         }
+                        let now = unix_now();
+                        (
+                            Some((list.url.clone(), now, count, true)),
+                            ListUpdateResult {
+                                name: list.name,
+                                url: list.url,
+                                ok: true,
+                                rule_count: count,
+                                error: None,
+                                unchanged: false,
+                            },
+                        )
                     }
                     Err(e) => (
                         None,

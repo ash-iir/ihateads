@@ -4349,15 +4349,27 @@ async fn fetch_github_release(canary: bool) -> Result<serde_json::Value, String>
     let releases = list
         .as_array()
         .ok_or_else(|| "unexpected GitHub releases payload".to_string())?;
+    pick_canary_release(releases)
+        .cloned()
+        .ok_or_else(|| "no releases found".to_string())
+}
+
+/// Highest version among the non-draft releases; equal versions go to the newest one.
+fn pick_canary_release(releases: &[serde_json::Value]) -> Option<&serde_json::Value> {
+    let key = |r: &serde_json::Value| {
+        (
+            parse_semver_tuple(r.get("tag_name").and_then(|t| t.as_str()).unwrap_or("")),
+            r.get("published_at")
+                .and_then(|t| t.as_str())
+                .unwrap_or("")
+                .to_string(),
+        )
+    };
     releases
         .iter()
         .filter(|r| !r.get("draft").and_then(|d| d.as_bool()).unwrap_or(false))
         .filter(|r| r.get("tag_name").and_then(|t| t.as_str()).is_some())
-        .max_by_key(|r| {
-            parse_semver_tuple(r.get("tag_name").and_then(|t| t.as_str()).unwrap_or(""))
-        })
-        .cloned()
-        .ok_or_else(|| "no releases found".to_string())
+        .max_by(|a, b| key(a).cmp(&key(b)))
 }
 
 async fn fetch_github_json(api_path: &str) -> Result<serde_json::Value, String> {
@@ -6078,6 +6090,18 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
+    }
+
+    #[test]
+    fn canary_pick_prefers_newest_of_equal_versions() {
+        let list = vec![
+            json!({"tag_name": "v1.0.5", "published_at": "2026-12-20T10:00:00Z", "id": 3}),
+            json!({"tag_name": "v1.0.6", "published_at": "2026-12-21T10:00:00Z", "id": 2}),
+            json!({"tag_name": "v1.0.6", "published_at": "2026-12-19T10:00:00Z", "id": 1}),
+            json!({"tag_name": "v1.0.9", "draft": true, "id": 0}),
+        ];
+        assert_eq!(pick_canary_release(&list).unwrap()["id"], 2);
+        assert!(pick_canary_release(&[]).is_none());
     }
 
     #[tokio::test]

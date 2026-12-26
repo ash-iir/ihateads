@@ -1487,15 +1487,27 @@ fn regenerate_webui_token(path: &Path) -> String {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    if let Ok(mut f) = std::fs::OpenOptions::new()
+    // Written to a temp file and renamed, so a reader never sees a half-written token.
+    let tmp = path.with_file_name(format!(
+        "{}.tmp.{}.0",
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("webui_token"),
+        std::process::id()
+    ));
+    let written = std::fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .mode(0o600)
-        .open(path)
-    {
-        use std::io::Write;
-        let _ = writeln!(f, "{}", t);
+        .open(&tmp)
+        .and_then(|mut f| {
+            use std::io::Write;
+            writeln!(f, "{}", t)?;
+            f.sync_all()
+        });
+    if written.is_err() || std::fs::rename(&tmp, path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
     t
 }
@@ -3082,6 +3094,20 @@ pub fn fsync_parent_dir(path: &Path) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn webui_token_file_is_replaced_whole() {
+        let dir = std::env::temp_dir().join(format!("iha-token-{}", std::process::id()));
+        let path = dir.join("webui_token");
+        let t = super::regenerate_webui_token(&path);
+        assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), t);
+        let names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["webui_token".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn only_real_browsers_are_auto_selected() {
