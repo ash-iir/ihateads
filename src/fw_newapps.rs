@@ -204,18 +204,39 @@ fn add_rules(cfg: &mut crate::config::Config, new_ids: &BTreeSet<u32>, now: &App
     changed
 }
 
-/// One scan against the previous one. Returns true when the config changed.
-fn apply_scan(cfg: &mut crate::config::Config, known: &AppMap, now: &AppMap) -> bool {
+/// One scan against the previous one. Returns whether the config changed and the app set
+/// to keep as known for the next scan.
+fn apply_scan(cfg: &mut crate::config::Config, known: &AppMap, now: &AppMap) -> (bool, AppMap) {
     let (new, gone) = diff(known, now);
     // A scan that lost a large part of the apps is not trusted for removals (partial read).
     let trust_gone = gone.len() <= 5 || gone.len() * 4 <= known.len();
+    // Nor is one where a large part of the apps looks new (a partial earlier scan): those
+    // apps were on the phone already, so they get no rules.
+    let trust_new = new.len() <= 5 || new.len() * 4 <= now.len();
     let mut changed = false;
     if trust_gone {
         changed |= cfg.forget_app_ids(&gone);
         changed |= reconcile_firewall(cfg, known, now);
     }
-    changed |= add_rules(cfg, &new, now);
-    changed
+    if trust_new {
+        changed |= add_rules(cfg, &new, now);
+    } else {
+        eprintln!(
+            "[firewall] {} of {} apps look new at once; no rules added",
+            new.len(),
+            now.len()
+        );
+    }
+    let next_known = if trust_gone {
+        // Removed apps leave the known set too, so a reinstall counts as new.
+        now.clone()
+    } else {
+        // Keep the apps this scan missed, or the next full scan would see them as new.
+        let mut merged = known.clone();
+        merged.extend(now.iter().map(|(u, p)| (*u, p.clone())));
+        merged
+    };
+    (changed, next_known)
 }
 
 pub fn spawn(config: crate::config::SharedConfig) {
@@ -244,20 +265,19 @@ async fn watch(config: crate::config::SharedConfig) {
             let path = known_path();
             // First run: everything installed now counts as known (rules only get pinned).
             let known = read_known(&path).unwrap_or_else(|| now.clone());
-            let changed = {
+            let (changed, next_known) = {
                 let mut cfg = config.write().await;
-                let c = apply_scan(&mut cfg, &known, &now);
+                let (c, next) = apply_scan(&mut cfg, &known, &now);
                 if c {
                     let _ = cfg.save();
                 }
-                c
+                (c, next)
             };
             if changed {
                 eprintln!("[firewall] app rules updated after app changes");
                 crate::api::trigger_iptables_reload();
             }
-            // Removed apps leave the known set too, so a reinstall counts as new.
-            write_known(&path, &now);
+            write_known(&path, &next_known);
         }
     }
 }
@@ -334,7 +354,7 @@ mod tests {
         cfg.https_uids = vec![1010150];
         // com.old uninstalled, com.new installed and got the same uid before the next scan.
         let now = apps("com.new 10150 0 /n\ncom.keep 10160 0 /b\n");
-        assert!(apply_scan(&mut cfg, &known, &now));
+        assert!(apply_scan(&mut cfg, &known, &now).0);
         let r = cfg.firewall_rules.iter().find(|r| r.uid == 10150).unwrap();
         assert_eq!(r.pkg, "com.new");
         assert!(
@@ -347,7 +367,7 @@ mod tests {
         assert_eq!(cfg.excluded_uids, vec![10160]);
         assert!(cfg.https_uids.is_empty());
         // Nothing changes on a scan without app changes.
-        assert!(!apply_scan(&mut cfg, &now, &now));
+        assert!(!apply_scan(&mut cfg, &now, &now).0);
     }
 
     #[test]
@@ -368,7 +388,7 @@ mod tests {
         });
         // com.x moved to another uid (reinstall), com.y uninstalled.
         let now = apps("com.x 10190 0 /x\n");
-        assert!(apply_scan(&mut cfg, &known, &now));
+        assert!(apply_scan(&mut cfg, &known, &now).0);
         assert_eq!(cfg.firewall_rules.len(), 1);
         assert_eq!(cfg.firewall_rules[0].uid, 10190);
         assert!(cfg.firewall_rules[0].block_wifi);
@@ -398,7 +418,7 @@ mod tests {
             ..Default::default()
         });
         let now = apps("com.s2 10300 0 /b\n");
-        assert!(apply_scan(&mut cfg, &known, &now));
+        assert!(apply_scan(&mut cfg, &known, &now).0);
         assert_eq!(cfg.firewall_rules.len(), 1);
         assert_eq!(cfg.firewall_rules[0].pkg, "com.s2");
         assert_eq!(cfg.firewall_rules[0].uid, 10300);
@@ -419,7 +439,51 @@ mod tests {
             ..Default::default()
         });
         let now = apps("com.p0 10100 0 /p\n");
-        assert!(!apply_scan(&mut cfg, &known, &now));
+        assert!(!apply_scan(&mut cfg, &known, &now).0);
         assert_eq!(cfg.firewall_rules.len(), 1);
+    }
+
+    #[test]
+    fn partial_scan_keeps_missing_apps_known() {
+        let mut list = String::new();
+        for i in 0..40 {
+            list.push_str(&format!("com.p{} {} 0 /p\n", i, 10100 + i));
+        }
+        let full = apps(&list);
+        let mut cfg = crate::config::Config::default();
+        cfg.fw_new_apps_wifi = true;
+        // A partial read: the apps it missed stay known.
+        let partial = apps("com.p0 10100 0 /p\ncom.p1 10101 0 /p\n");
+        let (changed, next) = apply_scan(&mut cfg, &full, &partial);
+        assert!(!changed);
+        assert_eq!(next, full);
+        // The next full scan finds nothing new, so no app gets blocked.
+        let (changed, next) = apply_scan(&mut cfg, &next, &full);
+        assert!(!changed);
+        assert!(cfg.firewall_rules.is_empty());
+        assert_eq!(next, full);
+    }
+
+    #[test]
+    fn many_apps_new_at_once_get_no_rules() {
+        let mut list = String::new();
+        for i in 0..40 {
+            list.push_str(&format!("com.p{} {} 0 /p\n", i, 10100 + i));
+        }
+        let full = apps(&list);
+        let known = apps("com.p0 10100 0 /p\n");
+        let mut cfg = crate::config::Config::default();
+        cfg.fw_new_apps_mobile = true;
+        let (changed, next) = apply_scan(&mut cfg, &known, &full);
+        assert!(!changed);
+        assert!(cfg.firewall_rules.is_empty());
+        assert_eq!(next, full);
+        // A few real installs still get blocked.
+        let mut more = full.clone();
+        more.entry(10500).or_default().insert("com.fresh".into());
+        let (changed, _) = apply_scan(&mut cfg, &full, &more);
+        assert!(changed);
+        assert_eq!(cfg.firewall_rules.len(), 1);
+        assert_eq!(cfg.firewall_rules[0].uid, 10500);
     }
 }
