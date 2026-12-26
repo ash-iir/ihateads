@@ -3557,7 +3557,7 @@ where
                     crate::debuglog::record_request(crate::debuglog::HarEntry {
                         started_ms: 0,
                         method: method.clone(),
-                        url: full_url.clone(),
+                        url: crate::debuglog::clean_url(&full_url),
                         status: 0,
                         status_text: "Blocked".to_string(),
                         req_headers: crate::debuglog::clean_headers(&req.headers),
@@ -3795,7 +3795,7 @@ where
             crate::debuglog::record_request(crate::debuglog::HarEntry {
                 started_ms: 0,
                 method: method.clone(),
-                url: full_url.clone(),
+                url: crate::debuglog::clean_url(&full_url),
                 status,
                 status_text: resp_hdrs
                     .first_line

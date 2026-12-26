@@ -16,7 +16,13 @@ pub const AUTO_OFF_SECS: u64 = 30 * 60;
 const MAX_REQUESTS: usize = 1000;
 const MAX_PAGES: usize = 200;
 
+/// Total size of the kept requests (URLs and headers), bytes.
+const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
+
 static HAR_UNTIL: AtomicU64 = AtomicU64::new(0);
+/// The recording is dropped from memory at this time (one more auto-off period after
+/// recording stopped, so it can still be exported); 0 = nothing to drop.
+static HAR_KEEP_UNTIL: AtomicU64 = AtomicU64::new(0);
 static PAGES_UNTIL: AtomicU64 = AtomicU64::new(0);
 
 fn now_secs() -> u64 {
@@ -36,7 +42,30 @@ fn now_ms() -> u64 {
 #[inline]
 pub fn har_on() -> bool {
     let u = HAR_UNTIL.load(Ordering::Relaxed);
-    u != 0 && now_secs() < u
+    if u == 0 {
+        if HAR_KEEP_UNTIL.load(Ordering::Relaxed) != 0 {
+            drop_old_recording(now_secs());
+        }
+        return false;
+    }
+    let now = now_secs();
+    if now < u {
+        return true;
+    }
+    drop_old_recording(now);
+    false
+}
+
+/// Frees the recording once its keep time is over.
+fn drop_old_recording(now: u64) {
+    let keep = HAR_KEEP_UNTIL.load(Ordering::Relaxed);
+    if keep == 0 || now < keep {
+        return;
+    }
+    let (ord, fail) = (Ordering::Relaxed, Ordering::Relaxed);
+    if HAR_KEEP_UNTIL.compare_exchange(keep, 0, ord, fail).is_ok() {
+        clear_requests();
+    }
 }
 /// Page log is on.
 #[inline]
@@ -46,10 +75,12 @@ pub fn pages_on() -> bool {
 }
 
 pub fn set_har(on: bool) {
-    HAR_UNTIL.store(
-        if on { now_secs() + AUTO_OFF_SECS } else { 0 },
-        Ordering::Relaxed,
-    );
+    let now = now_secs();
+    drop_old_recording(now);
+    let until = if on { now + AUTO_OFF_SECS } else { 0 };
+    HAR_UNTIL.store(until, Ordering::Relaxed);
+    let stop = if on { until } else { now };
+    HAR_KEEP_UNTIL.store(stop + AUTO_OFF_SECS, Ordering::Relaxed);
 }
 pub fn set_pages(on: bool) {
     PAGES_UNTIL.store(
@@ -87,7 +118,30 @@ pub struct PageEntry {
     pub errors: Vec<String>,
 }
 
-static REQUESTS: Mutex<VecDeque<HarEntry>> = Mutex::new(VecDeque::new());
+/// The recorded requests and their total size (see [`entry_bytes`]).
+struct Recording {
+    list: VecDeque<HarEntry>,
+    bytes: usize,
+}
+
+impl Recording {
+    fn len(&self) -> usize {
+        self.list.len()
+    }
+}
+
+fn headers_bytes(h: &[(String, String)]) -> usize {
+    h.iter().map(|(k, v)| k.len() + v.len()).sum()
+}
+
+fn entry_bytes(e: &HarEntry) -> usize {
+    e.url.len() + headers_bytes(&e.req_headers) + headers_bytes(&e.resp_headers) + 64
+}
+
+static REQUESTS: Mutex<Recording> = Mutex::new(Recording {
+    list: VecDeque::new(),
+    bytes: 0,
+});
 static PAGES: Mutex<VecDeque<PageEntry>> = Mutex::new(VecDeque::new());
 
 const SECRET_HEADERS: &[&str] = &[
@@ -98,12 +152,71 @@ const SECRET_HEADERS: &[&str] = &[
     "x-ihateads-picker",
 ];
 
+/// Parts of a header or query parameter name that mark a credential.
+const SECRET_NAME_PARTS: &[&str] = &[
+    "token",
+    "secret",
+    "passw",
+    "auth",
+    "session",
+    "csrf",
+    "xsrf",
+    "apikey",
+    "api-key",
+    "api_key",
+    "signature",
+    "credential",
+];
+
+/// Query parameter names that carry a credential on their own (OAuth codes, keys, tickets).
+const SECRET_PARAMS: &[&str] = &[
+    "code", "key", "sig", "state", "nonce", "otp", "ticket", "sid", "pwd", "pin", "hash",
+];
+
+fn is_secret_header(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    SECRET_HEADERS.contains(&lower.as_str())
+        || lower.ends_with("-key")
+        || SECRET_NAME_PARTS.iter().any(|p| lower.contains(p))
+}
+
+fn is_secret_param(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let part = SECRET_NAME_PARTS.iter().any(|p| lower.contains(p));
+    part || SECRET_PARAMS.contains(&lower.as_str())
+}
+
+/// The URL for the recording: values of query parameters that look like credentials (OAuth
+/// codes, tokens, keys, signatures) are replaced, the rest is kept for debugging.
+pub fn clean_url(url: &str) -> String {
+    let url = url.split('#').next().unwrap_or(url);
+    let Some((base, query)) = url.split_once('?') else {
+        return url.chars().take(4096).collect();
+    };
+    let mut out = String::with_capacity(url.len().min(4096));
+    out.push_str(base);
+    out.push('?');
+    for (i, part) in query.split('&').enumerate() {
+        if i > 0 {
+            out.push('&');
+        }
+        match part.split_once('=') {
+            Some((name, _)) if is_secret_param(name) => {
+                out.push_str(name);
+                out.push_str("=[hidden]");
+            }
+            _ => out.push_str(part),
+        }
+    }
+    out.chars().take(4096).collect()
+}
+
 /// Header list with credentials replaced, for the recording.
 pub fn clean_headers(h: &[(String, String)]) -> Vec<(String, String)> {
     h.iter()
         .take(64)
         .map(|(k, v)| {
-            if SECRET_HEADERS.iter().any(|s| k.eq_ignore_ascii_case(s)) {
+            if is_secret_header(k) {
                 (k.clone(), "[hidden]".to_string())
             } else {
                 (k.clone(), v.chars().take(512).collect())
@@ -119,11 +232,16 @@ pub fn record_request(mut e: HarEntry) {
     if e.started_ms == 0 {
         e.started_ms = now_ms();
     }
-    if let Ok(mut q) = REQUESTS.lock() {
-        if q.len() >= MAX_REQUESTS {
-            q.pop_front();
+    let size = entry_bytes(&e);
+    if let Ok(mut r) = REQUESTS.lock() {
+        while r.len() >= MAX_REQUESTS || r.bytes + size > MAX_REQUEST_BYTES {
+            let Some(old) = r.list.pop_front() else {
+                break;
+            };
+            r.bytes = r.bytes.saturating_sub(entry_bytes(&old));
         }
-        q.push_back(e);
+        r.bytes += size;
+        r.list.push_back(e);
     }
 }
 
@@ -307,8 +425,9 @@ pub fn clear() {
     clear_pages();
 }
 fn clear_requests() {
-    if let Ok(mut q) = REQUESTS.lock() {
-        q.clear();
+    if let Ok(mut r) = REQUESTS.lock() {
+        r.list = VecDeque::new();
+        r.bytes = 0;
     }
 }
 fn clear_pages() {
@@ -357,7 +476,7 @@ fn har_headers(h: &[(String, String)]) -> serde_json::Value {
 pub fn export_har(version: &str) -> serde_json::Value {
     let list: Vec<HarEntry> = REQUESTS
         .lock()
-        .map(|q| q.iter().cloned().collect())
+        .map(|r| r.list.iter().cloned().collect())
         .unwrap_or_default();
     let entries: Vec<serde_json::Value> = list
         .iter()
@@ -492,6 +611,28 @@ mod tests {
         assert!(e["comment"].as_str().unwrap().contains("web_filter"));
         set_har(false);
         clear_requests();
+    }
+
+    #[test]
+    fn har_hides_credentials_in_urls_and_headers() {
+        assert_eq!(
+            clean_url("https://a.example/cb?code=abc&lang=en&access_token=x#frag"),
+            "https://a.example/cb?code=[hidden]&lang=en&access_token=[hidden]"
+        );
+        assert_eq!(
+            clean_url("https://a.example/p?q=ads"),
+            "https://a.example/p?q=ads"
+        );
+        assert_eq!(clean_url("https://a.example/p"), "https://a.example/p");
+        for name in ["X-Api-Key", "x-goog-api-key", "Cookie"] {
+            assert!(is_secret_header(name), "{}", name);
+        }
+        for name in ["X-CSRF-Token", "x-auth-token"] {
+            assert!(is_secret_header(name), "{}", name);
+        }
+        for name in ["Accept", "Content-Type", "User-Agent", "Referer"] {
+            assert!(!is_secret_header(name), "{}", name);
+        }
     }
 
     #[test]
