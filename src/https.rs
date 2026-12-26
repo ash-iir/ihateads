@@ -2282,6 +2282,8 @@ where
     };
     let parsed = serde_json::from_slice::<crate::gm_xhr::XhrReq>(&body_bytes);
     let ua = req.get("user-agent").map(|s| s.to_string());
+    // The response body is written after its head, not appended to it (no extra copy).
+    let mut resp_body: Vec<u8> = Vec::new();
     let resp: Vec<u8> = match parsed {
         Err(_) => send_json("400 Bad Request", "invalid JSON body").into_bytes(),
         Ok(xr) => {
@@ -2308,7 +2310,7 @@ where
                                 .take(2048)
                                 .collect()
                         };
-                        let mut head = format!(
+                        let head = format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Iha-Status: {}\r\nX-Iha-Status-Text: {}\r\nX-Iha-Final-Url: {}\r\nX-Iha-Headers: {}\r\nConnection: {}\r\n\r\n",
                             r.body.len(),
                             r.status,
@@ -2318,7 +2320,7 @@ where
                             if req_close { "close" } else { "keep-alive" }
                         )
                         .into_bytes();
-                        head.extend_from_slice(&r.body);
+                        resp_body = r.body;
                         head
                     }
                 },
@@ -2327,6 +2329,9 @@ where
     };
     let closes = req_close || !resp.starts_with(b"HTTP/1.1 200");
     client.inner.write_all(&resp).await?;
+    if !resp_body.is_empty() {
+        client.inner.write_all(&resp_body).await?;
+    }
     client.inner.flush().await?;
     Ok(closes)
 }

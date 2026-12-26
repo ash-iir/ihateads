@@ -241,34 +241,99 @@ fn find_header_end(buf: &[u8]) -> Option<usize> {
     buf.windows(4).position(|w| w == b"\r\n\r\n")
 }
 
+#[cfg(test)]
 fn decode_chunked(data: &[u8], max: usize) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
-    let mut i = 0usize;
+    let mut v = data.to_vec();
+    dechunk_in_place(&mut v, 0, max)?;
+    Ok(v)
+}
+
+/// Decodes the chunked body that starts at `buf[start..]` in place: the payload is moved to
+/// the front of `buf`, which is then cut to it (no second copy of the response).
+fn dechunk_in_place(buf: &mut Vec<u8>, start: usize, max: usize) -> Result<(), String> {
+    let mut i = start;
+    let mut w = 0usize;
     loop {
-        let line_end = data[i..]
-            .windows(2)
-            .position(|w| w == b"\r\n")
+        let line_end = buf
+            .get(i..)
+            .and_then(|t| t.windows(2).position(|x| x == b"\r\n"))
             .ok_or("truncated chunked body")?
             + i;
-        let size_str = String::from_utf8_lossy(&data[i..line_end]);
+        let size_str = String::from_utf8_lossy(&buf[i..line_end]);
         let size_hex = size_str.split(';').next().unwrap_or("").trim();
         let size = usize::from_str_radix(size_hex, 16).map_err(|_| "bad chunk size")?;
         i = line_end + 2;
         if size == 0 {
-            return Ok(out);
+            buf.truncate(w);
+            return Ok(());
         }
-        if i + size > data.len() {
-            return Err("truncated chunked body".into());
-        }
-        if out.len() + size > max {
+        let end = i
+            .checked_add(size)
+            .filter(|&e| e <= buf.len())
+            .ok_or("truncated chunked body")?;
+        if w + size > max {
             return Err(format!("response larger than {} bytes", max));
         }
-        out.extend_from_slice(&data[i..i + size]);
-        i += size + 2;
-        if i > data.len() {
+        buf.copy_within(i..end, w);
+        w += size;
+        i = end + 2;
+        if i > buf.len() {
             return Err("truncated chunked body".into());
         }
     }
+}
+
+/// Content-Length of a response head, when it is plain (not chunked).
+fn head_content_length(head: &[u8]) -> Option<usize> {
+    let text = std::str::from_utf8(head).ok()?;
+    let mut cl = None;
+    for l in text.split("\r\n").skip(1) {
+        let Some((k, v)) = l.split_once(':') else {
+            continue;
+        };
+        let k = k.trim();
+        if k.eq_ignore_ascii_case("transfer-encoding") {
+            return None;
+        }
+        if k.eq_ignore_ascii_case("content-length") {
+            cl = v.trim().parse().ok();
+        }
+    }
+    cl
+}
+
+/// Reads the whole response (at most `read_cap + 1` bytes). Once the head is in, a body with
+/// a Content-Length gets its buffer sized once instead of growing by doubling.
+async fn read_response<S: tokio::io::AsyncRead + Unpin>(s: &mut S, read_cap: u64) -> Vec<u8> {
+    let limit = read_cap + 1;
+    let mut raw = Vec::with_capacity(32 * 1024);
+    // Servers often drop TLS without close_notify; keep what was read.
+    loop {
+        if let Some(he) = find_header_end(&raw) {
+            if let Some(cl) = head_content_length(&raw[..he]) {
+                let total = (he as u64 + 4).saturating_add(cl as u64).min(limit) as usize;
+                // One spare byte, so reading EOF does not grow the buffer.
+                if total + 1 > raw.capacity() {
+                    raw.reserve_exact(total + 1 - raw.len());
+                }
+            }
+            break;
+        }
+        if raw.len() >= 64 * 1024 || raw.len() as u64 >= limit {
+            break;
+        }
+        if raw.capacity() == raw.len() {
+            raw.reserve(32 * 1024);
+        }
+        let room = (limit - raw.len() as u64).min((raw.capacity() - raw.len()) as u64);
+        match (&mut *s).take(room).read_buf(&mut raw).await {
+            Ok(n) if n > 0 => {}
+            _ => return raw,
+        }
+    }
+    let room = limit.saturating_sub(raw.len() as u64);
+    let _ = (&mut *s).take(room).read_to_end(&mut raw).await;
+    raw
 }
 
 /// Make one script request. `page_host` is the site the script runs on.
@@ -365,7 +430,7 @@ async fn perform_inner(
 
         let read_cap = (max as u64) + 256 * 1024;
         let tcp = connect_public(&host, port).await?;
-        let mut raw = Vec::with_capacity(32 * 1024);
+        let mut raw;
         if is_https {
             let name = ServerName::try_from(host.clone()).map_err(|_| "invalid TLS host")?;
             let mut s = tls_connector()
@@ -378,8 +443,7 @@ async fn perform_inner(
             if !body.is_empty() {
                 s.write_all(&body).await.map_err(|e| e.to_string())?;
             }
-            // Servers often drop TLS without close_notify; keep what was read.
-            let _ = (&mut s).take(read_cap + 1).read_to_end(&mut raw).await;
+            raw = read_response(&mut s, read_cap).await;
         } else {
             let mut s = tcp;
             s.write_all(head.as_bytes())
@@ -388,7 +452,7 @@ async fn perform_inner(
             if !body.is_empty() {
                 s.write_all(&body).await.map_err(|e| e.to_string())?;
             }
-            let _ = (&mut s).take(read_cap + 1).read_to_end(&mut raw).await;
+            raw = read_response(&mut s, read_cap).await;
         }
         if raw.len() as u64 > read_cap {
             return Err(format!("response larger than {} bytes", max));
@@ -448,25 +512,27 @@ async fn perform_inner(
                 }
             }
         }
-        let rest = &raw[he + 4..];
+        // The body is cut out of `raw` in place (no extra copy of the response).
         let data = if method == "HEAD" || status == 204 || status == 304 {
             Vec::new()
         } else if chunked {
-            decode_chunked(rest, max)?
-        } else if let Some(cl) = clen {
-            if rest.len() < cl {
-                return Err(format!(
-                    "truncated response: {} of {} bytes",
-                    rest.len(),
-                    cl
-                ));
-            }
-            rest[..cl].to_vec()
+            dechunk_in_place(&mut raw, he + 4, max)?;
+            raw
         } else {
-            rest.to_vec()
+            let rest = raw.len() - (he + 4);
+            if let Some(cl) = clen {
+                if rest < cl {
+                    return Err(format!("truncated response: {} of {} bytes", rest, cl));
+                }
+            }
+            raw.drain(..he + 4);
+            if let Some(cl) = clen {
+                raw.truncate(cl);
+            }
+            raw
         };
         let data = if gzip && !data.is_empty() {
-            let mut out = Vec::new();
+            let mut out = Vec::with_capacity(data.len().min(max + 1));
             GzDecoder::new(&data[..])
                 .take(max as u64 + 1)
                 .read_to_end(&mut out)
@@ -474,6 +540,7 @@ async fn perform_inner(
             if out.len() > max {
                 return Err(format!("response larger than {} bytes", max));
             }
+            drop(data);
             out
         } else {
             data
@@ -505,6 +572,42 @@ pub fn headers_b64(h: &[(String, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn read_response_sizes_body_from_content_length() {
+        use tokio::io::AsyncWriteExt as _;
+        let body = vec![b'x'; 300_000];
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nServer: t\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        let (mut w, mut r) = tokio::io::duplex(1 << 16);
+        let b2 = body.clone();
+        let wr = tokio::spawn(async move {
+            w.write_all(head.as_bytes()).await.unwrap();
+            w.write_all(&b2).await.unwrap();
+        });
+        let raw = read_response(&mut r, 1 << 20).await;
+        wr.await.unwrap();
+        let he = find_header_end(&raw).unwrap();
+        assert_eq!(&raw[he + 4..], &body[..]);
+        assert!(
+            raw.capacity() <= raw.len() + 1,
+            "{} {}",
+            raw.capacity(),
+            raw.len()
+        );
+        assert_eq!(
+            head_content_length(b"HTTP/1.1 200 OK\r\nX\r\nContent-Length: 5"),
+            Some(5)
+        );
+        assert_eq!(
+            head_content_length(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nTransfer-Encoding: chunked"
+            ),
+            None
+        );
+    }
 
     fn c(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
@@ -589,5 +692,9 @@ mod tests {
         );
         assert!(decode_chunked(b"5\r\nabcde\r\n0\r\n\r\n", 3).is_err());
         assert!(decode_chunked(b"5\r\nab", 10).is_err());
+        assert!(decode_chunked(b"ffffffffffffffff\r\nab", 10).is_err());
+        let mut v = b"HTTP/1.1 200 OK\r\n\r\n3\r\nabc\r\n2;x=1\r\nde\r\n0\r\n\r\n".to_vec();
+        dechunk_in_place(&mut v, 19, 10).unwrap();
+        assert_eq!(v, b"abcde");
     }
 }
