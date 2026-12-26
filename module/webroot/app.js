@@ -3663,31 +3663,61 @@
     applyConfigUI(cfg);
   }
 
+  // KernelSU WebUI: app labels from the manager. Each bridge call blocks the page until the manager
+  // has read every label, so it goes in steps of 50 packages while the page is idle; the lists are
+  // drawn again once at the end, only when a label changed. A newer app list stops the old run.
+  let ksuLabelRun = 0;
+  function enrichKsuLabels(apps) {
+    const run = ++ksuLabelRun;
+    if (!window.ksu || typeof window.ksu.getPackagesInfo !== 'function' || !apps.length) return;
+    const idle = (fn) => (typeof window.requestIdleCallback === 'function'
+      ? window.requestIdleCallback(fn, { timeout: 500 }) : setTimeout(fn, 16));
+    let pos = 0;
+    let changed = false;
+    const step = () => {
+      if (run !== ksuLabelRun || apps !== state.apps) return;
+      const part = apps.slice(pos, pos + 50);
+      pos += part.length;
+      try {
+        const raw = window.ksu.getPackagesInfo(JSON.stringify(part.map((a) => a.package)));
+        const infoList = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (Array.isArray(infoList)) {
+          const map = new Map(infoList.map((i) => [i && i.packageName, i && i.appLabel]));
+          part.forEach((a) => {
+            const nativeLabel = map.get(a.package);
+            if (nativeLabel && typeof nativeLabel === 'string' && nativeLabel !== a.label) {
+              a.label = nativeLabel;
+              changed = true;
+            }
+          });
+        }
+      } catch {
+        return;
+      }
+      if (pos < apps.length) { idle(step); return; }
+      if (!changed) return;
+      renderApps();
+      renderFirewallApps();
+      renderExcludedApps();
+      if (typeof renderVpnScopeUI === 'function') renderVpnScopeUI();
+      if (typeof renderSniProxyRules === 'function') renderSniProxyRules();
+    };
+    idle(step);
+  }
+
   async function loadApps() {
     try {
       const data = await api('/api/apps', { timeout: 10000 });
       if (data && typeof data.icon_key === 'string' && data.icon_key) state.iconKey = data.icon_key;
       // UIDs go into markup attributes: keep them numbers.
       state.apps = (data.apps || []).map((x) => ({ ...x, uid: Number(x.uid) }));
-      // Optional KernelSU WebUI native label enrichment
-      try {
-        if (window.ksu && typeof window.ksu.getPackagesInfo === 'function' && state.apps.length) {
-          const raw = window.ksu.getPackagesInfo(JSON.stringify(state.apps.map((a) => a.package)));
-          const infoList = typeof raw === 'string' ? JSON.parse(raw) : raw;
-          if (Array.isArray(infoList)) {
-            const map = new Map(infoList.map((i) => [i.packageName, i.appLabel]));
-            state.apps.forEach((a) => {
-              const nativeLabel = map.get(a.package);
-              if (nativeLabel) a.label = nativeLabel;
-            });
-          }
-        }
-      } catch {}
+      // Show the list at once with the daemon's names; KernelSU's own labels follow in small idle steps.
       renderApps();
       renderFirewallApps();
       renderExcludedApps();
       if (typeof renderVpnScopeUI === 'function') renderVpnScopeUI();
       if (typeof renderSniProxyRules === 'function') renderSniProxyRules();
+      enrichKsuLabels(state.apps);
     } catch {
       $('app-list').innerHTML = `<p class="empty">${esc(t('Failed to load installed apps.'))}</p>`;
       $('excl-list').innerHTML = `<p class="empty">${esc(t('Failed to load installed apps.'))}</p>`;
