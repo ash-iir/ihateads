@@ -848,18 +848,16 @@ async fn handle_connection(
                         prev_snapshot = (cfg.proxy.clone(), cfg.active_proxy_id.clone());
                         let prev_ca_trust = cfg.system_ca_trust;
                         let prev_user_certs = cfg.trust_user_certs;
-                        let res = if let Err(e) = cfg.merge_json(&val) {
-                            Err(e)
-                        } else if let Err(e) = apply_config_ops(&mut cfg, &ops) {
-                            Err(e)
-                        } else {
-                            if val.get("https_uids").is_some()
-                                || val.get("https_mitm_enabled").is_some()
-                            {
-                                cfg.https_uids_customized = true;
+                        // Applied to a copy first: a failing op leaves the live config
+                        // exactly as it was (nothing half-applied for a later save).
+                        let mut next = cfg.clone();
+                        let res = match apply_config_post(&mut next, &val, &ops) {
+                            Err(e) => Err(e),
+                            Ok(()) => {
+                                *cfg = next;
+                                let _ = cfg.save();
+                                Ok(cfg.clone())
                             }
-                            let _ = cfg.save();
-                            Ok(cfg.clone())
                         };
                         (prev_ca_trust, prev_user_certs, res)
                     };
@@ -1962,6 +1960,21 @@ fn take_config_ops(val: &mut serde_json::Value) -> serde_json::Map<String, serde
     ops
 }
 
+/// `POST /api/config` on `cfg`: the JSON merge, then the ops. On error `cfg` may be partly
+/// changed, so callers apply it to a copy.
+fn apply_config_post(
+    cfg: &mut Config,
+    val: &serde_json::Value,
+    ops: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), String> {
+    cfg.merge_json(val)?;
+    apply_config_ops(cfg, ops)?;
+    if val.get("https_uids").is_some() || val.get("https_mitm_enabled").is_some() {
+        cfg.https_uids_customized = true;
+    }
+    Ok(())
+}
+
 /// Apply incremental edits to the live config:
 /// - `custom_{block,allow}_{add,remove}`: arrays of rule strings;
 /// - `filter_list_set`: `{"url", "enabled"}` toggles the list with that URL;
@@ -2892,12 +2905,25 @@ async fn write_raw_cached(
         cache_control,
         cors_hdrs
     );
-    stream.inner.write_all(header.as_bytes()).await?;
-    if !body.is_empty() {
-        stream.inner.write_all(body).await?;
+    // A client that stops reading must not hold a connection slot (and the port) forever.
+    let write = async {
+        stream.inner.write_all(header.as_bytes()).await?;
+        if !body.is_empty() {
+            stream.inner.write_all(body).await?;
+        }
+        stream.inner.flush().await
+    };
+    match tokio::time::timeout(API_WRITE_TIMEOUT, write).await {
+        Ok(r) => r,
+        Err(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "response write timed out",
+        )),
     }
-    stream.inner.flush().await
 }
+
+/// Longest time one API response may take to be written to the client.
+const API_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 
 // ---------------------------------------------------------------------------
 // DNS Benchmark & Leak Test (#56)
@@ -3197,7 +3223,9 @@ async fn read_http1_response<S: tokio::io::AsyncRead + Unpin>(
 
     let body_start = header_end + 4;
     if let Some(cl) = content_length {
-        while buf.len() < body_start + cl {
+        // Only the status matters: read at most 64 KiB of body, whatever the length says.
+        let want = body_start.saturating_add(cl).min(65536);
+        while buf.len() < want {
             let n = stream.read(&mut tmp).await?;
             if n == 0 {
                 break;
@@ -6034,6 +6062,52 @@ mod tests {
         assert_eq!(names, vec![("a", "A2", true), ("c", "C", false)]);
         let mut bad = json!({"userscript_set": [{"name": "no id"}]});
         assert!(apply_config_ops(&mut cfg, &take_config_ops(&mut bad)).is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn api_write_gives_up_on_a_stalled_reader() {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let _client = TcpStream::connect(l.local_addr().unwrap()).await.unwrap();
+        let (srv, _) = l.accept().await.unwrap();
+        let mut st = ApiStream {
+            inner: srv,
+            cors_origin: None,
+        };
+        let body = vec![b'x'; 64 << 20];
+        let e = write_raw(&mut st, 200, "text/plain", &body)
+            .await
+            .unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
+    }
+
+    #[tokio::test]
+    async fn bench_reader_caps_body_and_survives_huge_length() {
+        let mut huge: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 18446744073709551615\r\n\r\nabc";
+        assert!(read_http1_response(&mut huge).await.unwrap());
+        // A long body stops being read at 64 KiB.
+        let mut long = b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n".to_vec();
+        long.extend(std::iter::repeat_n(b'x', 200_000));
+        let mut r: &[u8] = &long;
+        assert!(read_http1_response(&mut r).await.unwrap());
+        assert!(r.len() > 100_000, "the rest of the body is left unread");
+    }
+
+    #[test]
+    fn config_post_error_leaves_live_config_untouched() {
+        let live = Config::default();
+        let mut val = json!({"query_logging_enabled": !live.query_logging_enabled,
+            "excluded_add": 10200, "userscript_set": [{"name": "no id"}]});
+        let ops = take_config_ops(&mut val);
+        let mut next = live.clone();
+        assert!(apply_config_post(&mut next, &val, &ops).is_err());
+        // The copy got the merge and the first op; the live config (what is kept) did not.
+        assert_ne!(next.query_logging_enabled, live.query_logging_enabled);
+        assert!(!live.excluded_uids.contains(&10200));
+        let mut val = json!({"https_uids": [10100]});
+        let ops = take_config_ops(&mut val);
+        let mut next = live.clone();
+        apply_config_post(&mut next, &val, &ops).unwrap();
+        assert!(next.https_uids_customized && next.https_uids == vec![10100]);
     }
 
     #[test]
