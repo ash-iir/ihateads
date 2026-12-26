@@ -2649,6 +2649,7 @@
     renderDnsBlockModes();
 
     state.userscripts = Array.isArray(cfg.userscripts) ? cfg.userscripts : [];
+    state.usStale = false;
     const loggingOn = cfg.query_logging_enabled !== false;
     if ($('logs-autorefresh')) $('logs-autorefresh').checked = loggingOn;
     try { localStorage.setItem('ihateads_logs_live', loggingOn ? '1' : '0'); } catch {}
@@ -5647,6 +5648,7 @@
   async function syncUserScripts() {
     if (usSyncInFlight) return;
     usSyncInFlight = true;
+    state.usStale = false;
     lastUsSync = Date.now();
     try {
       if (usOptsOpen.size) loadUsErrors();
@@ -5664,16 +5666,26 @@
     }
   }
 
+  // The full config (with every script's code) is only re-read where the list is shown: the
+  // Site Scripts sheet or the Settings page with its count (opening Settings reloads the
+  // config anyway). focus, pageshow and visibilitychange often fire together: one read for all.
+  function syncUserScriptsIfShown() {
+    if (usSheetOpen() || state.tab === 'settings') {
+      if (Date.now() - lastUsSync > 250) syncUserScripts();
+    } else {
+      state.usStale = true;
+    }
+  }
   document.addEventListener('visibilitychange', () => {
     clearTimeout(pollTimer);
     if (!document.hidden) {
       pollDelayMs = 2500;
       runPoll();
-      syncUserScripts();
+      syncUserScriptsIfShown();
     }
   });
-  window.addEventListener('focus', () => syncUserScripts());
-  window.addEventListener('pageshow', () => syncUserScripts());
+  window.addEventListener('focus', () => syncUserScriptsIfShown());
+  window.addEventListener('pageshow', () => syncUserScriptsIfShown());
   pollTimer = setTimeout(runPoll, pollDelayMs);
   // Grace ended with the daemon still down: show the real offline state at once.
   setTimeout(() => {
@@ -7146,7 +7158,10 @@
     );
     const body = $('category-sheet-body');
     if (panelId === 'dns') setDnsSubTab('server');
-    if (panelId === 'userscripts') setUsSubTab('installed');
+    if (panelId === 'userscripts') {
+      setUsSubTab('installed');
+      if (state.usStale) syncUserScripts();
+    }
     if (panelId === 'filter-lists' || panelId === 'list-updates') loadListSchedule();
     if (panelId === 'certs') { resetCertAdd(); loadCerts(); }
     if (panelId === 'trusted-wifi') loadTrustedWifiCurrent();
