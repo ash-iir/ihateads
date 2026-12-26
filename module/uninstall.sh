@@ -87,8 +87,10 @@ IHATEADS_WG IHATEADS_WG_NAT IHATEADS_WG_MSS IHATEADS_WG6_BLK IHATEADS_WG_KS IHAT
 iha_teardown_chains() {
     for cmd in iptables ip6tables; do
         command -v "$cmd" >/dev/null 2>&1 || continue
+        # -w from the help text: a list probe fails while netd holds the xtables lock and would
+        # drop -w for the whole teardown.
         _w="-w 5"
-        "$cmd" -w 5 -L -n >/dev/null 2>&1 || _w=""
+        "$cmd" --help 2>&1 | grep -q -- '--wait' || "$cmd" -w 5 -L -n >/dev/null 2>&1 || _w=""
         for table in nat filter mangle; do
             _rules="$("$cmd" $_w -t "$table" -S 2>/dev/null)" || continue
             _chains="$IHA_CHAINS"

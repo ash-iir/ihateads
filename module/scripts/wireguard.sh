@@ -34,16 +34,47 @@ WG_SELF_PREF="9997"
 WG_PREF="9998"
 BYPASS_GID="${IHATEADS_BYPASS_GID:-19999}"
 
+# Detect the iptables wait flag from the help text, not from a list command: that one fails
+# when netd holds the xtables lock for over 5 s (boot, network switch) and would drop -w for
+# the whole run, so every later command would fail at once on contention.
 IPT_WAIT=""
-if iptables -w 5 -L -n >/dev/null 2>&1; then
+if iptables --help 2>&1 | grep -q -- '--wait'; then
+    IPT_WAIT="-w 5"
+elif iptables -w 5 -L -n >/dev/null 2>&1; then
     IPT_WAIT="-w 5"
 fi
+
+# Set when a rule append / insert fails. The kill switch and the IPv6 leak block only get their
+# REJECT rules and their hook when every RETURN in front of them went in: a kill switch without
+# its loopback or tunnel RETURN would cut all traffic, not just traffic outside the tunnel.
+WG_ADD_ERR=0
+# Teardown not verified complete (RAM only); the supervisor repeats the fail-open while it exists.
+WG_DIRTY="${IHATEADS_RUN_DIR:-/dev}/.ihateads_wg.dirty"
+
+# wg_ipt <iptables|ip6tables> <args...>: exit 4 = the xtables lock was still busy after the -w
+# wait; try twice more, 1 s apart. Other errors are final.
+wg_ipt() {
+    _wi_bin="$1"
+    shift
+    _wi_n=0
+    while :; do
+        "$_wi_bin" $IPT_WAIT "$@"
+        _wi_rc=$?
+        { [ "$_wi_rc" -eq 4 ] && [ "$_wi_n" -lt 2 ]; } || break
+        _wi_n=$((_wi_n + 1))
+        sleep 1
+    done
+    if [ "$_wi_rc" -ne 0 ]; then
+        case " $* " in *" -A "*|*" -I "*) WG_ADD_ERR=1 ;; esac
+    fi
+    return "$_wi_rc"
+}
 
 # FW_REC (v1.0.129, `rules`): when set to a file, ipt4 / ipt6 record the rules
 # apply_firewall_rules generates instead of running them (see fw_rec / rules_fast).
 FW_REC=""
-ipt4() { if [ -n "$FW_REC" ]; then fw_rec 4 "$@"; else iptables $IPT_WAIT "$@"; fi; }
-ipt6() { if [ -n "$FW_REC" ]; then fw_rec 6 "$@"; else ip6tables $IPT_WAIT "$@"; fi; }
+ipt4() { if [ -n "$FW_REC" ]; then fw_rec 4 "$@"; else wg_ipt iptables "$@"; fi; }
+ipt6() { if [ -n "$FW_REC" ]; then fw_rec 6 "$@"; else wg_ipt ip6tables "$@"; fi; }
 
 # Recording mode: rule appends / inserts go to $FW_REC as "<4|6> <table> <iptables args>",
 # reads (-L / -S) run for real, deletes and checks find nothing (so cleanup loops end and the
@@ -499,10 +530,48 @@ cleanup_policy_rules() {
     fi
 }
 
+# wg_leftovers [keep-ks]: prints "<fam> <table> <hook>" for every built-in hook that still jumps
+# into a WireGuard chain (the kill switch is not counted with keep-ks), or that could not be read
+# because the xtables lock stayed busy. Empty = the teardown is complete.
+wg_leftovers() {
+    for _wl_f in 4 6; do
+        if [ "$_wl_f" = 6 ]; then
+            command -v ip6tables >/dev/null 2>&1 || continue
+        fi
+        for _wl_th in filter:OUTPUT mangle:OUTPUT mangle:POSTROUTING nat:POSTROUTING; do
+            _wl_t="${_wl_th%%:*}"
+            _wl_h="${_wl_th#*:}"
+            _wl_out="$(ipt$_wl_f -t "$_wl_t" -S "$_wl_h" 2>/dev/null)"
+            _wl_rc=$?
+            if [ "$_wl_rc" -eq 4 ]; then
+                echo "$_wl_f $_wl_t $_wl_h (lock busy)"
+                continue
+            fi
+            [ "$_wl_rc" -eq 0 ] || continue
+            _wl_j="$(printf '%s\n' "$_wl_out" | grep -- ' -j IHATEADS_WG')"
+            [ "${1:-}" = "keep-ks" ] && _wl_j="$(printf '%s\n' "$_wl_j" | grep -v -- ' -j IHATEADS_WG_KS')"
+            [ -n "$_wl_j" ] && echo "$_wl_f $_wl_t $_wl_h"
+        done
+    done
+}
+
 # stop_wg [keep-ks]: keep-ks leaves the kill switch hooked for an immediate re-up by the
-# daemon (which runs a full stop if that re-up fails).
+# daemon (which runs a full stop if that re-up fails). The rule teardown is verified and done
+# once more when a hook is left (xtables lock busy); returns 5 and keeps WG_DIRTY if one stays.
 stop_wg() {
+    _sw_rc=0
+    : > "$WG_DIRTY" 2>/dev/null
     if [ "${1:-}" = "keep-ks" ]; then cleanup_firewall 1; else cleanup_firewall; fi
+    if [ -n "$(wg_leftovers "${1:-}")" ]; then
+        sleep 1
+        if [ "${1:-}" = "keep-ks" ]; then cleanup_firewall 1; else cleanup_firewall; fi
+        _sw_left="$(wg_leftovers "${1:-}")"
+        if [ -n "$_sw_left" ]; then
+            echo "[ihateads-wg] could not remove every rule (xtables lock busy?):" $_sw_left "- will retry" >&2
+            _sw_rc=5
+        fi
+    fi
+    [ "$_sw_rc" -eq 0 ] && rm -f "$WG_DIRTY" 2>/dev/null
     cleanup_policy_rules
 
     if command -v ip >/dev/null 2>&1; then
@@ -513,7 +582,8 @@ stop_wg() {
     fi
     rm -f "$WG_EP_FILE"
 
-    echo "[ihateads-wg] WireGuard stopped and cleaned up."
+    [ "$_sw_rc" -eq 0 ] && echo "[ihateads-wg] WireGuard stopped and cleaned up."
+    return "$_sw_rc"
 }
 
 apply_policy_rules() {
@@ -682,6 +752,7 @@ apply_firewall_rules() {
     elif [ "$has_v4" -eq 1 ] && [ "$(json_get_block_ipv6_on_v4_vpn)" = "true" ] && command -v ip6tables >/dev/null 2>&1; then
         # IPv4-only WireGuard tunnel: reject non-excluded IPv6 traffic so dual-stack apps/browsers
         # fall back immediately to IPv4 through wg_ihateads, WHILE preserving 5G IPv6 DNS TPROXY (TPROXY mark / port 53)!
+        WG_ADD_ERR=0
         ipt6 -t filter -N "$WG_V6BLK_CHAIN" 2>/dev/null || true
         ipt6 -t filter -F "$WG_V6BLK_CHAIN"
         ipt6 -t filter -A "$WG_V6BLK_CHAIN" -o lo -j RETURN
@@ -703,7 +774,11 @@ apply_firewall_rules() {
             ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m owner --uid-owner "$uid" -j RETURN
         done
         apply_daemon_gid_rules ipt6 filter "$WG_V6BLK_CHAIN" "$route_dns" "$route_https"
-        if [ "$vpn_mode" = "include" ]; then
+        if [ "$WG_ADD_ERR" -ne 0 ]; then
+            # A missing RETURN (lock busy) would turn the leak block into an IPv6 blackout.
+            echo "[ihateads-wg] could not add every exception of the IPv6 leak block; left out (fail open), the next refresh retries." >&2
+            cleanup_chain ipt6 filter "$WG_V6BLK_CHAIN" OUTPUT
+        elif [ "$vpn_mode" = "include" ]; then
             for uid in $vpn_include_uids; do
                 case "$uid" in ''|*[!0-9]*) continue ;; esac
                 ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
@@ -711,12 +786,12 @@ apply_firewall_rules() {
             done
             include_daemon_tail ipt6 filter "$WG_V6BLK_CHAIN" -p tcp -j REJECT --reject-with tcp-reset
             include_daemon_tail ipt6 filter "$WG_V6BLK_CHAIN" -j REJECT
+            ipt6 -t filter -I OUTPUT 1 -j "$WG_V6BLK_CHAIN"
         else
             ipt6 -t filter -A "$WG_V6BLK_CHAIN" -p tcp -j REJECT --reject-with tcp-reset
             ipt6 -t filter -A "$WG_V6BLK_CHAIN" -j REJECT
+            ipt6 -t filter -I OUTPUT 1 -j "$WG_V6BLK_CHAIN"
         fi
-
-        ipt6 -t filter -I OUTPUT 1 -j "$WG_V6BLK_CHAIN"
     fi
 
     # 4. VPN Kill Switch (IHATEADS_WG_KS in filter OUTPUT v4+v6):
@@ -730,6 +805,9 @@ apply_firewall_rules() {
         fi
         cleanup_chain ipt4 filter "$ks_new" OUTPUT
         command -v ip6tables >/dev/null 2>&1 && cleanup_chain ipt6 filter "$ks_new" OUTPUT
+        ks4_ok=0
+        ks6_ok=0
+        WG_ADD_ERR=0
         ipt4 -t filter -N "$ks_new" 2>/dev/null || true
         ipt4 -t filter -F "$ks_new"
         ipt4 -t filter -A "$ks_new" -o lo -j RETURN
@@ -750,18 +828,26 @@ apply_firewall_rules() {
             case "$uid" in ''|*[!0-9]*) continue ;; esac
             ipt4 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -j RETURN
         done
-        if [ "$vpn_mode" = "include" ]; then
-            for uid in $vpn_include_uids; do
-                case "$uid" in ''|*[!0-9]*) continue ;; esac
-                ipt4 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
-                ipt4 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -j REJECT
-            done
+        if [ "$WG_ADD_ERR" -ne 0 ]; then
+            # Without every RETURN (loopback DNS, the tunnel itself) the kill switch would block
+            # everything. Keep the kill switch that is hooked now (if any); the next refresh retries.
+            echo "[ihateads-wg] could not add every kill switch exception (IPv4); kept the current one, the next refresh retries." >&2
+            cleanup_chain ipt4 filter "$ks_new" OUTPUT
         else
-            ipt4 -t filter -A "$ks_new" -p tcp -j REJECT --reject-with tcp-reset
-            ipt4 -t filter -A "$ks_new" -j REJECT
+            if [ "$vpn_mode" = "include" ]; then
+                for uid in $vpn_include_uids; do
+                    case "$uid" in ''|*[!0-9]*) continue ;; esac
+                    ipt4 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
+                    ipt4 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -j REJECT
+                done
+            else
+                ipt4 -t filter -A "$ks_new" -p tcp -j REJECT --reject-with tcp-reset
+                ipt4 -t filter -A "$ks_new" -j REJECT
+            fi
+            ipt4 -t filter -I OUTPUT 1 -j "$ks_new" && ks4_ok=1
         fi
-        ipt4 -t filter -I OUTPUT 1 -j "$ks_new"
 
+        WG_ADD_ERR=0
         if has_ip6_filter; then
             ipt6 -t filter -N "$ks_new" 2>/dev/null || true
             ipt6 -t filter -F "$ks_new"
@@ -784,21 +870,27 @@ apply_firewall_rules() {
                 case "$uid" in ''|*[!0-9]*) continue ;; esac
                 ipt6 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -j RETURN
             done
-            if [ "$vpn_mode" = "include" ]; then
-                for uid in $vpn_include_uids; do
-                    case "$uid" in ''|*[!0-9]*) continue ;; esac
-                    ipt6 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
-                    ipt6 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -j REJECT
-                done
+            if [ "$WG_ADD_ERR" -ne 0 ]; then
+                echo "[ihateads-wg] could not add every kill switch exception (IPv6); kept the current one, the next refresh retries." >&2
+                cleanup_chain ipt6 filter "$ks_new" OUTPUT
             else
-                ipt6 -t filter -A "$ks_new" -p tcp -j REJECT --reject-with tcp-reset
-                ipt6 -t filter -A "$ks_new" -j REJECT
+                if [ "$vpn_mode" = "include" ]; then
+                    for uid in $vpn_include_uids; do
+                        case "$uid" in ''|*[!0-9]*) continue ;; esac
+                        ipt6 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -p tcp -j REJECT --reject-with tcp-reset
+                        ipt6 -t filter -A "$ks_new" -m owner --uid-owner "$uid" -j REJECT
+                    done
+                else
+                    ipt6 -t filter -A "$ks_new" -p tcp -j REJECT --reject-with tcp-reset
+                    ipt6 -t filter -A "$ks_new" -j REJECT
+                fi
+                ipt6 -t filter -I OUTPUT 1 -j "$ks_new" && ks6_ok=1
             fi
-            ipt6 -t filter -I OUTPUT 1 -j "$ks_new"
         fi
-        # New chain is hooked at OUTPUT 1 (v4 + v6); now remove the old one.
-        cleanup_chain ipt4 filter "$ks_old" OUTPUT
-        command -v ip6tables >/dev/null 2>&1 && cleanup_chain ipt6 filter "$ks_old" OUTPUT
+        # The new chain is hooked at OUTPUT 1; only now remove the old one (per family, so a
+        # failed build keeps the kill switch that was working).
+        [ "$ks4_ok" -eq 1 ] && cleanup_chain ipt4 filter "$ks_old" OUTPUT
+        [ "$ks6_ok" -eq 1 ] && command -v ip6tables >/dev/null 2>&1 && cleanup_chain ipt6 filter "$ks_old" OUTPUT
     else
         cleanup_killswitch
     fi
@@ -1041,7 +1133,10 @@ wg_rules_present() {
     ip link show dev "$WG_IF" >/dev/null 2>&1 && return 0
     ip rule show 2>/dev/null | grep -Eq "^(${WG_EXCL_PREF}|${WG_EP_PREF}|${WG_SELF_PREF}|${WG_PREF}):" && return 0
     ip -6 rule show 2>/dev/null | grep -Eq "^(${WG_EXCL_PREF}|${WG_EP_PREF}|${WG_SELF_PREF}|${WG_PREF}):" && return 0
-    iptables $IPT_WAIT -t mangle -S "$WG_CHAIN" >/dev/null 2>&1
+    ipt4 -t mangle -S "$WG_CHAIN" >/dev/null 2>&1
+    # 4 = the xtables lock stayed busy: unknown counts as present, so the fail-open still runs.
+    case "$?" in 0|4) return 0 ;; esac
+    return 1
 }
 
 # failopen: the daemon is gone or wedged (supervisor). Nothing re-points the tunnel's outer
@@ -1051,10 +1146,13 @@ wg_rules_present() {
 failopen_wg() {
     load_json_cache
     if [ "$(json_get_kill_switch)" = "true" ]; then
+        rm -f "$WG_DIRTY" 2>/dev/null
         echo "[ihateads-wg] fail open: kill switch is on, tunnel routing kept."
         return 0
     fi
-    wg_rules_present || return 0
+    if ! wg_rules_present && [ ! -e "$WG_DIRTY" ]; then
+        return 0
+    fi
     stop_wg
 }
 
@@ -1164,9 +1262,11 @@ case "${1:-status}" in
         ;;
     stop)
         stop_wg "${2:-}"
+        exit $?
         ;;
     failopen)
         failopen_wg
+        exit $?
         ;;
     status)
         show_status

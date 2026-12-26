@@ -38,6 +38,8 @@ RESTART_MARKER="${RUN_DIR}/.ihateads_restarting"
 START_FAILED_MARKER="${RUN_DIR}/.ihateads_start_failed"
 # Written by `iptables.sh stop` until it has verified that no redirect is left (busy xtables lock).
 IPT_DIRTY="${RUN_DIR}/.ihateads_ipt.dirty"
+# Same for `wireguard.sh stop` / `failopen` (tunnel chains and the kill switch).
+WG_DIRTY="${RUN_DIR}/.ihateads_wg.dirty"
 DEACTIVATED_MARKER="${RUN_DIR}/.ihateads_deactivated"
 SUPERVISOR_PID_FILE="${RUN_DIR}/.ihateads_supervisor.pid"
 USER_CACERTS="${IHATEADS_USER_CACERTS:-/data/misc/user/0/cacerts-added}"
@@ -147,7 +149,7 @@ fail_open() {
 # runs, also after giving up on respawns: a redirect to a dead daemon means no DNS for the phone.
 dirty_logged=0
 retry_dirty_failopen() {
-    [ -e "$IPT_DIRTY" ] || { dirty_logged=0; return 0; }
+    [ -e "$IPT_DIRTY" ] || [ -e "$WG_DIRTY" ] || { dirty_logged=0; return 0; }
     if [ "$dirty_logged" -eq 0 ]; then
         log "rules not fully removed yet (xtables lock busy): retrying the fail-open every tick"
         dirty_logged=1
@@ -462,7 +464,7 @@ while true; do
             log "module files are gone: removing redirect rules (fail open) and exiting"
             fail_open
             # Not verified complete (lock busy): stay and retry on the next tick.
-            [ -e "$IPT_DIRTY" ] && continue
+            { [ -e "$IPT_DIRTY" ] || [ -e "$WG_DIRTY" ]; } && continue
             break
         fi
         continue
@@ -475,8 +477,12 @@ while true; do
         off_seen=$((off_seen + 1))
         if [ "$off_seen" -ge 2 ] && [ ! -e "$DEACTIVATED_MARKER" ]; then
             deactivate
-        elif [ -e "$DEACTIVATED_MARKER" ] && [ -e "$IPT_DIRTY" ]; then
-            ipt stop
+        elif [ -e "$DEACTIVATED_MARKER" ]; then
+            [ -e "$IPT_DIRTY" ] && ipt stop
+            if [ -e "$WG_DIRTY" ]; then
+                _wg_sh="$(script_path wireguard.sh)"
+                [ -n "$_wg_sh" ] && run_bounded 90 sh "$_wg_sh" stop
+            fi
         fi
         continue
     fi
