@@ -877,3 +877,48 @@ fn us_install_url_rejects_local_hosts() {
     }
     assert!(validate_userscript_install_url("https://me.github.io/x.user.js").is_ok());
 }
+
+#[tokio::test]
+async fn read_exact_vec_allocates_the_body_size_once() {
+    let (mut w, r) = duplex(1 << 16);
+    let len = 3 * 1024 * 1024 + 123;
+    let wr = tokio::spawn(async move {
+        let c = vec![b'a'; 1 << 15];
+        let mut l = len;
+        while l > 0 {
+            let n = l.min(c.len());
+            w.write_all(&c[..n]).await.unwrap();
+            l -= n;
+        }
+    });
+    let mut cb = ConnBuf::new(r);
+    let v = cb.read_exact_vec(len).await.unwrap();
+    wr.await.unwrap();
+    assert_eq!(v.len(), len);
+    assert_eq!(v.capacity(), len);
+    assert!(cb.buf.capacity() <= CONN_BUF_INITIAL);
+}
+
+#[tokio::test]
+async fn chunked_buffering_stays_within_its_limit() {
+    let (mut w, r) = duplex(1 << 16);
+    let wr = tokio::spawn(async move {
+        for _ in 0..100 {
+            w.write_all(b"2800\r\n").await.unwrap();
+            w.write_all(&[b'z'; 0x2800]).await.unwrap();
+            w.write_all(b"\r\n").await.unwrap();
+        }
+        w.write_all(b"0\r\n\r\n").await.unwrap();
+    });
+    let mut cb = ConnBuf::new(r);
+    let max = 100 * 0x2800;
+    match cb.read_chunked_bounded(max).await.unwrap() {
+        ChunkedReadResult::Complete(b) => {
+            assert_eq!(b.len(), max);
+            assert!(b.capacity() <= max, "{}", b.capacity());
+            assert!(b.iter().all(|&c| c == b'z'));
+        }
+        _ => panic!("overflow"),
+    }
+    wr.await.unwrap();
+}

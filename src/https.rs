@@ -1767,11 +1767,40 @@ struct ConnBuf<S> {
     timeout: Option<Duration>,
 }
 
+/// Initial `ConnBuf` capacity; it grows only when a request or response needs more.
+const CONN_BUF_INITIAL: usize = 8 * 1024;
+/// Largest single read into a `ConnBuf`.
+const CONN_READ_CHUNK: usize = 32 * 1024;
+/// Spare room below which a read first makes room for `CONN_READ_CHUNK`.
+const CONN_READ_MIN_SPARE: usize = 4 * 1024;
+/// Largest body `read_exact_vec` sizes up front (every caller bounds its length).
+const EXACT_PREALLOC_MAX: usize = 64 * 1024 * 1024;
+
+/// Reads at most `limit` bytes straight into the spare capacity of `out` (no stack copy).
+/// Cancel-safe: bytes are appended only when the read completes.
+async fn read_buf_limited<R: AsyncRead + Unpin>(
+    r: &mut R,
+    out: &mut Vec<u8>,
+    limit: usize,
+    timeout: Option<Duration>,
+) -> std::io::Result<usize> {
+    let spare = out.capacity() - out.len();
+    let limit = limit.min(spare).max(1);
+    let mut lim = r.take(limit as u64);
+    let fut = lim.read_buf(out);
+    match timeout {
+        Some(t) => tokio::time::timeout(t, fut)
+            .await
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "read timeout"))?,
+        None => fut.await,
+    }
+}
+
 impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
     fn new(inner: S) -> Self {
         Self {
             inner,
-            buf: Vec::with_capacity(32768),
+            buf: Vec::with_capacity(CONN_BUF_INITIAL),
             timeout: Some(CLIENT_IDLE_TIMEOUT),
         }
     }
@@ -1782,12 +1811,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
 
     /// Reads more bytes into `buf`. Cancel-safe: bytes are appended only after `read` returns.
     async fn fill_more(&mut self) -> std::io::Result<usize> {
-        let mut tmp = [0u8; 32768];
-        let n = read_with_timeout(&mut self.inner, &mut tmp, self.timeout).await?;
-        if n > 0 {
-            self.buf.extend_from_slice(&tmp[..n]);
+        if self.buf.capacity() - self.buf.len() < CONN_READ_MIN_SPARE {
+            self.buf.reserve(CONN_READ_CHUNK);
         }
-        Ok(n)
+        read_buf_limited(
+            &mut self.inner,
+            &mut self.buf,
+            CONN_READ_CHUNK,
+            self.timeout,
+        )
+        .await
     }
 
     /// Reads until `\r\n\r\n`, returning the header block (without `\r\n\r\n`).
@@ -1841,27 +1874,40 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
         }
     }
 
-    /// Reads exactly `len` bytes into a Vec.
+    /// Reads exactly `len` bytes into a Vec sized for them (callers bound `len`).
     async fn read_exact_vec(&mut self, len: usize) -> std::io::Result<Vec<u8>> {
-        let mut out = Vec::with_capacity(len.min(65536));
-        while out.len() < len {
-            let need = len - out.len();
-            if !self.buf.is_empty() {
-                let take = need.min(self.buf.len());
-                out.extend_from_slice(&self.buf[..take]);
-                self.buf.drain(..take);
-            } else if self.fill_more().await? == 0 {
+        let mut out = Vec::with_capacity(len.min(EXACT_PREALLOC_MAX));
+        self.read_exact_append(&mut out, len).await?;
+        Ok(out)
+    }
+
+    /// Appends exactly `len` bytes to `out`: buffered bytes first, then reads straight into
+    /// `out`'s spare capacity, so a body is copied once.
+    async fn read_exact_append(&mut self, out: &mut Vec<u8>, len: usize) -> std::io::Result<()> {
+        let take = len.min(self.buf.len());
+        if take > 0 {
+            out.extend_from_slice(&self.buf[..take]);
+            self.buf.drain(..take);
+        }
+        let mut need = len - take;
+        while need > 0 {
+            if out.capacity() == out.len() {
+                out.reserve(need.min(CONN_READ_CHUNK));
+            }
+            let n = read_buf_limited(&mut self.inner, out, need, self.timeout).await?;
+            if n == 0 {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::UnexpectedEof,
                     "unexpected EOF reading body",
                 ));
             }
+            need -= n;
         }
-        Ok(out)
+        Ok(())
     }
 
-    /// Streams exactly `len` bytes to `dst` using a zero-memmove 64 KB stack buffer
-    /// once any pre-buffered bytes in `self.buf` are flushed.
+    /// Streams exactly `len` bytes to `dst`, reading through the connection's own buffer
+    /// once any pre-buffered bytes in `self.buf` are written.
     async fn copy_exact_to<W: AsyncWrite + Unpin>(
         &mut self,
         mut len: usize,
@@ -1876,17 +1922,21 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
         if len == 0 {
             return Ok(());
         }
-        let mut tmp = vec![0u8; 65536];
+        // `self.buf` is empty here: it doubles as the copy buffer (no per-call allocation).
+        if self.buf.capacity() < CONN_READ_CHUNK {
+            self.buf.reserve(CONN_READ_CHUNK);
+        }
         while len > 0 {
-            let to_read = len.min(tmp.len());
-            let n = read_with_timeout(&mut self.inner, &mut tmp[..to_read], self.timeout).await?;
+            let n = read_buf_limited(&mut self.inner, &mut self.buf, len, self.timeout).await?;
             if n == 0 {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::UnexpectedEof,
                     "unexpected EOF copying fixed body",
                 ));
             }
-            dst.write_all(&tmp[..n]).await?;
+            let res = dst.write_all(&self.buf).await;
+            self.buf.clear();
+            res?;
             dst.flush().await?;
             len -= n;
         }
@@ -1960,9 +2010,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ConnBuf<S> {
                     next_chunk_size: chunk_size,
                 });
             }
-            let payload = self.read_exact_vec(chunk_size).await?;
+            // Grow by doubling, but never past `max_bytes` (the reserved budget).
+            let need = out.len() + chunk_size;
+            if need > out.capacity() {
+                let target = need.max(out.capacity().saturating_mul(2)).min(max_bytes);
+                out.reserve_exact(target - out.len());
+            }
+            self.read_exact_append(&mut out, chunk_size).await?;
             self.expect_crlf().await?;
-            out.extend_from_slice(&payload);
         }
     }
 }
