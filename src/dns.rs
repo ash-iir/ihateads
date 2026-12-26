@@ -3274,6 +3274,10 @@ impl DnsContext {
         if let Some(list) = self.test_network_dns.lock().ok().and_then(|g| g.clone()) {
             return self.ask_network_dns(query, &list).await;
         }
+        // Tests never touch the process-wide network DNS cache (shared with dnsadv tests).
+        if cfg!(test) {
+            return None;
+        }
         let servers = crate::dnsadv::network_dns_servers(network_generation()).await;
         self.ask_network_dns(query, &servers).await
     }
