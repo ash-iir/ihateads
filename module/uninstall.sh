@@ -44,7 +44,16 @@ fi
 rm -f /dev/.ihateads_supervisor.pid /dev/.ihateads_start_failed /dev/.ihateads_deactivated \
     /dev/.ihateads_ipt.state /dev/.ihateads_pdns.cache 2>/dev/null
 
-# 1. Stop ihateadsd daemon cleanly
+# 1. Fail open before the daemon is stopped: its own shutdown removes the redirect rules last
+# and may be killed first, which left DNS pointing at dead ports until step 2.
+if [ -f "$MODDIR/scripts/iptables.sh" ]; then
+    sh "$MODDIR/scripts/iptables.sh" stop 2>/dev/null || true
+fi
+if [ -f "$MODDIR/scripts/wireguard.sh" ]; then
+    sh "$MODDIR/scripts/wireguard.sh" failopen 2>/dev/null || true
+fi
+
+# Stop ihateadsd daemon cleanly
 for _pf in "$RUN_PID_FILE" "$PID_FILE"; do
     [ -f "$_pf" ] || continue
     PID="$(cat "$_pf" 2>/dev/null)"
@@ -58,7 +67,8 @@ rm -f "$RUN_PID_FILE" 2>/dev/null
 rm -rf /dev/ihateads 2>/dev/null
 pkill -x ihateadsd 2>/dev/null || killall ihateadsd 2>/dev/null || true
 
-# 2. Stop WireGuard tunnel & flush all IHateAds iptables/ip6tables rules
+# 2. Stop WireGuard tunnel & flush all IHateAds iptables/ip6tables rules (second pass: the
+# daemon's last sync may have re-applied some before it died)
 if [ -f "$MODDIR/scripts/wireguard.sh" ]; then
     sh "$MODDIR/scripts/wireguard.sh" stop 2>/dev/null || true
 fi
