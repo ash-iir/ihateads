@@ -1257,6 +1257,10 @@
  "Undo the rule for {domain}": "التراجع عن القاعدة لـ {domain}",
  "Allow {domain}": "السماح بـ {domain}",
  "Block {domain}": "حظر {domain}",
- "Pin {page} to Home": "تثبيت {page} في الرئيسية"
+ "Pin {page} to Home": "تثبيت {page} في الرئيسية",
+ "Only saved access points": "نقاط الوصول المحفوظة فقط",
+ "Pause only on the routers saved for a network, not on any network with the same name. Mesh and dual-band routers have several: trust each one while connected to it.": "الإيقاف المؤقت فقط على أجهزة التوجيه المحفوظة لشبكة ما، وليس على أي شبكة بالاسم نفسه. لأجهزة التوجيه الشبكية وثنائية النطاق عدة نقاط: ثق بكل منها أثناء الاتصال بها.",
+ "Trust this access point": "الثقة بنقطة الوصول هذه",
+ "Other access point": "نقطة وصول أخرى"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

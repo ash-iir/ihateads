@@ -1138,6 +1138,10 @@
  "Undo the rule for {domain}": "Urungkan aturan untuk {domain}",
  "Allow {domain}": "Izinkan {domain}",
  "Block {domain}": "Blokir {domain}",
- "Pin {page} to Home": "Sematkan {page} ke Beranda"
+ "Pin {page} to Home": "Sematkan {page} ke Beranda",
+ "Only saved access points": "Hanya titik akses tersimpan",
+ "Pause only on the routers saved for a network, not on any network with the same name. Mesh and dual-band routers have several: trust each one while connected to it.": "Jeda hanya pada router yang disimpan untuk suatu jaringan, bukan pada jaringan lain dengan nama yang sama. Router mesh dan dual-band punya beberapa: percayai masing-masing saat terhubung ke sana.",
+ "Trust this access point": "Percayai titik akses ini",
+ "Other access point": "Titik akses lain"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

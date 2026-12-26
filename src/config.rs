@@ -818,6 +818,12 @@ pub struct TrustedWifi {
     pub pause_firewall: bool,
     #[serde(default)]
     pub pause_vpn: bool,
+    /// Pause only on the access points saved for a network, not on any network with that name.
+    #[serde(default)]
+    pub bind_bssid: bool,
+    /// Saved access points (lower-case BSSIDs) per network name, used when `bind_bssid` is on.
+    #[serde(default)]
+    pub bssids: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl Default for TrustedWifi {
@@ -828,6 +834,8 @@ impl Default for TrustedWifi {
             pause_https: true,
             pause_firewall: false,
             pause_vpn: false,
+            bind_bssid: false,
+            bssids: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -2168,6 +2176,19 @@ impl Config {
                 current["trusted_wifi"]["ssids"] =
                     serde_json::json!(crate::trusted_wifi::sanitize_ssids(arr)?);
             }
+            // Saved access points: valid BSSIDs only, and only for networks still in the list
+            // (removing a network forgets its access points).
+            let ssids: Vec<String> = current["trusted_wifi"]["ssids"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let aps =
+                crate::trusted_wifi::sanitize_bssids(&current["trusted_wifi"]["bssids"], &ssids)?;
+            current["trusted_wifi"]["bssids"] = serde_json::json!(aps);
         }
         let mut updated: Config = serde_json::from_value(current).map_err(|e| e.to_string())?;
         updated.tuning.clamp_bounds();

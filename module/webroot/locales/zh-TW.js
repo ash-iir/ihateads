@@ -1138,6 +1138,10 @@
  "Undo the rule for {domain}": "撤銷 {domain} 的規則",
  "Allow {domain}": "放行 {domain}",
  "Block {domain}": "攔截 {domain}",
- "Pin {page} to Home": "將 {page} 釘選到首頁"
+ "Pin {page} to Home": "將 {page} 釘選到首頁",
+ "Only saved access points": "僅限已儲存的存取點",
+ "Pause only on the routers saved for a network, not on any network with the same name. Mesh and dual-band routers have several: trust each one while connected to it.": "僅在為網路儲存的路由器上暫停，而不是在任何同名網路上。Mesh 和雙頻路由器有多個存取點：連線到每一個時分別信任它。",
+ "Trust this access point": "信任此存取點",
+ "Other access point": "其他存取點"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

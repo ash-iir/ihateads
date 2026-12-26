@@ -6786,26 +6786,49 @@
   });
 
   // ---- Trusted Wi-Fi: pause chosen protections on the user's own networks ----
-  var TW_DEFAULTS = { ssids: [], pause_dns: true, pause_https: true, pause_firewall: false, pause_vpn: false };
+  var TW_DEFAULTS = { ssids: [], pause_dns: true, pause_https: true, pause_firewall: false, pause_vpn: false, bind_bssid: false, bssids: {} };
   var TW_SWITCHES = [['tw-pause-dns', 'pause_dns'], ['tw-pause-https', 'pause_https'], ['tw-pause-fw', 'pause_firewall'], ['tw-pause-vpn', 'pause_vpn']];
   var TW_PART_LABEL = { dns: 'DNS', https: 'HTTPS', fw: 'Firewall', vpn: 'VPN' };
   state.twCurrent = undefined;
-  function twCfg() { return Object.assign({}, TW_DEFAULTS, (state.config && state.config.trusted_wifi) || {}); }
+  state.twCurrentBssid = undefined;
+  function twCfg() {
+    const c = Object.assign({}, TW_DEFAULTS, (state.config && state.config.trusted_wifi) || {});
+    if (!c.bssids || typeof c.bssids !== 'object') c.bssids = {};
+    return c;
+  }
+  // With access point binding on, a saved name only counts on an access point saved for it.
+  function twApSaved(cfg, name, bssid) {
+    return !cfg.bind_bssid || (!!bssid && (cfg.bssids[name] || []).includes(bssid));
+  }
+  // Saved access points with `bssid` added for `name` (unchanged when none is known).
+  function twWithAp(cfg, name, bssid) {
+    const out = Object.assign({}, cfg.bssids);
+    if (!bssid) return out;
+    const list = out[name] || [];
+    if (!list.includes(bssid)) out[name] = list.concat([bssid]);
+    return out;
+  }
+  function twCurBssid(st) { return state.twCurrentBssid !== undefined ? state.twCurrentBssid : (st.bssid || null); }
   function renderTrustedWifi() {
     if (!$('sheet-trusted-wifi') || !TW_SWITCHES) return;
     const cfg = twCfg();
     const st = (state.status && state.status.trusted_wifi) || {};
     TW_SWITCHES.forEach(([id, key]) => { const el = $(id); if (el) el.checked = !!cfg[key]; });
+    if ($('tw-bind-bssid')) $('tw-bind-bssid').checked = !!cfg.bind_bssid;
     const list = $('tw-list');
     list.innerHTML = cfg.ssids.map((n) => `<span class="adv-tag"><span dir="auto">${esc(n)}</span>`
       + `<button type="button" class="adv-tag-x" data-tw-remove="${esc(n)}" aria-label="${esc(t('Remove'))}">✕</button></span>`).join('');
     $('tw-empty').classList.toggle('hidden', cfg.ssids.length > 0);
     const cur = state.twCurrent !== undefined ? state.twCurrent : (st.ssid || null);
     $('tw-current').textContent = cur || t('Not on Wi-Fi');
-    const trusted = !!cur && cfg.ssids.includes(cur);
+    const named = !!cur && cfg.ssids.includes(cur);
+    const curB = twCurBssid(st);
+    // Saved name, but this access point is not saved yet (binding on).
+    const otherAp = named && !twApSaved(cfg, cur, curB);
+    const trusted = named && !otherAp;
     const add = $('tw-add-current');
-    add.disabled = !cur;
-    add.textContent = trusted ? t('Stop trusting this network') : t('Trust this network');
+    add.disabled = !cur || (otherAp && !curB);
+    add.textContent = otherAp ? t('Trust this access point') : trusted ? t('Stop trusting this network') : t('Trust this network');
     add.classList.toggle('btn-primary', !trusted);
     add.classList.toggle('btn-subtle', trusted);
     const badge = $('tw-state');
@@ -6816,6 +6839,9 @@
     } else if (trusted) {
       badge.textContent = t('Trusted');
       badge.className = 'badge badge-allowed';
+    } else if (otherAp) {
+      badge.textContent = t('Other access point');
+      badge.className = 'badge';
     } else {
       badge.className = 'badge hidden';
     }
@@ -6830,6 +6856,7 @@
     try {
       const r = await api('/api/trusted_wifi/current');
       state.twCurrent = r.ssid || null;
+      state.twCurrentBssid = r.bssid || null;
     } catch { /* keep the last known name */ }
     renderTrustedWifi();
   }
@@ -6846,7 +6873,7 @@
     renderTrustedWifi();
     return ok;
   }
-  async function twAddName(name) {
+  async function twAddName(name, bssid) {
     const n = String(name || '');
     if (!n.trim()) return false;
     // The limit is 32 bytes: fewer characters in non-Latin scripts.
@@ -6856,12 +6883,16 @@
       toast(t('A Wi-Fi name can have at most 32 bytes'));
       return false;
     }
-    const ssids = twCfg().ssids;
+    const cfg = twCfg();
+    const ssids = cfg.ssids;
     if (ssids.includes(n)) {
       toast(t('Already added'));
       return false;
     }
-    return twSave({ ssids: ssids.concat([n]) });
+    const patch = { ssids: ssids.concat([n]) };
+    // The current network's access point is saved with it when binding is on.
+    if (cfg.bind_bssid && bssid) patch.bssids = twWithAp(cfg, n, bssid);
+    return twSave(patch);
   }
   if ($('sheet-trusted-wifi')) {
     TW_SWITCHES.forEach(([id, key]) => $(id).addEventListener('change', (e) => twSave({ [key]: e.target.checked })));
@@ -6873,9 +6904,22 @@
     $('tw-add-current').addEventListener('click', () => {
       const cur = state.twCurrent;
       if (!cur) return;
-      const ssids = twCfg().ssids;
-      if (ssids.includes(cur)) twSave({ ssids: ssids.filter((x) => x !== cur) });
-      else twAddName(cur);
+      const cfg = twCfg();
+      const curB = twCurBssid((state.status && state.status.trusted_wifi) || {});
+      if (cfg.ssids.includes(cur) && !twApSaved(cfg, cur, curB)) {
+        if (curB) twSave({ bssids: twWithAp(cfg, cur, curB) });
+      } else if (cfg.ssids.includes(cur)) twSave({ ssids: cfg.ssids.filter((x) => x !== cur) });
+      else twAddName(cur, curB);
+    });
+    $('tw-bind-bssid').addEventListener('change', (e) => {
+      const on = e.target.checked;
+      const cfg = twCfg();
+      const patch = { bind_bssid: on };
+      // Turning it on while connected to a trusted network keeps that network trusted.
+      const cur = state.twCurrent;
+      const curB = twCurBssid((state.status && state.status.trusted_wifi) || {});
+      if (on && cur && curB && cfg.ssids.includes(cur)) patch.bssids = twWithAp(cfg, cur, curB);
+      twSave(patch);
     });
     $('tw-list').addEventListener('click', (e) => {
       const b = e.target.closest('[data-tw-remove]');

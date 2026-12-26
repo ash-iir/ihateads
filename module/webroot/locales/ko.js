@@ -1138,6 +1138,10 @@
  "Undo the rule for {domain}": "{domain} 규칙 실행 취소",
  "Allow {domain}": "{domain} 허용",
  "Block {domain}": "{domain} 차단",
- "Pin {page} to Home": "{page}을(를) 홈에 고정"
+ "Pin {page} to Home": "{page}을(를) 홈에 고정",
+ "Only saved access points": "저장된 액세스 포인트만",
+ "Pause only on the routers saved for a network, not on any network with the same name. Mesh and dual-band routers have several: trust each one while connected to it.": "같은 이름의 모든 네트워크가 아니라 네트워크에 저장된 라우터에서만 일시 중지합니다. 메시 및 듀얼 밴드 라우터에는 여러 개가 있으니 각각 연결된 상태에서 신뢰하세요.",
+ "Trust this access point": "이 액세스 포인트 신뢰",
+ "Other access point": "다른 액세스 포인트"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

@@ -1141,6 +1141,10 @@
  "Undo the rule for {domain}": "{domain} kuralını geri al",
  "Allow {domain}": "{domain} alanına izin ver",
  "Block {domain}": "{domain} alanını engelle",
- "Pin {page} to Home": "{page} sayfasını ana sayfaya sabitle"
+ "Pin {page} to Home": "{page} sayfasını ana sayfaya sabitle",
+ "Only saved access points": "Yalnızca kayıtlı erişim noktaları",
+ "Pause only on the routers saved for a network, not on any network with the same name. Mesh and dual-band routers have several: trust each one while connected to it.": "Yalnızca bir ağ için kaydedilen yönlendiricilerde duraklat, aynı adlı her ağda değil. Mesh ve çift bantlı yönlendiricilerin birden fazlası vardır: her birine bağlıyken ona güvenin.",
+ "Trust this access point": "Bu erişim noktasına güven",
+ "Other access point": "Başka erişim noktası"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

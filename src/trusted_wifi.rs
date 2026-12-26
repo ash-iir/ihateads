@@ -15,6 +15,8 @@ use std::sync::Mutex;
 pub const FLAG_FILE: &str = "/dev/.ihateads_trusted";
 /// Most saved networks.
 pub const MAX_SSIDS: usize = 50;
+/// Most saved access points per network (mesh systems and dual-band routers have several).
+pub const MAX_BSSIDS: usize = 16;
 
 static PAUSE_VPN: AtomicBool = AtomicBool::new(false);
 static RECHECK: AtomicBool = AtomicBool::new(true);
@@ -24,6 +26,8 @@ static STATUS: Mutex<Option<TrustedStatus>> = Mutex::new(None);
 pub struct TrustedStatus {
     /// The Wi-Fi network the phone is on, when it was last read.
     pub ssid: Option<String>,
+    /// Its access point (lower-case BSSID), when Android reports it.
+    pub bssid: Option<String>,
     /// The phone is on a saved network and something is paused.
     pub active: bool,
     /// What is paused right now: "dns", "https", "fw", "vpn".
@@ -72,9 +76,19 @@ pub fn parse_ssid(out: &str) -> Option<String> {
     None
 }
 
-/// Reads the current Wi-Fi network name (root only). `Err` when `cmd wifi status` could not
-/// be read (timeout, busy system_server): the caller keeps the state it has.
-pub async fn current_ssid() -> Result<Option<String>, ()> {
+/// The Wi-Fi network the phone is on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WifiNow {
+    pub ssid: Option<String>,
+    /// Lower-case BSSID; `None` when not reported (hidden by Android or not connected).
+    pub bssid: Option<String>,
+}
+
+/// Reads the current Wi-Fi network (root only). The access point is read only when `want_bssid`
+/// is set: `cmd wifi status` may hide it, and then `dumpsys wifi` (slower) is read instead.
+/// `Err` when the network could not be read (timeout, busy system_server): the caller keeps
+/// the state it has.
+pub async fn current(want_bssid: bool) -> Result<WifiNow, ()> {
     let out = crate::proc_run::output(
         crate::proc_run::cmd("cmd", ["wifi", "status"]),
         std::time::Duration::from_secs(5),
@@ -82,21 +96,96 @@ pub async fn current_ssid() -> Result<Option<String>, ()> {
     .await
     .map_err(|_| ())?;
     let text = String::from_utf8_lossy(&out.stdout);
-    // Android 10 has no `cmd wifi status`: read `dumpsys wifi` instead.
-    if !text.contains("Wifi is") {
-        let out = crate::proc_run::output(
-            crate::proc_run::cmd("dumpsys", ["wifi"]),
-            std::time::Duration::from_secs(5),
-        )
-        .await
-        .map_err(|_| ())?;
-        let dump = String::from_utf8_lossy(&out.stdout);
-        if !dump.contains("mWifiInfo") && !dump.contains("Wi-Fi is") {
-            return Err(());
+    if text.contains("Wifi is") {
+        let ssid = parse_ssid(&text);
+        let mut bssid = ssid
+            .as_deref()
+            .and_then(|n| parse_bssid_after(&text, "WifiInfo: SSID: ", n));
+        if want_bssid && ssid.is_some() && bssid.is_none() {
+            // Hidden in `cmd wifi status`: `dumpsys wifi` shows it. Only taken when it is for
+            // the same network.
+            if let Ok(dump) = read_dumpsys().await {
+                if parse_dumpsys_ssid(&dump) == ssid {
+                    bssid = parse_dumpsys_bssid(&dump);
+                }
+            }
         }
-        return Ok(parse_dumpsys_ssid(&dump));
+        return Ok(WifiNow { ssid, bssid });
     }
-    Ok(parse_ssid(&text))
+    // Android 10 has no `cmd wifi status`: read `dumpsys wifi` instead.
+    let dump = read_dumpsys().await?;
+    if !dump.contains("mWifiInfo") && !dump.contains("Wi-Fi is") {
+        return Err(());
+    }
+    let ssid = parse_dumpsys_ssid(&dump);
+    let bssid = if ssid.is_some() {
+        parse_dumpsys_bssid(&dump)
+    } else {
+        None
+    };
+    Ok(WifiNow { ssid, bssid })
+}
+
+async fn read_dumpsys() -> Result<String, ()> {
+    let out = crate::proc_run::output(
+        crate::proc_run::cmd("dumpsys", ["wifi"]),
+        std::time::Duration::from_secs(5),
+    )
+    .await
+    .map_err(|_| ())?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Reads the BSSID that follows `<prefix>"<ssid>", BSSID: ` (or the unquoted form Android uses
+/// for names that are not UTF-8). The known name is part of the match, so a network name that
+/// itself contains ", BSSID: …" cannot fake an access point.
+fn parse_bssid_after(text: &str, prefix: &str, ssid: &str) -> Option<String> {
+    let quoted = format!("{}\"{}\", BSSID: ", prefix, ssid);
+    let plain = format!("{}{}, BSSID: ", prefix, ssid);
+    for line in text.lines() {
+        for pat in [&quoted, &plain] {
+            if let Some(i) = line.find(pat.as_str()) {
+                return normalize_bssid(line[i + pat.len()..].get(..17)?);
+            }
+        }
+    }
+    None
+}
+
+/// Access point from `dumpsys wifi` (`mWifiInfo SSID: "Name", BSSID: …`), for the connected
+/// network only.
+pub fn parse_dumpsys_bssid(dump: &str) -> Option<String> {
+    let line = dump.lines().find(|l| l.contains("mWifiInfo SSID: "))?;
+    if !line.contains("state: COMPLETED") {
+        return None;
+    }
+    parse_dumpsys_ssid(line)?;
+    let i = line.rfind(", BSSID: ")? + 9;
+    normalize_bssid(line.get(i..i + 17)?)
+}
+
+/// `aa:bb:cc:dd:ee:ff` in lower case, or `None` for anything else, including the placeholder
+/// Android shows when it hides the access point (`02:00:00:00:00:00`) and an all-zero address.
+pub fn normalize_bssid(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    if b.len() != 17 {
+        return None;
+    }
+    for (i, c) in b.iter().enumerate() {
+        let ok = if i % 3 == 2 {
+            *c == b':'
+        } else {
+            c.is_ascii_hexdigit()
+        };
+        if !ok {
+            return None;
+        }
+    }
+    let v = s.to_ascii_lowercase();
+    if v == "02:00:00:00:00:00" || v == "00:00:00:00:00:00" || v == "ff:ff:ff:ff:ff:ff" {
+        return None;
+    }
+    Some(v)
 }
 
 /// Network name from `dumpsys wifi` (`mWifiInfo SSID: "Name", BSSID: …, Supplicant state:
@@ -107,7 +196,8 @@ pub fn parse_dumpsys_ssid(dump: &str) -> Option<String> {
         return None;
     }
     let rest = &line[line.find("mWifiInfo SSID: ")? + 16..];
-    let name = rest.split(", BSSID:").next()?.trim();
+    // The last ", BSSID:" ends the name: a name that itself contains one stays whole.
+    let name = rest[..rest.rfind(", BSSID:")?].trim();
     let name = if name.len() >= 2 && name.starts_with('"') && name.ends_with('"') {
         &name[1..name.len() - 1]
     } else {
@@ -119,10 +209,29 @@ pub fn parse_dumpsys_ssid(dump: &str) -> Option<String> {
     Some(name.to_string())
 }
 
-/// What to pause for this network, in a fixed order.
-pub fn paused_parts(cfg: &crate::config::TrustedWifi, ssid: Option<&str>) -> Vec<&'static str> {
-    let Some(ssid) = ssid else { return Vec::new() };
+/// True when this network is trusted: its name is saved and, with access point binding on,
+/// the access point is one saved for it. An access point that cannot be read is not trusted.
+pub fn is_trusted(cfg: &crate::config::TrustedWifi, ssid: &str, bssid: Option<&str>) -> bool {
     if !cfg.ssids.iter().any(|s| s == ssid) {
+        return false;
+    }
+    if !cfg.bind_bssid {
+        return true;
+    }
+    let Some(bssid) = bssid else { return false };
+    cfg.bssids
+        .get(ssid)
+        .is_some_and(|list| list.iter().any(|b| b.eq_ignore_ascii_case(bssid)))
+}
+
+/// What to pause for this network, in a fixed order.
+pub fn paused_parts(
+    cfg: &crate::config::TrustedWifi,
+    ssid: Option<&str>,
+    bssid: Option<&str>,
+) -> Vec<&'static str> {
+    let Some(ssid) = ssid else { return Vec::new() };
+    if !is_trusted(cfg, ssid, bssid) {
         return Vec::new();
     }
     let mut v = Vec::new();
@@ -163,9 +272,45 @@ pub fn sanitize_ssids(list: &[serde_json::Value]) -> Result<Vec<String>, String>
     Ok(out)
 }
 
+/// Valid saved access points: an object of network name -> list of BSSIDs. Names that are not
+/// in `ssids` are dropped, BSSIDs are lower-cased and de-duplicated, at most [`MAX_BSSIDS`]
+/// per network. A missing value (`null`) is an empty map.
+pub fn sanitize_bssids(
+    v: &serde_json::Value,
+    ssids: &[String],
+) -> Result<std::collections::BTreeMap<String, Vec<String>>, String> {
+    let mut out = std::collections::BTreeMap::new();
+    if v.is_null() {
+        return Ok(out);
+    }
+    let obj = v
+        .as_object()
+        .ok_or("trusted_wifi.bssids must be an object")?;
+    for (name, list) in obj {
+        let arr = list.as_array().ok_or("Access points must be a list")?;
+        let mut aps: Vec<String> = Vec::new();
+        for b in arr {
+            let b = b
+                .as_str()
+                .and_then(normalize_bssid)
+                .ok_or("An access point must look like aa:bb:cc:dd:ee:ff")?;
+            if !aps.contains(&b) {
+                aps.push(b);
+            }
+        }
+        if aps.len() > MAX_BSSIDS {
+            return Err(format!("At most {} access points per network", MAX_BSSIDS));
+        }
+        if !aps.is_empty() && ssids.iter().any(|s| s == name) {
+            out.insert(name.clone(), aps);
+        }
+    }
+    Ok(out)
+}
+
 /// Records the new state and writes / removes the flag file. Returns (rules changed, VPN
 /// pause changed).
-pub fn apply(ssid: Option<String>, parts: Vec<&'static str>) -> (bool, bool) {
+pub fn apply(now: WifiNow, parts: Vec<&'static str>) -> (bool, bool) {
     let fw_parts: Vec<&str> = parts.iter().copied().filter(|p| *p != "vpn").collect();
     let want_vpn = parts.contains(&"vpn");
     let prev = status();
@@ -187,7 +332,8 @@ pub fn apply(ssid: Option<String>, parts: Vec<&'static str>) -> (bool, bool) {
     let vpn_changed = PAUSE_VPN.swap(want_vpn, Ordering::SeqCst) != want_vpn;
     if let Ok(mut s) = STATUS.lock() {
         *s = Some(TrustedStatus {
-            ssid,
+            ssid: now.ssid,
+            bssid: now.bssid,
             active: !parts.is_empty(),
             paused: parts,
         });
@@ -220,11 +366,101 @@ mod tests {
             pause_https: false,
             pause_firewall: true,
             pause_vpn: true,
+            ..Default::default()
         };
-        assert_eq!(paused_parts(&cfg, Some("Home")), vec!["dns", "fw", "vpn"]);
-        assert!(paused_parts(&cfg, Some("home")).is_empty());
-        assert!(paused_parts(&cfg, Some("Cafe")).is_empty());
-        assert!(paused_parts(&cfg, None).is_empty());
+        assert_eq!(
+            paused_parts(&cfg, Some("Home"), None),
+            vec!["dns", "fw", "vpn"]
+        );
+        assert!(paused_parts(&cfg, Some("home"), None).is_empty());
+        assert!(paused_parts(&cfg, Some("Cafe"), None).is_empty());
+        assert!(paused_parts(&cfg, None, None).is_empty());
+    }
+
+    #[test]
+    fn bssid_binding_pauses_only_on_saved_access_points() {
+        let mut cfg = TrustedWifi {
+            ssids: vec!["Home".into(), "Office".into()],
+            bind_bssid: true,
+            ..Default::default()
+        };
+        cfg.bssids
+            .insert("Home".into(), vec!["aa:bb:cc:dd:ee:ff".into()]);
+        let ap = Some("aa:bb:cc:dd:ee:ff");
+        assert_eq!(paused_parts(&cfg, Some("Home"), ap), vec!["dns", "https"]);
+        assert!(is_trusted(&cfg, "Home", Some("AA:BB:CC:DD:EE:FF")));
+        // Same name, other access point, unknown access point, or no access point saved.
+        assert!(paused_parts(&cfg, Some("Home"), Some("11:22:33:44:55:66")).is_empty());
+        assert!(paused_parts(&cfg, Some("Home"), None).is_empty());
+        assert!(paused_parts(&cfg, Some("Office"), ap).is_empty());
+        // Binding off: the name alone is enough, as before.
+        cfg.bind_bssid = false;
+        assert!(is_trusted(&cfg, "Office", None));
+        assert!(is_trusted(&cfg, "Home", Some("11:22:33:44:55:66")));
+    }
+
+    #[test]
+    fn parses_bssid_from_cmd_and_dumpsys() {
+        let on = "Wifi is connected to \"Home 5G\"\nWifiInfo: SSID: \"Home 5G\", BSSID: AA:BB:cc:dd:ee:01, MAC: 02:00:00:00:00:00, Supplicant state: COMPLETED";
+        let ssid = parse_ssid(on).unwrap();
+        assert_eq!(
+            parse_bssid_after(on, "WifiInfo: SSID: ", &ssid).as_deref(),
+            Some("aa:bb:cc:dd:ee:01")
+        );
+        let hidden = "Wifi is connected to \"Home\"\nWifiInfo: SSID: \"Home\", BSSID: 02:00:00:00:00:00, MAC: x";
+        assert_eq!(parse_bssid_after(hidden, "WifiInfo: SSID: ", "Home"), None);
+        let none = "WifiInfo: SSID: \"Home\", BSSID: <none>, MAC: x";
+        assert_eq!(parse_bssid_after(none, "WifiInfo: SSID: ", "Home"), None);
+        // A name that carries a fake ", BSSID: " part cannot set the access point.
+        let fake = "Wifi is connected to \"Home\", BSSID: aa:bb:cc:dd:ee:ff, X: \"\"\nWifiInfo: SSID: \"Home\", BSSID: aa:bb:cc:dd:ee:ff, X: \"\", BSSID: 11:22:33:44:55:66, MAC: x";
+        let fake_ssid = parse_ssid(fake).unwrap();
+        assert_eq!(
+            parse_bssid_after(fake, "WifiInfo: SSID: ", &fake_ssid).as_deref(),
+            Some("11:22:33:44:55:66")
+        );
+        let unquoted = "WifiInfo: SSID: 0x4142, BSSID: 00:11:22:33:44:55, MAC: x";
+        assert_eq!(
+            parse_bssid_after(unquoted, "WifiInfo: SSID: ", "0x4142").as_deref(),
+            Some("00:11:22:33:44:55")
+        );
+        let d = "mWifiInfo SSID: \"Home 5G\", BSSID: aa:bb:cc:dd:ee:ff, MAC: x, Supplicant state: COMPLETED, RSSI: -50\n";
+        assert_eq!(parse_dumpsys_bssid(d).as_deref(), Some("aa:bb:cc:dd:ee:ff"));
+        let off = "mWifiInfo SSID: <unknown ssid>, BSSID: <none>, Supplicant state: DISCONNECTED";
+        assert_eq!(parse_dumpsys_bssid(off), None);
+        let fake = "mWifiInfo SSID: \"Home\", BSSID: aa:bb:cc:dd:ee:ff, X: \"\", BSSID: 11:22:33:44:55:66, MAC: x, Supplicant state: COMPLETED";
+        assert_eq!(
+            parse_dumpsys_ssid(fake).as_deref(),
+            Some("Home\", BSSID: aa:bb:cc:dd:ee:ff, X: \"")
+        );
+        assert_eq!(
+            parse_dumpsys_bssid(fake).as_deref(),
+            Some("11:22:33:44:55:66")
+        );
+    }
+
+    #[test]
+    fn sanitizes_access_points() {
+        let ssids = vec!["Home".to_string()];
+        let v = serde_json::json!({
+            "Home": ["AA:BB:CC:DD:EE:FF", "aa:bb:cc:dd:ee:ff", "00:11:22:33:44:55"],
+            "Gone": ["00:11:22:33:44:66"],
+            "Empty": []
+        });
+        let out = sanitize_bssids(&v, &ssids).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out["Home"], vec!["aa:bb:cc:dd:ee:ff", "00:11:22:33:44:55"]);
+        assert!(sanitize_bssids(&serde_json::Value::Null, &ssids)
+            .unwrap()
+            .is_empty());
+        assert!(sanitize_bssids(&serde_json::json!({"Home": ["nope"]}), &ssids).is_err());
+        assert!(sanitize_bssids(&serde_json::json!({"Home": "aa"}), &ssids).is_err());
+        assert!(
+            sanitize_bssids(&serde_json::json!({"Home": ["02:00:00:00:00:00"]}), &ssids).is_err()
+        );
+        let many: Vec<String> = (0..17)
+            .map(|i| format!("00:11:22:33:44:{:02x}", i))
+            .collect();
+        assert!(sanitize_bssids(&serde_json::json!({ "Home": many }), &ssids).is_err());
     }
 
     #[test]
@@ -256,6 +492,7 @@ mod tests {
         assert!(
             d.ssids.is_empty() && d.pause_dns && d.pause_https && !d.pause_firewall && !d.pause_vpn
         );
+        assert!(!d.bind_bssid && d.bssids.is_empty());
         let parsed: TrustedWifi = serde_json::from_str("{}").unwrap();
         assert_eq!(parsed, d);
     }

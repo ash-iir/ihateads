@@ -838,9 +838,15 @@ async fn handle_connection(
             write_json(&mut stream, 200, &json!({ "ok": true })).await?;
         }
         ("GET", "/api/trusted_wifi/current") => {
-            // The Wi-Fi network the phone is on now, for "Add this network".
-            let ssid = crate::trusted_wifi::current_ssid().await.ok().flatten();
-            write_json(&mut stream, 200, &json!({ "ssid": ssid })).await?;
+            // The Wi-Fi network the phone is on now, for "Trust this network" (and its access
+            // point, saved with it when access point binding is on).
+            let now = crate::trusted_wifi::current(true).await.unwrap_or_default();
+            write_json(
+                &mut stream,
+                200,
+                &json!({ "ssid": now.ssid, "bssid": now.bssid }),
+            )
+            .await?;
         }
         ("GET", "/api/config") => {
             let cfg = config.read().await.clone();

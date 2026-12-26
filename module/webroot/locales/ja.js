@@ -1138,6 +1138,10 @@
  "Undo the rule for {domain}": "{domain} のルールを元に戻す",
  "Allow {domain}": "{domain} を許可",
  "Block {domain}": "{domain} をブロック",
- "Pin {page} to Home": "{page} をホームに固定"
+ "Pin {page} to Home": "{page} をホームに固定",
+ "Only saved access points": "保存したアクセスポイントのみ",
+ "Pause only on the routers saved for a network, not on any network with the same name. Mesh and dual-band routers have several: trust each one while connected to it.": "同じ名前のネットワークすべてではなく、ネットワークごとに保存したルーターでのみ一時停止します。メッシュやデュアルバンドのルーターには複数あります。それぞれに接続中に信頼してください。",
+ "Trust this access point": "このアクセスポイントを信頼",
+ "Other access point": "別のアクセスポイント"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

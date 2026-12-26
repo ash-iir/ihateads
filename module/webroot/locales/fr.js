@@ -1198,6 +1198,10 @@
  "Undo the rule for {domain}": "Annuler la règle pour {domain}",
  "Allow {domain}": "Autoriser {domain}",
  "Block {domain}": "Bloquer {domain}",
- "Pin {page} to Home": "Épingler {page} à l'accueil"
+ "Pin {page} to Home": "Épingler {page} à l'accueil",
+ "Only saved access points": "Points d'accès enregistrés uniquement",
+ "Pause only on the routers saved for a network, not on any network with the same name. Mesh and dual-band routers have several: trust each one while connected to it.": "Mettre en pause uniquement sur les routeurs enregistrés pour un réseau, pas sur tout réseau du même nom. Les routeurs mesh et bibande en ont plusieurs : faites confiance à chacun en y étant connecté.",
+ "Trust this access point": "Faire confiance à ce point d'accès",
+ "Other access point": "Autre point d'accès"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('fr');

@@ -773,20 +773,23 @@ async fn async_main() {
                     let recheck = crate::trusted_wifi::take_recheck();
                     if recheck || (!trusted.ssids.is_empty() && (net_changed || housekeeping)) {
                         let read = if trusted.ssids.is_empty() {
-                            Ok(None)
+                            Ok(crate::trusted_wifi::WifiNow::default())
                         } else {
-                            crate::trusted_wifi::current_ssid().await
+                            crate::trusted_wifi::current(trusted.bind_bssid).await
                         };
                         // A failed read keeps the current pause state (no un-pause / re-pause
                         // flapping); the next tick reads again.
                         if read.is_err() && recheck {
                             crate::trusted_wifi::request_recheck();
                         }
-                        if let Ok(ssid) = read {
-                            let parts =
-                                crate::trusted_wifi::paused_parts(&trusted, ssid.as_deref());
+                        if let Ok(now) = read {
+                            let parts = crate::trusted_wifi::paused_parts(
+                                &trusted,
+                                now.ssid.as_deref(),
+                                now.bssid.as_deref(),
+                            );
                             let (rules_changed, vpn_changed) =
-                                crate::trusted_wifi::apply(ssid, parts.clone());
+                                crate::trusted_wifi::apply(now, parts.clone());
                             if rules_changed || vpn_changed {
                                 eprintln!("[net] trusted Wi-Fi: paused [{}]", parts.join(" "));
                             }

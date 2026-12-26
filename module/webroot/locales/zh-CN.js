@@ -1138,6 +1138,10 @@
  "Undo the rule for {domain}": "撤销 {domain} 的规则",
  "Allow {domain}": "放行 {domain}",
  "Block {domain}": "拦截 {domain}",
- "Pin {page} to Home": "将 {page} 固定到首页"
+ "Pin {page} to Home": "将 {page} 固定到首页",
+ "Only saved access points": "仅限已保存的接入点",
+ "Pause only on the routers saved for a network, not on any network with the same name. Mesh and dual-band routers have several: trust each one while connected to it.": "仅在为网络保存的路由器上暂停，而不是在任何同名网络上。Mesh 和双频路由器有多个接入点：连接到每一个时分别信任它。",
+ "Trust this access point": "信任此接入点",
+ "Other access point": "其他接入点"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

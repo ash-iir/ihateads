@@ -1198,6 +1198,10 @@
  "Undo the rule for {domain}": "{domain} का नियम पूर्ववत करें",
  "Allow {domain}": "{domain} को अनुमति दें",
  "Block {domain}": "{domain} ब्लॉक करें",
- "Pin {page} to Home": "{page} को होम पर पिन करें"
+ "Pin {page} to Home": "{page} को होम पर पिन करें",
+ "Only saved access points": "केवल सहेजे गए एक्सेस पॉइंट",
+ "Pause only on the routers saved for a network, not on any network with the same name. Mesh and dual-band routers have several: trust each one while connected to it.": "केवल किसी नेटवर्क के लिए सहेजे गए राउटर पर रोकें, उसी नाम वाले हर नेटवर्क पर नहीं। मेश और डुअल-बैंड राउटर में कई होते हैं: हर एक से जुड़े रहते हुए उस पर भरोसा करें।",
+ "Trust this access point": "इस एक्सेस पॉइंट पर भरोसा करें",
+ "Other access point": "दूसरा एक्सेस पॉइंट"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

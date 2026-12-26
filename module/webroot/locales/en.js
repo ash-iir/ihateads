@@ -326,6 +326,8 @@
  "Trusted networks": "Trusted networks",
  "Names must match exactly, including upper and lower case.": "Names must match exactly, including upper and lower case.",
  "No trusted networks yet.": "No trusted networks yet.",
+ "Only saved access points": "Only saved access points",
+ "Pause only on the routers saved for a network, not on any network with the same name. Mesh and dual-band routers have several: trust each one while connected to it.": "Pause only on the routers saved for a network, not on any network with the same name. Mesh and dual-band routers have several: trust each one while connected to it.",
  "On a trusted network, pause": "On a trusted network, pause",
  "DNS blocking": "DNS blocking",
  "Ads and trackers are no longer blocked by name.": "Ads and trackers are no longer blocked by name.",
@@ -1049,8 +1051,10 @@
   "other": "Saved {n} requests to {path}"
  },
  "Not on Wi-Fi": "Not on Wi-Fi",
+ "Trust this access point": "Trust this access point",
  "Stop trusting this network": "Stop trusting this network",
  "Paused: {list}": "Paused: {list}",
+ "Other access point": "Other access point",
  "Paused here": "Paused here",
  "{n} networks": {
   "one": "{n} network",

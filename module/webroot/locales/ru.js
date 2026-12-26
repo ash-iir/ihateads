@@ -1238,6 +1238,10 @@
  "Undo the rule for {domain}": "Отменить правило для {domain}",
  "Allow {domain}": "Разрешить {domain}",
  "Block {domain}": "Блокировать {domain}",
- "Pin {page} to Home": "Закрепить «{page}» на главной"
+ "Pin {page} to Home": "Закрепить «{page}» на главной",
+ "Only saved access points": "Только сохранённые точки доступа",
+ "Pause only on the routers saved for a network, not on any network with the same name. Mesh and dual-band routers have several: trust each one while connected to it.": "Пауза только на роутерах, сохранённых для сети, а не в любой сети с тем же именем. У mesh- и двухдиапазонных роутеров их несколько: доверьтесь каждой, подключившись к ней.",
+ "Trust this access point": "Доверять этой точке доступа",
+ "Other access point": "Другая точка доступа"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

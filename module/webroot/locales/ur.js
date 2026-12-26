@@ -1198,6 +1198,10 @@
  "Undo the rule for {domain}": "{domain} کا قاعدہ واپس لیں",
  "Allow {domain}": "{domain} کی اجازت دیں",
  "Block {domain}": "{domain} بلاک کریں",
- "Pin {page} to Home": "{page} کو ہوم پر پن کریں"
+ "Pin {page} to Home": "{page} کو ہوم پر پن کریں",
+ "Only saved access points": "صرف محفوظ ایکسیس پوائنٹس",
+ "Pause only on the routers saved for a network, not on any network with the same name. Mesh and dual-band routers have several: trust each one while connected to it.": "صرف کسی نیٹ ورک کے لیے محفوظ کیے گئے راؤٹرز پر روکیں، اسی نام والے ہر نیٹ ورک پر نہیں۔ میش اور ڈوئل بینڈ راؤٹرز میں کئی ہوتے ہیں: ہر ایک سے جڑے ہوئے اس پر بھروسہ کریں۔",
+ "Trust this access point": "اس ایکسیس پوائنٹ پر بھروسہ کریں",
+ "Other access point": "دوسرا ایکسیس پوائنٹ"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

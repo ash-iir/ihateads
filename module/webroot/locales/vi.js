@@ -1138,6 +1138,10 @@
  "Undo the rule for {domain}": "Hoàn tác quy tắc cho {domain}",
  "Allow {domain}": "Cho phép {domain}",
  "Block {domain}": "Chặn {domain}",
- "Pin {page} to Home": "Ghim {page} vào Trang chủ"
+ "Pin {page} to Home": "Ghim {page} vào Trang chủ",
+ "Only saved access points": "Chỉ các điểm truy cập đã lưu",
+ "Pause only on the routers saved for a network, not on any network with the same name. Mesh and dual-band routers have several: trust each one while connected to it.": "Chỉ tạm dừng trên các bộ định tuyến đã lưu cho một mạng, không phải trên mọi mạng cùng tên. Bộ định tuyến mesh và băng tần kép có nhiều điểm: hãy tin cậy từng điểm khi đang kết nối với nó.",
+ "Trust this access point": "Tin cậy điểm truy cập này",
+ "Other access point": "Điểm truy cập khác"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');
