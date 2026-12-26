@@ -3001,12 +3001,32 @@ where
             continue;
         }
 
-        // Same-origin virtual endpoint serving cached remote UserScripts.
-        if (is_get || is_head) && target.starts_with(crate::userscripts::VIRTUAL_PREFIX) {
+        // Same-origin virtual endpoint serving cached remote UserScripts. Only a script that
+        // runs on this site is answered; anything else goes to the site like any request, so a
+        // page cannot probe for installed scripts or mint keys for scripts it never runs.
+        let us_virtual_id = if (is_get || is_head)
+            && enabled
+            && !domain.is_empty()
+            && target.starts_with(crate::userscripts::VIRTUAL_PREFIX)
+        {
             let rest = &target[crate::userscripts::VIRTUAL_PREFIX.len()..];
             let name = rest.split(['?', '#']).next().unwrap_or("");
             let id = name.strip_suffix(".js").unwrap_or(name);
-            let safe = crate::userscripts::safe_id(id);
+            match crate::userscripts::safe_id(id) {
+                Some(i) => {
+                    let cfg = config.read().await;
+                    matching_userscripts(&cfg.userscripts, &domain)
+                        .iter()
+                        .any(|s| s.id == i)
+                        .then_some(i)
+                }
+                None => None,
+            }
+        } else {
+            None
+        };
+        if let Some(id) = us_virtual_id {
+            let safe = Some(id);
             let body = safe.as_deref().and_then(crate::userscripts::cached_body);
             // A script load gets a fresh page key in place of the placeholder; the body is
             // then never cached, or a page could read the key back from the HTTP cache.

@@ -27,6 +27,8 @@ pub const KEY_PLACEHOLDER: &str = "@@IHATEADS-USERSCRIPT-PAGE-KEY@@";
 const KEY_TTL: std::time::Duration = std::time::Duration::from_secs(12 * 3600);
 /// At most this many live page keys; the least recently used goes first.
 const MAX_PAGE_KEYS: usize = 4096;
+/// At most this many live keys per host, so one site cannot push out other sites' keys.
+const MAX_PAGE_KEYS_PER_HOST: usize = 256;
 
 struct PageKey {
     id: String,
@@ -52,7 +54,23 @@ fn random_key() -> Option<String> {
 pub fn issue_page_key(id: &str, host: &str) -> Option<String> {
     let key = random_key()?;
     let now = std::time::Instant::now();
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
     let mut m = page_keys().lock().ok()?;
+    let mut same_host = 0usize;
+    let mut oldest_here: Option<(&String, std::time::Instant)> = None;
+    for (k, v) in m.iter() {
+        if v.host == host {
+            same_host += 1;
+            if oldest_here.is_none_or(|(_, t)| v.until < t) {
+                oldest_here = Some((k, v.until));
+            }
+        }
+    }
+    if same_host >= MAX_PAGE_KEYS_PER_HOST {
+        if let Some(k) = oldest_here.map(|(k, _)| k.clone()) {
+            m.remove(&k);
+        }
+    }
     if m.len() >= MAX_PAGE_KEYS {
         m.retain(|_, k| k.until > now);
         if m.len() >= MAX_PAGE_KEYS {
@@ -69,7 +87,7 @@ pub fn issue_page_key(id: &str, host: &str) -> Option<String> {
         key.clone(),
         PageKey {
             id: id.to_string(),
-            host: host.trim_end_matches('.').to_ascii_lowercase(),
+            host,
             until: now + KEY_TTL,
         },
     );
@@ -1150,6 +1168,24 @@ mod tests {
         assert!(GM_SHIM.contains("x.setRequestHeader('X-Iha-Us',__KH)"));
         // The key never lands on a page global.
         assert!(!GM_SHIM.contains("window.__K") && !GM_SHIM.contains("window.__KH"));
+    }
+
+    #[test]
+    fn one_host_cannot_flood_page_keys() {
+        let keep = issue_page_key("pk-keep", "keep.example").unwrap();
+        let first = issue_page_key("pk-f", "flood.example").unwrap();
+        for _ in 0..MAX_PAGE_KEYS_PER_HOST + 50 {
+            issue_page_key("pk-f", "flood.example").unwrap();
+        }
+        let n = page_keys()
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|k| k.host == "flood.example")
+            .count();
+        assert!(n <= MAX_PAGE_KEYS_PER_HOST, "{}", n);
+        assert!(!check_page_key(Some(&first), "pk-f", "flood.example"));
+        assert!(check_page_key(Some(&keep), "pk-keep", "keep.example"));
     }
 
     #[test]

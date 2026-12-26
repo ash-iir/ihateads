@@ -950,3 +950,17 @@ async fn chunked_buffering_stays_within_its_limit() {
     }
     wr.await.unwrap();
 }
+
+#[tokio::test]
+async fn virtual_script_path_goes_upstream_for_scripts_not_on_this_site() {
+    let (mut b, mut server, _h, _config) = spawn_for(cfg(), "probe.example").await;
+    b.write_all(b"GET /__ihateads_us__/adguard-extra.js HTTP/1.1\r\nHost: probe.example\r\nSec-Fetch-Dest: script\r\n\r\n")
+        .await
+        .unwrap();
+    let up = read_some(&mut server, 1500).await;
+    assert!(
+        String::from_utf8_lossy(&up).starts_with("GET /__ihateads_us__/adguard-extra.js"),
+        "{}",
+        String::from_utf8_lossy(&up)
+    );
+}
