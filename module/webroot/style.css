@@ -4046,3 +4046,40 @@ html[lang="ru"] .lf-btn .lf-l { font-size: 0.75rem; letter-spacing: -0.01em; }
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   text-align: center;
 }
+
+/* Compact page chrome (1.0.167): less space above the lists on a phone. Visual sizes only;
+   small controls keep their 44 px hit area from the rule above. */
+html[data-ui-theme="editorial"] .topbar { padding: calc(7px + env(safe-area-inset-top, 0px)) 14px 7px; }
+html[data-ui-theme="editorial"] .logo-wrap { width: 32px; height: 32px; }
+html[data-ui-theme="editorial"] .brand-text h1 { font-size: 1.21428571rem; line-height: 1.15; }
+html[data-ui-theme="editorial"] .topbar-refresh-btn { width: 34px; height: 34px; }
+html[data-ui-theme="editorial"] .page-heading,
+html[data-ui-theme="editorial"] #tab-logs .card-title h2 { font-size: 1.57142857rem; line-height: 1.15; margin-bottom: 8px; }
+html[data-ui-theme="editorial"] #tab-logs .card-head { margin-bottom: 8px; }
+html[data-ui-theme="editorial"] .search-wrap input,
+html[data-ui-theme="editorial"] .settings-search input,
+html[data-ui-theme="editorial"] #tab-https .search-wrap input,
+html[data-ui-theme="editorial"] #tab-logs .search-wrap input { min-height: 40px; border-radius: 14px; }
+html[data-ui-theme="editorial"] .settings-search { margin-bottom: 8px; }
+/* Settings categories: one scrolling row instead of two wrapped rows. */
+html[data-ui-theme="editorial"] #settings-filters {
+  flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px 10px; padding: 0 14px;
+  scroll-padding-inline: 14px; -webkit-overflow-scrolling: touch;
+}
+html[data-ui-theme="editorial"] #settings-filters::-webkit-scrollbar { display: none; }
+html[data-ui-theme="editorial"] #settings-filters button { min-height: 32px; padding: 4px 12px; flex: 0 0 auto; white-space: nowrap; }
+html[data-ui-theme="editorial"] #tab-https .apps-mode-bar { margin-bottom: 8px; }
+html[data-ui-theme="editorial"] .seg-btn { min-height: 36px; }
+html[data-ui-theme="editorial"] #tab-https .app-scope-bar { margin-bottom: 8px; padding: 3px; }
+html[data-ui-theme="editorial"] #tab-https .app-scope-bar .chip { min-height: 32px; padding: 3px; }
+html[data-ui-theme="editorial"] #tab-https .card-head { margin: 6px 0 8px; }
+html[data-ui-theme="editorial"] #tab-https .toolbar .chip { min-height: 32px; }
+/* Logs: shorter counter tiles, app filter and both buttons on one row. */
+html[data-ui-theme="editorial"] #tab-logs .lf-btn { padding: 6px 4px; }
+html[data-ui-theme="editorial"] #tab-logs .lf-n { font-size: 1.14285714rem; }
+html[data-ui-theme="editorial"] #tab-logs .log-tools { flex-wrap: wrap; }
+html[data-ui-theme="editorial"] #tab-logs .log-tools select { flex: 1 1 110px; width: auto; min-width: 110px; }
+html[data-ui-theme="editorial"] #tab-logs .log-tools > *,
+html[data-ui-theme="editorial"] #btn-clear-logs { min-height: 34px; }
+html[data-ui-theme="editorial"] #tab-logs .log-tools .btn { flex: 1 0 auto; padding-inline: 10px; white-space: nowrap; }
+html[data-ui-theme="editorial"] #tab-https .card-head .btn { min-height: 34px; padding-block: 4px; }
