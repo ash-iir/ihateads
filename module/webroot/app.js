@@ -873,13 +873,13 @@
       sw.checked = trustOn;
       sw.disabled = forcedOff;
     }
-    ['https-toggle', 'settings-https-toggle'].forEach((id) => {
+    ['settings-https-toggle'].forEach((id) => {
       const el = $(id);
       if (!el) return;
       el.checked = trustOn && mitmPref;
       el.disabled = !trustOn;
     });
-    ['ca-trust-hint', 'settings-ca-trust-hint'].forEach((id) => {
+    ['settings-ca-trust-hint'].forEach((id) => {
       const el = $(id);
       if (el) el.classList.toggle('hidden', trustOn);
     });
@@ -1235,9 +1235,6 @@
     const trustOn = s.ca_trust_effective !== undefined ? !!s.ca_trust_effective : true;
     const caTxt = !trustOn ? t('Off') : s.ca_installed ? t('CA Installed') : t('Not Installed');
     const caCls = `pill ${!trustOn ? 'pill-off' : s.ca_installed ? 'pill-on' : 'pill-warn'}`;
-    const ca = $('ca-badge');
-    ca.textContent = caTxt;
-    ca.className = caCls;
     const sca = $('settings-ca-badge');
     sca.textContent = caTxt;
     sca.className = caCls;
@@ -4364,16 +4361,6 @@
       await savePartialConfig(ruleOps(cfg.custom_block, cfg.custom_allow, block, allow),
         invalid ? t('Custom rules saved. Lines not recognised: {n}', { n: invalid }) : t('Custom rules saved'));
     } catch (err) {
-      toast(t('Save failed: {msg}', { msg: err.message }));
-    }
-  });
-
-  $('https-toggle').addEventListener('change', async (e) => {
-    const want = e.target.checked;
-    try {
-      await savePartialConfig({ https_mitm_enabled: want }, want ? t('HTTPS MITM enabled') : t('HTTPS MITM disabled'));
-    } catch (err) {
-      e.target.checked = !want;
       toast(t('Save failed: {msg}', { msg: err.message }));
     }
   });

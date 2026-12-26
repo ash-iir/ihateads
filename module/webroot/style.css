@@ -655,15 +655,6 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 0.
 .app-uid { white-space: nowrap; }
 
 /* Chips & Toolbars */
-.ca-status-row {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--divider);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .toolbar { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chips > .badge { align-self: center; }
@@ -3706,7 +3697,7 @@ html[data-ui-theme="editorial"] #tab-https .app-scope-bar .chip {
 }
 html[data-ui-theme="editorial"] #tab-https .app-scope-bar .chip.active { background: #eeeef0; color: #0c0c10; }
 html[data-ui-theme="editorial"] #tab-https .card { padding: 0; border: 0; background: none; }
-html[data-ui-theme="editorial"] #apps-pane-mitm > .card:first-child, html[data-ui-theme="editorial"] .fw-newapps {
+html[data-ui-theme="editorial"] .fw-newapps {
   background: var(--surface); padding: 14px; border-radius: 18px; border: 1px solid var(--border);
 }
 html[data-ui-theme="editorial"] #tab-https .card-head { flex-wrap: wrap; margin: 15px 0 11px; }
