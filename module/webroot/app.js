@@ -8462,6 +8462,8 @@
     document.querySelectorAll('[data-al-filter]').forEach((b) => { b.classList.toggle('active', b.dataset.alFilter === 'all'); b.setAttribute('aria-pressed', String(b.dataset.alFilter === 'all')); });
     $('app-log-search').value = '';
     $('app-log-head').innerHTML = '';
+    appLogHeadHtml = null;
+    appLogHtml = null;
     $('app-log-list').innerHTML = `<p class="empty">${esc(t('Loading…'))}</p>`;
     $('applog-title').textContent = app.label;
     const sheet = $('category-sheet');
@@ -8475,6 +8477,7 @@
       await loadAppLog(uid);
     } catch (err) {
       if (state.appLogUid === uid && !state.appLog) {
+        appLogHtml = null;
         $('app-log-list').innerHTML = `<p class="empty">${esc(err?.message || t('Failed to load'))}</p>`;
       }
     }
@@ -8493,7 +8496,7 @@
     if (data.block_mobile) chips.push(`<span class="badge badge-rose">${esc(t('Mobile blocked'))}</span>`);
     (data.app_rules || []).forEach((r) => chips.push(`<span class="badge">${r.action === 'block' ? '⛔' : '✅'} ${esc(r.domain)}</span>`));
     const pct = data.total ? Math.round((data.blocked / data.total) * 100) : 0;
-    $('app-log-head').innerHTML = `<div class="al-top">
+    const headHtml = `<div class="al-top">
         ${appIconHtml(app, 'al-ico')}
         <div class="al-id"><strong>${esc(app.label)}</strong><span class="muted">${esc(app.package || `UID ${uid}`)}</span></div>
       </div>
@@ -8504,9 +8507,22 @@
         <div><b>${window.I18N ? window.I18N.pct(pct, 0) : `${pct}%`}</b><span>${esc(t('Block rate'))}</span></div>
       </div>
       ${chips.length ? `<div class="al-chips">${chips.join('')}</div>` : ''}`;
+    if (headHtml !== appLogHeadHtml) {
+      appLogHeadHtml = headHtml;
+      $('app-log-head').innerHTML = headHtml;
+    }
     renderAppLog();
   }
 
+  // Last HTML written to the app page list: the 5 s refresh leaves the rows alone when nothing
+  // changed (no row swapped under the finger, focus kept).
+  let appLogHtml = null;
+  let appLogHeadHtml = null;
+  function setAppLogHtml(el, html) {
+    if (html === appLogHtml) return;
+    appLogHtml = html;
+    el.innerHTML = html;
+  }
   function renderAppLog() {
     const data = state.appLog;
     const el = $('app-log-list');
@@ -8522,10 +8538,10 @@
       return !q || r.domain.includes(q);
     });
     if (!list.length) {
-      el.innerHTML = `<p class="empty">${esc(rows.length ? t('No entries match this filter.') : t('No DNS requests recorded for this app yet. Use the app, then pull to refresh.'))}</p>`;
+      setAppLogHtml(el, `<p class="empty">${esc(rows.length ? t('No entries match this filter.') : t('No DNS requests recorded for this app yet. Use the app, then pull to refresh.'))}</p>`);
       return;
     }
-    el.innerHTML = list.slice(0, 300).map((r) => {
+    setAppLogHtml(el, list.slice(0, 300).map((r) => {
       const st = r.last_blocked ? 'blocked' : 'allowed';
       const mixed = r.blocked > 0 && r.blocked < r.total;
       const reason = r.last_blocked && r.reason ? `<span class="lg-reason">${esc(reasonLabel(r.reason))}</span>` : '';
@@ -8542,7 +8558,7 @@
           </div>
           <span class="lg-chev" aria-hidden="true">›</span>
         </div>`;
-    }).join('');
+    }).join(''));
   }
 
   document.querySelectorAll('[data-al-filter]').forEach((b) => b.addEventListener('click', () => {
@@ -8557,8 +8573,20 @@
   });
   $('applog-more').addEventListener('click', () => { if (state.appLogUid) openAppMenu(state.appLogUid).catch(() => {}); });
   $('applog-refresh').addEventListener('click', () => { if (state.appLogUid) loadAppLog(state.appLogUid).then(() => toast(t('Refreshed'))).catch(() => toast(t('Refresh failed'))); });
-  // Keep the open app page current (same 5 s rhythm as the live log), only while it is visible.
+  // Keep the open app page current (same 5 s rhythm as the live log), only while it is visible
+  // and not while a finger is on the list (a row is about to be tapped or scrolled).
+  let alTouching = false;
+  let alTouchUntil = 0;
+  const alList = $('app-log-list');
+  if (alList) {
+    ['touchstart', 'pointerdown'].forEach((ev) => alList.addEventListener(ev, () => { alTouching = true; }, { passive: true }));
+    ['touchend', 'touchcancel', 'pointerup', 'pointercancel'].forEach((ev) => alList.addEventListener(ev, () => {
+      alTouching = false;
+      alTouchUntil = Date.now() + 1500;
+    }, { passive: true }));
+  }
   setInterval(() => {
+    if (alTouching || Date.now() < alTouchUntil) return;
     if (state.tab === 'applog' && state.appLogUid && !document.hidden && $('action-menu').classList.contains('hidden')) {
       loadAppLog(state.appLogUid).catch(() => {});
     }
