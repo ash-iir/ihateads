@@ -399,6 +399,22 @@ fn query_token_route(method: &str, path: &str) -> bool {
     method == "GET" && (path == "/" || path == "/index.html" || path == "/api/app-icon")
 }
 
+/// Key for `<img>` app icons (`/api/app-icon?k=`), handed out only with the token (in
+/// `/api/status` and `/api/apps`). It opens nothing but the icons, so icon URLs no longer
+/// carry the API token and the icon cache survives a new token.
+fn icon_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(crate::config::icon_key)
+}
+
+fn icon_key_ok(method: &str, path: &str, query: Option<&str>) -> bool {
+    method == "GET"
+        && path == "/api/app-icon"
+        && parse_query_str(query, "k")
+            .map(|k| token_eq(&k, icon_key()))
+            .unwrap_or(false)
+}
+
 async fn handle_connection(
     raw_stream: TcpStream,
     api_port: u16,
@@ -514,7 +530,8 @@ async fn handle_connection(
             }
         });
         let origin_ok = origin_hdr.is_none() || stream.cors_origin.is_some();
-        let token_ok = provided.map(|t| token_eq(&t, &expected)).unwrap_or(false);
+        let token_ok = provided.map(|t| token_eq(&t, &expected)).unwrap_or(false)
+            || icon_key_ok(method, path, query);
         if !(origin_ok && token_ok) {
             write_json(
                 &mut stream,
@@ -636,6 +653,7 @@ async fn handle_connection(
                     "trusted_paused": crate::trusted_wifi::vpn_paused(),
                 },
                 "trusted_wifi": crate::trusted_wifi::status(),
+                "icon_key": icon_key(),
                 "config_rev": crate::config::config_rev(),
             });
             let mut payload = payload;
@@ -1816,7 +1834,12 @@ async fn handle_connection(
         ("GET", "/api/apps") => {
             let cfg_snap = config.read().await.clone();
             let apps = list_android_apps(&cfg_snap).await;
-            write_json(&mut stream, 200, &json!({ "apps": apps })).await?;
+            write_json(
+                &mut stream,
+                200,
+                &json!({ "apps": apps, "icon_key": icon_key() }),
+            )
+            .await?;
         }
         ("GET", "/api/app-icon") => {
             let pkg = parse_query_str(query, "pkg").unwrap_or_default();
@@ -1832,7 +1855,7 @@ async fn handle_connection(
                 )
                 .await?;
             } else if let Some((bytes, mime)) = get_app_icon_bytes(&pkg).await {
-                write_raw_cached(&mut stream, 200, mime, &bytes, "public, max-age=86400").await?;
+                write_raw_cached(&mut stream, 200, mime, &bytes, "private, max-age=86400").await?;
             } else {
                 write_json(
                     &mut stream,
@@ -5810,6 +5833,19 @@ mod tests {
         assert!(query_token_route("GET", "/api/app-icon"));
         assert!(!query_token_route("POST", "/api/toggle"));
         assert!(!query_token_route("GET", "/api/config"));
+        let k = format!("pkg=com.x&iv=2&k={}", icon_key());
+        assert_eq!(icon_key().len(), 32);
+        assert!(icon_key_ok("GET", "/api/app-icon", Some(&k)));
+        assert!(!icon_key_ok("GET", "/api/apps", Some(&k)));
+        assert!(!icon_key_ok("GET", "/api/config", Some(&k)));
+        assert!(!icon_key_ok("POST", "/api/app-icon", Some(&k)));
+        assert!(!icon_key_ok("GET", "/api/app-icon", Some("pkg=com.x&k=")));
+        assert!(!icon_key_ok(
+            "GET",
+            "/api/app-icon",
+            Some("pkg=com.x&k=00000000000000000000000000000000")
+        ));
+        assert!(!icon_key_ok("GET", "/api/app-icon", None));
         assert_eq!(max_body_for("POST", "/api/config"), MAX_REQUEST_BYTES);
         assert_eq!(max_body_for("POST", "/api/toggle"), MAX_SMALL_BODY_BYTES);
     }

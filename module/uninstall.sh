@@ -313,5 +313,5 @@ else
     echo "[ihateads-uninstall] WARNING: no verified backup; keeping user data in $DATA_DIR (removed lists/runtime files only)"
     rm -rf "$DATA_DIR/lists" "$DATA_DIR/cacerts" 2>/dev/null
     rm -f "$DATA_DIR"/ihateadsd.pid "$DATA_DIR"/ihateadsd.boot "$DATA_DIR"/update.zip "$DATA_DIR"/update.status \
-        "$DATA_DIR"/webui_token "$DATA_DIR"/stats.json "$DATA_DIR"/.wg_endpoint_ip 2>/dev/null
+        "$DATA_DIR"/webui_token "$DATA_DIR"/icon_key "$DATA_DIR"/stats.json "$DATA_DIR"/.wg_endpoint_ip 2>/dev/null
 fi

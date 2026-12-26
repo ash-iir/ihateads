@@ -1506,6 +1506,17 @@ pub fn webui_token() -> String {
     token
 }
 
+/// Key for `<img>` app icon URLs (`/api/app-icon?k=`). Kept in its own file (never rotated
+/// with the WebUI token), so the WebView's icon cache stays valid across token changes and
+/// daemon restarts. An unreadable or damaged file gets a new key.
+pub fn icon_key() -> String {
+    let path = data_dir().join("icon_key");
+    match std::fs::read_to_string(&path) {
+        Ok(s) if valid_token(s.trim()) => s.trim().to_string(),
+        _ => regenerate_webui_token(&path),
+    }
+}
+
 fn regenerate_webui_token(path: &Path) -> String {
     let t = generate_webui_token();
     if let Some(parent) = path.parent() {
@@ -3121,6 +3132,19 @@ pub fn fsync_parent_dir(path: &Path) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn icon_key_is_kept_and_separate_from_the_token() {
+        let dir = std::env::temp_dir().join(format!("iha-iconkey-{}", std::process::id()));
+        let path = dir.join("icon_key");
+        let k = super::regenerate_webui_token(&path);
+        assert!(super::valid_token(&k));
+        assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), k);
+        std::fs::write(&path, "damaged").unwrap();
+        let k2 = super::regenerate_webui_token(&path);
+        assert_ne!(k, k2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn webui_token_file_is_replaced_whole() {
         let dir = std::env::temp_dir().join(format!("iha-token-{}", std::process::id()));

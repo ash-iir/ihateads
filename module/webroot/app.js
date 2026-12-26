@@ -3625,6 +3625,7 @@
   async function fetchStatus() {
     const asked = Date.now();
     const st = await api('/api/status');
+    if (st && typeof st.icon_key === 'string' && st.icon_key) state.iconKey = st.icon_key;
     // Config revision (moves on every saved change): Site Scripts skips unchanged re-reads.
     if (st && st.config_rev != null) { state.configRev = st.config_rev; state.configRevAt = Date.now(); }
     if (st && (state.toggleBusy || asked < (state.toggleDoneAt || 0))) st.enabled = state.enabled;
@@ -3646,6 +3647,7 @@
   async function loadApps() {
     try {
       const data = await api('/api/apps', { timeout: 10000 });
+      if (data && typeof data.icon_key === 'string' && data.icon_key) state.iconKey = data.icon_key;
       // UIDs go into markup attributes: keep them numbers.
       state.apps = (data.apps || []).map((x) => ({ ...x, uid: Number(x.uid) }));
       // Optional KernelSU WebUI native label enrichment
@@ -8267,8 +8269,12 @@
 
   // `iv` = icon source version: bumped when the daemon's icons change (#25: icons now come
   // from Android's PackageManager), so the WebView does not keep a cached wrong image.
+  // `k` = the daemon's icon key (from /api/status or /api/apps): icon URLs never carry the API
+  // token, and the cached icons stay valid when the token changes. The token is the fallback
+  // until the key is known.
   function appIconUrl(pkg) {
-    return `${API_BASE}/api/app-icon?pkg=${encodeURIComponent(pkg)}&iv=2&t=${encodeURIComponent(window.__WEBUI_TOKEN || '')}`;
+    const auth = state.iconKey ? `k=${encodeURIComponent(state.iconKey)}` : `t=${encodeURIComponent(window.__WEBUI_TOKEN || '')}`;
+    return `${API_BASE}/api/app-icon?pkg=${encodeURIComponent(pkg)}&iv=2&${auth}`;
   }
 
   function appIconHtml(info, cls = 'top-app-ico') {
