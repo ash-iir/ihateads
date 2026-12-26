@@ -832,6 +832,7 @@ async fn async_main() {
     shutdown.await;
     eprintln!("[ihateadsd] shutting down cleanly");
     stats.save_if_dirty(&crate::stats::stats_file());
+    crate::gm_values::flush_all();
     // Settings changed just before the signal are still on their way to disk.
     if !crate::config::flush_config_saves(std::time::Duration::from_secs(10)) {
         eprintln!("[ihateadsd] a config save did not finish before shutdown");
