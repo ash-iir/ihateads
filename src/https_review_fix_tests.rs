@@ -269,7 +269,12 @@ fn picker_key(host: &str) -> String {
     crate::userscripts::issue_page_key(PICKER_KEY_ID, host).unwrap()
 }
 
+/// A picker add as the picker sends it after a real tap (with the gesture flag).
 async fn picker_post(extra_headers: &str, host: &str, body: &str) -> (String, SharedConfig) {
+    picker_post_raw(&format!("{extra_headers}X-IHA-Gesture: 1\r\n"), host, body).await
+}
+
+async fn picker_post_raw(extra_headers: &str, host: &str, body: &str) -> (String, SharedConfig) {
     let (mut b, _s, _h, config) = spawn_for(picker_cfg(), host).await;
     let req = format!(
         "POST /__ihateads_picker__/add HTTP/1.1\r\nHost: {}\r\n{}Content-Length: {}\r\n\r\n{}",
@@ -800,7 +805,12 @@ async fn overflow_without_original_destination_is_reset_not_hung() {
 
 // ---- 1-click installer request gate --------------------------------------------------------
 
+/// An install as the in-page installer sends it after a real tap (with the gesture flag).
 async fn install_post(extra_headers: &str) -> (String, SharedConfig) {
+    install_post_raw(&format!("{extra_headers}X-IHA-Gesture: 1\r\n")).await
+}
+
+async fn install_post_raw(extra_headers: &str) -> (String, SharedConfig) {
     let (mut b, _s, _h, config) = spawn_for(picker_cfg(), "greasyfork.org").await;
     let body = r#"{"name":"t","url":"https://update.greasyfork.org/scripts/1/t.user.js"}"#;
     let req = vp(format!(
@@ -870,6 +880,38 @@ async fn us_install_from_page_installer_works() {
         .userscripts
         .iter()
         .any(|u| u.source_url.ends_with("/t.user.js")));
+}
+
+#[tokio::test]
+async fn us_install_and_picker_need_the_tap_flag() {
+    let page = userscript_installer_scriptlet("greasyfork.org").unwrap();
+    assert!(page.contains("'X-IHA-Gesture': '1'") && page.contains("ev.isTrusted"));
+    let i = page.find("var KEY = '").unwrap() + "var KEY = '".len();
+    let key = &page[i..i + 32];
+    let (s, config) = install_post_raw(&format!(
+        "Origin: https://greasyfork.org\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\nX-IHA-US: {}\r\n",
+        key
+    ))
+    .await;
+    assert!(s.starts_with("HTTP/1.1 403"), "{}", s);
+    assert!(config
+        .read()
+        .await
+        .userscripts
+        .iter()
+        .all(|u| !u.source_url.contains("/t.user.js")));
+
+    let body = r#"{"rule":"news.example##div.promo"}"#;
+    let hdrs = format!(
+        "Content-Type: application/json\r\nOrigin: https://news.example\r\nSec-Fetch-Site: same-origin\r\nX-IHateAds-Picker: {}\r\n",
+        picker_key("news.example")
+    );
+    let (s, config) = picker_post_raw(&hdrs, "news.example", body).await;
+    assert!(s.starts_with("HTTP/1.1 403"), "{}", s);
+    assert!(config.read().await.custom_block.is_empty());
+    let (s, _) =
+        picker_post_raw(&format!("{hdrs}X-IHA-Gesture: 0\r\n"), "news.example", body).await;
+    assert!(s.starts_with("HTTP/1.1 403"), "{}", s);
 }
 
 #[test]

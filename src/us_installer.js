@@ -314,8 +314,9 @@
         }
       }, 1000);
 
-      confirmBtn.addEventListener('click', function() {
-        if (confirmBtn.disabled) return;
+      confirmBtn.addEventListener('click', function(ev) {
+        // Only a real tap installs: the page cannot fake a trusted click.
+        if (confirmBtn.disabled || !ev || !ev.isTrusted) return;
         confirmBtn.disabled = true;
         cancelBtn.disabled = true;
         closeBtn.disabled = true;
@@ -327,7 +328,7 @@
         var postName = activeName;
         fetch('/__ihateads_us__/install', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-IHA-US': KEY },
+          headers: { 'Content-Type': 'application/json', 'X-IHA-US': KEY, 'X-IHA-Gesture': '1' },
           body: JSON.stringify({ name: postName, url: postUrl })
         })
         .then(function(res) { return res.json().then(function(d) { return { ok: res.ok, data: d }; }); })
