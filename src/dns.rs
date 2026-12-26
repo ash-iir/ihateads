@@ -169,6 +169,9 @@ const RCODE_NOERROR: u16 = 0;
 const RCODE_SERVFAIL: u16 = 2;
 const RCODE_NXDOMAIN: u16 = 3;
 const RCODE_REFUSED: u16 = 5;
+const RCODE_FORMERR: u16 = 1;
+const RCODE_NOTIMP: u16 = 4;
+const OPCODE_MASK: u16 = 0x7800;
 const QTYPE_DNAME: u16 = 39;
 
 /// Parsed DNS query metadata from an RFC 1035 wire packet.
@@ -235,17 +238,46 @@ pub const ERR_DOT_IN_LABEL: &str = "DNS label contains '.'";
 /// Header-only FORMERR reply (no question section) for a query that cannot be parsed
 /// safely. None when the packet is too short to carry an id.
 pub fn build_formerr_header(query: &[u8]) -> Option<Vec<u8>> {
+    build_rcode_header(query, RCODE_FORMERR)
+}
+
+/// Header-only reply with `rcode`. None when the packet is too short to carry an id.
+fn build_rcode_header(query: &[u8], rcode: u16) -> Option<Vec<u8>> {
     if query.len() < DNS_HEADER_LEN {
         return None;
     }
     let flags = u16::from_be_bytes([query[2], query[3]]);
-    let opcode = flags & 0x7800;
-    let resp_flags = FLAG_QR | opcode | (flags & FLAG_RD) | FLAG_RA | 1;
+    let opcode = flags & OPCODE_MASK;
+    let resp_flags = FLAG_QR | opcode | (flags & FLAG_RD) | FLAG_RA | rcode;
     let mut out = Vec::with_capacity(DNS_HEADER_LEN);
     out.extend_from_slice(&query[0..2]);
     out.extend_from_slice(&resp_flags.to_be_bytes());
     out.extend_from_slice(&[0u8; 8]);
     Some(out)
+}
+
+/// A packet that must not be handled as a standard query: `Some(reply)` (`Some(None)` = drop
+/// it). Responses (QR=1) are dropped, other opcodes (NOTIFY, UPDATE, ...) get NOTIMP, and a
+/// query that cannot be parsed gets FORMERR at once instead of silence (the client would wait
+/// for its timeout). `None` for a normal query.
+fn non_query_reply(
+    query: &[u8],
+    parsed: &Result<DnsQuestion, &'static str>,
+) -> Option<Option<Vec<u8>>> {
+    if query.len() < DNS_HEADER_LEN {
+        return Some(None);
+    }
+    let flags = u16::from_be_bytes([query[2], query[3]]);
+    if flags & FLAG_QR != 0 {
+        return Some(None);
+    }
+    if flags & OPCODE_MASK != 0 {
+        return Some(build_rcode_header(query, RCODE_NOTIMP));
+    }
+    match parsed {
+        Ok(_) => None,
+        Err(_) => Some(build_formerr_header(query)),
+    }
 }
 
 /// Decode a DNS domain name starting at `start`, supporting RFC 1035 compression pointers.
@@ -2455,6 +2487,9 @@ impl DnsContext {
         let mut zero_ttl = bypass;
         // Parsed once for the per-app rules and the lookup itself.
         let parsed_query = parse_dns_query(query);
+        if let Some(reply) = non_query_reply(query, &parsed_query) {
+            return reply;
+        }
         if !app_rules.is_empty() {
             if let Ok(parsed) = &parsed_query {
                 if app_rules.iter().any(|r| r.matches(&parsed.qname)) {
@@ -5439,6 +5474,40 @@ pub(crate) mod fuzz_hooks {
 
     pub(crate) fn parse_dot_target(target: &str) -> Result<(String, u16), String> {
         super::parse_dot_target(target)
+    }
+}
+
+#[cfg(test)]
+mod non_query_tests {
+    use super::*;
+
+    fn rcode(resp: &[u8]) -> u8 {
+        resp[3] & 0x0F
+    }
+
+    #[test]
+    fn responses_are_dropped_other_opcodes_and_garbage_answered() {
+        let q = build_simple_a_query("a.example");
+        assert!(non_query_reply(&q, &parse_dns_query(&q)).is_none());
+        // A response (QR=1) is never processed or forwarded.
+        let mut resp = q.clone();
+        resp[2] |= 0x80;
+        assert_eq!(non_query_reply(&resp, &parse_dns_query(&resp)), Some(None));
+        // NOTIFY (opcode 4): NOTIMP.
+        let mut notify = q.clone();
+        notify[2] |= 4 << 3;
+        let r = non_query_reply(&notify, &parse_dns_query(&notify));
+        let r = r.unwrap().unwrap();
+        assert_eq!(rcode(&r), 4);
+        assert_eq!(r[..2], q[..2]);
+        // Truncated question: FORMERR right away.
+        let cut = &q[..q.len() - 3];
+        let r = non_query_reply(cut, &parse_dns_query(cut));
+        let r = r.unwrap().unwrap();
+        assert_eq!(rcode(&r), 1);
+        assert_ne!(r[2] & 0x80, 0);
+        let short = &q[..5];
+        assert_eq!(non_query_reply(short, &parse_dns_query(short)), Some(None));
     }
 }
 
