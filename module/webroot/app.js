@@ -6,11 +6,22 @@
   const t = (window.I18N && window.I18N.t) || ((k, v) => String(k).replace(/\{(\w+)\}/g, (m, x) => (v && x in v ? v[x] : m)));
   const LOCALE = (window.I18N && window.I18N.lang) || undefined;
 
-  const API_BASE =
+  // Served by the daemon itself (browser / Magisk Action): same origin. Inside a root manager the
+  // page is served by the manager and talks to the daemon's loopback port: 15380, or the
+  // "api_port" of config.json, which the root bridge reads with the token (kept for this tab).
+  const SAME_ORIGIN_API =
     location.protocol.startsWith('http') &&
-    (location.hostname === '127.0.0.1' || location.hostname === 'localhost' || location.port === '15380')
-      ? ''
-      : 'http://127.0.0.1:15380';
+    (location.hostname === '127.0.0.1' || location.hostname === 'localhost' || location.port === '15380');
+  let API_BASE = SAME_ORIGIN_API ? '' : 'http://127.0.0.1:15380';
+  function setApiPort(p) {
+    const v = String(p == null ? '' : p).trim();
+    if (SAME_ORIGIN_API || !/^[0-9]{1,5}$/.test(v)) return;
+    const n = Number(v);
+    if (n < 1 || n > 65535) return;
+    API_BASE = `http://127.0.0.1:${n}`;
+    try { sessionStorage.setItem('ihateads_api_port', String(n)); } catch {}
+  }
+  try { setApiPort(sessionStorage.getItem('ihateads_api_port')); } catch {}
 
   // When the WebUI is opened through the root manager, index.html is served by
   // the manager itself and window.__WEBUI_TOKEN is never injected by the
@@ -32,8 +43,17 @@
   // Inside KernelSU / APatch / MMRL WebUI the manager exposes a root shell bridge.
   // Read the token straight from disk as root: this works whatever the manager's
   // package name is, so the daemon's UID allow-list is no longer a single point of failure.
-  const TOKEN_CMD = 'cat /data/adb/ihateads/webui_token 2>/dev/null';
+  // Line 2: a custom "api_port" (top-level key only, read with iptables.sh's JSON reader), only
+  // when config.json mentions one, so the common case costs nothing extra.
+  const TOKEN_CMD = "echo \"$(cat /data/adb/ihateads/webui_token 2>/dev/null)\"; grep -q '\"api_port\"' /data/adb/ihateads/config.json 2>/dev/null && IHATEADS_IPT_LIB=1 sh -c '. \"$0\"; json_get_top_scalar api_port' /data/adb/modules/ihateads/scripts/iptables.sh 2>/dev/null || :";
   const TOKEN_RE = /^[0-9a-f]{32}$/i;
+  // stdout of TOKEN_CMD -> the token ('' when invalid); a valid port on line 2 is applied.
+  function parseTokenOut(out) {
+    const lines = String(out || '').split('\n');
+    if (lines.length > 1) setApiPort(lines[1]);
+    const tok = (lines[0] || '').trim();
+    return TOKEN_RE.test(tok) ? tok : '';
+  }
   function rootBridge() {
     try {
       if (window.ksu && typeof window.ksu.exec === 'function') return window.ksu;
@@ -52,7 +72,7 @@
     const sync = () => {
       try {
         const out = bridge.exec(TOKEN_CMD);
-        return typeof out === 'string' && TOKEN_RE.test(out.trim()) ? out.trim() : '';
+        return typeof out === 'string' ? parseTokenOut(out) : '';
       } catch {
         return '';
       }
@@ -63,8 +83,7 @@
       window[cb] = (errno, stdout) => {
         clearTimeout(timer);
         delete window[cb];
-        const tok = String(stdout || '').trim();
-        resolve(TOKEN_RE.test(tok) ? tok : '');
+        resolve(parseTokenOut(stdout));
       };
       try {
         bridge.exec(TOKEN_CMD, '{}', cb);
