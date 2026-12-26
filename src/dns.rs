@@ -91,8 +91,9 @@ const PLAIN_RETRANSMIT_MAX: Duration = Duration::from_millis(1200);
 const UPSTREAM_UDP_RECV_BUF: usize = 65535;
 /// Max concurrent new TCP+TLS connections (handshake + first exchange) per upstream.
 const POOL_MAX_NEW_CONNS_PER_HOST: usize = 4;
-/// How often a query waiting for a handshake slot re-checks the pool for a free connection.
-const POOL_WAIT_POLL: Duration = Duration::from_millis(20);
+/// Backstop re-check of the pool for a query waiting for a handshake slot; normally a
+/// returned connection wakes it at once.
+const POOL_WAIT_POLL: Duration = Duration::from_millis(250);
 /// Max encrypted (DoH/DoT) attempts allowed to keep running in the background after the
 /// plain-UDP hedge already answered. Beyond this the primary runs inline (old behaviour).
 const MAX_DETACHED_PRIMARIES: usize = 64;
@@ -1698,7 +1699,22 @@ struct PooledTls {
 struct TlsPool {
     idle: Mutex<HashMap<String, Vec<PooledTls>>>,
     /// Per-upstream cap on concurrent new connections (see `POOL_MAX_NEW_CONNS_PER_HOST`).
-    new_conn_slots: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
+    new_conn_slots: Mutex<HashMap<String, Arc<PoolGate>>>,
+}
+
+/// Per-upstream new-connection slots, and a signal when a connection is returned to the pool.
+struct PoolGate {
+    slots: Arc<tokio::sync::Semaphore>,
+    returned: tokio::sync::Notify,
+}
+
+impl PoolGate {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            slots: Arc::new(tokio::sync::Semaphore::new(POOL_MAX_NEW_CONNS_PER_HOST)),
+            returned: tokio::sync::Notify::new(),
+        })
+    }
 }
 
 /// Non-blocking check whether an idle pooled socket was already closed by the peer
@@ -1770,22 +1786,25 @@ impl TlsPool {
         })
     }
 
-    /// Semaphore limiting concurrent new connections to one upstream.
-    fn new_conn_slots(&self, key: &str) -> Arc<tokio::sync::Semaphore> {
+    /// Slots limiting concurrent new connections to one upstream, plus its return signal.
+    fn new_conn_slots(&self, key: &str) -> Arc<PoolGate> {
         match self.new_conn_slots.lock() {
             Ok(mut guard) => guard
                 .entry(key.to_string())
-                .or_insert_with(|| {
-                    Arc::new(tokio::sync::Semaphore::new(POOL_MAX_NEW_CONNS_PER_HOST))
-                })
+                .or_insert_with(PoolGate::new)
                 .clone(),
-            // Poisoned lock: fall back to a private, uncapped-in-practice semaphore (old behaviour).
-            Err(_) => Arc::new(tokio::sync::Semaphore::new(POOL_MAX_NEW_CONNS_PER_HOST)),
+            // Poisoned lock: fall back to a private gate (old behaviour).
+            Err(_) => PoolGate::new(),
         }
     }
 
-    /// Return a healthy keep-alive TLS stream to the pool.
+    /// Return a healthy keep-alive TLS stream to the pool and wake queries waiting for one.
     fn checkin(&self, key: String, stream: TlsStream<TcpStream>) {
+        let gate = self
+            .new_conn_slots
+            .lock()
+            .ok()
+            .and_then(|g| g.get(&key).cloned());
         if let Ok(mut guard) = self.idle.lock() {
             let list = guard.entry(key).or_default();
             if list.len() < POOL_MAX_IDLE_PER_HOST {
@@ -1794,6 +1813,9 @@ impl TlsPool {
                     last_used: Instant::now(),
                 });
             }
+        }
+        if let Some(gate) = gate {
+            gate.returned.notify_waiters();
         }
     }
 
@@ -3486,9 +3508,17 @@ impl DnsContext {
         proxy: Option<&ProxyConfig>,
     ) -> Result<Vec<u8>, Option<String>> {
         let pooled_budget = self.pooled_attempt_timeout();
-        let slots = self.tls_pool.new_conn_slots(pool_key);
+        let gate = self.tls_pool.new_conn_slots(pool_key);
         let work = async {
+            // One place in the slot queue for the whole wait (FIFO among waiting queries).
+            let acquire = Arc::clone(&gate.slots).acquire_owned();
+            tokio::pin!(acquire);
             loop {
+                // Registered before the pool is checked, so a connection returned right after
+                // the check still wakes this query.
+                let returned = gate.returned.notified();
+                tokio::pin!(returned);
+                returned.as_mut().enable();
                 // 1. Pooled keep-alive connection (~1 RTT).
                 if let Some(mut tls) = self.tls_pool.checkout(pool_key) {
                     match tokio::time::timeout(
@@ -3512,12 +3542,14 @@ impl DnsContext {
                     }
                 }
 
-                // 2. New connection, capped per upstream.
+                // 2. New connection, capped per upstream; or a connection returned meanwhile.
                 tokio::select! {
-                    permit = Arc::clone(&slots).acquire_owned() => {
+                    permit = &mut acquire => {
                         let _permit = permit.map_err(|_| "connection slot closed".to_string())?;
                         if self.tls_pool.has_idle(pool_key) {
-                            continue; // a connection was checked in while we waited
+                            // A connection was checked in while we waited.
+                            acquire.set(Arc::clone(&gate.slots).acquire_owned());
+                            continue;
                         }
                         let mut tls = self.connect_tls(host, port, fallback, proxy).await?;
                         let (resp, keep_alive) =
@@ -3527,6 +3559,7 @@ impl DnsContext {
                         }
                         return Ok::<Vec<u8>, String>(resp);
                     }
+                    _ = &mut returned => {}
                     _ = tokio::time::sleep(POOL_WAIT_POLL) => {}
                 }
             }

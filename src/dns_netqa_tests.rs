@@ -953,3 +953,40 @@ async fn netqa_dot_rejects_answer_for_other_question() {
         .unwrap();
     assert_eq!(first_ip(&r), "Some(1.2.3.4)");
 }
+
+/// A query waiting for a handshake slot takes a connection the moment one is returned to
+/// the pool (no polling delay).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn netqa_pool_waiter_wakes_on_checkin() {
+    let dot = fake_dot(Duration::ZERO, vec![]).await;
+    let ctx = ctx_with(Config::default(), Some(dot.connector.clone()));
+    seed_bootstrap(&ctx);
+    let up = format!("tls://dot.test:{}", dot.port);
+    let key = tls_pool_key("dot", "dot.test", dot.port, None);
+    ctx.forward_dot(&make_query(1, "w.example.com", QTYPE_A), &up, "", None)
+        .await
+        .unwrap();
+    let held = ctx.tls_pool.checkout(&key).expect("warm connection");
+    let gate = ctx.tls_pool.new_conn_slots(&key);
+    let _all = Arc::clone(&gate.slots)
+        .acquire_many_owned(POOL_MAX_NEW_CONNS_PER_HOST as u32)
+        .await
+        .unwrap();
+    let c = ctx.clone();
+    let q = tokio::spawn(async move {
+        c.forward_dot(&make_query(2, "w.example.com", QTYPE_A), &up, "", None)
+            .await
+            .map(|_| Instant::now())
+    });
+    tokio::time::sleep(Duration::from_millis(40)).await;
+    let back = Instant::now();
+    ctx.tls_pool.checkin(key.clone(), held);
+    let done = q.await.unwrap().unwrap();
+    let waited = done.duration_since(back);
+    println!(
+        "[DN-8] answered {:?} after the connection came back",
+        waited
+    );
+    assert!(waited < Duration::from_millis(150), "{:?}", waited);
+    assert_eq!(dot.accepted.load(Ordering::SeqCst), 1, "no extra handshake");
+}
