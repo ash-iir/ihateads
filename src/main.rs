@@ -313,7 +313,9 @@ async fn async_main() {
         tstatus.congestion_control, tstatus.bbr_available, tstatus.tcp_fastopen, cfg.tuning.wg_mtu
     );
     let filter = FilterEngine::new();
-    let fstats = filter.load_from_disk(&cfg);
+    // DNS rules first: the DNS listener starts as soon as they are in; the HTTPS filter
+    // engine is built next on a blocking thread (the HTTPS listener waits for it).
+    let fstats = filter.load_dns_at_start(&cfg);
     eprintln!(
         "[ihateadsd] v{} loaded {} rules (domains={}, allow={}, url={}, cosmetic={})",
         env!("CARGO_PKG_VERSION"),
@@ -368,6 +370,11 @@ async fn async_main() {
 
     let query_logging_enabled = cfg.query_logging_enabled;
     let shared_config = Arc::new(RwLock::new(cfg));
+    let web_ready = {
+        let f = filter.clone();
+        let c = shared_config.clone();
+        tokio::task::spawn_blocking(move || f.load_web_from_shared(&c))
+    };
 
     // Start the WireGuard tunnel on boot if enabled (Zero Android VPN Slot) and keep it up:
     // the watchdog tries at once and then retries with backoff (boot before the network is up,
@@ -443,6 +450,10 @@ async fn async_main() {
             request_iptables_sync();
         }
     });
+
+    // The HTTPS filter engine is ready before HTTPS traffic is taken (as before); the DNS
+    // listener above is already running.
+    let _ = web_ready.await;
 
     // Start transparent HTTP/HTTPS MITM proxy if Root CA is ready
     if let Some(ca) = ca_opt {

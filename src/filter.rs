@@ -572,6 +572,8 @@ pub struct FilterEngine {
     reload_covered: AtomicU64,
     /// Reloads `load_from_shared` actually ran (tests).
     reload_runs: AtomicU64,
+    /// Start-up: the HTTPS filter engine is still being built after the DNS one.
+    web_pending: std::sync::atomic::AtomicBool,
 }
 
 /// Who started a list update.
@@ -747,6 +749,7 @@ impl FilterEngine {
             reload_requested: AtomicU64::new(0),
             reload_covered: AtomicU64::new(0),
             reload_runs: AtomicU64::new(0),
+            web_pending: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -761,6 +764,7 @@ impl FilterEngine {
 
     /// Reloads both engines: this one (DNS and the HTTPS domain / URL rules of the non-web
     /// lists) and the HTTPS filter engine (web lists + custom lists + custom rules).
+    #[cfg(test)]
     pub fn load_from_disk(&self, config: &Config) -> FilterStats {
         let _one_at_a_time = RELOAD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         self.load_from_disk_locked(config)
@@ -795,7 +799,32 @@ impl FilterEngine {
             &Self::lists_dir(),
             &crate::web_resources::cache_path(),
         );
+        self.web_pending.store(false, AtomicOrdering::SeqCst);
         stats
+    }
+
+    /// Start-up, step 1: only the DNS engine, so DNS filtering can start right away.
+    /// Follow with `load_web_from_shared` (the HTTPS filter engine).
+    pub fn load_dns_at_start(&self, config: &Config) -> FilterStats {
+        let _one_at_a_time = RELOAD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        self.web_pending.store(true, AtomicOrdering::SeqCst);
+        self.load_dns_from_disk(config)
+    }
+
+    /// Start-up, step 2: the HTTPS filter engine, from the config current when its turn
+    /// comes; skipped when a full reload already built it. Call from a blocking thread.
+    pub fn load_web_from_shared(&self, config: &SharedConfig) {
+        let _one_at_a_time = RELOAD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.web_pending.load(AtomicOrdering::SeqCst) {
+            return;
+        }
+        let cfg = config.blocking_read().clone();
+        self.web.load(
+            &cfg,
+            &Self::lists_dir(),
+            &crate::web_resources::cache_path(),
+        );
+        self.web_pending.store(false, AtomicOrdering::SeqCst);
     }
 
     fn load_dns_from_disk(&self, config: &Config) -> FilterStats {
@@ -987,7 +1016,10 @@ impl FilterEngine {
         if enabled_lists.is_empty() {
             return false;
         }
-        if self.stats().total_rules == 0 && !self.web.is_loaded() {
+        if self.stats().total_rules == 0
+            && !self.web.is_loaded()
+            && !self.web_pending.load(AtomicOrdering::SeqCst)
+        {
             return true;
         }
         let dir = Self::lists_dir();
@@ -5822,6 +5854,19 @@ example.com##.promo-banner
         assert!(!set.contains("example.com"));
         assert!(matches_domain_set_or_parent("sub.ads.example.com", &set));
         assert!(!matches_domain_set_or_parent("good.example.com", &set));
+    }
+
+    #[test]
+    fn start_loads_dns_first_then_web() {
+        let e = FilterEngine::new();
+        let cfg = Config::default();
+        e.load_dns_at_start(&cfg);
+        assert!(e.web_pending.load(AtomicOrdering::SeqCst));
+        let shared: SharedConfig = Arc::new(tokio::sync::RwLock::new(cfg));
+        e.load_web_from_shared(&shared);
+        assert!(!e.web_pending.load(AtomicOrdering::SeqCst));
+        // A second call (or one after a full reload) does nothing.
+        e.load_web_from_shared(&shared);
     }
 
     #[test]
