@@ -23,6 +23,16 @@ trap 'rm -rf "$STAGE"' EXIT
 cp -a "${MODULE_DIR}/." "${STAGE}/"
 rm -rf "${STAGE:?}/bin"
 
+# WebUI: minified like the release build when the minifier is installed
+# (npm ci --prefix .github/scripts/webui-minify --ignore-scripts); the sources stay as they are.
+MINIFY_DIR="${SCRIPT_DIR}/.github/scripts/webui-minify"
+if command -v node >/dev/null 2>&1 && [ -d "${MINIFY_DIR}/node_modules/esbuild" ]; then
+    echo "==> Minifying WebUI"
+    node "${MINIFY_DIR}/minify.js" "${STAGE}/webroot"
+else
+    echo "WARNING: WebUI not minified (npm ci --prefix .github/scripts/webui-minify --ignore-scripts)" >&2
+fi
+
 STRIP="${STRIP:-}"
 if [ -z "$STRIP" ] && [ -n "${ANDROID_NDK_HOME:-}" ]; then
     STRIP="$(find "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt" -path "*/bin/llvm-strip" 2>/dev/null | head -n 1 || true)"

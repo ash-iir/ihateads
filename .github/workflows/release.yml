@@ -100,6 +100,16 @@ jobs:
             process.exit(bad ? 1 : 0);
           '
 
+      - name: Minify WebUI (dry run)
+        # The release zip ships a minified WebUI (sources in git stay readable). Fails here,
+        # before anything is built, if a file cannot be minified or changes meaning.
+        run: |
+          set -euo pipefail
+          npm ci --prefix .github/scripts/webui-minify --ignore-scripts --no-audit --no-fund
+          rm -rf "${RUNNER_TEMP}/webroot"
+          cp -a module/webroot "${RUNNER_TEMP}/webroot"
+          node .github/scripts/webui-minify/minify.js "${RUNNER_TEMP}/webroot"
+
       - name: Run cargo test
         # --locked only: a lockfile drift must fail the release, not be hidden
         run: cargo test --locked
@@ -280,6 +290,9 @@ jobs:
           unzip -l build/iconhelper/ihateads-icons.jar
           unzip -l build/iconhelper/ihateads-icons.jar | grep -q 'classes.dex'
 
+      - name: Install WebUI minifier
+        run: npm ci --prefix .github/scripts/webui-minify --ignore-scripts --no-audit --no-fund
+
       - name: Strip binaries & package 4-ABI Universal ZIP
         env:
           TAG: ${{ steps.meta.outputs.tag }}
@@ -293,6 +306,8 @@ jobs:
           rm -rf dist stage_module
           mkdir -p dist stage_module
           cp -a module/. stage_module/
+          # Smaller WebUI to read on every open: minify the packaged copy only.
+          node .github/scripts/webui-minify/minify.js stage_module/webroot
           # Stamp the release tag into module.prop so canary builds (e.g. v1.0.92-canary.1)
           # report their own version to the in-app updater.
           sed -i "s/^version=.*/version=${TAG}/" stage_module/module.prop

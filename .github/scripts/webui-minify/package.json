@@ -1,0 +1,9 @@
+{
+  "name": "ihateads-webui-minify",
+  "private": true,
+  "description": "Build-time minifier for the packaged WebUI (module/webroot stays readable in git).",
+  "license": "MIT",
+  "dependencies": {
+    "esbuild": "0.28.2"
+  }
+}

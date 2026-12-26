@@ -70,6 +70,16 @@ jobs:
             process.exit(bad ? 1 : 0);
           '
 
+      - name: Minify WebUI (dry run)
+        # The release zip ships a minified WebUI (sources in git stay readable). Fails here
+        # if a file cannot be minified or changes meaning.
+        run: |
+          set -euo pipefail
+          npm ci --prefix .github/scripts/webui-minify --ignore-scripts --no-audit --no-fund
+          rm -rf "${RUNNER_TEMP}/webroot"
+          cp -a module/webroot "${RUNNER_TEMP}/webroot"
+          node .github/scripts/webui-minify/minify.js "${RUNNER_TEMP}/webroot"
+
       - name: Run cargo test
         # --locked only: a lockfile drift must fail the release, not be hidden
         run: cargo test --locked
