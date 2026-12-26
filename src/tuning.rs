@@ -51,11 +51,15 @@ impl Resizable {
     }
 
     fn settle(&self) {
-        let owed = self.owed.load(Ordering::Relaxed);
-        if owed > 0 {
-            let got = self.raw().forget_permits(owed);
-            if got > 0 {
-                self.owed.fetch_sub(got, Ordering::Relaxed);
+        if self.owed.load(Ordering::Relaxed) == 0 {
+            return;
+        }
+        // Take the whole debt, so two callers never forget the same permit.
+        let take = self.owed.swap(0, Ordering::AcqRel);
+        if take > 0 {
+            let got = self.raw().forget_permits(take);
+            if got < take {
+                self.owed.fetch_add(take - got, Ordering::AcqRel);
             }
         }
     }
@@ -65,17 +69,27 @@ impl Resizable {
         if new > old {
             let mut add = new - old;
             // Cancel a shrink that is still owed before adding permits.
-            let owed = self.owed.load(Ordering::Relaxed);
-            let cancel = owed.min(add);
-            if cancel > 0 {
-                self.owed.fetch_sub(cancel, Ordering::Relaxed);
-                add -= cancel;
+            let mut cur = self.owed.load(Ordering::Acquire);
+            loop {
+                let cancel = cur.min(add);
+                match self.owed.compare_exchange_weak(
+                    cur,
+                    cur - cancel,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                ) {
+                    Ok(_) => {
+                        add -= cancel;
+                        break;
+                    }
+                    Err(now) => cur = now,
+                }
             }
             if add > 0 {
                 self.raw().add_permits(add);
             }
         } else if new < old {
-            self.owed.fetch_add(old - new, Ordering::Relaxed);
+            self.owed.fetch_add(old - new, Ordering::AcqRel);
             self.settle();
         }
     }
@@ -140,6 +154,31 @@ mod tests {
         assert_eq!(r.sem().available_permits(), 5);
         r.resize(1);
         assert_eq!(r.sem().available_permits(), 1);
+    }
+
+    #[test]
+    fn concurrent_settle_never_drains_the_semaphore() {
+        for _ in 0..2000 {
+            let r = Arc::new(Resizable::new(8));
+            let held = r.sem().try_acquire_many(7).unwrap();
+            r.resize(6);
+            drop(held);
+            let barrier = Arc::new(std::sync::Barrier::new(4));
+            let hs: Vec<_> = (0..4)
+                .map(|_| {
+                    let (r, b) = (r.clone(), barrier.clone());
+                    std::thread::spawn(move || {
+                        b.wait();
+                        let _ = r.sem();
+                    })
+                })
+                .collect();
+            for h in hs {
+                h.join().unwrap();
+            }
+            assert_eq!(r.sem().available_permits(), 6);
+            assert_eq!(r.owed.load(Ordering::Relaxed), 0);
+        }
     }
 
     #[test]
