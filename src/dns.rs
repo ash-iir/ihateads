@@ -2033,6 +2033,9 @@ pub struct DnsContext {
     udp_query_slots: Arc<tokio::sync::Semaphore>,
     /// Concurrent DNS-over-TCP client connections.
     tcp_client_slots: Arc<tokio::sync::Semaphore>,
+    /// Tests: the network's DNS servers, instead of asking the system.
+    #[cfg(test)]
+    test_network_dns: Mutex<Option<Vec<String>>>,
 }
 
 /// Slot in `DnsContext::detached_primaries`; released on drop.
@@ -2091,6 +2094,8 @@ impl DnsContext {
             upstream_slots: Arc::new(tokio::sync::Semaphore::new(MAX_INFLIGHT_UPSTREAM)),
             udp_query_slots: Arc::new(tokio::sync::Semaphore::new(MAX_PENDING_UDP_QUERIES)),
             tcp_client_slots: Arc::new(tokio::sync::Semaphore::new(MAX_TCP_CLIENTS)),
+            #[cfg(test)]
+            test_network_dns: Mutex::new(None),
         })
     }
 
@@ -2548,7 +2553,8 @@ impl DnsContext {
                                 &up_bg,
                                 &fb_bg,
                                 &proxy_bg,
-                                enabled,
+                                to_network,
+                                block_ech,
                                 check_rebind,
                             )
                             .await;
@@ -2647,48 +2653,20 @@ impl DnsContext {
         .await
         {
             Ok(Ok(_permit)) => {
-                // Names only the local network knows go to its own DNS server first.
-                let network_first = to_network || is_connectivity_check_name(&parsed.qname);
-                let local = if network_first && active_tcp_proxy(&proxy).is_none() {
-                    // Bounded as a whole (server discovery + two servers), so a slow
-                    // `dumpsys` can never pin this upstream slot.
-                    tokio::time::timeout(NETWORK_DNS_TOTAL_TIMEOUT, self.forward_network_dns(query))
-                        .await
-                        .ok()
-                        .flatten()
-                } else {
-                    None
-                };
-                match local {
-                    Some(r) => Ok((r, false)),
-                    None => {
-                        let res = self
-                            .forward_upstream_tagged(
-                                query,
-                                &upstream_mode,
-                                &upstream_dns,
-                                &fallback_dns,
-                                &proxy,
-                            )
-                            .await;
-                        self.network_dns_last_resort(
-                            query,
-                            res,
-                            &upstream_mode,
-                            &proxy,
-                            network_first,
-                        )
-                        .await
-                    }
-                }
+                self.resolve_upstream(
+                    query,
+                    &parsed.qname,
+                    parsed.qtype,
+                    to_network,
+                    block_ech,
+                    &upstream_mode,
+                    &upstream_dns,
+                    &fallback_dns,
+                    &proxy,
+                )
+                .await
             }
             _ => Err("too many concurrent upstream lookups".to_string()),
-        };
-        let upstream_res = match upstream_res {
-            Ok((r, fb)) if block_ech && parsed.qtype == QTYPE_HTTPS => {
-                Ok((crate::dnsadv::strip_ech(&r).unwrap_or(r), fb))
-            }
-            other => other,
         };
 
         if let Some(tx) = inflight_tx {
@@ -2803,6 +2781,57 @@ impl DnsContext {
         None
     }
 
+    /// Resolve a cache miss or a background refresh with the same rules: names only the local
+    /// network knows go to its own DNS server first, then the configured upstream, then the
+    /// fail-open last resorts; ECH is stripped from HTTPS records when "Block ECH" is on.
+    #[allow(clippy::too_many_arguments)]
+    async fn resolve_upstream(
+        self: &Arc<Self>,
+        query: &[u8],
+        qname: &str,
+        qtype: u16,
+        to_network: bool,
+        block_ech: bool,
+        upstream_mode: &str,
+        upstream_dns: &str,
+        fallback_dns: &str,
+        proxy: &ProxyConfig,
+    ) -> Result<(Vec<u8>, bool), String> {
+        let network_first = to_network || is_connectivity_check_name(qname);
+        let local = if network_first && active_tcp_proxy(proxy).is_none() {
+            // Bounded as a whole (server discovery + two servers), so a slow
+            // `dumpsys` can never pin this upstream slot.
+            tokio::time::timeout(NETWORK_DNS_TOTAL_TIMEOUT, self.forward_network_dns(query))
+                .await
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+        let res = match local {
+            Some(r) => Ok((r, false)),
+            None => {
+                let res = self
+                    .forward_upstream_tagged(
+                        query,
+                        upstream_mode,
+                        upstream_dns,
+                        fallback_dns,
+                        proxy,
+                    )
+                    .await;
+                self.network_dns_last_resort(query, res, upstream_mode, proxy, network_first)
+                    .await
+            }
+        };
+        match res {
+            Ok((r, fb)) if block_ech && qtype == QTYPE_HTTPS => {
+                Ok((crate::dnsadv::strip_ech(&r).unwrap_or(r), fb))
+            }
+            other => other,
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn refresh_stale_entry(
         self: &Arc<Self>,
@@ -2813,15 +2842,21 @@ impl DnsContext {
         upstream_dns: &str,
         fallback_dns: &str,
         proxy: &ProxyConfig,
-        _enabled: bool,
+        to_network: bool,
+        block_ech: bool,
         check_rebind: bool,
     ) {
         // Background refresh never waits for a slot: under load it is simply skipped.
         let permit = Arc::clone(&self.upstream_slots).try_acquire_owned().ok();
         let res = match permit {
             Some(_permit) => {
-                self.forward_upstream_tagged(
+                let qtype = cache_key.qtype;
+                self.resolve_upstream(
                     query,
+                    qname,
+                    qtype,
+                    to_network,
+                    block_ech,
                     upstream_mode,
                     upstream_dns,
                     fallback_dns,
@@ -3134,7 +3169,15 @@ impl DnsContext {
     }
 
     async fn forward_network_dns(&self, query: &[u8]) -> Option<Vec<u8>> {
+        #[cfg(test)]
+        if let Some(list) = self.test_network_dns.lock().ok().and_then(|g| g.clone()) {
+            return self.ask_network_dns(query, &list).await;
+        }
         let servers = crate::dnsadv::network_dns_servers(network_generation()).await;
+        self.ask_network_dns(query, &servers).await
+    }
+
+    async fn ask_network_dns(&self, query: &[u8], servers: &[String]) -> Option<Vec<u8>> {
         let budget = FALLBACK_TIMEOUT.min(Duration::from_millis(1500));
         for s in servers.iter().take(2) {
             if let Ok(r) = self.forward_plain(query, s, budget).await {

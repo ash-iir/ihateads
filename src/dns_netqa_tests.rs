@@ -749,3 +749,128 @@ async fn netqa_strict_encrypted_dns_never_uses_plain_fallback() {
         "strict mode sent a plaintext query"
     );
 }
+
+/// UDP DNS server answering every query with one HTTPS record that carries an `ech` param.
+async fn fake_udp_https_ech() -> (u16, Arc<AtomicUsize>) {
+    let sock = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let port = sock.local_addr().unwrap().port();
+    let seen = Arc::new(AtomicUsize::new(0));
+    let seen2 = seen.clone();
+    tokio::spawn(async move {
+        let mut buf = [0u8; 2048];
+        loop {
+            let (n, peer) = sock.recv_from(&mut buf).await.unwrap();
+            seen2.fetch_add(1, Ordering::SeqCst);
+            let q = &buf[..n];
+            let p = parse_dns_query(q).unwrap();
+            let mut out = Vec::new();
+            out.extend_from_slice(&q[0..2]);
+            out.extend_from_slice(&(FLAG_QR | FLAG_RD | FLAG_RA).to_be_bytes());
+            out.extend_from_slice(&[0, 1, 0, 1, 0, 0, 0, 0]);
+            out.extend_from_slice(&q[DNS_HEADER_LEN..p.question_end]);
+            out.extend_from_slice(&[0xC0, 0x0C, 0, 65, 0, 1, 0, 0, 1, 44]);
+            let mut rd = vec![0, 1, 0];
+            rd.extend_from_slice(&[0, 1, 0, 3, 2, b'h', b'2']);
+            rd.extend_from_slice(&[0, 5, 0, 4, 0xAA, 0xBB, 0xCC, 0xDD]);
+            out.extend_from_slice(&(rd.len() as u16).to_be_bytes());
+            out.extend_from_slice(&rd);
+            let _ = sock.send_to(&out, peer).await;
+        }
+    });
+    (port, seen)
+}
+
+fn plain_cfg(up_port: u16) -> Config {
+    let mut cfg = Config::default();
+    cfg.filter_lists.clear();
+    cfg.upstream_mode = "plain".to_string();
+    cfg.upstream_dns = format!("127.0.0.1:{}", up_port);
+    cfg.fallback_dns = cfg.upstream_dns.clone();
+    cfg
+}
+
+/// A local name refreshed in the background goes to the network's own DNS again, never to
+/// the configured upstream (which would answer NXDOMAIN and leak the name).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn netqa_refresh_keeps_local_names_on_network_dns() {
+    let (net_port, net_seen) = fake_udp(Duration::from_millis(1), 0).await;
+    let (up_port, up_seen) = fake_udp(Duration::from_millis(1), 0).await;
+    let cfg = plain_cfg(up_port);
+    let up = cfg.upstream_dns.clone();
+    let ctx = ctx_with(cfg, None);
+    *ctx.test_network_dns.lock().unwrap() = Some(vec![format!("127.0.0.1:{}", net_port)]);
+    let q = make_query(0x4242, "nas.lan", QTYPE_A);
+    let r = ctx.handle_query(&q, false).await.unwrap();
+    assert_eq!(first_ip(&r), "Some(5.6.7.8)");
+    assert_eq!(net_seen.load(Ordering::SeqCst), 1);
+    assert_eq!(up_seen.load(Ordering::SeqCst), 0);
+    let key = CacheKey {
+        qname: "nas.lan".to_string(),
+        qtype: QTYPE_A,
+        qclass: QCLASS_IN,
+        do_bit: false,
+    };
+    ctx.refresh_stale_entry(
+        &q,
+        key,
+        "nas.lan",
+        "plain",
+        &up,
+        &up,
+        &ProxyConfig::default(),
+        true,
+        false,
+        false,
+    )
+    .await;
+    assert_eq!(
+        net_seen.load(Ordering::SeqCst),
+        2,
+        "refresh asked the network"
+    );
+    assert_eq!(
+        up_seen.load(Ordering::SeqCst),
+        0,
+        "refresh leaked to upstream"
+    );
+}
+
+/// With "Block ECH" on, a background refresh caches the HTTPS record without `ech`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn netqa_refresh_strips_ech() {
+    let (up_port, up_seen) = fake_udp_https_ech().await;
+    let cfg = plain_cfg(up_port);
+    let up = cfg.upstream_dns.clone();
+    let ctx = ctx_with(cfg, None);
+    let q = make_query(0x5151, "ech.example.com", QTYPE_HTTPS);
+    let key = CacheKey {
+        qname: "ech.example.com".to_string(),
+        qtype: QTYPE_HTTPS,
+        qclass: QCLASS_IN,
+        do_bit: false,
+    };
+    ctx.refresh_stale_entry(
+        &q,
+        key.clone(),
+        "ech.example.com",
+        "plain",
+        &up,
+        &up,
+        &ProxyConfig::default(),
+        false,
+        true,
+        false,
+    )
+    .await;
+    assert_eq!(up_seen.load(Ordering::SeqCst), 1);
+    let hit = ctx
+        .cache
+        .lock()
+        .unwrap()
+        .get(&key, 0x5151, FLAG_RD, boot_now())
+        .expect("refreshed entry cached");
+    assert!(
+        crate::dnsadv::strip_ech(&hit.response).is_none(),
+        "cached answer still carries ech"
+    );
+}
