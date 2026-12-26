@@ -2362,6 +2362,8 @@ where
     let ua = req.get("user-agent").map(|s| s.to_string());
     // The response body is written after its head, not appended to it (no extra copy).
     let mut resp_body: Vec<u8> = Vec::new();
+    // The body's share of the page memory budget, held until it is written.
+    let mut resp_charge = None;
     let resp: Vec<u8> = match parsed {
         Err(_) => send_json("400 Bad Request", "invalid JSON body").into_bytes(),
         Ok(xr) => {
@@ -2399,6 +2401,7 @@ where
                         )
                         .into_bytes();
                         resp_body = r.body;
+                        resp_charge = Some(r.charge);
                         head
                     }
                 },
@@ -2411,6 +2414,8 @@ where
         client.inner.write_all(&resp_body).await?;
     }
     client.inner.flush().await?;
+    drop(resp_body);
+    drop(resp_charge);
     Ok(closes)
 }
 

@@ -63,6 +63,113 @@ pub struct XhrResp {
     pub final_url: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    /// The body's share of the page memory budget, held until the response is sent on.
+    pub charge: Charge,
+}
+
+/// Memory a script response holds, counted in the page memory budget (`tuning::HTML_KIB`,
+/// in KiB), so pages and script responses together stay inside the limit the user set.
+///
+/// A response asks for room as its buffers grow. Up to `CHARGE_NO_WAIT` it never waits; above
+/// that it waits up to `CHARGE_GRACE` in total for pages to give room back (polling, so it
+/// never queues ahead of a page), then goes on uncounted: a busy budget never fails a request
+/// (fail open, the same as before). A response larger than the whole budget takes all of it.
+pub struct Charge {
+    permit: Option<tokio::sync::SemaphorePermit<'static>>,
+    waited: Duration,
+}
+
+const CHARGE_NO_WAIT: usize = 1024 * 1024;
+const CHARGE_GRACE: Duration = Duration::from_secs(3);
+const CHARGE_POLL: Duration = Duration::from_millis(25);
+
+impl Charge {
+    pub fn new() -> Self {
+        Charge {
+            permit: None,
+            waited: Duration::ZERO,
+        }
+    }
+
+    fn budget() -> &'static tokio::sync::Semaphore {
+        crate::tuning::HTML_KIB.sem()
+    }
+
+    /// KiB held now.
+    pub fn kib(&self) -> usize {
+        self.permit.as_ref().map(|p| p.num_permits()).unwrap_or(0)
+    }
+
+    fn try_take(&mut self, kib: usize) -> bool {
+        match Self::budget().try_acquire_many(kib.min(u32::MAX as usize) as u32) {
+            Ok(p) => {
+                match self.permit.as_mut() {
+                    Some(held) => held.merge(p),
+                    None => self.permit = Some(p),
+                }
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Makes the charge cover `bytes` (capped at the whole budget).
+    pub async fn ensure(&mut self, bytes: usize) {
+        let want = bytes
+            .div_ceil(1024)
+            .min(crate::tuning::HTML_KIB.size().max(1));
+        let held = self.kib();
+        if want <= held {
+            return;
+        }
+        let more = want - held;
+        if self.try_take(more) || bytes <= CHARGE_NO_WAIT {
+            return;
+        }
+        while self.waited < CHARGE_GRACE {
+            tokio::time::sleep(CHARGE_POLL).await;
+            self.waited += CHARGE_POLL;
+            if self.try_take(more) {
+                return;
+            }
+        }
+    }
+
+    /// Makes the charge cover `bytes` if the budget has room now (never waits).
+    fn ensure_now(&mut self, bytes: usize) {
+        let want = bytes
+            .div_ceil(1024)
+            .min(crate::tuning::HTML_KIB.size().max(1));
+        let held = self.kib();
+        if want > held {
+            self.try_take(want - held);
+        }
+    }
+
+    /// Gives back `bytes` of the charge (a buffer that was freed).
+    fn release(&mut self, bytes: usize) {
+        let give = (bytes / 1024).min(self.kib());
+        if give == 0 {
+            return;
+        }
+        if give == self.kib() {
+            self.permit = None;
+        } else if let Some(p) = self.permit.as_mut() {
+            drop(p.split(give));
+        }
+    }
+}
+
+impl Default for Charge {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::fmt::Debug for Charge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Charge({} KiB)", self.kib())
+    }
 }
 
 fn host_matches(host: &str, base: &str) -> bool {
@@ -319,9 +426,14 @@ fn head_content_length(head: &[u8]) -> Option<usize> {
     cl
 }
 
-/// Reads the whole response (at most `read_cap + 1` bytes). Once the head is in, a body with
-/// a Content-Length gets its buffer sized once instead of growing by doubling.
-async fn read_response<S: tokio::io::AsyncRead + Unpin>(s: &mut S, read_cap: u64) -> Vec<u8> {
+/// Reads the whole response (at most `read_cap + 1` bytes), counting its buffer in `charge`.
+/// Once the head is in, a body with a Content-Length gets its buffer sized once; a body of
+/// unknown length grows by doubling, up to the cap, and asks for room before each growth.
+async fn read_response<S: tokio::io::AsyncRead + Unpin>(
+    s: &mut S,
+    read_cap: u64,
+    charge: &mut Charge,
+) -> Vec<u8> {
     let limit = read_cap + 1;
     let mut raw = Vec::with_capacity(32 * 1024);
     // Servers often drop TLS without close_notify; keep what was read.
@@ -331,6 +443,7 @@ async fn read_response<S: tokio::io::AsyncRead + Unpin>(s: &mut S, read_cap: u64
                 let total = (he as u64 + 4).saturating_add(cl as u64).min(limit) as usize;
                 // One spare byte, so reading EOF does not grow the buffer.
                 if total + 1 > raw.capacity() {
+                    charge.ensure(total + 1).await;
                     raw.reserve_exact(total + 1 - raw.len());
                 }
             }
@@ -348,10 +461,48 @@ async fn read_response<S: tokio::io::AsyncRead + Unpin>(s: &mut S, read_cap: u64
             _ => return raw,
         }
     }
-    let room = limit.saturating_sub(raw.len() as u64);
-    let _ = (&mut *s).take(room).read_to_end(&mut raw).await;
+    charge.ensure(raw.capacity()).await;
+    while (raw.len() as u64) < limit {
+        if raw.capacity() == raw.len() {
+            let cap = (raw.capacity().max(32 * 1024) as u64)
+                .saturating_mul(2)
+                .min(limit + 1) as usize;
+            charge.ensure(cap).await;
+            raw.reserve_exact(cap - raw.len());
+        }
+        let room = (limit - raw.len() as u64).min((raw.capacity() - raw.len()) as u64);
+        match (&mut *s).take(room).read_buf(&mut raw).await {
+            Ok(n) if n > 0 => {}
+            _ => break,
+        }
+    }
     raw
 }
+
+/// Size of the decoded data a gzip member says it holds (its ISIZE trailer, mod 2^32).
+fn gzip_size_hint(data: &[u8]) -> Option<usize> {
+    if data.len() < 18 || data[0] != 0x1f || data[1] != 0x8b {
+        return None;
+    }
+    let t = &data[data.len() - 4..];
+    Some(u32::from_le_bytes([t[0], t[1], t[2], t[3]]) as usize)
+}
+
+/// Gunzips `data` into one buffer sized from the gzip trailer (at most `max` bytes).
+fn gunzip(data: &[u8], max: usize, cap: usize) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(cap);
+    GzDecoder::new(data)
+        .take(max as u64 + 1)
+        .read_to_end(&mut out)
+        .map_err(|e| format!("gzip: {}", e))?;
+    if out.len() > max {
+        return Err(format!("response larger than {} bytes", max));
+    }
+    Ok(out)
+}
+
+/// Compressed bodies above this size are gunzipped on the blocking pool, not the async worker.
+const GUNZIP_INLINE_MAX: usize = 64 * 1024;
 
 /// Make one script request. `page_host` is the site the script runs on.
 pub async fn perform(
@@ -419,6 +570,7 @@ async fn perform_inner(
         }
     }
     let mut current = req.url.trim().to_string();
+    let mut charge = Charge::new();
     for hop in 0..=MAX_REDIRECTS {
         let (is_https, host, port, path) = crate::filter::parse_http_url(&current)?;
         if path.bytes().any(|b| b <= b' ' || b == 0x7f) {
@@ -460,7 +612,7 @@ async fn perform_inner(
             if !body.is_empty() {
                 s.write_all(&body).await.map_err(|e| e.to_string())?;
             }
-            raw = read_response(&mut s, read_cap).await;
+            raw = read_response(&mut s, read_cap, &mut charge).await;
         } else {
             let mut s = tcp;
             s.write_all(head.as_bytes())
@@ -469,7 +621,7 @@ async fn perform_inner(
             if !body.is_empty() {
                 s.write_all(&body).await.map_err(|e| e.to_string())?;
             }
-            raw = read_response(&mut s, read_cap).await;
+            raw = read_response(&mut s, read_cap, &mut charge).await;
         }
         if raw.len() as u64 > read_cap {
             return Err(format!("response larger than {} bytes", max));
@@ -523,6 +675,7 @@ async fn perform_inner(
                             body.clear();
                             headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
                         }
+                        charge.release(raw.capacity());
                         current = next;
                         continue;
                     }
@@ -549,15 +702,29 @@ async fn perform_inner(
             raw
         };
         let data = if gzip && !data.is_empty() {
-            let mut out = Vec::with_capacity(data.len().min(max + 1));
-            GzDecoder::new(&data[..])
-                .take(max as u64 + 1)
-                .read_to_end(&mut out)
-                .map_err(|e| format!("gzip: {}", e))?;
-            if out.len() > max {
-                return Err(format!("response larger than {} bytes", max));
-            }
-            drop(data);
+            // One output buffer sized from the gzip trailer (+1 so EOF needs no growth).
+            let cap = gzip_size_hint(&data)
+                .filter(|&n| n > 0)
+                .unwrap_or_else(|| data.len().saturating_mul(4))
+                // Deflate never expands more than about 1032:1, so a forged trailer can not
+                // reserve more than the data could hold.
+                .min(data.len().saturating_mul(1032))
+                .min(max)
+                + 1;
+            let held = data.capacity();
+            charge.ensure(held + cap).await;
+            let out = if data.len() <= GUNZIP_INLINE_MAX {
+                let out = gunzip(&data, max, cap);
+                drop(data);
+                out?
+            } else {
+                tokio::task::spawn_blocking(move || gunzip(&data, max, cap))
+                    .await
+                    .map_err(|_| "gzip: decoder stopped".to_string())??
+            };
+            // The compressed buffer is gone; keep the charge in step with what is held now.
+            charge.release(held);
+            charge.ensure_now(out.capacity());
             out
         } else {
             data
@@ -568,6 +735,7 @@ async fn perform_inner(
             final_url: current,
             headers: resp_headers,
             body: data,
+            charge,
         });
     }
     Err("too many redirects".into())
@@ -604,8 +772,10 @@ mod tests {
             w.write_all(head.as_bytes()).await.unwrap();
             w.write_all(&b2).await.unwrap();
         });
-        let raw = read_response(&mut r, 1 << 20).await;
+        let mut charge = Charge::new();
+        let raw = read_response(&mut r, 1 << 20, &mut charge).await;
         wr.await.unwrap();
+        assert!(charge.kib() * 1024 >= raw.capacity(), "{:?}", charge);
         let he = find_header_end(&raw).unwrap();
         assert_eq!(&raw[he + 4..], &body[..]);
         assert!(
@@ -624,6 +794,71 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn unknown_length_body_is_charged_and_grows_bounded() {
+        use tokio::io::AsyncWriteExt as _;
+        let body = vec![b'y'; 700_000];
+        let (mut w, mut r) = tokio::io::duplex(1 << 16);
+        let b2 = body.clone();
+        let wr = tokio::spawn(async move {
+            w.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+            w.write_all(&b2).await.unwrap();
+        });
+        let mut charge = Charge::new();
+        let raw = read_response(&mut r, 4 << 20, &mut charge).await;
+        wr.await.unwrap();
+        let he = find_header_end(&raw).unwrap();
+        assert_eq!(&raw[he + 4..], &body[..]);
+        assert!(raw.capacity() < 2 * raw.len(), "{}", raw.capacity());
+        assert!(charge.kib() * 1024 >= raw.capacity(), "{:?}", charge);
+        // The cap holds for a body of unknown length too.
+        let (mut w, mut r) = tokio::io::duplex(1 << 16);
+        let wr = tokio::spawn(async move {
+            w.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+            let _ = w.write_all(&vec![b'z'; 300_000]).await;
+        });
+        let raw = read_response(&mut r, 100_000, &mut Charge::new()).await;
+        drop(r);
+        let _ = wr.await;
+        assert_eq!(raw.len(), 100_001);
+    }
+
+    #[tokio::test]
+    async fn charge_grows_and_gives_back() {
+        let mut c = Charge::new();
+        c.ensure(2 * 1024 * 1024).await;
+        assert_eq!(c.kib(), 2048);
+        c.ensure(1024).await;
+        assert_eq!(c.kib(), 2048);
+        c.release(1024 * 1024);
+        assert_eq!(c.kib(), 1024);
+        c.release(8 * 1024 * 1024);
+        assert_eq!(c.kib(), 0);
+        // Never more than the whole budget.
+        let all = crate::tuning::HTML_KIB.size();
+        let mut big = Charge::new();
+        big.ensure_now((all + 4096) * 1024);
+        assert!(big.kib() <= all);
+    }
+
+    #[test]
+    fn gunzip_buffer_is_sized_from_the_trailer() {
+        use flate2::write::GzEncoder;
+        use std::io::Write as _;
+        let plain: Vec<u8> = (0..500_000u32).map(|i| (i % 251) as u8).collect();
+        let mut e = GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        e.write_all(&plain).unwrap();
+        let gz = e.finish().unwrap();
+        assert_eq!(gzip_size_hint(&gz), Some(plain.len()));
+        assert_eq!(gzip_size_hint(b"not gzip at all, really"), None);
+        let out = gunzip(&gz, 1 << 20, plain.len() + 1).unwrap();
+        assert_eq!(out, plain);
+        assert_eq!(out.capacity(), plain.len() + 1);
+        assert!(gunzip(&gz, 1000, 1001).is_err());
     }
 
     fn c(v: &[&str]) -> Vec<String> {
