@@ -7172,7 +7172,7 @@ mod tests {
         let (f, dir) = crate::filter::scam_test_engine(true);
         let mut c = crate::config::Config::default();
         c.filter_lists.clear();
-        let config: SharedConfig = Arc::new(tokio::sync::RwLock::new(c));
+        let config: SharedConfig = Arc::new(crate::config::ConfigLock::new(c));
         let host = "port.scam-a.example";
         let page = scam_request_on(
             &f,
@@ -7274,7 +7274,7 @@ mod tests {
         let (f, dir) = crate::filter::scam_test_engine(true);
         let mut c = crate::config::Config::default();
         c.filter_lists.clear();
-        let config: SharedConfig = Arc::new(tokio::sync::RwLock::new(c));
+        let config: SharedConfig = Arc::new(crate::config::ConfigLock::new(c));
         let host = "pay.scam-a.example";
 
         // Top-level page load: the warning page with a token, no upstream.
@@ -7386,7 +7386,7 @@ mod tests {
         let (f, dir) = crate::filter::scam_test_engine(true);
         let mut c = crate::config::Config::default();
         c.filter_lists.clear();
-        let config: SharedConfig = Arc::new(tokio::sync::RwLock::new(c));
+        let config: SharedConfig = Arc::new(crate::config::ConfigLock::new(c));
         let chrome_post = |host: &str, tok: &str, origin: &str, site: &str, action: &str| {
             let body = format!("token={}&action={}", tok, action);
             format!(

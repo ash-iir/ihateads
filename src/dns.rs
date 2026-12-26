@@ -1365,7 +1365,8 @@ pub fn qtype_name(qtype: u16) -> &'static str {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CacheKey {
-    pub qname: String,
+    /// Shared by the cache map key, its LRU node and the in-flight map (one allocation).
+    pub qname: Arc<str>,
     pub qtype: u16,
     pub qclass: u16,
     /// EDNS DO bit of the query: DNSSEC-validating clients get their own (RRSIG) answers.
@@ -2051,8 +2052,100 @@ fn block_mode_static(mode: &str) -> &'static str {
     }
 }
 
+/// What the DNS path reads from the config, derived once per config change (not per query):
+/// no lock on the hot path, no per-query copies of the per-app rules or app lists.
+struct DnsSnapshot {
+    /// `ConfigLock::revision` this was built from.
+    revision: u64,
+    enabled: bool,
+    /// Bypass + DNS-direct apps (`uid % 100000`), sorted, no duplicates. Empty while disabled.
+    bypass_apps: Vec<u32>,
+    /// Per-app rules. Empty while disabled.
+    app_rules: Vec<crate::config::AppRule>,
+    /// Block mode for per-app blocks ("null_ip" while disabled, as before).
+    app_block_mode: &'static str,
+    blocked_ttl: u32,
+    cache_size: usize,
+    dns_rebinding_protection: bool,
+    safe_search_enabled: bool,
+    /// `https_mitm_enabled && system_ca_trust`; the `disable_ca` flag is checked per query.
+    https_mitm_wanted: bool,
+    dns_block_mode: &'static str,
+    block_doh_bypass: bool,
+    local_names_to_network: bool,
+    fallback_domains: Vec<String>,
+    block_ech: bool,
+    scam_warning_page: bool,
+    https_uids: Vec<u32>,
+    strict_encrypted_dns: bool,
+    upstream_mode: String,
+    upstream_dns: String,
+    fallback_dns: String,
+    proxy: ProxyConfig,
+    dns_timeout_ms: u32,
+}
+
+impl DnsSnapshot {
+    fn build(cfg: &crate::config::Config, revision: u64) -> Self {
+        let (bypass_apps, app_rules, app_block_mode, blocked_ttl) = if cfg.enabled {
+            let mut apps: Vec<u32> = cfg
+                .excluded_uids
+                .iter()
+                .chain(cfg.dns_direct_uids.iter())
+                .map(|u| u % 100_000)
+                .collect();
+            apps.sort_unstable();
+            apps.dedup();
+            (
+                apps,
+                cfg.app_rules.clone(),
+                block_mode_static(&cfg.dns_block_mode),
+                cfg.blocked_ttl,
+            )
+        } else {
+            (Vec::new(), Vec::new(), "null_ip", BLOCKED_TTL)
+        };
+        Self {
+            revision,
+            enabled: cfg.enabled,
+            bypass_apps,
+            app_rules,
+            app_block_mode,
+            blocked_ttl,
+            cache_size: cfg.cache_size,
+            dns_rebinding_protection: cfg.dns_rebinding_protection,
+            safe_search_enabled: cfg.safe_search_enabled,
+            https_mitm_wanted: cfg.https_mitm_enabled && cfg.system_ca_trust,
+            dns_block_mode: block_mode_static(&cfg.dns_block_mode),
+            block_doh_bypass: cfg.block_doh_bypass,
+            local_names_to_network: cfg.local_names_to_network,
+            fallback_domains: cfg.fallback_domains.clone(),
+            block_ech: cfg.block_ech,
+            scam_warning_page: cfg.scam_warning_page,
+            https_uids: cfg.https_uids.clone(),
+            strict_encrypted_dns: cfg.strict_encrypted_dns,
+            upstream_mode: cfg.upstream_mode.clone(),
+            upstream_dns: cfg.upstream_dns.clone(),
+            fallback_dns: cfg.fallback_dns.clone(),
+            proxy: cfg.proxy.clone(),
+            dns_timeout_ms: cfg.tuning.dns_timeout_ms,
+        }
+    }
+
+    fn is_bypassed(&self, uid: u32) -> bool {
+        uid >= 10_000 && self.bypass_apps.binary_search(&(uid % 100_000)).is_ok()
+    }
+
+    /// Same as `Config::https_mitm_effective`.
+    fn https_mitm_effective(&self) -> bool {
+        self.https_mitm_wanted && !crate::config::ca_disable_flag_present()
+    }
+}
+
 pub struct DnsContext {
     config: SharedConfig,
+    /// Derived from `config`, rebuilt on the first query after a config change.
+    snapshot: Mutex<Option<Arc<DnsSnapshot>>>,
     filter: Arc<FilterEngine>,
     stats: Arc<Stats>,
     cache: Mutex<DnsCache>,
@@ -2119,6 +2212,7 @@ impl DnsContext {
 
         Arc::new(Self {
             config,
+            snapshot: Mutex::new(None),
             filter,
             stats,
             cache: Mutex::new(DnsCache::new(initial_cache_size)),
@@ -2217,6 +2311,34 @@ impl DnsContext {
             .map_err(|e| format!("tls handshake {}: {}", host, e))
     }
 
+    /// The config as the DNS path needs it. Rebuilt (one config read) only when the config
+    /// changed since the last build; otherwise a lock-free revision check and an `Arc` clone.
+    async fn snapshot(&self) -> Arc<DnsSnapshot> {
+        // Read before the config lock: a write that lands meanwhile moves the revision again,
+        // so the next query rebuilds (never a stale copy marked as current).
+        let revision = self.config.revision();
+        if let Some(snap) = self
+            .snapshot
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().filter(|s| s.revision == revision).cloned())
+        {
+            return snap;
+        }
+        let snap = {
+            let cfg = self.config.read().await;
+            crate::dnsadv::sync_block_ips(&cfg.block_ip4, &cfg.block_ip6);
+            Arc::new(DnsSnapshot::build(&cfg, revision))
+        };
+        if let Ok(mut g) = self.snapshot.lock() {
+            // Keep a newer copy another query built meanwhile.
+            if g.as_ref().is_none_or(|s| s.revision <= revision) {
+                *g = Some(Arc::clone(&snap));
+            }
+        }
+        snap
+    }
+
     /// Process a single raw DNS query packet and return the wire response.
     #[allow(dead_code)] // used by the tests
     pub async fn handle_query(self: &Arc<Self>, query: &[u8], is_tcp: bool) -> Option<Vec<u8>> {
@@ -2236,31 +2358,17 @@ impl DnsContext {
         client_uid: Option<u32>,
     ) -> Option<Vec<u8>> {
         let arrived = Instant::now();
-        let (enabled, excluded_apps, app_rules, block_mode, cfg_ttl) = {
-            let cfg = self.config.read().await;
-            crate::dnsadv::sync_block_ips(&cfg.block_ip4, &cfg.block_ip6);
-            if cfg.enabled {
-                (
-                    true,
-                    cfg.excluded_uids
-                        .iter()
-                        .chain(cfg.dns_direct_uids.iter())
-                        .map(|u| u % 100_000)
-                        .collect::<Vec<u32>>(),
-                    cfg.app_rules.clone(),
-                    block_mode_static(&cfg.dns_block_mode),
-                    cfg.blocked_ttl,
-                )
-            } else {
-                (false, Vec::new(), Vec::new(), "null_ip", BLOCKED_TTL)
-            }
-        };
+        let snap = self.snapshot().await;
+        let enabled = snap.enabled;
+        let excluded_apps = &snap.bypass_apps;
+        let app_rules = &snap.app_rules;
+        let block_mode = snap.app_block_mode;
         let blocked_ttl_val = if excluded_apps.is_empty() && app_rules.is_empty() {
-            cfg_ttl
+            snap.blocked_ttl
         } else {
             0
         };
-        let is_bypassed = |uid: u32| uid >= 10_000 && excluded_apps.contains(&(uid % 100_000));
+        let is_bypassed = |uid: u32| snap.is_bypassed(uid);
         // Attribute the lookup to an app (Bypass, per-app rules, per-app log: issues #14, #15).
         // Android sends app lookups from netd as root / AID_DNS; the app is found from the
         // lookups netd has in progress. With several apps waiting at once it stays unknown.
@@ -2270,8 +2378,8 @@ impl DnsContext {
                 if enabled
                     && (u == crate::requester::AID_ROOT || u == crate::requester::AID_DNS)
                     && needs_app_attribution(
-                        &excluded_apps,
-                        &app_rules,
+                        excluded_apps,
+                        app_rules,
                         self.stats.is_logging_enabled(),
                     ) =>
             {
@@ -2331,7 +2439,15 @@ impl DnsContext {
             }
         }
         let resp = self
-            .handle_query_impl(query, parsed_query, is_tcp, uid, bypass, blocked_ttl_val)
+            .handle_query_impl(
+                &snap,
+                query,
+                parsed_query,
+                is_tcp,
+                uid,
+                bypass,
+                blocked_ttl_val,
+            )
             .await?;
         if zero_ttl {
             // Never let netd cache (and share with other apps) an answer meant for one app.
@@ -2342,8 +2458,10 @@ impl DnsContext {
         Some(resp)
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn handle_query_impl(
         self: &Arc<Self>,
+        snap: &Arc<DnsSnapshot>,
         query: &[u8],
         parsed_query: Result<DnsQuestion, &'static str>,
         is_tcp: bool,
@@ -2374,14 +2492,14 @@ impl DnsContext {
             block_ech,
             scam_sinkhole_ok,
         ) = {
-            let cfg = self.config.read().await;
+            let cfg = &**snap;
             (
                 cfg.enabled,
                 cfg.cache_size,
                 cfg.dns_rebinding_protection,
                 cfg.safe_search_enabled,
                 cfg.https_mitm_effective(),
-                block_mode_static(&cfg.dns_block_mode),
+                cfg.dns_block_mode,
                 cfg.block_doh_bypass,
                 crate::dnsadv::wants_network_dns(
                     &parsed.qname,
@@ -2530,7 +2648,7 @@ impl DnsContext {
 
         // 2. Check in-memory LRU cache (lock released immediately, never held across .await).
         let cache_key = CacheKey {
-            qname: parsed.qname.clone(),
+            qname: Arc::from(parsed.qname.as_str()),
             qtype: parsed.qtype,
             qclass: parsed.qclass,
             do_bit: query_do_bit(query, &parsed),
@@ -2582,24 +2700,16 @@ impl DnsContext {
                         let key_bg = cache_key.clone();
                         let qname_bg = parsed.qname.clone();
                         tokio::spawn(async move {
-                            let (mode_bg, up_bg, fb_bg, proxy_bg) = {
-                                let cfg = ctx_bg.config.read().await;
-                                (
-                                    cfg.upstream_mode.clone(),
-                                    cfg.upstream_dns.clone(),
-                                    cfg.fallback_dns.clone(),
-                                    cfg.proxy.clone(),
-                                )
-                            };
+                            let snap_bg = ctx_bg.snapshot().await;
                             ctx_bg
                                 .refresh_stale_entry(
                                     &q_bg,
                                     key_bg,
                                     &qname_bg,
-                                    &mode_bg,
-                                    &up_bg,
-                                    &fb_bg,
-                                    &proxy_bg,
+                                    &snap_bg.upstream_mode,
+                                    &snap_bg.upstream_dns,
+                                    &snap_bg.fallback_dns,
+                                    &snap_bg.proxy,
                                     to_network,
                                     block_ech,
                                     check_rebind,
@@ -2701,17 +2811,16 @@ impl DnsContext {
             key: cache_key.clone(),
         });
 
-        // Clone upstream config + ProxyConfig (incl. wg_config) ONLY on actual cache-miss leader.
-        let (upstream_mode, upstream_dns, fallback_dns, proxy) = {
-            let cfg = self.config.read().await;
-            self.set_upstream_timeout_ms(cfg.tuning.dns_timeout_ms);
-            (
-                cfg.upstream_mode.clone(),
-                cfg.upstream_dns.clone(),
-                cfg.fallback_dns.clone(),
-                cfg.proxy.clone(),
-            )
-        };
+        // Upstream settings from the snapshot (no copy of the proxy / WireGuard config per miss).
+        // Taken again here: the config may have changed while this query waited.
+        let snap = self.snapshot().await;
+        self.set_upstream_timeout_ms(snap.dns_timeout_ms);
+        let (upstream_mode, upstream_dns, fallback_dns, proxy) = (
+            &snap.upstream_mode,
+            &snap.upstream_dns,
+            &snap.fallback_dns,
+            &snap.proxy,
+        );
 
         // 4. Forward to upstream (persistent DoH / DoT / Plain), with fast fallback.
         // Bounded concurrency (review #4): waiting for a slot holds no socket or fd.
@@ -2731,10 +2840,10 @@ impl DnsContext {
                     parsed.qtype,
                     to_network,
                     block_ech,
-                    &upstream_mode,
-                    &upstream_dns,
-                    &fallback_dns,
-                    &proxy,
+                    upstream_mode,
+                    upstream_dns,
+                    fallback_dns,
+                    proxy,
                 )
                 .await
             }
@@ -3031,7 +3140,7 @@ impl DnsContext {
         // Opt-in strict encrypted DNS (review DNS #3): with DoH/DoT configured, never answer from
         // the plaintext UDP/53 hedge/fallback; a failed encrypted lookup returns SERVFAIL instead.
         // Default off (fail-open). The resolver's own hostname may still be bootstrapped over UDP.
-        let strict = encrypted && self.config.read().await.strict_encrypted_dns;
+        let strict = encrypted && self.snapshot().await.strict_encrypted_dns;
 
         let res = self
             .forward_upstream_inner(
@@ -5344,7 +5453,6 @@ mod tests {
 
     use super::*;
     use crate::config::Config;
-    use tokio::sync::RwLock;
 
     /// Scam warning page (v1.0.150): only a filtered browser asking for a blocked security
     /// host gets the sinkhole address (TTL 0); everyone else keeps the normal block answer.
@@ -5357,7 +5465,7 @@ mod tests {
         cfg.system_ca_trust = true;
         cfg.https_uids = vec![10123];
         cfg.scam_warning_page = true;
-        let shared = Arc::new(RwLock::new(cfg));
+        let shared = Arc::new(crate::config::ConfigLock::new(cfg));
         let ctx = DnsContext::new(shared.clone(), filter, crate::stats::Stats::new(), 64);
         let sink = IpAddr::V4(Ipv4Addr::from(crate::scam::SINKHOLE_V4));
         let zero = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
@@ -5576,7 +5684,7 @@ mod tests {
         let p1 = parse_dns_query(&q1).unwrap();
         let r1 = build_blocked_response(&q1, &p1, "null_ip");
         let k1 = CacheKey {
-            qname: "one.example.com".to_string(),
+            qname: "one.example.com".into(),
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
             do_bit: false,
@@ -5586,7 +5694,7 @@ mod tests {
         let p2 = parse_dns_query(&q2).unwrap();
         let r2 = build_blocked_response(&q2, &p2, "null_ip");
         let k2 = CacheKey {
-            qname: "two.example.com".to_string(),
+            qname: "two.example.com".into(),
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
             do_bit: false,
@@ -5596,7 +5704,7 @@ mod tests {
         let p3 = parse_dns_query(&q3).unwrap();
         let r3 = build_blocked_response(&q3, &p3, "null_ip");
         let k3 = CacheKey {
-            qname: "three.example.com".to_string(),
+            qname: "three.example.com".into(),
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
             do_bit: false,
@@ -5657,7 +5765,7 @@ mod tests {
         let p = parse_dns_query(&q).unwrap();
         let resp = build_blocked_response(&q, &p, "null_ip");
         let key = CacheKey {
-            qname: "swr.example.com".to_string(),
+            qname: "swr.example.com".into(),
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
             do_bit: false,
@@ -5694,7 +5802,7 @@ mod tests {
         let filter = FilterEngine::new();
         filter.load_from_disk(&cfg);
         let stats = Stats::new();
-        let shared_cfg = Arc::new(RwLock::new(cfg));
+        let shared_cfg = Arc::new(crate::config::ConfigLock::new(cfg));
         let ctx = DnsContext::new(shared_cfg, filter, stats.clone(), 64);
 
         let q = make_query(0xBEEF, "sub.ads.test.local", QTYPE_A);
@@ -5722,7 +5830,7 @@ mod tests {
         let filter = FilterEngine::new();
         filter.load_from_disk(&cfg);
         let stats = Stats::new();
-        let shared_cfg = Arc::new(RwLock::new(cfg));
+        let shared_cfg = Arc::new(crate::config::ConfigLock::new(cfg));
         let ctx = DnsContext::new(shared_cfg, filter, stats.clone(), 64);
 
         let seed_q = make_query(0x0001, "allowed.example.com", QTYPE_A);
@@ -5732,7 +5840,7 @@ mod tests {
             let mut guard = ctx.cache.lock().unwrap();
             guard.insert(
                 CacheKey {
-                    qname: "allowed.example.com".to_string(),
+                    qname: "allowed.example.com".into(),
                     qtype: QTYPE_A,
                     qclass: QCLASS_IN,
                     do_bit: false,
@@ -5824,7 +5932,12 @@ mod tests {
         let filter = FilterEngine::new();
         filter.load_from_disk(&cfg);
         let stats = Stats::new();
-        let ctx = DnsContext::new(Arc::new(RwLock::new(cfg)), filter, stats, 32);
+        let ctx = DnsContext::new(
+            Arc::new(crate::config::ConfigLock::new(cfg)),
+            filter,
+            stats,
+            32,
+        );
 
         let server = tokio::spawn(run_udp_tproxy_v6_loop(listener, port, ctx));
 
@@ -5905,7 +6018,7 @@ mod tests {
         let p = parse_dns_query(&q).unwrap();
         let resp = build_blocked_response(&q, &p, "null_ip");
         let key = CacheKey {
-            qname: "r1---sn.googlevideo.com".to_string(),
+            qname: "r1---sn.googlevideo.com".into(),
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
             do_bit: false,
@@ -6033,7 +6146,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires live internet access to AliDNS & DNSPod"]
     async fn live_verify_alidns_and_dnspod_forward_doh() {
-        let cfg = Arc::new(tokio::sync::RwLock::new(Config::default()));
+        let cfg = Arc::new(crate::config::ConfigLock::new(Config::default()));
         let filter = FilterEngine::new();
         let stats = Stats::new();
         let ctx = DnsContext::new(cfg, filter, stats, 64);
@@ -6112,7 +6225,12 @@ mod tests {
         let filter = FilterEngine::new();
         filter.load_from_disk(&cfg);
         let stats = Stats::new();
-        let ctx = DnsContext::new(Arc::new(RwLock::new(cfg)), filter, stats.clone(), 64);
+        let ctx = DnsContext::new(
+            Arc::new(crate::config::ConfigLock::new(cfg)),
+            filter,
+            stats.clone(),
+            64,
+        );
 
         // Google A -> 216.239.38.120
         let q_g = make_query(0x3001, "www.google.com", QTYPE_A);
@@ -6185,7 +6303,12 @@ mod tests {
         let filter = FilterEngine::new();
         filter.load_from_disk(&cfg);
         let stats = Stats::new();
-        let ctx = DnsContext::new(Arc::new(RwLock::new(cfg)), filter, stats.clone(), 64);
+        let ctx = DnsContext::new(
+            Arc::new(crate::config::ConfigLock::new(cfg)),
+            filter,
+            stats.clone(),
+            64,
+        );
 
         // 0.0.0.0 and :: (upstream adblock null-IP responses) are NOT flagged as rebinding
         let q4 = make_query(0x4100, "adblock-upstream.example.com", QTYPE_A);
@@ -6212,7 +6335,7 @@ mod tests {
             let mut guard = ctx.cache.lock().unwrap();
             guard.insert(
                 CacheKey {
-                    qname: "rebind-cached.example.com".to_string(),
+                    qname: "rebind-cached.example.com".into(),
                     qtype: QTYPE_A,
                     qclass: QCLASS_IN,
                     do_bit: false,
@@ -6242,10 +6365,15 @@ mod tests {
         let filter = FilterEngine::new();
         filter.load_from_disk(&cfg);
         let stats = Stats::new();
-        let ctx = DnsContext::new(Arc::new(RwLock::new(cfg)), filter, stats.clone(), 64);
+        let ctx = DnsContext::new(
+            Arc::new(crate::config::ConfigLock::new(cfg)),
+            filter,
+            stats.clone(),
+            64,
+        );
 
         let key = CacheKey {
-            qname: "coalesce.example.com".to_string(),
+            qname: "coalesce.example.com".into(),
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
             do_bit: false,
@@ -6311,7 +6439,7 @@ mod tests {
         let p = parse_dns_query(&q).unwrap();
         let resp = build_blocked_response(&q, &p, "null_ip");
         let key = CacheKey {
-            qname: "hot.example.com".to_string(),
+            qname: "hot.example.com".into(),
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
             do_bit: false,
@@ -6452,7 +6580,12 @@ mod tests {
         let filter = FilterEngine::new();
         filter.load_from_disk(&cfg);
         let stats = Stats::new();
-        let ctx = DnsContext::new(Arc::new(RwLock::new(cfg)), filter, stats, 64);
+        let ctx = DnsContext::new(
+            Arc::new(crate::config::ConfigLock::new(cfg)),
+            filter,
+            stats,
+            64,
+        );
 
         // Allowed domain HTTPS (65) with EDNS0 over UDP -> NOERROR, ANCOUNT=0, NSCOUNT=1, ARCOUNT=1
         let mut q_https = make_query(0x5001, "smailpro.com", QTYPE_HTTPS);
@@ -6492,6 +6625,34 @@ mod tests {
             u16::from_be_bytes([r_blk[2], r_blk[3]]) & 0x000F,
             RCODE_NXDOMAIN
         );
+    }
+
+    /// The DNS path's config copy is reused while the config is unchanged and rebuilt after
+    /// every write (DN-13).
+    #[tokio::test]
+    async fn dns_snapshot_follows_config_writes() {
+        let mut cfg = Config::default();
+        cfg.filter_lists.clear();
+        cfg.excluded_uids = vec![10_123, 110_123, 10_050];
+        cfg.dns_direct_uids = vec![10_050, 10_200];
+        let filter = FilterEngine::new();
+        filter.load_from_disk(&cfg);
+        let shared = Arc::new(crate::config::ConfigLock::new(cfg));
+        let ctx = DnsContext::new(shared.clone(), filter, Stats::new(), 32);
+        let a = ctx.snapshot().await;
+        assert_eq!(a.bypass_apps, vec![10_050, 10_123, 10_200]);
+        assert!(a.is_bypassed(1_010_200) && !a.is_bypassed(10_201) && !a.is_bypassed(50));
+        let b = ctx.snapshot().await;
+        assert!(Arc::ptr_eq(&a, &b));
+        let before = shared.revision();
+        shared.write().await.strict_encrypted_dns = true;
+        assert_ne!(shared.revision(), before);
+        let c = ctx.snapshot().await;
+        assert!(!Arc::ptr_eq(&a, &c));
+        assert!(c.strict_encrypted_dns);
+        shared.write().await.enabled = false;
+        let d = ctx.snapshot().await;
+        assert!(!d.enabled && d.bypass_apps.is_empty() && d.app_block_mode == "null_ip");
     }
 }
 

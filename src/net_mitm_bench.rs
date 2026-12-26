@@ -247,7 +247,7 @@ async fn spawn_proxy(
 ) {
     let (browser, proxy_c) = duplex(1 << 20);
     let (proxy_u, server) = duplex(1 << 20);
-    let config: SharedConfig = Arc::new(tokio::sync::RwLock::new(cfg));
+    let config: SharedConfig = Arc::new(crate::config::ConfigLock::new(cfg));
     let filter = FilterEngine::new();
     let stats = Stats::new();
     let h = tokio::spawn(async move {

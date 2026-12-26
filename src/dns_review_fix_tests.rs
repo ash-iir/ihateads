@@ -4,7 +4,6 @@
 use super::*;
 use crate::config::Config;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use tokio::sync::RwLock;
 
 fn q(id: u16, domain: &str, qtype: u16, edns: Option<(u16, bool)>) -> Vec<u8> {
     let mut p = Vec::new();
@@ -102,7 +101,12 @@ async fn udp_server(f: Responder) -> (u16, Arc<AtomicUsize>) {
 fn ctx(cfg: Config) -> Arc<DnsContext> {
     let filter = FilterEngine::new();
     filter.load_from_disk(&cfg);
-    let base = DnsContext::new(Arc::new(RwLock::new(cfg)), filter, Stats::new(), 256);
+    let base = DnsContext::new(
+        Arc::new(crate::config::ConfigLock::new(cfg)),
+        filter,
+        Stats::new(),
+        256,
+    );
     let mut c = Arc::try_unwrap(base).ok().unwrap();
     c.tls_pool = Arc::new(TlsPool::new());
     c.bootstrap_cache = Arc::new(std::sync::Mutex::new(HashMap::new()));
@@ -570,7 +574,7 @@ fn fix9_cache_byte_budget_and_oversize_skip() {
     let mut cache = DnsCache::new(100_000);
     let now = Instant::now();
     let key = |i: usize| CacheKey {
-        qname: format!("n{}.test", i),
+        qname: format!("n{}.test", i).into(),
         qtype: QTYPE_A,
         qclass: QCLASS_IN,
         do_bit: false,

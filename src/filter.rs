@@ -5895,7 +5895,7 @@ example.com##.promo-banner
         let cfg = Config::default();
         e.load_dns_at_start(&cfg);
         assert!(e.web_pending.load(AtomicOrdering::SeqCst));
-        let shared: SharedConfig = Arc::new(tokio::sync::RwLock::new(cfg));
+        let shared: SharedConfig = Arc::new(crate::config::ConfigLock::new(cfg));
         e.load_web_from_shared(&shared);
         assert!(!e.web_pending.load(AtomicOrdering::SeqCst));
         // A second call (or one after a full reload) does nothing.
@@ -6929,7 +6929,7 @@ nyteknik.se##html:style(overflow: visible !important)
     #[ignore]
     async fn real_default_lists_end_to_end() {
         let cfg = crate::config::Config::default();
-        let shared: SharedConfig = Arc::new(tokio::sync::RwLock::new(cfg.clone()));
+        let shared: SharedConfig = Arc::new(crate::config::ConfigLock::new(cfg.clone()));
         let e = FilterEngine::new();
         if std::env::var("IHA_SKIP_DL").is_err() {
             let t = Instant::now();
@@ -7505,8 +7505,9 @@ nyteknik.se##html:style(overflow: visible !important)
     #[test]
     fn reloads_during_a_reload_are_coalesced() {
         let e = FilterEngine::new();
-        let shared: SharedConfig =
-            Arc::new(tokio::sync::RwLock::new(crate::config::Config::default()));
+        let shared: SharedConfig = Arc::new(crate::config::ConfigLock::new(
+            crate::config::Config::default(),
+        ));
         {
             let mut c = shared.blocking_write();
             c.filter_lists.clear();

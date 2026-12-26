@@ -8,7 +8,86 @@ use tokio::sync::RwLock;
 pub const DEFAULT_DATA_DIR: &str = "/data/adb/ihateads";
 pub const DEFAULT_CONFIG_PATH: &str = "/data/adb/ihateads/config.json";
 
-pub type SharedConfig = Arc<RwLock<Config>>;
+pub type SharedConfig = Arc<ConfigLock>;
+
+/// The live config behind a lock, with a revision that moves on every write, so readers can
+/// keep a derived copy (the DNS hot path) and rebuild it only after a change.
+pub struct ConfigLock {
+    inner: RwLock<Config>,
+    revision: std::sync::atomic::AtomicU64,
+}
+
+/// Write access to the config. The revision moves when the guard is dropped, while the lock is
+/// still held, so a reader that sees the new revision reads the new config.
+pub struct ConfigWriteGuard<'a> {
+    guard: tokio::sync::RwLockWriteGuard<'a, Config>,
+    revision: &'a std::sync::atomic::AtomicU64,
+}
+
+impl std::ops::Deref for ConfigWriteGuard<'_> {
+    type Target = Config;
+    fn deref(&self) -> &Config {
+        &self.guard
+    }
+}
+
+impl std::ops::DerefMut for ConfigWriteGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Config {
+        &mut self.guard
+    }
+}
+
+impl Drop for ConfigWriteGuard<'_> {
+    fn drop(&mut self) {
+        self.revision
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
+    }
+}
+
+impl ConfigLock {
+    pub fn new(cfg: Config) -> Self {
+        Self {
+            inner: RwLock::new(cfg),
+            revision: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    /// Changes with every write (also one that changed nothing).
+    pub fn revision(&self) -> u64 {
+        self.revision.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub async fn read(&self) -> tokio::sync::RwLockReadGuard<'_, Config> {
+        self.inner.read().await
+    }
+
+    pub fn try_read(
+        &self,
+    ) -> Result<tokio::sync::RwLockReadGuard<'_, Config>, tokio::sync::TryLockError> {
+        self.inner.try_read()
+    }
+
+    pub async fn write(&self) -> ConfigWriteGuard<'_> {
+        ConfigWriteGuard {
+            guard: self.inner.write().await,
+            revision: &self.revision,
+        }
+    }
+
+    /// For non-async callers only (panics inside the runtime, like the tokio lock).
+    pub fn blocking_read(&self) -> tokio::sync::RwLockReadGuard<'_, Config> {
+        self.inner.blocking_read()
+    }
+
+    /// For non-async callers only (panics inside the runtime, like the tokio lock).
+    #[allow(dead_code)]
+    pub fn blocking_write(&self) -> ConfigWriteGuard<'_> {
+        ConfigWriteGuard {
+            guard: self.inner.blocking_write(),
+            revision: &self.revision,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FilterList {

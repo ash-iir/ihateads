@@ -42,7 +42,6 @@ use crate::config::Config;
 use crate::filter::FilterEngine;
 use crate::stats::Stats;
 use std::sync::Arc;
-use tokio::sync::RwLock;
 
 const BYPASS_GID: libc::gid_t = 19999;
 
@@ -369,7 +368,7 @@ async fn async_main() {
     );
 
     let query_logging_enabled = cfg.query_logging_enabled;
-    let shared_config = Arc::new(RwLock::new(cfg));
+    let shared_config = Arc::new(crate::config::ConfigLock::new(cfg));
     let web_ready = {
         let f = filter.clone();
         let c = shared_config.clone();

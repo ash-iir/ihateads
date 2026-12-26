@@ -521,7 +521,7 @@ impl Stats {
     /// (periodic timer + WebUI open / stats polling).
     pub async fn maybe_refresh_module_prop(
         &self,
-        config: &tokio::sync::RwLock<crate::config::Config>,
+        config: &crate::config::ConfigLock,
         filter: &crate::filter::FilterEngine,
     ) {
         let now = unix_now();

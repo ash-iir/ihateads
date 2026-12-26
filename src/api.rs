@@ -5507,7 +5507,7 @@ mod tests {
     #[tokio::test]
     async fn v129_toggle_saves_config_before_wireguard_runs() {
         let shared: crate::config::SharedConfig =
-            std::sync::Arc::new(tokio::sync::RwLock::new(Config::default()));
+            std::sync::Arc::new(crate::config::ConfigLock::new(Config::default()));
         let next = v129_next_proxy(&Config::default());
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let (l1, l2, sh) = (log.clone(), log.clone(), shared.clone());
@@ -5547,7 +5547,7 @@ mod tests {
     #[tokio::test]
     async fn v129_toggle_failure_keeps_settings_switched_off() {
         let shared: crate::config::SharedConfig =
-            std::sync::Arc::new(tokio::sync::RwLock::new(Config::default()));
+            std::sync::Arc::new(crate::config::ConfigLock::new(Config::default()));
         let next = v129_next_proxy(&Config::default());
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let (l1, l2) = (log.clone(), log.clone());
@@ -5585,7 +5585,7 @@ mod tests {
     #[tokio::test]
     async fn v129_toggle_off_ignores_stop_errors() {
         let shared: crate::config::SharedConfig =
-            std::sync::Arc::new(tokio::sync::RwLock::new(Config::default()));
+            std::sync::Arc::new(crate::config::ConfigLock::new(Config::default()));
         let mut next = v129_next_proxy(&Config::default());
         next.enabled = false;
         let r = persist_then_sync(
@@ -5614,7 +5614,7 @@ mod tests {
         let mut saved = base.clone();
         saved.proxy = attempted.clone();
         let shared: crate::config::SharedConfig =
-            std::sync::Arc::new(tokio::sync::RwLock::new(saved));
+            std::sync::Arc::new(crate::config::ConfigLock::new(saved));
         let now = rollback_wg_rule_fields(&shared, &prev, &attempted).await;
         assert_eq!(now.proxy.vpn_mode, "exclude");
         assert_eq!(now.proxy.vpn_include_uids, vec![10189]);

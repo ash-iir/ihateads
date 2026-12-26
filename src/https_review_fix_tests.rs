@@ -43,7 +43,7 @@ async fn spawn_for(
     let sni = sni.to_string();
     let (browser, pc) = duplex(1 << 20);
     let (pu, server) = duplex(1 << 20);
-    let config: SharedConfig = Arc::new(tokio::sync::RwLock::new(c));
+    let config: SharedConfig = Arc::new(crate::config::ConfigLock::new(c));
     let cfg2 = config.clone();
     let filter = FilterEngine::new();
     let stats = Stats::new();
@@ -794,7 +794,7 @@ async fn overflow_without_original_destination_is_reset_not_hung() {
     let addr = listener.local_addr().unwrap();
     let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
     let (accepted, _) = listener.accept().await.unwrap();
-    let config: SharedConfig = Arc::new(tokio::sync::RwLock::new(cfg()));
+    let config: SharedConfig = Arc::new(crate::config::ConfigLock::new(cfg()));
     overflow_passthrough(accepted, config).await;
     let mut buf = [0u8; 8];
     let r = tokio::time::timeout(Duration::from_secs(2), client.read(&mut buf))

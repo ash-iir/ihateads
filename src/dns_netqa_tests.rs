@@ -4,7 +4,6 @@
 use super::*;
 use crate::config::{Config, ProxyConfig};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use tokio::sync::RwLock;
 
 fn make_query(id: u16, domain: &str, qtype: u16) -> Vec<u8> {
     let mut pkt = Vec::new();
@@ -135,7 +134,12 @@ fn ctx_with(cfg: Config, connector: Option<TlsConnector>) -> Arc<DnsContext> {
     let filter = FilterEngine::new();
     filter.load_from_disk(&cfg);
     let stats = Stats::new();
-    let base = DnsContext::new(Arc::new(RwLock::new(cfg)), filter, stats, 256);
+    let base = DnsContext::new(
+        Arc::new(crate::config::ConfigLock::new(cfg)),
+        filter,
+        stats,
+        256,
+    );
     let mut ctx = Arc::try_unwrap(base).ok().unwrap();
     if let Some(c) = connector {
         ctx.tls_connector = c;
@@ -813,7 +817,7 @@ async fn netqa_refresh_keeps_local_names_on_network_dns() {
     assert_eq!(net_seen.load(Ordering::SeqCst), 1);
     assert_eq!(up_seen.load(Ordering::SeqCst), 0);
     let key = CacheKey {
-        qname: "nas.lan".to_string(),
+        qname: "nas.lan".into(),
         qtype: QTYPE_A,
         qclass: QCLASS_IN,
         do_bit: false,
@@ -852,7 +856,7 @@ async fn netqa_refresh_strips_ech() {
     let ctx = ctx_with(cfg, None);
     let q = make_query(0x5151, "ech.example.com", QTYPE_HTTPS);
     let key = CacheKey {
-        qname: "ech.example.com".to_string(),
+        qname: "ech.example.com".into(),
         qtype: QTYPE_HTTPS,
         qclass: QCLASS_IN,
         do_bit: false,
