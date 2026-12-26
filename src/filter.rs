@@ -271,6 +271,16 @@ impl std::hash::Hasher for DomainHasher {
 
 type DomainNameSet = HashSet<String, std::hash::BuildHasherDefault<DomainHasher>>;
 
+/// Sets this large (16 M names) keep the sorted search only: slots hold a 24-bit index.
+const TABLE_MAX_ENTRIES: usize = (1 << 24) - 1;
+const TABLE_TAG_MASK: u32 = 0xff00_0000;
+
+/// Tag bits of a slot, from hash bits the slot position does not use.
+#[inline]
+fn table_tag(h: u64) -> u32 {
+    (h as u32) & TABLE_TAG_MASK
+}
+
 /// Fast 64-bit hash of a domain name (multiply-rotate over 8-byte words), used only for
 /// the in-memory lookup table; the high bits pick the slot.
 #[inline]
@@ -358,23 +368,26 @@ impl DomainSet {
         self.build_table();
     }
 
-    /// (Re)builds the lookup table: load factor 3/8 .. 3/4, 4 bytes per slot.
+    /// (Re)builds the lookup table: 4 bytes per slot, load factor 2/5 .. 4/5. A slot holds
+    /// an 8-bit tag of the hash (top byte) and `span index + 1`, so most probes that do not
+    /// match never touch the arena.
     fn build_table(&mut self) {
         let n = self.spans.len();
-        if n == 0 || n >= u32::MAX as usize {
+        if n == 0 || n >= TABLE_MAX_ENTRIES {
             self.table = Vec::new();
             return;
         }
-        let cap = (n + n / 3 + 1).next_power_of_two().max(16);
+        let cap = (n + n / 4 + 1).next_power_of_two().max(16);
         let mask = cap - 1;
         let shift = 64 - cap.trailing_zeros();
         let mut table = vec![0u32; cap];
         for (i, &span) in self.spans.iter().enumerate() {
-            let mut slot = (domain_hash(self.slice(span)) >> shift) as usize;
+            let h = domain_hash(self.slice(span));
+            let mut slot = (h >> shift) as usize;
             while table[slot] != 0 {
                 slot = (slot + 1) & mask;
             }
-            table[slot] = i as u32 + 1;
+            table[slot] = table_tag(h) | (i as u32 + 1);
         }
         self.table = table;
     }
@@ -385,15 +398,19 @@ impl DomainSet {
         let cap = self.table.len();
         let mask = cap - 1;
         let shift = 64 - cap.trailing_zeros();
-        let mut slot = (domain_hash(domain) >> shift) as usize;
+        let h = domain_hash(domain);
+        let tag = table_tag(h);
+        let mut slot = (h >> shift) as usize;
         loop {
             let e = self.table[slot];
             if e == 0 {
                 return None;
             }
-            let i = (e - 1) as usize;
-            if self.slice(self.spans[i]) == domain {
-                return Some(i);
+            if e & TABLE_TAG_MASK == tag {
+                let i = ((e & !TABLE_TAG_MASK) - 1) as usize;
+                if self.slice(self.spans[i]) == domain {
+                    return Some(i);
+                }
             }
             slot = (slot + 1) & mask;
         }
@@ -2146,10 +2163,14 @@ fn is_essential_service_domain(norm: &str) -> bool {
         return false;
     }
 
-    // Exact host or any parent of it on the list (one match per label, no list scan).
+    // Exact host or any parent of it on the list (one hash lookup per label, no list scan).
+    static SET: std::sync::OnceLock<
+        HashSet<&'static str, std::hash::BuildHasherDefault<DomainHasher>>,
+    > = std::sync::OnceLock::new();
+    let set = SET.get_or_init(|| ESSENTIAL_EXACT_OR_SUB.iter().copied().collect());
     let mut rest = norm;
     loop {
-        if is_essential_exact(rest) {
+        if set.contains(rest) {
             return true;
         }
         match rest.find('.') {
@@ -2159,84 +2180,81 @@ fn is_essential_service_domain(norm: &str) -> bool {
     }
 }
 
-fn is_essential_exact(d: &str) -> bool {
-    matches!(
-        d,
-        // Google / Android / Notification / Auth / Push / Play / CDN
-        "notifications.googleapis.com"
-        | "mtalk.google.com"
-        | "alt1-mtalk.google.com"
-        | "alt2-mtalk.google.com"
-        | "alt3-mtalk.google.com"
-        | "alt4-mtalk.google.com"
-        | "alt5-mtalk.google.com"
-        | "alt6-mtalk.google.com"
-        | "alt7-mtalk.google.com"
-        | "alt8-mtalk.google.com"
-        | "fcm.googleapis.com"
-        | "firebaseinstallations.googleapis.com"
-        | "firebaseremoteconfig.googleapis.com"
-        | "android.clients.google.com"
-        | "play.googleapis.com"
-        | "accounts.google.com"
-        | "oauth2.googleapis.com"
-        | "connectivitycheck.gstatic.com"
-        | "clients3.google.com"
-        | "clients4.google.com"
-        | "fonts.googleapis.com"
-        | "fonts.gstatic.com"
-        | "ssl.gstatic.com"
-        | "www.gstatic.com"
-        | "ajax.googleapis.com"
-        | "maps.googleapis.com"
-        | "translate.googleapis.com"
-        | "youtubei.googleapis.com"
-        | "s.youtube.com"
-        | "gvt1.com"
-        | "gvt2.com"
-        | "dl.google.com"
-        | "update.googleapis.com"
-        | "lh3.googleusercontent.com"
-        | "play-lh.googleusercontent.com"
-        | "i.ytimg.com"
-        | "yt3.ggpht.com"
-        | "encrypted-tbn0.gstatic.com"
-        // Link / email / social redirects
-        | "t.co"
-        | "bit.ly"
-        | "tinyurl.com"
-        | "ow.ly"
-        | "buff.ly"
-        | "aka.ms"
-        | "go.microsoft.com"
-        | "l.facebook.com"
-        | "lm.facebook.com"
-        | "l.instagram.com"
-        | "lnkd.in"
-        | "redd.it"
-        | "out.reddit.com"
-        | "app.link"
-        | "click.discord.com"
-        | "urldefense.com"
-        | "safelinks.protection.outlook.com"
-        // CAPTCHA / CDN / Auth / Messaging
-        | "challenges.cloudflare.com"
-        | "turnstile.cloudflare.com"
-        | "cdnjs.cloudflare.com"
-        | "hcaptcha.com"
-        | "recaptcha.net"
-        | "cdn.jsdelivr.net"
-        | "unpkg.com"
-        | "raw.githubusercontent.com"
-        | "objects.githubusercontent.com"
-        | "api.github.com"
-        | "g.whatsapp.net"
-        | "static.whatsapp.net"
-        | "media.whatsapp.net"
-        | "cdn.discordapp.com"
-        | "media.discordapp.net"
-    )
-}
+const ESSENTIAL_EXACT_OR_SUB: &[&str] = &[
+    // Google / Android / Notification / Auth / Push / Play / CDN
+    "notifications.googleapis.com",
+    "mtalk.google.com",
+    "alt1-mtalk.google.com",
+    "alt2-mtalk.google.com",
+    "alt3-mtalk.google.com",
+    "alt4-mtalk.google.com",
+    "alt5-mtalk.google.com",
+    "alt6-mtalk.google.com",
+    "alt7-mtalk.google.com",
+    "alt8-mtalk.google.com",
+    "fcm.googleapis.com",
+    "firebaseinstallations.googleapis.com",
+    "firebaseremoteconfig.googleapis.com",
+    "android.clients.google.com",
+    "play.googleapis.com",
+    "accounts.google.com",
+    "oauth2.googleapis.com",
+    "connectivitycheck.gstatic.com",
+    "clients3.google.com",
+    "clients4.google.com",
+    "fonts.googleapis.com",
+    "fonts.gstatic.com",
+    "ssl.gstatic.com",
+    "www.gstatic.com",
+    "ajax.googleapis.com",
+    "maps.googleapis.com",
+    "translate.googleapis.com",
+    "youtubei.googleapis.com",
+    "s.youtube.com",
+    "gvt1.com",
+    "gvt2.com",
+    "dl.google.com",
+    "update.googleapis.com",
+    "lh3.googleusercontent.com",
+    "play-lh.googleusercontent.com",
+    "i.ytimg.com",
+    "yt3.ggpht.com",
+    "encrypted-tbn0.gstatic.com",
+    // Link / email / social redirects
+    "t.co",
+    "bit.ly",
+    "tinyurl.com",
+    "ow.ly",
+    "buff.ly",
+    "aka.ms",
+    "go.microsoft.com",
+    "l.facebook.com",
+    "lm.facebook.com",
+    "l.instagram.com",
+    "lnkd.in",
+    "redd.it",
+    "out.reddit.com",
+    "app.link",
+    "click.discord.com",
+    "urldefense.com",
+    "safelinks.protection.outlook.com",
+    // CAPTCHA / CDN / Auth / Messaging
+    "challenges.cloudflare.com",
+    "turnstile.cloudflare.com",
+    "cdnjs.cloudflare.com",
+    "hcaptcha.com",
+    "recaptcha.net",
+    "cdn.jsdelivr.net",
+    "unpkg.com",
+    "raw.githubusercontent.com",
+    "objects.githubusercontent.com",
+    "api.github.com",
+    "g.whatsapp.net",
+    "static.whatsapp.net",
+    "media.whatsapp.net",
+    "cdn.discordapp.com",
+    "media.discordapp.net",
+];
 
 /// Domain-level decision shared by `check_domain` / `check_url` (None = no rule).
 fn domain_decision(guard: &FilterState, norm: &str) -> Option<BlockDecision> {
