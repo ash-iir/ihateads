@@ -4395,7 +4395,10 @@ mod proxy_host_resolve_tests {
 
     #[tokio::test]
     async fn unknown_proxy_host_without_lookup_gives_none() {
-        assert_eq!(resolve_proxy_host_with("proxy-c.example", failed).await, None);
+        assert_eq!(
+            resolve_proxy_host_with("proxy-c.example", failed).await,
+            None
+        );
     }
 
     #[test]
