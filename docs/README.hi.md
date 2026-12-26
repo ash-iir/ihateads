@@ -33,6 +33,22 @@ KernelSU, Magisk और APatch के लिए एक root मॉड्यू�
 
 **WebUI खोलें:** KernelSU या APatch में IHateAds के बगल में **WebUI** पर टैप करें। Magisk पर KsuWebUI या MMRL का इस्तेमाल करें।
 
+<a name="verify"></a>
+<details>
+<summary><b>डाउनलोड की जाँच करें (वैकल्पिक)</b></summary>
+
+हर रिलीज़ में `SHA256SUMS.txt` और उसका Ed25519 सिग्नेचर `SHA256SUMS.txt.sig` होता है। दोनों को ZIP के पास रखें और चलाएँ:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3PT21foeARpvIgxNYB/1s+NymufED7kKouBKeg4bv8U=\n-----END PUBLIC KEY-----\n' > ihateads.pub
+openssl pkeyutl -verify -pubin -inkey ihateads.pub -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+```
+
+आपको `ihateads-v…-universal.zip: OK` और `Signature Verified Successfully` दिखना चाहिए (OpenSSL 3.0 या नया चाहिए)। ऐप के अंदर का अपडेटर भी कोई अपडेट इंस्टॉल करने से पहले यही जाँच करता है।
+
+</details>
+
 ## <a name="features"></a>फ़ीचर
 
 <p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>फ़ोन और हॉटस्पॉट, दोनों पर ऐड ग़ायब।</b> फ़ोन का हर ऐप, साथ ही वे लैपटॉप और टीवी जिनके साथ आप हॉटस्पॉट शेयर करते हैं।</p>

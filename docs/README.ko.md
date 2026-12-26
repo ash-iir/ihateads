@@ -33,6 +33,22 @@ KernelSU, Magisk, APatch용 루트 모듈입니다. DNS 및 페이지 내 HTTPS 
 
 **WebUI 열기:** KernelSU 또는 APatch에서 IHateAds 옆의 **WebUI**를 탭합니다. Magisk에서는 KsuWebUI 또는 MMRL을 사용하세요.
 
+<a name="verify"></a>
+<details>
+<summary><b>다운로드 검증(선택)</b></summary>
+
+각 릴리스에는 `SHA256SUMS.txt`와 그 Ed25519 서명인 `SHA256SUMS.txt.sig`가 있습니다. 두 파일을 ZIP 옆에 두고 실행하세요:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3PT21foeARpvIgxNYB/1s+NymufED7kKouBKeg4bv8U=\n-----END PUBLIC KEY-----\n' > ihateads.pub
+openssl pkeyutl -verify -pubin -inkey ihateads.pub -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+```
+
+`ihateads-v…-universal.zip: OK`와 `Signature Verified Successfully`가 보이면 됩니다(OpenSSL 3.0 이상 필요). 앱 내 업데이터도 업데이트를 설치하기 전에 같은 검사를 합니다.
+
+</details>
+
 ## <a name="features"></a>기능
 
 <p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>휴대폰과 핫스팟에서 광고 제거.</b> 휴대폰의 모든 앱은 물론, 핫스팟을 공유하는 노트북과 TV까지.</p>

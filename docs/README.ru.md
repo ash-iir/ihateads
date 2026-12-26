@@ -33,6 +33,22 @@ Root-модуль для KernelSU, Magisk и APatch: фильтрация DNS и
 
 **Как открыть WebUI:** в KernelSU или APatch нажмите **WebUI** рядом с IHateAds. В Magisk используйте KsuWebUI или MMRL.
 
+<a name="verify"></a>
+<details>
+<summary><b>Проверка загрузки (необязательно)</b></summary>
+
+В каждом релизе есть `SHA256SUMS.txt` и его подпись Ed25519 `SHA256SUMS.txt.sig`. Положите оба файла рядом с ZIP и выполните:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3PT21foeARpvIgxNYB/1s+NymufED7kKouBKeg4bv8U=\n-----END PUBLIC KEY-----\n' > ihateads.pub
+openssl pkeyutl -verify -pubin -inkey ihateads.pub -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+```
+
+Вы увидите `ihateads-v…-universal.zip: OK` и `Signature Verified Successfully` (нужен OpenSSL 3.0 или новее). Встроенный механизм обновления делает ту же проверку перед установкой обновления.
+
+</details>
+
 ## <a name="features"></a>Возможности
 
 <p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Нет рекламы на телефоне и в точке доступа.</b> Во всех приложениях на телефоне, а также на ноутбуках и телевизорах, с которыми вы делитесь интернетом.</p>

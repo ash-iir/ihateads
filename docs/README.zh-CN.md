@@ -33,6 +33,22 @@
 
 **打开 WebUI**：在 KernelSU 或 APatch 中点按 IHateAds 旁边的 **WebUI**。使用 Magisk 时，请通过 KsuWebUI 或 MMRL 打开。
 
+<a name="verify"></a>
+<details>
+<summary><b>校验下载（可选）</b></summary>
+
+每个版本都附带 `SHA256SUMS.txt` 及其 Ed25519 签名 `SHA256SUMS.txt.sig`。把两者放在 ZIP 旁边，然后运行：
+
+```bash
+sha256sum -c SHA256SUMS.txt
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3PT21foeARpvIgxNYB/1s+NymufED7kKouBKeg4bv8U=\n-----END PUBLIC KEY-----\n' > ihateads.pub
+openssl pkeyutl -verify -pubin -inkey ihateads.pub -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+```
+
+应看到 `ihateads-v…-universal.zip: OK` 和 `Signature Verified Successfully`（需要 OpenSSL 3.0 或更新版本）。应用内更新在安装更新前也会做同样的校验。
+
+</details>
+
 ## <a name="features"></a>功能
 
 <p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>手机和热点都告别广告。</b>手机上的每个应用，以及共享你热点的笔记本电脑和电视，全部覆盖。</p>

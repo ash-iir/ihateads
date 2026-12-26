@@ -33,6 +33,22 @@ KernelSU, Magisk ve APatch için bir root modülü: DNS ve sayfa içi HTTPS filt
 
 **WebUI'yi açın:** KernelSU veya APatch'te IHateAds'in yanındaki **WebUI** düğmesine dokunun. Magisk'te KsuWebUI veya MMRL kullanın.
 
+<a name="verify"></a>
+<details>
+<summary><b>İndirmeyi doğrulama (isteğe bağlı)</b></summary>
+
+Her sürümde `SHA256SUMS.txt` ve onun Ed25519 imzası `SHA256SUMS.txt.sig` bulunur. İkisini ZIP'in yanına koyup çalıştırın:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3PT21foeARpvIgxNYB/1s+NymufED7kKouBKeg4bv8U=\n-----END PUBLIC KEY-----\n' > ihateads.pub
+openssl pkeyutl -verify -pubin -inkey ihateads.pub -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+```
+
+`ihateads-v…-universal.zip: OK` ve `Signature Verified Successfully` görmelisiniz (OpenSSL 3.0 veya üstü gerekir). Uygulama içi güncelleyici, bir güncellemeyi kurmadan önce aynı kontrolü yapar.
+
+</details>
+
 ## <a name="features"></a>Özellikler
 
 <p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Telefonunuzda ve hotspot'unuzda reklamlara son.</b> Telefondaki tüm uygulamalar ve bağlantınızı paylaştığınız dizüstü bilgisayarlar ile TV'ler.</p>

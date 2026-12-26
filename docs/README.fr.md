@@ -33,6 +33,22 @@ Nécessite un téléphone rooté sous **Android 10–17+** avec **KernelSU**, **
 
 **Ouvrir la WebUI :** touchez **WebUI** à côté d'IHateAds dans KernelSU ou APatch. Sous Magisk, utilisez KsuWebUI ou MMRL.
 
+<a name="verify"></a>
+<details>
+<summary><b>Vérifier un téléchargement (facultatif)</b></summary>
+
+Chaque version contient `SHA256SUMS.txt` et sa signature Ed25519 `SHA256SUMS.txt.sig`. Placez les deux à côté du ZIP puis lancez :
+
+```bash
+sha256sum -c SHA256SUMS.txt
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3PT21foeARpvIgxNYB/1s+NymufED7kKouBKeg4bv8U=\n-----END PUBLIC KEY-----\n' > ihateads.pub
+openssl pkeyutl -verify -pubin -inkey ihateads.pub -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+```
+
+Vous devez voir `ihateads-v…-universal.zip: OK` et `Signature Verified Successfully` (OpenSSL 3.0 ou plus récent). Le module fait la même vérification avant d'installer une mise à jour.
+
+</details>
+
 ## <a name="features"></a>Fonctionnalités
 
 <p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Plus de publicités sur votre téléphone ni sur votre point d'accès.</b> Toutes les applications du téléphone, ainsi que les ordinateurs portables et téléviseurs avec lesquels vous partagez sa connexion.</p>

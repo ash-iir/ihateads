@@ -33,6 +33,22 @@ Necesitas un teléfono rooteado con **Android 10–17+** y **KernelSU**, **APatc
 
 **Abrir la WebUI:** toca **WebUI** junto a IHateAds en KernelSU o APatch. En Magisk, usa KsuWebUI o MMRL.
 
+<a name="verify"></a>
+<details>
+<summary><b>Verificar una descarga (opcional)</b></summary>
+
+Cada versión incluye `SHA256SUMS.txt` y su firma Ed25519 `SHA256SUMS.txt.sig`. Pon ambos junto al ZIP y ejecuta:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3PT21foeARpvIgxNYB/1s+NymufED7kKouBKeg4bv8U=\n-----END PUBLIC KEY-----\n' > ihateads.pub
+openssl pkeyutl -verify -pubin -inkey ihateads.pub -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+```
+
+Deberías ver `ihateads-v…-universal.zip: OK` y `Signature Verified Successfully` (requiere OpenSSL 3.0 o posterior). El actualizador integrado hace la misma comprobación antes de instalar una actualización.
+
+</details>
+
 ## <a name="features"></a>Funciones
 
 <p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Adiós a los anuncios en tu teléfono y tu punto de acceso.</b> En todas las aplicaciones del teléfono y también en los portátiles y televisores con los que lo compartes.</p>

@@ -33,6 +33,22 @@ KernelSU・Magisk・APatch 向けの root モジュールです。DNS フィル�
 
 **WebUI を開く：** KernelSU または APatch で、IHateAds の横にある **WebUI** をタップします。Magisk の場合は KsuWebUI か MMRL を使います。
 
+<a name="verify"></a>
+<details>
+<summary><b>ダウンロードの検証（任意）</b></summary>
+
+各リリースには `SHA256SUMS.txt` とその Ed25519 署名 `SHA256SUMS.txt.sig` があります。両方を ZIP と同じ場所に置いて実行します：
+
+```bash
+sha256sum -c SHA256SUMS.txt
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3PT21foeARpvIgxNYB/1s+NymufED7kKouBKeg4bv8U=\n-----END PUBLIC KEY-----\n' > ihateads.pub
+openssl pkeyutl -verify -pubin -inkey ihateads.pub -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+```
+
+`ihateads-v…-universal.zip: OK` と `Signature Verified Successfully` が表示されれば OK です（OpenSSL 3.0 以降が必要）。アプリ内のアップデーターも、更新をインストールする前に同じ検証を行います。
+
+</details>
+
 ## <a name="features"></a>機能
 
 <p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>スマホでもテザリングでも広告なし。</b> 端末上のすべてのアプリに加え、接続を共有しているノート PC やテレビにも効きます。</p>

@@ -33,6 +33,22 @@ Cần một điện thoại đã root chạy **Android 10–17+** với **Kernel
 
 **Mở WebUI:** chạm vào **WebUI** bên cạnh IHateAds trong KernelSU hoặc APatch. Trên Magisk, hãy dùng KsuWebUI hoặc MMRL.
 
+<a name="verify"></a>
+<details>
+<summary><b>Kiểm tra bản tải về (không bắt buộc)</b></summary>
+
+Mỗi bản phát hành có `SHA256SUMS.txt` và chữ ký Ed25519 của nó, `SHA256SUMS.txt.sig`. Đặt cả hai cạnh tệp ZIP rồi chạy:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3PT21foeARpvIgxNYB/1s+NymufED7kKouBKeg4bv8U=\n-----END PUBLIC KEY-----\n' > ihateads.pub
+openssl pkeyutl -verify -pubin -inkey ihateads.pub -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+```
+
+Bạn sẽ thấy `ihateads-v…-universal.zip: OK` và `Signature Verified Successfully` (cần OpenSSL 3.0 trở lên). Trình cập nhật trong ứng dụng cũng kiểm tra như vậy trước khi cài bản cập nhật.
+
+</details>
+
 ## <a name="features"></a>Tính năng
 
 <p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Sạch quảng cáo trên điện thoại và điểm phát sóng.</b> Mọi ứng dụng trên điện thoại, cùng với laptop và TV bạn chia sẻ kết nối.</p>

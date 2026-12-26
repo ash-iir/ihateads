@@ -33,6 +33,22 @@ Butuh ponsel yang sudah di-root dengan **Android 10–17+** dan **KernelSU**, **
 
 **Buka WebUI:** ketuk **WebUI** di samping IHateAds di KernelSU atau APatch. Di Magisk, gunakan KsuWebUI atau MMRL.
 
+<a name="verify"></a>
+<details>
+<summary><b>Verifikasi unduhan (opsional)</b></summary>
+
+Setiap rilis menyertakan `SHA256SUMS.txt` dan tanda tangan Ed25519-nya, `SHA256SUMS.txt.sig`. Letakkan keduanya di samping ZIP, lalu jalankan:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3PT21foeARpvIgxNYB/1s+NymufED7kKouBKeg4bv8U=\n-----END PUBLIC KEY-----\n' > ihateads.pub
+openssl pkeyutl -verify -pubin -inkey ihateads.pub -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+```
+
+Anda akan melihat `ihateads-v…-universal.zip: OK` dan `Signature Verified Successfully` (perlu OpenSSL 3.0 atau lebih baru). Pembaru di dalam aplikasi menjalankan pemeriksaan yang sama sebelum memasang pembaruan.
+
+</details>
+
 ## <a name="features"></a>Fitur
 
 <p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Bebas iklan di ponsel dan hotspot.</b> Semua aplikasi di ponsel, ditambah laptop dan TV yang Anda bagikan koneksinya.</p>

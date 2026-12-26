@@ -33,6 +33,22 @@ Requer um celular com root no **Android 10–17+** com **KernelSU**, **APatch** 
 
 **Abrir a WebUI:** toque em **WebUI** ao lado do IHateAds no KernelSU ou no APatch. No Magisk, use o KsuWebUI ou o MMRL.
 
+<a name="verify"></a>
+<details>
+<summary><b>Verificar um download (opcional)</b></summary>
+
+Cada versão traz `SHA256SUMS.txt` e a assinatura Ed25519 dele, `SHA256SUMS.txt.sig`. Coloque os dois ao lado do ZIP e execute:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3PT21foeARpvIgxNYB/1s+NymufED7kKouBKeg4bv8U=\n-----END PUBLIC KEY-----\n' > ihateads.pub
+openssl pkeyutl -verify -pubin -inkey ihateads.pub -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+```
+
+Você deve ver `ihateads-v…-universal.zip: OK` e `Signature Verified Successfully` (requer OpenSSL 3.0 ou mais recente). O atualizador do app faz a mesma verificação antes de instalar uma atualização.
+
+</details>
+
 ## <a name="features"></a>Recursos
 
 <p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Anúncios eliminados no celular e no hotspot.</b> Em todos os apps do celular e também nos notebooks e TVs com que você compartilha a conexão.</p>

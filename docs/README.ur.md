@@ -33,6 +33,22 @@ KernelSU، Magisk اور APatch کے لیے روٹ ماڈیول: DNS اور صف
 
 **WebUI کھولیں:** KernelSU یا APatch میں IHateAds کے ساتھ **WebUI** پر ٹیپ کریں۔ Magisk پر KsuWebUI یا MMRL استعمال کریں۔
 
+<a name="verify"></a>
+<details>
+<summary><b>ڈاؤن لوڈ کی تصدیق (اختیاری)</b></summary>
+
+ہر ریلیز میں `SHA256SUMS.txt` اور اس کا Ed25519 دستخط `SHA256SUMS.txt.sig` ہوتا ہے۔ دونوں کو ZIP کے ساتھ رکھیں اور چلائیں:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3PT21foeARpvIgxNYB/1s+NymufED7kKouBKeg4bv8U=\n-----END PUBLIC KEY-----\n' > ihateads.pub
+openssl pkeyutl -verify -pubin -inkey ihateads.pub -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+```
+
+آپ کو `ihateads-v…-universal.zip: OK` اور `Signature Verified Successfully` نظر آنا چاہیے (OpenSSL 3.0 یا نیا درکار ہے)۔ ایپ کے اندر کا اپ ڈیٹر بھی کوئی اپ ڈیٹ انسٹال کرنے سے پہلے یہی جانچ کرتا ہے۔
+
+</details>
+
 ## <a name="features"></a>خصوصیات
 
 <p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>فون اور ہاٹ اسپاٹ پر اشتہارات ختم۔</b> فون کی ہر ایپ، اور وہ لیپ ٹاپ اور ٹی وی بھی جن کے ساتھ آپ انٹرنیٹ شیئر کرتے ہیں۔</p>

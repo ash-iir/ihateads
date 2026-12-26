@@ -33,6 +33,22 @@ Voraussetzung ist ein gerootetes Smartphone mit **Android 10–17+** und **Kerne
 
 **WebUI öffnen:** Tippen Sie in KernelSU oder APatch neben IHateAds auf **WebUI**. Unter Magisk verwenden Sie KsuWebUI oder MMRL.
 
+<a name="verify"></a>
+<details>
+<summary><b>Download prüfen (optional)</b></summary>
+
+Jedes Release enthält `SHA256SUMS.txt` und dessen Ed25519-Signatur `SHA256SUMS.txt.sig`. Legen Sie beide neben die ZIP und führen Sie aus:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3PT21foeARpvIgxNYB/1s+NymufED7kKouBKeg4bv8U=\n-----END PUBLIC KEY-----\n' > ihateads.pub
+openssl pkeyutl -verify -pubin -inkey ihateads.pub -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+```
+
+Sie sollten `ihateads-v…-universal.zip: OK` und `Signature Verified Successfully` sehen (benötigt OpenSSL 3.0 oder neuer). Der Updater in der App führt dieselbe Prüfung vor jeder Update-Installation aus.
+
+</details>
+
 ## <a name="features"></a>Funktionen
 
 <p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Keine Werbung mehr auf Smartphone und Hotspot.</b> Jede App auf dem Smartphone, dazu die Laptops und Fernseher, mit denen Sie die Verbindung teilen.</p>

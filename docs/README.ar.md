@@ -33,6 +33,22 @@
 
 **فتح WebUI:** اضغط على **WebUI** بجانب IHateAds في KernelSU أو APatch. أما على Magisk فاستخدم KsuWebUI أو MMRL.
 
+<a name="verify"></a>
+<details>
+<summary><b>التحقق من التنزيل (اختياري)</b></summary>
+
+يتضمن كل إصدار الملف `SHA256SUMS.txt` وتوقيعه Ed25519 ‏`SHA256SUMS.txt.sig`. ضع الاثنين بجانب ملف ZIP ثم شغّل:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3PT21foeARpvIgxNYB/1s+NymufED7kKouBKeg4bv8U=\n-----END PUBLIC KEY-----\n' > ihateads.pub
+openssl pkeyutl -verify -pubin -inkey ihateads.pub -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+```
+
+يجب أن ترى `ihateads-v…-universal.zip: OK` و`Signature Verified Successfully` (يتطلب OpenSSL 3.0 أو أحدث). يجري المحدّث داخل التطبيق الفحص نفسه قبل تثبيت أي تحديث.
+
+</details>
+
 ## <a name="features"></a>الميزات
 
 <p><a href="#all-features"><img src="../.github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>وداعًا للإعلانات على هاتفك ونقطة الاتصال.</b> في كل تطبيق على الهاتف، وكذلك على الحواسيب المحمولة وأجهزة التلفاز التي تشاركها الاتصال.</p>
