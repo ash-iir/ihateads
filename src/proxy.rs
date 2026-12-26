@@ -1432,6 +1432,15 @@ struct NordServer {
     technologies: Vec<NordTech>,
 }
 
+/// Largest server-list response read (compressed as sent) and largest decoded list parsed.
+const NORD_BODY_MAX: u64 = 8 * 1024 * 1024;
+const NORD_JSON_MAX: u64 = 48 * 1024 * 1024;
+/// How long a public key -> server match is reused for reconnects.
+const NORD_MATCH_TTL: Duration = Duration::from_secs(2 * 3600);
+
+type NordMatchCache = std::sync::Mutex<Option<(String, String, IpAddr, Instant)>>;
+static NORD_MATCH: NordMatchCache = std::sync::Mutex::new(None);
+
 /// Match a NordVPN server's exact station IP from its WireGuard PublicKey using
 /// NordVPN's public servers API (fixes round-robin `*.wg.nordhold.net` mismatches).
 async fn resolve_nordvpn_endpoint_by_pubkey(
@@ -1439,11 +1448,41 @@ async fn resolve_nordvpn_endpoint_by_pubkey(
     port: u16,
     pubkey_b64: &str,
 ) -> Option<std::net::SocketAddr> {
-    let body = tokio::time::timeout(Duration::from_secs(5), fetch_nordvpn_servers_json())
-        .await
-        .ok()?
-        .ok()?;
-    let (hostname, ip) = find_nordvpn_station_by_pubkey(&body, pubkey_b64)?;
+    let cached = NORD_MATCH.lock().ok().and_then(|g| {
+        g.as_ref()
+            .filter(|(k, _, _, at)| k == pubkey_b64 && at.elapsed() < NORD_MATCH_TTL)
+            .map(|(_, h, ip, _)| (h.clone(), *ip))
+    });
+    let (hostname, ip) = match cached {
+        Some(hit) => hit,
+        None => {
+            let (body, gzip) =
+                tokio::time::timeout(Duration::from_secs(5), fetch_nordvpn_servers_body())
+                    .await
+                    .ok()?
+                    .ok()?;
+            let key = pubkey_b64.to_string();
+            // Streamed parse on the blocking pool: the decoded list is never held in memory.
+            let found = tokio::task::spawn_blocking(move || {
+                if gzip {
+                    find_nordvpn_station_in(GzDecoder::new(&body[..]).take(NORD_JSON_MAX), &key)
+                } else {
+                    find_nordvpn_station_in(&body[..], &key)
+                }
+            })
+            .await
+            .ok()??;
+            if let Ok(mut g) = NORD_MATCH.lock() {
+                *g = Some((
+                    pubkey_b64.to_string(),
+                    found.0.clone(),
+                    found.1,
+                    Instant::now(),
+                ));
+            }
+            found
+        }
+    };
     let addr = std::net::SocketAddr::new(ip, port);
     eprintln!(
         "[proxy] NordVPN PublicKey matched server {} ({})",
@@ -1453,24 +1492,59 @@ async fn resolve_nordvpn_endpoint_by_pubkey(
 }
 
 fn find_nordvpn_station_by_pubkey(json_bytes: &[u8], pubkey_b64: &str) -> Option<(String, IpAddr)> {
-    let servers: Vec<NordServer> = serde_json::from_slice(json_bytes).ok()?;
-    for srv in servers {
-        for tech in srv.technologies {
-            if tech.identifier == "wireguard_udp" {
-                for meta in tech.metadata {
-                    if meta.name == "public_key" && meta.value.trim() == pubkey_b64 {
-                        if let Ok(ip) = srv.station.trim().parse::<IpAddr>() {
-                            return Some((srv.hostname, ip));
-                        }
-                    }
-                }
-            }
-        }
-    }
-    None
+    find_nordvpn_station_in(json_bytes, pubkey_b64)
 }
 
-async fn fetch_nordvpn_servers_json() -> Result<Vec<u8>, String> {
+impl NordServer {
+    fn station_for(&self, pubkey_b64: &str) -> Option<IpAddr> {
+        let has_key = self.technologies.iter().any(|t| {
+            t.identifier == "wireguard_udp"
+                && t.metadata
+                    .iter()
+                    .any(|m| m.name == "public_key" && m.value.trim() == pubkey_b64)
+        });
+        if has_key {
+            self.station.trim().parse::<IpAddr>().ok()
+        } else {
+            None
+        }
+    }
+}
+
+/// Walks the server list one entry at a time and stops at the first match.
+fn find_nordvpn_station_in<R: Read>(reader: R, pubkey_b64: &str) -> Option<(String, IpAddr)> {
+    use serde::de::{Deserializer as _, SeqAccess, Visitor};
+    struct Find<'a> {
+        key: &'a str,
+        found: &'a mut Option<(String, IpAddr)>,
+    }
+    impl<'de> Visitor<'de> for Find<'_> {
+        type Value = ();
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a list of servers")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+            while let Some(srv) = seq.next_element::<NordServer>()? {
+                if let Some(ip) = srv.station_for(self.key) {
+                    *self.found = Some((srv.hostname, ip));
+                    // Stop reading: the rest of the list is not needed.
+                    return Err(serde::de::Error::custom("found"));
+                }
+            }
+            Ok(())
+        }
+    }
+    let mut found = None;
+    let mut de = serde_json::Deserializer::from_reader(std::io::BufReader::new(reader));
+    let _ = (&mut de).deserialize_seq(Find {
+        key: pubkey_b64,
+        found: &mut found,
+    });
+    found
+}
+
+/// The server list as sent (`true` when gzip-compressed), capped at `NORD_BODY_MAX`.
+async fn fetch_nordvpn_servers_body() -> Result<(Vec<u8>, bool), String> {
     let tcp = connect_proxy_tcp_ipv4_first("api.nordvpn.com", 443)
         .await
         .map_err(|e| format!("connect api.nordvpn.com: {}", e))?;
@@ -1496,7 +1570,9 @@ async fn fetch_nordvpn_servers_json() -> Result<Vec<u8>, String> {
         .map_err(|e| format!("flush error: {}", e))?;
 
     let mut raw = Vec::with_capacity(600 * 1024);
-    tls.read_to_end(&mut raw)
+    (&mut tls)
+        .take(NORD_BODY_MAX)
+        .read_to_end(&mut raw)
         .await
         .map_err(|e| format!("read error: {}", e))?;
 
@@ -1514,22 +1590,13 @@ async fn fetch_nordvpn_servers_json() -> Result<Vec<u8>, String> {
             && l.to_ascii_lowercase().contains("gzip")
     });
 
-    let body_slice = &raw[hdr_end + 4..];
     let body = if is_chunked {
-        decode_chunked_bytes(body_slice)
+        decode_chunked_bytes(&raw[hdr_end + 4..])
     } else {
-        body_slice.to_vec()
+        raw.drain(..hdr_end + 4);
+        raw
     };
-
-    if is_gzip {
-        let mut gz = GzDecoder::new(&body[..]);
-        let mut out = Vec::new();
-        gz.read_to_end(&mut out)
-            .map_err(|e| format!("gzip decode error: {}", e))?;
-        Ok(out)
-    } else {
-        Ok(body)
-    }
+    Ok((body, is_gzip))
 }
 
 fn decode_chunked_bytes(data: &[u8]) -> Vec<u8> {
@@ -2404,6 +2471,19 @@ mod tests {
         assert_eq!(matched.0, "us8347.nordvpn.com");
         assert_eq!(matched.1, "138.199.52.20".parse::<IpAddr>().unwrap());
         assert!(find_nordvpn_station_by_pubkey(sample, "UNKNOWN").is_none());
+        // Streamed from gzip, unknown fields skipped, and the rest of the list after the
+        // match is never read (here it is cut off).
+        let mut list = br#"[{"id":1,"hostname":"a.nordvpn.com","station":"10.0.0.1","load":3,
+            "technologies":[{"identifier":"wireguard_udp","metadata":[{"name":"public_key","value":"K="}]}]},
+            {"hostname":"b.nordvpn"#
+            .to_vec();
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut gz, &list).unwrap();
+        let packed = gz.finish().unwrap();
+        let hit = find_nordvpn_station_in(GzDecoder::new(&packed[..]).take(NORD_JSON_MAX), "K=");
+        assert_eq!(hit.unwrap().0, "a.nordvpn.com");
+        list.truncate(10);
+        assert!(find_nordvpn_station_in(&list[..], "K=").is_none());
     }
 
     #[tokio::test]
