@@ -22,7 +22,7 @@
 (function () {
   'use strict';
 
-  var I18N_VERSION = '22';
+  var I18N_VERSION = '23';
   // The release minifier sets this to true: locales/_k.js then holds the English keys once and
   // every locale file only its values in key order (about 600 KB less on disk).
   var PACKED_LOCALES = false;
