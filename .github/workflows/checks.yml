@@ -1,0 +1,89 @@
+name: Checks
+
+# Tests every push to main (no release, no build artifacts), so changes are
+# checked on GitHub before a tag is made.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**'
+      - 'CHANGELOG.md'
+      - 'changelog-latest.md'
+      - 'update.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit Tests & Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Check Rust formatting
+        run: cargo fmt --check
+
+      - name: Check WebUI files
+        # A syntax error in a WebUI script or locale would ship a blank WebUI.
+        run: |
+          set -e
+          for f in module/webroot/*.js module/webroot/locales/*.js; do
+            node --check "$f"
+          done
+          node -e '
+            const fs = require("fs"), vm = require("vm");
+            JSON.parse(fs.readFileSync("module/webroot/config.mmrl.json", "utf8"));
+            const dir = "module/webroot/locales/";
+            const load = (code) => {
+              const window = {};
+              vm.runInNewContext(fs.readFileSync(dir + code + ".js", "utf8"), { window });
+              return window.IHA_LOCALES && window.IHA_LOCALES[code];
+            };
+            const enKeys = Object.keys(load("en") || {});
+            let bad = 0;
+            for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".js"))) {
+              const code = f.slice(0, -3);
+              const m = load(code);
+              const n = m ? Object.keys(m).length : 0;
+              const badVals = m ? Object.values(m).filter((v) => typeof v !== "string" && (typeof v !== "object" || v === null)).length : 0;
+              if (!n || badVals) { console.log(`::error file=${dir + f}::locale ${code} did not load (${n} keys, ${badVals} bad values)`); bad++; continue; }
+              // A page loads only its own locale, so every locale must carry every key.
+              const missing = enKeys.filter((k) => m[k] == null || m[k] === "");
+              if (missing.length) { console.log(`::error file=${dir + f}::locale ${code} lacks ${missing.length} keys, e.g. ${JSON.stringify(missing[0])}`); bad++; }
+            }
+            const html = fs.readFileSync("module/webroot/index.html", "utf8");
+            for (const m of html.matchAll(/(?:src|href)="([^"?#:]+)(?:\?[^"]*)?"/g)) {
+              if (!fs.existsSync("module/webroot/" + m[1])) { console.log(`::error::index.html references missing ${m[1]}`); bad++; }
+            }
+            process.exit(bad ? 1 : 0);
+          '
+
+      - name: Run cargo test
+        # --locked only: a lockfile drift must fail the release, not be hidden
+        run: cargo test --locked
+
+      - name: Run cargo clippy (strict)
+        # Clean since v1.0.119: any clippy warning (incl. tests) fails the release.
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Validate module shell scripts
+        run: |
+          for f in module/*.sh module/scripts/*.sh build_module.sh; do
+            bash -n "$f"
+          done
+          for f in module/*.sh module/scripts/*.sh; do
+            sh -n "$f"
+          done
+          shellcheck -s sh -S error module/*.sh module/scripts/*.sh build_module.sh .github/scripts/release_checks.sh
