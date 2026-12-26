@@ -1908,6 +1908,37 @@ write_state() {
     } > "$STATE_FILE.tmp" 2>/dev/null && mv -f "$STATE_FILE.tmp" "$STATE_FILE" 2>/dev/null
 }
 
+# grant_rules: after api_grant_add. When everything but the local port gate is already applied
+# as wanted (the state's signature differs at most in its trailing "api=" part), only the gate
+# chain is rebuilt and the state updated (its other hooks kept), instead of every chain. Any
+# other difference falls back to the full start_rules.
+grant_rules() {
+    load_config
+    compute_desired
+    _gr_sig=""; HOOKS=""; TPROXY_RULE=0
+    if [ -r "$STATE_FILE" ]; then
+        _gr_sig="$(sed -n 's/^SIG="\(.*\)"$/\1/p' "$STATE_FILE" 2>/dev/null)"
+        HOOKS="$(sed -n 's/^HOOKS="\(.*\)"$/\1/p' "$STATE_FILE" 2>/dev/null)"
+        TPROXY_RULE="$(sed -n 's/^TPROXY_RULE="\(.*\)"$/\1/p' "$STATE_FILE" 2>/dev/null)"
+    fi
+    case "$_gr_sig" in *" api="*) ;; *) _gr_sig="" ;; esac
+    if [ -z "$_gr_sig" ] || [ "${_gr_sig% api=*}" != "${DESIRED_SIG% api=*}" ]; then
+        start_rules
+        return
+    fi
+    EXPECTED_HOOKS=""
+    start_api_gate "$W_API"
+    _gr_keep=""
+    for _gr_h in $HOOKS; do
+        case "$_gr_h" in *":$API_CHAIN") continue ;; esac
+        _gr_keep="$_gr_keep$_gr_h "
+    done
+    EXPECTED_HOOKS="$_gr_keep$EXPECTED_HOOKS"
+    NEED_TPROXY_RULE="${TPROXY_RULE:-0}"
+    write_state
+    echo "[ihateads-iptables] Local port gate updated (${DESIRED_SIG##* })."
+}
+
 start_rules() {
     load_config
     compute_desired
@@ -2155,14 +2186,14 @@ case "${1:-status}" in
     grant)
         # grant <uid> [seconds]: short WebUI access for one app (Magisk Action button browser).
         api_grant_add "$2" "$3" || exit 1
-        start_rules
+        grant_rules
         ;;
     grant-package)
         # grant-package <package> [seconds]
         _gp_uid="$(package_uid "$2")"
         [ -n "$_gp_uid" ] || { echo "[ihateads-iptables] grant: unknown package: $2" >&2; exit 1; }
         api_grant_add "$_gp_uid" "$3" || exit 1
-        start_rules
+        grant_rules
         ;;
     grant-foreground)
         # grant-foreground [seconds]: the app on screen, i.e. the root manager whose WebUI asks
@@ -2174,7 +2205,7 @@ case "${1:-status}" in
         _gf_uid="$(package_uid "$_gf_pkg")"
         [ -n "$_gf_uid" ] || { echo "[ihateads-iptables] grant: unknown package: $_gf_pkg" >&2; exit 1; }
         api_grant_add "$_gf_uid" "$2" || exit 1
-        start_rules
+        grant_rules
         ;;
     status)
         show_status
