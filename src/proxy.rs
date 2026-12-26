@@ -260,6 +260,123 @@ pub async fn connect_via_proxy(
     }
 }
 
+/// How long a resolved proxy address is used before it is looked up again.
+const PROXY_HOST_FRESH: Duration = Duration::from_secs(600);
+/// Last good address of the proxy server, kept across restarts (`host ip`).
+const PROXY_HOST_IP_FILE: &str = ".proxy_host_ip";
+
+/// Proxy host name -> (address, when it was resolved; `None` = loaded from disk, not fresh).
+type ProxyHostIps = std::collections::HashMap<String, (IpAddr, Option<Instant>)>;
+
+fn proxy_host_ips() -> &'static std::sync::Mutex<ProxyHostIps> {
+    static IPS: OnceLock<std::sync::Mutex<ProxyHostIps>> = OnceLock::new();
+    IPS.get_or_init(|| std::sync::Mutex::new(ProxyHostIps::new()))
+}
+
+fn proxy_host_cached(key: &str) -> Option<(IpAddr, Option<Instant>)> {
+    proxy_host_ips()
+        .lock()
+        .ok()
+        .and_then(|m| m.get(key).copied())
+}
+
+fn proxy_host_store(key: &str, ip: IpAddr, at: Option<Instant>) {
+    if let Ok(mut m) = proxy_host_ips().lock() {
+        m.insert(key.to_string(), (ip, at));
+    }
+}
+
+fn parse_proxy_host_ip_line(text: &str, key: &str) -> Option<IpAddr> {
+    let mut it = text.split_whitespace();
+    let host = it.next()?;
+    let ip = it.next()?.parse::<IpAddr>().ok()?;
+    host.eq_ignore_ascii_case(key).then_some(ip)
+}
+
+async fn load_proxy_host_ip(key: &str) -> Option<IpAddr> {
+    if cfg!(test) {
+        return None;
+    }
+    let text = tokio::fs::read_to_string(data_dir().join(PROXY_HOST_IP_FILE))
+        .await
+        .ok()?;
+    parse_proxy_host_ip_line(&text, key)
+}
+
+async fn save_proxy_host_ip(key: &str, ip: IpAddr) {
+    if cfg!(test) {
+        return;
+    }
+    let _ = tokio::fs::write(
+        data_dir().join(PROXY_HOST_IP_FILE),
+        format!("{} {}\n", key, ip),
+    )
+    .await;
+}
+
+/// Address of a proxy server given by host name, found without the system resolver.
+///
+/// The system resolver (netd) is redirected to IHateAds' own DNS, which may itself be routed
+/// through this proxy, so asking it would make DNS depend on itself. Order: a fresh cached
+/// address, a direct lookup (`direct`), then the last good address (memory, then disk).
+async fn resolve_proxy_host_with<F, Fut>(host: &str, direct: F) -> Option<IpAddr>
+where
+    F: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Option<IpAddr>>,
+{
+    let key = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let cached = proxy_host_cached(&key);
+    let now = crate::dns::boot_now();
+    if let Some((ip, Some(at))) = cached {
+        if now.saturating_duration_since(at) < PROXY_HOST_FRESH {
+            return Some(ip);
+        }
+    }
+    let looked_up = tokio::time::timeout(Duration::from_secs(3), direct(key.clone()))
+        .await
+        .ok()
+        .flatten();
+    if let Some(ip) = looked_up {
+        proxy_host_store(&key, ip, Some(now));
+        if cached.map(|(old, _)| old) != Some(ip) {
+            save_proxy_host_ip(&key, ip).await;
+        }
+        return Some(ip);
+    }
+    if let Some((ip, _)) = cached {
+        return Some(ip);
+    }
+    let ip = load_proxy_host_ip(&key).await?;
+    proxy_host_store(&key, ip, None);
+    Some(ip)
+}
+
+/// Dial the SOCKS5/HTTP proxy server. A host name is resolved with the daemon's direct
+/// bootstrap resolver (never through netd, the local DNS listener or the proxy itself).
+/// Names only the system knows (`localhost`, hosts file, local network names) go to the
+/// system resolver, and the address that worked is kept as the last good one.
+async fn connect_proxy_server(host: &str, port: u16) -> io::Result<TcpStream> {
+    let name = host.trim().trim_end_matches('.');
+    if name.parse::<IpAddr>().is_ok() || is_localhost_name(name) {
+        return connect_proxy_tcp_ipv4_first(name, port).await;
+    }
+    if let Some(ip) = resolve_proxy_host_with(name, crate::dns::resolve_direct).await {
+        return connect_proxy_tcp_ipv4_first(&ip.to_string(), port).await;
+    }
+    let stream = connect_proxy_tcp_ipv4_first(name, port).await?;
+    if let Ok(peer) = stream.peer_addr() {
+        let key = name.to_ascii_lowercase();
+        proxy_host_store(&key, peer.ip(), Some(crate::dns::boot_now()));
+        save_proxy_host_ip(&key, peer.ip()).await;
+    }
+    Ok(stream)
+}
+
+fn is_localhost_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == "localhost" || lower.ends_with(".localhost")
+}
+
 /// Dial proxy server preferring IPv4 addresses with a 5s connect timeout.
 async fn connect_proxy_tcp_ipv4_first(host: &str, port: u16) -> io::Result<TcpStream> {
     if let Ok(ip) = host.parse::<IpAddr>() {
@@ -338,7 +455,7 @@ async fn connect_socks5_inner(
     target_host: &str,
     target_port: u16,
 ) -> io::Result<TcpStream> {
-    let mut stream = connect_proxy_tcp_ipv4_first(proxy_host, proxy_port).await?;
+    let mut stream = connect_proxy_server(proxy_host, proxy_port).await?;
 
     let has_auth = !username.is_empty() || !password.is_empty();
     if has_auth {
@@ -496,7 +613,7 @@ async fn connect_http_proxy_inner(
     target_host: &str,
     target_port: u16,
 ) -> io::Result<TcpStream> {
-    let mut stream = connect_proxy_tcp_ipv4_first(proxy_host, proxy_port).await?;
+    let mut stream = connect_proxy_server(proxy_host, proxy_port).await?;
 
     let auth_header = if !username.is_empty() || !password.is_empty() {
         let cred = format!("{}:{}", username, password);
@@ -4228,5 +4345,76 @@ mod public_proxy_tests {
         assert!(check_proxy_alive(&pcfg, Duration::from_secs(2))
             .await
             .is_none());
+    }
+}
+
+#[cfg(test)]
+mod proxy_host_resolve_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Lookups made by `found` and `counted_failure` (used by one test only).
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    async fn found(_host: String) -> Option<IpAddr> {
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        Some("203.0.113.7".parse().unwrap())
+    }
+
+    async fn counted_failure(_host: String) -> Option<IpAddr> {
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        None
+    }
+
+    async fn failed(_host: String) -> Option<IpAddr> {
+        None
+    }
+
+    #[tokio::test]
+    async fn proxy_host_is_resolved_directly_and_cached() {
+        let host = "Proxy-A.example.";
+        let before = CALLS.load(Ordering::SeqCst);
+        let ip = resolve_proxy_host_with(host, found).await;
+        assert_eq!(ip, Some("203.0.113.7".parse().unwrap()));
+        // A fresh address is reused without another lookup.
+        let again = resolve_proxy_host_with("proxy-a.example", counted_failure).await;
+        assert_eq!(again, ip);
+        assert_eq!(CALLS.load(Ordering::SeqCst), before + 1);
+    }
+
+    #[tokio::test]
+    async fn stale_proxy_address_is_kept_when_lookup_fails() {
+        let key = "proxy-b.example";
+        let old = crate::dns::boot_now()
+            .checked_sub(PROXY_HOST_FRESH + Duration::from_secs(1))
+            .unwrap_or_else(crate::dns::boot_now);
+        proxy_host_store(key, "198.51.100.9".parse().unwrap(), Some(old));
+        let ip = resolve_proxy_host_with(key, failed).await;
+        assert_eq!(ip, Some("198.51.100.9".parse().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn unknown_proxy_host_without_lookup_gives_none() {
+        assert_eq!(resolve_proxy_host_with("proxy-c.example", failed).await, None);
+    }
+
+    #[test]
+    fn localhost_names_use_the_system_resolver() {
+        assert!(is_localhost_name("localhost"));
+        assert!(is_localhost_name("LocalHost"));
+        assert!(is_localhost_name("proxy.localhost"));
+        assert!(!is_localhost_name("localhost.example"));
+        assert!(!is_localhost_name("mylocalhost"));
+    }
+
+    #[test]
+    fn persisted_line_matches_only_its_host() {
+        let line = "proxy.example 192.0.2.4\n";
+        assert_eq!(
+            parse_proxy_host_ip_line(line, "proxy.example"),
+            Some("192.0.2.4".parse().unwrap())
+        );
+        assert_eq!(parse_proxy_host_ip_line(line, "other.example"), None);
+        assert_eq!(parse_proxy_host_ip_line("garbage", "proxy.example"), None);
     }
 }

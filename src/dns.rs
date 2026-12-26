@@ -1842,6 +1842,30 @@ impl TlsPool {
 static GLOBAL_TLS_POOL: OnceLock<Arc<TlsPool>> = OnceLock::new();
 static GLOBAL_BOOTSTRAP_CACHE: OnceLock<Arc<Mutex<HashMap<String, BootstrapEntry>>>> =
     OnceLock::new();
+/// The running DNS server, for direct bootstrap lookups from other modules (`resolve_direct`).
+static BOOTSTRAP_CTX: Mutex<Option<std::sync::Weak<DnsContext>>> = Mutex::new(None);
+
+/// Resolve `host` (IPv4) the way DoH/DoT server names are resolved: well-known addresses, the
+/// bootstrap cache, then direct UDP/53 to the bootstrap / fallback servers from the daemon's
+/// own sockets. Never goes through netd, the local DNS listener or a proxy.
+pub async fn resolve_direct(host: String) -> Option<IpAddr> {
+    let ctx = BOOTSTRAP_CTX
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().and_then(std::sync::Weak::upgrade));
+    match ctx {
+        Some(ctx) => {
+            let fallback = ctx.config.read().await.fallback_dns.clone();
+            ctx.resolve_bootstrap(&host, &fallback).await.ok()
+        }
+        None => crate::filter::resolve_ipv4_udp(&host)
+            .await
+            .first()
+            .copied()
+            .map(IpAddr::V4),
+    }
+}
+
 static NET_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Monotonic counter incremented on every detected network/SIM/IP change.
@@ -4460,6 +4484,9 @@ pub async fn run_dns_server(config: SharedConfig, filter: Arc<FilterEngine>, sta
 
     raise_nofile_limit();
     let ctx = DnsContext::new(config, filter, stats, cache_size);
+    if let Ok(mut slot) = BOOTSTRAP_CTX.lock() {
+        *slot = Some(Arc::downgrade(&ctx));
+    }
 
     // Pre-warm persistent upstream TLS connections in the background so the first query is fast.
     {
