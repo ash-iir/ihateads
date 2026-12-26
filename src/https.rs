@@ -2947,6 +2947,7 @@ where
                 matched,
             )
         };
+        let picker_cache_bypass = picker_cache_bypass_now(enabled && element_picker_enabled);
         let referer_host = req.get("referer").map(extract_referer_host).unwrap_or("");
         let eff_anti_adblock = anti_adblock_enabled
             && !is_adblock_test_domain(&domain)
@@ -3648,8 +3649,9 @@ where
             req.headers
                 .retain(|(k, _)| !k.eq_ignore_ascii_case("accept-encoding"));
             req.headers.push(("Accept-Encoding".to_string(), wanted));
-            // Bypass Chrome stale 304 cache when Element Picker is active so 🎯 appears immediately.
-            if element_picker_enabled {
+            // Right after the Element Picker is turned on, skip the browser's cached copy so 🎯
+            // appears at once; later loads revalidate normally.
+            if picker_cache_bypass {
                 req.headers.retain(|(k, _)| {
                     !k.eq_ignore_ascii_case("if-none-match")
                         && !k.eq_ignore_ascii_case("if-modified-since")
@@ -3990,10 +3992,10 @@ where
                                     && !k.eq_ignore_ascii_case("repr-digest")
                                     && !k.eq_ignore_ascii_case("content-digest")
                                     && !(enabled
-                                        && element_picker_enabled
+                                        && picker_cache_bypass
                                         && k.eq_ignore_ascii_case("cache-control"))
                             });
-                            if enabled && element_picker_enabled {
+                            if enabled && picker_cache_bypass {
                                 resp_hdrs
                                     .headers
                                     .push(("Cache-Control".to_string(), "no-store".to_string()));
@@ -5750,7 +5752,30 @@ pub fn try_decompress_br_bounded(raw: &[u8], max_bytes: usize) -> Option<Vec<u8>
     Some(out)
 }
 
-/// Per-boot secret the element-picker scriptlet sends in `X-IHateAds-Picker` (finding 6).
+/// How long after the Element Picker is turned on pages skip the browser cache.
+const PICKER_CACHE_BYPASS_SECS: u64 = 300;
+
+/// True for a few minutes after the Element Picker was turned on (or first seen on).
+fn picker_cache_bypass_now(picker_on: bool) -> bool {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SINCE: AtomicU64 = AtomicU64::new(0);
+    if !picker_on {
+        SINCE.store(0, Ordering::Relaxed);
+        return false;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+        .max(1);
+    let since = match SINCE.compare_exchange(0, now, Ordering::Relaxed, Ordering::Relaxed) {
+        Ok(_) => now,
+        Err(t) => t,
+    };
+    now.saturating_sub(since) < PICKER_CACHE_BYPASS_SECS
+}
+
+/// Per-boot secret the debug page reporter sends in `X-IHateAds-Picker`.
 pub fn picker_token() -> &'static str {
     static TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     TOKEN.get_or_init(generate_csp_nonce)
@@ -7479,6 +7504,14 @@ mod tests {
         );
         let _ = tok;
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn picker_cache_bypass_is_only_right_after_turning_on() {
+        assert!(!picker_cache_bypass_now(false));
+        assert!(picker_cache_bypass_now(true));
+        assert!(picker_cache_bypass_now(true));
+        assert!(!picker_cache_bypass_now(false));
     }
 
     #[test]
