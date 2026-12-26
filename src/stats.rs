@@ -131,6 +131,32 @@ pub struct HourBucket {
 
 const HOURLY_BUCKETS: usize = 24;
 
+/// Add one hour's packed counts (`total | blocked << 32`) to the chart history: merged into
+/// the newest bucket when it is the same hour (a bucket loaded from disk), else appended.
+fn push_hour(h: &mut VecDeque<HourBucket>, hour: u64, packed: u64) {
+    let total = packed & 0xffff_ffff;
+    let blocked = packed >> 32;
+    if total == 0 && blocked == 0 {
+        return;
+    }
+    match h.back_mut() {
+        Some(b) if b.hour == hour => {
+            b.total += total;
+            b.blocked += blocked;
+        }
+        _ => {
+            h.push_back(HourBucket {
+                hour,
+                total,
+                blocked,
+            });
+            while h.len() > HOURLY_BUCKETS {
+                h.pop_front();
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StatsSnapshot {
     pub dns_total: u64,
@@ -250,7 +276,14 @@ pub struct Stats {
     blocked_domains: Mutex<HashMap<String, u64>>,
     app_stats: Mutex<HashMap<u32, (u64, u64)>>,
     country_stats: Mutex<HashMap<String, u64>>,
+    /// Closed hours of the 24 h chart (and, after a load, possibly the current one).
     hourly: Mutex<VecDeque<HourBucket>>,
+    /// Hour (`unix / 3600`) that `hourly_cur` counts; 0 = none yet. The hot path only reads
+    /// it and does one `fetch_add`; the mutex is taken once per hour to roll the bucket over.
+    hourly_cur_hour: AtomicU64,
+    /// Current hour's counts packed as `total | blocked << 32`, so one atomic add keeps
+    /// both in step (2^32 queries in one hour cannot happen).
+    hourly_cur: AtomicU64,
     app_domains: Mutex<HashMap<u32, HashMap<String, AppDomainStat>>>,
     stats_since: AtomicU64,
 }
@@ -273,7 +306,9 @@ impl Stats {
             blocked_domains: Mutex::new(HashMap::new()),
             app_stats: Mutex::new(HashMap::new()),
             country_stats: Mutex::new(HashMap::new()),
-            hourly: Mutex::new(VecDeque::with_capacity(HOURLY_BUCKETS)),
+            hourly: Mutex::new(VecDeque::with_capacity(HOURLY_BUCKETS + 1)),
+            hourly_cur_hour: AtomicU64::new(0),
+            hourly_cur: AtomicU64::new(0),
             app_domains: Mutex::new(HashMap::new()),
             stats_since: AtomicU64::new(unix_now()),
         })
@@ -328,12 +363,7 @@ impl Stats {
                 if p.stats_since > 0 {
                     s.stats_since.store(p.stats_since, Ordering::Relaxed);
                 }
-                if let Ok(mut h) = s.hourly.lock() {
-                    let mut v = p.hourly;
-                    let keep = v.len().saturating_sub(HOURLY_BUCKETS);
-                    v.drain(..keep);
-                    *h = v.into();
-                }
+                s.set_hourly(p.hourly);
                 full_saved_at = p.saved_at;
             }
         }
@@ -356,12 +386,7 @@ impl Stats {
         self.dns_cached.store(c.dns_cached, Ordering::Relaxed);
         self.https_total.store(c.https_total, Ordering::Relaxed);
         self.https_blocked.store(c.https_blocked, Ordering::Relaxed);
-        if let Ok(mut h) = self.hourly.lock() {
-            let mut v = c.hourly;
-            let keep = v.len().saturating_sub(HOURLY_BUCKETS);
-            v.drain(..keep);
-            *h = v.into();
-        }
+        self.set_hourly(c.hourly);
         if c.stats_since > 0 {
             self.stats_since.store(c.stats_since, Ordering::Relaxed);
         }
@@ -374,11 +399,7 @@ impl Stats {
             dns_cached: self.dns_cached.load(Ordering::Relaxed),
             https_total: self.https_total.load(Ordering::Relaxed),
             https_blocked: self.https_blocked.load(Ordering::Relaxed),
-            hourly: self
-                .hourly
-                .lock()
-                .map(|h| h.iter().copied().collect())
-                .unwrap_or_default(),
+            hourly: self.hourly_buckets(),
             stats_since: self.stats_since.load(Ordering::Relaxed),
             saved_at,
         }
@@ -459,11 +480,7 @@ impl Stats {
                 .lock()
                 .map(|l| l.iter().cloned().collect())
                 .unwrap_or_default(),
-            hourly: self
-                .hourly
-                .lock()
-                .map(|h| h.iter().copied().collect())
-                .unwrap_or_default(),
+            hourly: self.hourly_buckets(),
             app_domains: self
                 .app_domains
                 .lock()
@@ -653,26 +670,49 @@ impl Stats {
 
     fn bump_hourly(&self, blocked: bool) {
         let hour = unix_now() / 3600;
-        if let Ok(mut h) = self.hourly.lock() {
-            match h.back_mut() {
-                Some(b) if b.hour == hour => {
-                    b.total += 1;
-                    if blocked {
-                        b.blocked += 1;
-                    }
-                }
-                _ => {
-                    h.push_back(HourBucket {
-                        hour,
-                        total: 1,
-                        blocked: blocked as u64,
-                    });
-                    while h.len() > HOURLY_BUCKETS {
-                        h.pop_front();
-                    }
-                }
-            }
+        let inc = 1 | ((blocked as u64) << 32);
+        // A clock that went back keeps counting into the newest hour (no lock per query).
+        if hour <= self.hourly_cur_hour.load(Ordering::Acquire) {
+            self.hourly_cur.fetch_add(inc, Ordering::Relaxed);
+            return;
         }
+        let mut h = self.hourly.lock().unwrap_or_else(|e| e.into_inner());
+        let cur = self.hourly_cur_hour.load(Ordering::Acquire);
+        if hour > cur {
+            let packed = self.hourly_cur.swap(0, Ordering::Relaxed);
+            if cur != 0 {
+                push_hour(&mut h, cur, packed);
+            }
+            self.hourly_cur_hour.store(hour, Ordering::Release);
+        }
+        self.hourly_cur.fetch_add(inc, Ordering::Relaxed);
+    }
+
+    /// Replace the chart history (load / counters file); the current-hour counter restarts.
+    fn set_hourly(&self, mut v: Vec<HourBucket>) {
+        let keep = v.len().saturating_sub(HOURLY_BUCKETS);
+        v.drain(..keep);
+        let mut h = self.hourly.lock().unwrap_or_else(|e| e.into_inner());
+        *h = v.into();
+        self.hourly_cur.store(0, Ordering::Relaxed);
+        self.hourly_cur_hour.store(0, Ordering::Release);
+    }
+
+    /// Stored hours plus the live current hour, oldest first, at most `HOURLY_BUCKETS`.
+    fn hourly_buckets(&self) -> Vec<HourBucket> {
+        let h = self.hourly.lock().unwrap_or_else(|e| e.into_inner());
+        let mut d = h.clone();
+        // Read under the lock: no roll-over can move these counts meanwhile.
+        let cur = self.hourly_cur_hour.load(Ordering::Acquire);
+        let packed = self.hourly_cur.load(Ordering::Relaxed);
+        drop(h);
+        if cur != 0 {
+            push_hour(&mut d, cur, packed);
+        }
+        let mut v: Vec<HourBucket> = d.into();
+        let keep = v.len().saturating_sub(HOURLY_BUCKETS);
+        v.drain(..keep);
+        v
     }
 
     /// Last 24 hours ending at the current hour, oldest first, zero-filled.
@@ -686,11 +726,9 @@ impl Stats {
                 blocked: 0,
             })
             .collect();
-        if let Ok(h) = self.hourly.lock() {
-            for b in h.iter() {
-                if b.hour >= start && b.hour <= now_h {
-                    out[(b.hour - start) as usize] = *b;
-                }
+        for b in self.hourly_buckets() {
+            if b.hour >= start && b.hour <= now_h {
+                out[(b.hour - start) as usize] = b;
             }
         }
         out
@@ -882,6 +920,7 @@ impl Stats {
         }
         if let Ok(mut m) = self.hourly.lock() {
             m.clear();
+            self.hourly_cur.store(0, Ordering::Relaxed);
         }
         self.stats_since.store(since, Ordering::Relaxed);
         self.sync_live_counters();
@@ -1409,6 +1448,80 @@ mod hourly_tests {
         assert_eq!(last.total, 2);
         assert_eq!(last.blocked, 1);
         assert!(h[..23].iter().all(|b| b.total == 0));
+    }
+
+    #[test]
+    fn hourly_counts_stay_exact_across_threads() {
+        let s = Stats::new();
+        let threads: Vec<_> = (0..8)
+            .map(|i| {
+                let s = s.clone();
+                std::thread::spawn(move || {
+                    for n in 0..2000 {
+                        s.record_dns("t.example", (n + i) % 4 == 0, false, None, 0);
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let total: u64 = s.hourly_series().iter().map(|b| b.total).sum();
+        let blocked: u64 = s.hourly_series().iter().map(|b| b.blocked).sum();
+        assert_eq!(total, 16_000);
+        assert_eq!(blocked, 4_000);
+    }
+
+    #[test]
+    fn hourly_loaded_current_hour_is_merged_and_history_capped() {
+        let s = Stats::new();
+        let now_h = unix_now() / 3600;
+        let mut v: Vec<HourBucket> = (0..30)
+            .map(|i| HourBucket {
+                hour: now_h - 30 + i,
+                total: 5,
+                blocked: 1,
+            })
+            .collect();
+        v.push(HourBucket {
+            hour: now_h,
+            total: 10,
+            blocked: 3,
+        });
+        s.set_hourly(v);
+        s.record_dns("a.example", true, false, None, 0);
+        let b = s.hourly_buckets();
+        assert_eq!(b.len(), HOURLY_BUCKETS);
+        let last = b.last().unwrap();
+        assert_eq!((last.hour, last.total, last.blocked), (now_h, 11, 4));
+        let series = s.hourly_series();
+        assert_eq!(series.len(), 24);
+        assert_eq!(series[23].total, 11);
+        assert_eq!(series[22].total, 5);
+        // The counters snapshot carries the live hour too, and a reset clears it.
+        assert_eq!(s.counters_snapshot(0).hourly.last().unwrap().total, 11);
+        s.reset_stats();
+        assert!(s.hourly_series().iter().all(|b| b.total == 0));
+        s.record_dns("a.example", false, false, None, 0);
+        assert_eq!(s.hourly_series()[23].total, 1);
+    }
+
+    #[test]
+    fn push_hour_merges_same_hour_and_skips_empty() {
+        let mut d = VecDeque::new();
+        push_hour(&mut d, 7, 0);
+        assert!(d.is_empty());
+        push_hour(&mut d, 7, 3 | (1 << 32));
+        push_hour(&mut d, 7, 2);
+        push_hour(&mut d, 8, 1 | (1 << 32));
+        assert_eq!(d.len(), 2);
+        assert_eq!((d[0].total, d[0].blocked), (5, 1));
+        assert_eq!((d[1].hour, d[1].total, d[1].blocked), (8, 1, 1));
+        for h in 9..60 {
+            push_hour(&mut d, h, 1);
+        }
+        assert_eq!(d.len(), HOURLY_BUCKETS);
+        assert_eq!(d.back().unwrap().hour, 59);
     }
 
     #[test]
