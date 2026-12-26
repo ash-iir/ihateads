@@ -23,6 +23,9 @@
   'use strict';
 
   var I18N_VERSION = '22';
+  // The release minifier sets this to true: locales/_k.js then holds the English keys once and
+  // every locale file only its values in key order (about 600 KB less on disk).
+  var PACKED_LOCALES = false;
   var DATA_DIR = '/data/adb/ihateads';
   var LS_USER = 'ihateads_lang';
   var LS_DEVICE = 'ihateads_lang_device';
@@ -110,6 +113,7 @@
       var v = '?v=' + I18N_VERSION + (window.IHA_I18N_BUST ? '.' + window.IHA_I18N_BUST : '');
       // Only the page's own locale: every locale carries every key (en.js is the English
       // catalog itself), so a non-English page never needs the 72 KB English file.
+      if (PACKED_LOCALES) document.write('<script src="locales/_k.js' + v + '"><\/script>');
       document.write('<script src="locales/' + lang + '.js' + v + '"><\/script>');
     }
   } catch (e) { /* stays English */ }

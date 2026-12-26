@@ -117,14 +117,85 @@ function htmlFacts(html) {
   return JSON.stringify({ tags, raws, ids, text });
 }
 
+// Sorted-key JSON, so two catalogs compare equal whatever their key order.
+function canon(v) {
+  if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+
+// Packed locales need the shared key file (locales/_k.js) in the same context.
+let keysCode = '';
 function localeOf(code) {
   const window = {};
+  if (keysCode) vm.runInNewContext(keysCode, { window }, { timeout: 5000 });
   vm.runInNewContext(code, { window }, { timeout: 5000 });
-  return JSON.stringify(window.IHA_LOCALES || null);
+  return canon(window.IHA_LOCALES || null);
+}
+
+// ---- locale packing -------------------------------------------------------------------
+// Every locale file repeats all English keys. Packed: locales/_k.js holds the keys once plus
+// the decoder, each locale holds only its values in key order (1 = same as the key,
+// 0 = missing) and an object for keys en.js does not have. i18n.js loads _k.js first when
+// PACKED_LOCALES is true. Every packed file is checked to decode to exactly its source catalog.
+const DECODER = 'window.IHA_L=function(c,a,x){var K=window.IHA_KEYS,o={},i,v;' +
+  'for(i=0;i<K.length;i++){v=a[i];if(v===0||v===void 0)continue;o[K[i]]=v===1?K[i]:v}' +
+  'if(x)for(i in x)o[i]=x[i];(window.IHA_LOCALES=window.IHA_LOCALES||{})[c]=o};';
+const FLAG_OFF = 'var PACKED_LOCALES = false;';
+
+function catalogOf(code) {
+  const window = {};
+  vm.runInNewContext(code, { window }, { timeout: 5000 });
+  return window.IHA_LOCALES || {};
+}
+
+function packLocales() {
+  const dir = path.join(root, 'locales');
+  const enFile = path.join(dir, 'en.js');
+  const i18nFile = path.join(root, 'i18n.js');
+  if (!fs.existsSync(enFile) || !fs.existsSync(i18nFile)) return;
+  const i18n = fs.readFileSync(i18nFile, 'utf8');
+  if (i18n.split(FLAG_OFF).length !== 2) throw new Error('i18n.js: PACKED_LOCALES flag not found exactly once');
+  const keys = Object.keys(catalogOf(fs.readFileSync(enFile, 'utf8')).en || {});
+  if (keys.length < 100) throw new Error('en.js: too few keys');
+  const kcode = 'window.IHA_KEYS=' + JSON.stringify(keys) + ';' + DECODER + '\n';
+  const files = fs.readdirSync(dir).filter((f) => /^[A-Za-z-]+\.js$/.test(f)).sort();
+  const packed = {};
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    const cat = catalogOf(src);
+    const codes = Object.keys(cat);
+    if (codes.length !== 1) throw new Error(`locales/${f}: expected one catalog`);
+    const code = codes[0];
+    const obj = cat[code];
+    const vals = keys.map((k) => (!Object.prototype.hasOwnProperty.call(obj, k) ? 0 : obj[k] === k ? 1 : obj[k]));
+    while (vals.length && vals[vals.length - 1] === 0) vals.pop();
+    const extra = {};
+    for (const k of Object.keys(obj)) if (!keys.includes(k)) extra[k] = obj[k];
+    let out = 'window.IHA_L(' + JSON.stringify(code) + ',' + JSON.stringify(vals) +
+      (Object.keys(extra).length ? ',' + JSON.stringify(extra) : '') + ');\n' +
+      'if(window.I18N&&window.I18N._late)window.I18N._late(' + JSON.stringify(code) + ');\n';
+    const w = {};
+    vm.runInNewContext(kcode, { window: w }, { timeout: 5000 });
+    vm.runInNewContext(out, Object.assign(w, { window: w }), { timeout: 5000 });
+    if (canon(w.IHA_LOCALES) !== canon(cat)) throw new Error(`locales/${f}: packed catalog differs`);
+    packed[f] = out;
+  }
+  fs.writeFileSync(path.join(dir, '_k.js'), kcode);
+  for (const f of files) fs.writeFileSync(path.join(dir, f), packed[f]);
+  fs.writeFileSync(i18nFile, i18n.replace(FLAG_OFF, 'var PACKED_LOCALES = true;'));
+  keysCode = kcode;
+  console.log(`locales packed: ${files.length} catalogs, ${keys.length} shared keys`);
 }
 
 // ---- main -----------------------------------------------------------------------------
 (async () => {
+  try {
+    packLocales();
+  } catch (e) {
+    console.error(`ERROR: locale packing: ${e.message}`);
+    process.exit(1);
+  }
   let before = 0;
   let after = 0;
   let failed = 0;
