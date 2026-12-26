@@ -255,6 +255,7 @@ async fn watch(config: crate::config::SharedConfig) {
                 continue;
             }
             last_mtime = mtime;
+            crate::api::invalidate_app_cache();
             let Ok(list) = std::fs::read_to_string(PACKAGES_LIST) else {
                 continue;
             };

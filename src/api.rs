@@ -2382,6 +2382,16 @@ pub(crate) fn apply_ca_trust_change(enabled: bool) {
     });
 }
 
+/// Forgets the cached app names, so the next lookup reads the app list again (called when
+/// `packages.list` changed: an uninstalled app's uid can be reused by another app).
+pub fn invalidate_app_cache() {
+    if let Some(cache) = UID_APP_CACHE.get() {
+        if let Ok(mut map) = cache.lock() {
+            map.clear();
+        }
+    }
+}
+
 /// `uid -> {package, label}` for the given app UIDs (issue #15). Unknown UIDs get "UID n".
 async fn app_labels(uids: &[u32]) -> serde_json::Map<String, serde_json::Value> {
     let mut out = serde_json::Map::new();
@@ -2583,7 +2593,8 @@ async fn list_android_apps(cfg: &Config) -> Vec<AppInfo> {
         let ucache = UID_APP_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
         if let Ok(mut map) = ucache.lock() {
             for (u, pkg, lbl) in uid_updates {
-                map.entry(u).or_insert((pkg, lbl));
+                // Newest scan wins: Android reuses the uid of an uninstalled app.
+                map.insert(u, (pkg, lbl));
             }
         }
     }
@@ -5431,6 +5442,22 @@ pub(crate) mod fuzz_hooks {
 
     pub(crate) fn merge_proxy_patch(base: &ProxyConfig, patch: &serde_json::Value) -> ProxyConfig {
         super::merge_proxy_patch(base, patch)
+    }
+}
+
+#[cfg(test)]
+mod app_cache_tests {
+    use super::*;
+
+    #[test]
+    fn app_cache_is_dropped_when_the_app_list_changes() {
+        let cache = UID_APP_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        cache
+            .lock()
+            .unwrap()
+            .insert(19_999, ("com.old".into(), "Old".into()));
+        invalidate_app_cache();
+        assert!(!cache.lock().unwrap().contains_key(&19_999));
     }
 }
 
