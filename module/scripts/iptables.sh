@@ -755,6 +755,21 @@ add_sni_exempt_returns() {
     done
 }
 
+# ipt_retry <cmd> <args...>: run one teardown / listing command. Exit 4 is iptables'
+# "resource problem", i.e. the xtables lock was still held after the -w wait (netd at boot or
+# on a network switch): try twice more, 1 s apart, so a busy lock never ends a teardown early.
+# Any other failure ("no such rule / chain") is final. Returns the last exit code.
+ipt_retry() {
+    _ir_n=0
+    while :; do
+        "$@"
+        _ir_rc=$?
+        { [ "$_ir_rc" -eq 4 ] && [ "$_ir_n" -lt 2 ]; } || return "$_ir_rc"
+        _ir_n=$((_ir_n + 1))
+        sleep 1
+    done
+}
+
 # Remove all jumps from hook (default OUTPUT) to a chain, flush, and delete cleanly
 cleanup_chain() {
     cmd="$1"
@@ -762,11 +777,11 @@ cleanup_chain() {
     chain="$3"
     hook="${4:-OUTPUT}"
 
-    while $cmd -t "$table" -D "$hook" -j "$chain" 2>/dev/null; do
+    while ipt_retry $cmd -t "$table" -D "$hook" -j "$chain" 2>/dev/null; do
         :
     done
-    $cmd -t "$table" -F "$chain" 2>/dev/null || true
-    $cmd -t "$table" -X "$chain" 2>/dev/null || true
+    ipt_retry $cmd -t "$table" -F "$chain" 2>/dev/null || true
+    ipt_retry $cmd -t "$table" -X "$chain" 2>/dev/null || true
     # Old copy kept live by prep_chain during a reload (module #9); normally gone already.
     case "$chain" in
         *_O) ;;
@@ -842,7 +857,58 @@ ensure_jump() {
     EXPECTED_HOOKS="${EXPECTED_HOOKS}${cmd}:${table}:${hook}:${chain} "
 }
 
+# Set while a teardown is not verified complete (RAM only). The supervisor repeats the fail-open
+# while it exists and no daemon runs, so a busy xtables lock can never leave a redirect to a
+# dead daemon behind.
+IPT_DIRTY="${RUN_DIR}/.ihateads_ipt.dirty"
+
+# Prints "<cmd> <table> <hook>" for every hook that still jumps into an IHateAds chain (the
+# WireGuard chains belong to wireguard.sh), or that could not be read because the xtables lock
+# stayed busy. Empty output = the fail-open is complete.
+stop_leftovers() {
+    for _sl_cmd in ipt4 ipt6; do
+        if [ "$_sl_cmd" = ipt6 ]; then
+            command -v ip6tables >/dev/null 2>&1 || continue
+        fi
+        for _sl_th in nat:OUTPUT filter:OUTPUT filter:INPUT mangle:OUTPUT mangle:PREROUTING mangle:FORWARD mangle:POSTROUTING; do
+            _sl_t="${_sl_th%%:*}"
+            _sl_h="${_sl_th#*:}"
+            _sl_out="$(ipt_retry "$_sl_cmd" -t "$_sl_t" -S "$_sl_h" 2>/dev/null)"
+            _sl_rc=$?
+            if [ "$_sl_rc" -eq 4 ]; then
+                echo "$_sl_cmd $_sl_t $_sl_h (lock busy)"
+                continue
+            fi
+            # Any other error: the table does not exist on this kernel, so nothing can hook it.
+            [ "$_sl_rc" -eq 0 ] || continue
+            if printf '%s\n' "$_sl_out" | grep -- ' -j IHATEADS_' | grep -qv -- ' -j IHATEADS_WG'; then
+                echo "$_sl_cmd $_sl_t $_sl_h"
+            fi
+        done
+    done
+}
+
+# Fail-open teardown, verified: the applied state is only forgotten once no hook jumps into an
+# IHateAds chain any more. Returns 5 (and keeps IPT_DIRTY + STATE_FILE) when that could not be
+# reached after one retry.
 stop_rules() {
+    : > "$IPT_DIRTY" 2>/dev/null
+    stop_rules_once
+    _sr_left="$(stop_leftovers)"
+    if [ -n "$_sr_left" ]; then
+        sleep 1
+        stop_rules_once
+        _sr_left="$(stop_leftovers)"
+    fi
+    if [ -n "$_sr_left" ]; then
+        echo "[ihateads-iptables] could not remove every rule (xtables lock busy?):" $_sr_left "- will retry" >&2
+        return 5
+    fi
+    rm -f "$STATE_FILE" "$IPT_DIRTY" 2>/dev/null
+    return 0
+}
+
+stop_rules_once() {
     # IPv4 teardown
     cleanup_chain ipt4 nat "$DNS_CHAIN" OUTPUT
     cleanup_chain ipt4 nat "$HTTP_CHAIN" OUTPUT
@@ -877,8 +943,6 @@ stop_rules() {
     cleanup_tproxy_route
     # Clean up legacy route from table 97 (Android local_network) without flushing table 97
     ip -6 route del local ::/0 dev lo table 97 2>/dev/null || true
-
-    rm -f "$STATE_FILE" 2>/dev/null
 }
 
 cleanup_tproxy_route() {
@@ -2052,7 +2116,7 @@ case "${1:-status}" in
         start_rules
         ;;
     stop)
-        stop_rules
+        stop_rules || exit 5
         echo "[ihateads-iptables] Rules stopped and flushed."
         ;;
     sync)

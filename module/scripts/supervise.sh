@@ -36,6 +36,8 @@ RUN_PID_FILE="${RUN_DIR}/.ihateads_daemon.pid"
 FAILOPEN_DIR="${RUN_DIR}/ihateads"
 RESTART_MARKER="${RUN_DIR}/.ihateads_restarting"
 START_FAILED_MARKER="${RUN_DIR}/.ihateads_start_failed"
+# Written by `iptables.sh stop` until it has verified that no redirect is left (busy xtables lock).
+IPT_DIRTY="${RUN_DIR}/.ihateads_ipt.dirty"
 DEACTIVATED_MARKER="${RUN_DIR}/.ihateads_deactivated"
 SUPERVISOR_PID_FILE="${RUN_DIR}/.ihateads_supervisor.pid"
 USER_CACERTS="${IHATEADS_USER_CACERTS:-/data/misc/user/0/cacerts-added}"
@@ -139,6 +141,18 @@ fail_open() {
     _wg_sh="$(script_path wireguard.sh)"
     [ -n "$_wg_sh" ] && run_bounded 90 sh "$_wg_sh" failopen
     return 0
+}
+
+# A teardown that could not finish (xtables lock busy) is repeated on every tick while no daemon
+# runs, also after giving up on respawns: a redirect to a dead daemon means no DNS for the phone.
+dirty_logged=0
+retry_dirty_failopen() {
+    [ -e "$IPT_DIRTY" ] || { dirty_logged=0; return 0; }
+    if [ "$dirty_logged" -eq 0 ]; then
+        log "rules not fully removed yet (xtables lock busy): retrying the fail-open every tick"
+        dirty_logged=1
+    fi
+    fail_open
 }
 
 # A PID from the pid file is ours only if it is alive, not a zombie and is ihateadsd
@@ -447,6 +461,8 @@ while true; do
         if [ "$gone_seen" -ge 2 ]; then
             log "module files are gone: removing redirect rules (fail open) and exiting"
             fail_open
+            # Not verified complete (lock busy): stay and retry on the next tick.
+            [ -e "$IPT_DIRTY" ] && continue
             break
         fi
         continue
@@ -459,6 +475,8 @@ while true; do
         off_seen=$((off_seen + 1))
         if [ "$off_seen" -ge 2 ] && [ ! -e "$DEACTIVATED_MARKER" ]; then
             deactivate
+        elif [ -e "$DEACTIVATED_MARKER" ] && [ -e "$IPT_DIRTY" ]; then
+            ipt stop
         fi
         continue
     fi
@@ -475,7 +493,7 @@ while true; do
     if [ -z "$pid" ]; then
         # No pid file = stopped on purpose (uninstall / user stop) unless the last start
         # failed: then keep retrying within the respawn budget.
-        [ -e "$START_FAILED_MARKER" ] || continue
+        [ -e "$START_FAILED_MARKER" ] || { retry_dirty_failopen; continue; }
     elif daemon_alive "$pid"; then
         LAST_DAEMON_PID="$pid"
         if [ $((ticks % HEALTH_EVERY)) -eq 0 ]; then
@@ -510,7 +528,11 @@ while true; do
     now=$(cut -d. -f1 /proc/uptime 2>/dev/null || date +%s)
     if [ $((now - window_start)) -gt "$RESPAWN_WINDOW" ]; then respawns=0; window_start=$now; gave_up=0; fi
     # Already failed open and out of respawns: nothing to do until the window resets.
-    [ "$gave_up" -eq 1 ] && [ -z "$pid" ] && continue
+    # A teardown that did not finish is still repeated.
+    if [ "$gave_up" -eq 1 ] && [ -z "$pid" ]; then
+        retry_dirty_failopen
+        continue
+    fi
 
     # Daemon died / is wedged / never started: fail open first so the phone keeps internet.
     fail_open
