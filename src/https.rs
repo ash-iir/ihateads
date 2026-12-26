@@ -6921,7 +6921,7 @@ fn inject_html_payload_checked(
                 bundle.push_str("data-ihateads=\"userscript\" data-id=\"");
                 bundle.push_str(&safe_id);
                 bundle.push_str("\">(function(){try{");
-                crate::webfilter::push_escaped_inline_script(&mut bundle, &us.code);
+                crate::webfilter::push_escaped_inline_script(bundle, &us.code);
                 bundle.push_str("}catch(e){}})();</script>");
             }
             if let Some(picker) = element_picker.and_then(element_picker_scriptlet) {
