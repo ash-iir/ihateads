@@ -2,6 +2,11 @@
   try {
     if (window.__ihaUsInstallerLoaded) return;
     window.__ihaUsInstallerLoaded = true;
+    var KEY = '@@IHATEADS-US-INSTALLER-KEY@@';
+    try {
+      var self = document.currentScript;
+      if (self) self.textContent = '';
+    } catch (e) {}
 
     var host = (location.hostname || '').toLowerCase();
     var DISMISS_PREFIX = '__iha_us_dismissed_:';
@@ -322,7 +327,7 @@
         var postName = activeName;
         fetch('/__ihateads_us__/install', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-IHA-US': KEY },
           body: JSON.stringify({ name: postName, url: postUrl })
         })
         .then(function(res) { return res.json().then(function(d) { return { ok: res.ok, data: d }; }); })

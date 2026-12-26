@@ -2301,6 +2301,45 @@ fn us_endpoint_same_origin(req: &ParsedHeaders, domain: &str, method: &str) -> b
             .unwrap_or(true)
 }
 
+/// Page-key id of the in-page installer (never a valid script id).
+const US_INSTALLER_KEY_ID: &str = "#us-installer";
+/// Placeholder for the installer's page key in `us_installer.js`.
+const US_INSTALLER_KEY_PLACEHOLDER: &str = "@@IHATEADS-US-INSTALLER-KEY@@";
+
+/// `POST /__ihateads_us__/install` comes from the installer this daemon put in the page:
+/// same origin, JSON (a cross-site caller needs a preflight we never answer) and the
+/// installer's page key.
+fn us_install_request_ok(req: &ParsedHeaders, domain: &str) -> bool {
+    let origin_ok = req
+        .get("origin")
+        .map(|o| {
+            o.trim()
+                .trim_end_matches('/')
+                .eq_ignore_ascii_case(&format!("https://{}", domain))
+        })
+        .unwrap_or(false);
+    let json = req
+        .get("content-type")
+        .map(|c| {
+            c.split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .eq_ignore_ascii_case("application/json")
+        })
+        .unwrap_or(false);
+    origin_ok
+        && json
+        && us_endpoint_same_origin(req, domain, "POST")
+        && us_key_ok(req, US_INSTALLER_KEY_ID, domain)
+}
+
+/// The installer scriptlet with a fresh page key for `host`; `None` when no key can be made.
+fn userscript_installer_scriptlet(host: &str) -> Option<String> {
+    let key = crate::userscripts::issue_page_key(US_INSTALLER_KEY_ID, host)?;
+    Some(USERSCRIPT_INSTALLER_SCRIPTLET.replacen(US_INSTALLER_KEY_PLACEHOLDER, &key, 1))
+}
+
 /// `POST /__ihateads_us__/dl`: `GM_download` saves a file in the Download folder.
 async fn us_dl_endpoint<C>(
     client: &mut ConnBuf<C>,
@@ -3110,6 +3149,17 @@ where
             let req_close = req.wants_close();
             let req_chunked = req.is_chunked();
             let req_content_len = req.content_length().unwrap_or(0);
+            if !us_install_request_ok(&req, &domain) {
+                let err_json = r#"{"ok":false,"error":"forbidden"}"#;
+                let resp = format!(
+                    "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+                    err_json.len(),
+                    err_json
+                );
+                client.inner.write_all(resp.as_bytes()).await?;
+                client.inner.flush().await?;
+                return Ok(());
+            }
             if req_content_len > 4096 {
                 let err_json = r#"{"ok":false,"error":"payload too large"}"#;
                 let resp = format!(
@@ -4247,6 +4297,9 @@ pub fn validate_userscript_install_url(raw_url: &str) -> Result<String, &'static
     if host.is_empty() || !host.contains('.') {
         return Err("invalid url host");
     }
+    if !installer_host_is_public_name(&host) {
+        return Err("invalid url host");
+    }
     let rest = &after_scheme[authority_end..];
     let path_end = rest.find(['?', '#']).unwrap_or(rest.len());
     let path_lc = rest[..path_end].to_ascii_lowercase();
@@ -4258,6 +4311,31 @@ pub fn validate_userscript_install_url(raw_url: &str) -> Result<String, &'static
         return Err("url must end with .user.js or use an allowed userscript CDN");
     }
     Ok(url.to_string())
+}
+
+/// A public DNS name: no IP literal and no local-only name, so the daemon never fetches
+/// a LAN address for a page.
+fn installer_host_is_public_name(host: &str) -> bool {
+    const LOCAL: &[&str] = &[
+        "localhost",
+        "local",
+        "localdomain",
+        "lan",
+        "home",
+        "home.arpa",
+        "internal",
+        "intranet",
+        "corp",
+        "private",
+        "arpa",
+    ];
+    !host.starts_with('[')
+        && host.parse::<std::net::Ipv4Addr>().is_err()
+        && !host
+            .rsplit('.')
+            .next()
+            .is_some_and(|tld| tld.bytes().all(|b| b.is_ascii_digit()))
+        && !LOCAL.iter().any(|d| host_matches_domain(host, d))
 }
 
 fn userscript_source_from_url(url: &str) -> String {
@@ -6098,10 +6176,12 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
     } else {
         body
     };
-    let body = if strip_scripts && meta_csp_scripts && is_userscript_store_domain(&domain) {
-        inject_head_scriptlet_checked(&body, USERSCRIPT_INSTALLER_SCRIPTLET, csp_nonce.as_deref())
-    } else {
-        body
+    let body = match (strip_scripts && meta_csp_scripts && is_userscript_store_domain(&domain))
+        .then(|| userscript_installer_scriptlet(&domain))
+        .flatten()
+    {
+        Some(s) => inject_head_scriptlet_checked(&body, &s, csp_nonce.as_deref()),
+        None => body,
     };
     let script_refs: Vec<&UserScript> = userscripts.iter().collect();
     // Generic cosmetic selectors whose class/id occurs in this page (filter review #2).
@@ -6306,7 +6386,7 @@ pub fn build_userscript_install_page(domain: &str, target: &str) -> Option<Strin
     let (n, u, r) = (html_esc(&name), html_esc(&url), html_esc(&raw));
     Some(format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{n}</title><style>body{{font:16px system-ui,sans-serif;margin:0;padding:24px;background:#111;color:#eee}}h2{{font-size:20px;word-break:break-word}}a{{display:inline-block;margin:8px 8px 0 0;padding:10px 16px;border-radius:8px;text-decoration:none}}.install-link{{background:#2e7d32;color:#fff}}.raw{{color:#9cf;padding-left:0}}p{{color:#aaa;word-break:break-all;font-size:13px}}</style></head><body><header><h2>{n}</h2></header><p>{u}</p><a class=\"install-link\" href=\"{u}\">Install</a><a class=\"raw\" href=\"{r}\">View code</a>{}</body></html>",
-        USERSCRIPT_INSTALLER_SCRIPTLET
+        userscript_installer_scriptlet(&host)?
     ))
 }
 

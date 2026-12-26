@@ -783,3 +783,97 @@ async fn overflow_without_original_destination_is_reset_not_hung() {
         .unwrap();
     assert!(matches!(r, Err(_) | Ok(0)), "{:?}", r);
 }
+
+// ---- 1-click installer request gate --------------------------------------------------------
+
+async fn install_post(extra_headers: &str) -> (String, SharedConfig) {
+    let (mut b, _s, _h, config) = spawn_for(picker_cfg(), "greasyfork.org").await;
+    let body = r#"{"name":"t","url":"https://update.greasyfork.org/scripts/1/t.user.js"}"#;
+    let req = format!(
+        "POST /__ihateads_us__/install HTTP/1.1\r\nHost: greasyfork.org\r\n{}Content-Length: {}\r\n\r\n{}",
+        extra_headers,
+        body.len(),
+        body
+    );
+    b.write_all(req.as_bytes()).await.unwrap();
+    let resp = read_some(&mut b, 1500).await;
+    (String::from_utf8_lossy(&resp).to_string(), config)
+}
+
+#[tokio::test]
+async fn us_install_rejects_cross_site_no_cors_post() {
+    let (s, config) = install_post(
+        "Origin: https://evil.example\r\nSec-Fetch-Site: cross-site\r\nSec-Fetch-Mode: no-cors\r\nContent-Type: text/plain;charset=UTF-8\r\n",
+    )
+    .await;
+    assert!(s.starts_with("HTTP/1.1 403"), "{}", s);
+    assert!(config
+        .read()
+        .await
+        .userscripts
+        .iter()
+        .all(|u| !u.source_url.contains("/t.user.js")));
+}
+
+#[tokio::test]
+async fn us_install_needs_installer_key() {
+    let (s, config) = install_post(
+        "Origin: https://greasyfork.org\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\n",
+    )
+    .await;
+    assert!(s.starts_with("HTTP/1.1 403"), "{}", s);
+    assert!(config
+        .read()
+        .await
+        .userscripts
+        .iter()
+        .all(|u| !u.source_url.contains("/t.user.js")));
+    // A key for another host or a script key does not open it either.
+    let other = crate::userscripts::issue_page_key(US_INSTALLER_KEY_ID, "sleazyfork.org").unwrap();
+    let (s, _) = install_post(&format!(
+        "Origin: https://greasyfork.org\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\nX-IHA-US: {}\r\n",
+        other
+    ))
+    .await;
+    assert!(s.starts_with("HTTP/1.1 403"), "{}", s);
+}
+
+#[tokio::test]
+async fn us_install_from_page_installer_works() {
+    let page = userscript_installer_scriptlet("greasyfork.org").unwrap();
+    assert!(!page.contains(US_INSTALLER_KEY_PLACEHOLDER));
+    let i = page.find("var KEY = '").unwrap() + "var KEY = '".len();
+    let key = &page[i..i + 32];
+    let (s, config) = install_post(&format!(
+        "Origin: https://greasyfork.org\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: empty\r\nContent-Type: application/json\r\nX-IHA-US: {}\r\n",
+        key
+    ))
+    .await;
+    assert!(s.starts_with("HTTP/1.1 200"), "{}", s);
+    assert!(config
+        .read()
+        .await
+        .userscripts
+        .iter()
+        .any(|u| u.source_url.ends_with("/t.user.js")));
+}
+
+#[test]
+fn us_install_url_rejects_local_hosts() {
+    for u in [
+        "https://192.168.1.1/x.user.js",
+        "https://[fd00::1]/x.user.js",
+        "https://router.lan/x.user.js",
+        "https://nas.local/x.user.js",
+        "https://1.2.3.4.nip/x.user.js",
+        "https://10.0.0.1:8080/x.user.js",
+    ] {
+        let r = validate_userscript_install_url(u);
+        if u.contains(".nip") {
+            assert!(r.is_ok(), "{}", u);
+        } else {
+            assert!(r.is_err(), "{}", u);
+        }
+    }
+    assert!(validate_userscript_install_url("https://me.github.io/x.user.js").is_ok());
+}
