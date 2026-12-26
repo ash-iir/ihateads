@@ -99,6 +99,13 @@ const MAX_DETACHED_PRIMARIES: usize = 64;
 const FALLBACK_TIMEOUT: Duration = Duration::from_millis(1500);
 /// Whole budget for asking the local network's own DNS server (discovery + two servers).
 const NETWORK_DNS_TOTAL_TIMEOUT: Duration = Duration::from_millis(3500);
+/// Whole budget of one cache-miss lookup (slot wait, upstream, last resorts), kept below the
+/// ~5 s after which Android's resolver gives up and asks again. Raised with `dns_timeout_ms`.
+const LOOKUP_DEADLINE_MIN: Duration = Duration::from_millis(4800);
+/// Part of the lookup budget kept for the network's own DNS as the fail-open last resort.
+const NETWORK_LAST_RESORT_RESERVE: Duration = Duration::from_millis(800);
+/// Extra wait for a coalesced follower beyond the leader's budget.
+const FOLLOWER_GRACE: Duration = Duration::from_millis(250);
 const HEDGED_RACE_DELAY: Duration = Duration::from_millis(250);
 const HOT_PREFETCH_MIN_HITS: u32 = 3;
 const TCP_CLIENT_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -2107,6 +2114,11 @@ impl DnsContext {
         )
     }
 
+    /// Whole budget of one cache-miss lookup (see `LOOKUP_DEADLINE_MIN`).
+    fn lookup_budget(&self) -> Duration {
+        (self.upstream_timeout() + Duration::from_millis(2300)).max(LOOKUP_DEADLINE_MIN)
+    }
+
     /// Budget for one exchange on an already-open pooled connection.
     fn pooled_attempt_timeout(&self) -> Duration {
         POOLED_ATTEMPT_TIMEOUT.max(self.upstream_timeout() * 28 / 100)
@@ -2490,142 +2502,166 @@ impl DnsContext {
             qclass: parsed.qclass,
             do_bit: query_do_bit(query, &parsed),
         };
-        if cache_size > 0 {
-            let hit = {
-                if let Ok(mut guard) = self.cache.lock() {
-                    if guard.capacity != cache_size {
-                        guard.set_capacity(cache_size);
+        let mut rejoined = false;
+        let inflight_tx = loop {
+            if cache_size > 0 {
+                let hit = {
+                    if let Ok(mut guard) = self.cache.lock() {
+                        if guard.capacity != cache_size {
+                            guard.set_capacity(cache_size);
+                        }
+                        guard.get(&cache_key, parsed.id, parsed.flags, boot_now())
+                    } else {
+                        None
                     }
-                    guard.get(&cache_key, parsed.id, parsed.flags, boot_now())
+                };
+                if let Some(hit) = hit {
+                    if let Some(reason) = self.answer_block_reason(
+                        &hit.response,
+                        &parsed.qname,
+                        check_cname,
+                        check_rebind,
+                    ) {
+                        if reason == "rebinding" {
+                            if let Ok(mut guard) = self.cache.lock() {
+                                guard.remove_key(&cache_key);
+                            }
+                        }
+                        let blocked_resp = build_blocked_response_with_ttl(
+                            query,
+                            &parsed,
+                            dns_block_mode,
+                            blocked_ttl_val,
+                        );
+                        self.record(
+                            &parsed.qname,
+                            true,
+                            false,
+                            Some(reason),
+                            started,
+                            client_uid,
+                        );
+                        return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
+                    }
+                    if hit.needs_refresh {
+                        let ctx_bg = Arc::clone(self);
+                        let q_bg = query.to_vec();
+                        let key_bg = cache_key.clone();
+                        let qname_bg = parsed.qname.clone();
+                        tokio::spawn(async move {
+                            let (mode_bg, up_bg, fb_bg, proxy_bg) = {
+                                let cfg = ctx_bg.config.read().await;
+                                (
+                                    cfg.upstream_mode.clone(),
+                                    cfg.upstream_dns.clone(),
+                                    cfg.fallback_dns.clone(),
+                                    cfg.proxy.clone(),
+                                )
+                            };
+                            ctx_bg
+                                .refresh_stale_entry(
+                                    &q_bg,
+                                    key_bg,
+                                    &qname_bg,
+                                    &mode_bg,
+                                    &up_bg,
+                                    &fb_bg,
+                                    &proxy_bg,
+                                    to_network,
+                                    block_ech,
+                                    check_rebind,
+                                )
+                                .await;
+                        });
+                    }
+                    let resp = cap_temp_allow_ttl(
+                        finalize_for_client(hit.response, query, &parsed, is_tcp),
+                        temp_allow,
+                    );
+                    let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
+                    self.record(&parsed.qname, false, true, reason, started, client_uid);
+                    return Some(resp);
+                }
+            }
+
+            // 3. In-flight singleflight coalescing: only one upstream query per cache key.
+            let (inflight_tx, inflight_rx) = {
+                let mut guard = self.inflight.lock().ok();
+                if let Some(ref mut map) = guard {
+                    if let Some(existing_tx) = map.get(&cache_key) {
+                        (None, Some(existing_tx.subscribe()))
+                    } else {
+                        let (tx, _) = broadcast::channel(16);
+                        map.insert(cache_key.clone(), tx.clone());
+                        (Some(tx), None)
+                    }
                 } else {
-                    None
+                    (None, None)
                 }
             };
-            if let Some(hit) = hit {
-                if let Some(reason) = self.answer_block_reason(
-                    &hit.response,
-                    &parsed.qname,
-                    check_cname,
-                    check_rebind,
-                ) {
-                    if reason == "rebinding" {
-                        if let Ok(mut guard) = self.cache.lock() {
-                            guard.remove_key(&cache_key);
-                        }
-                    }
-                    let blocked_resp = build_blocked_response_with_ttl(
-                        query,
-                        &parsed,
-                        dns_block_mode,
-                        blocked_ttl_val,
-                    );
-                    self.record(
-                        &parsed.qname,
-                        true,
-                        false,
-                        Some(reason),
-                        started,
-                        client_uid,
-                    );
-                    return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
-                }
-                if hit.needs_refresh {
-                    let ctx_bg = Arc::clone(self);
-                    let q_bg = query.to_vec();
-                    let key_bg = cache_key.clone();
-                    let qname_bg = parsed.qname.clone();
-                    tokio::spawn(async move {
-                        let (mode_bg, up_bg, fb_bg, proxy_bg) = {
-                            let cfg = ctx_bg.config.read().await;
-                            (
-                                cfg.upstream_mode.clone(),
-                                cfg.upstream_dns.clone(),
-                                cfg.fallback_dns.clone(),
-                                cfg.proxy.clone(),
-                            )
-                        };
-                        ctx_bg
-                            .refresh_stale_entry(
-                                &q_bg,
-                                key_bg,
-                                &qname_bg,
-                                &mode_bg,
-                                &up_bg,
-                                &fb_bg,
-                                &proxy_bg,
-                                to_network,
-                                block_ech,
-                                check_rebind,
-                            )
-                            .await;
-                    });
-                }
-                let resp = cap_temp_allow_ttl(
-                    finalize_for_client(hit.response, query, &parsed, is_tcp),
-                    temp_allow,
-                );
-                let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
-                self.record(&parsed.qname, false, true, reason, started, client_uid);
-                return Some(resp);
-            }
-        }
 
-        // 3. In-flight singleflight coalescing: only one upstream query per cache key.
-        let (inflight_tx, mut inflight_rx) = {
-            let mut guard = self.inflight.lock().ok();
-            if let Some(ref mut map) = guard {
-                if let Some(existing_tx) = map.get(&cache_key) {
-                    (None, Some(existing_tx.subscribe()))
-                } else {
-                    let (tx, _) = broadcast::channel(16);
-                    map.insert(cache_key.clone(), tx.clone());
-                    (Some(tx), None)
+            let Some(mut rx) = inflight_rx else {
+                break inflight_tx;
+            };
+            // Bounded: a follower never waits longer than the leader's own deadline.
+            match tokio::time::timeout(self.lookup_budget() + FOLLOWER_GRACE, rx.recv()).await {
+                Ok(Ok(shared_res)) => {
+                    let resp = match shared_res {
+                        Ok(raw_resp) => {
+                            if let Some(reason) = self.answer_block_reason(
+                                &raw_resp,
+                                &parsed.qname,
+                                check_cname,
+                                check_rebind,
+                            ) {
+                                let blocked_resp = build_blocked_response_with_ttl(
+                                    query,
+                                    &parsed,
+                                    dns_block_mode,
+                                    blocked_ttl_val,
+                                );
+                                self.record(
+                                    &parsed.qname,
+                                    true,
+                                    false,
+                                    Some(reason),
+                                    started,
+                                    client_uid,
+                                );
+                                return Some(enforce_udp_limit(
+                                    blocked_resp,
+                                    query,
+                                    &parsed,
+                                    is_tcp,
+                                ));
+                            }
+                            let patched =
+                                patch_cached_response(raw_resp, parsed.id, parsed.flags, 0, None);
+                            cap_temp_allow_ttl(
+                                finalize_for_client(patched, query, &parsed, is_tcp),
+                                temp_allow,
+                            )
+                        }
+                        Err(_) => build_servfail_response(query, &parsed),
+                    };
+                    let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
+                    self.record(&parsed.qname, false, false, reason, started, client_uid);
+                    return Some(resp);
                 }
-            } else {
-                (None, None)
+                // The leader finished just before we subscribed: its answer is usually cached
+                // by now, so look again (once) instead of running a second upstream lookup.
+                Ok(Err(_)) if !rejoined => {
+                    rejoined = true;
+                    continue;
+                }
+                Ok(Err(_)) => break None,
+                Err(_) => {
+                    let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
+                    self.record(&parsed.qname, false, false, reason, started, client_uid);
+                    return Some(build_servfail_response(query, &parsed));
+                }
             }
         };
-
-        if let Some(ref mut rx) = inflight_rx {
-            if let Ok(shared_res) = rx.recv().await {
-                let resp = match shared_res {
-                    Ok(raw_resp) => {
-                        if let Some(reason) = self.answer_block_reason(
-                            &raw_resp,
-                            &parsed.qname,
-                            check_cname,
-                            check_rebind,
-                        ) {
-                            let blocked_resp = build_blocked_response_with_ttl(
-                                query,
-                                &parsed,
-                                dns_block_mode,
-                                blocked_ttl_val,
-                            );
-                            self.record(
-                                &parsed.qname,
-                                true,
-                                false,
-                                Some(reason),
-                                started,
-                                client_uid,
-                            );
-                            return Some(enforce_udp_limit(blocked_resp, query, &parsed, is_tcp));
-                        }
-                        let patched =
-                            patch_cached_response(raw_resp, parsed.id, parsed.flags, 0, None);
-                        cap_temp_allow_ttl(
-                            finalize_for_client(patched, query, &parsed, is_tcp),
-                            temp_allow,
-                        )
-                    }
-                    Err(_) => build_servfail_response(query, &parsed),
-                };
-                let reason = decision_reason.or_else(|| Some(qtype_name(parsed.qtype)));
-                self.record(&parsed.qname, false, false, reason, started, client_uid);
-                return Some(resp);
-            }
-        }
 
         let _inflight_guard = inflight_tx.as_ref().map(|_| InflightGuard {
             map: &self.inflight,
@@ -2646,14 +2682,17 @@ impl DnsContext {
 
         // 4. Forward to upstream (persistent DoH / DoT / Plain), with fast fallback.
         // Bounded concurrency (review #4): waiting for a slot holds no socket or fd.
-        let upstream_res: Result<(Vec<u8>, bool), String> = match tokio::time::timeout(
-            self.upstream_timeout(),
+        let deadline = tokio::time::Instant::now() + self.lookup_budget();
+        let slot_deadline = (tokio::time::Instant::now() + self.upstream_timeout()).min(deadline);
+        let upstream_res: Result<(Vec<u8>, bool), String> = match tokio::time::timeout_at(
+            slot_deadline,
             Arc::clone(&self.upstream_slots).acquire_owned(),
         )
         .await
         {
             Ok(Ok(_permit)) => {
                 self.resolve_upstream(
+                    deadline,
                     query,
                     &parsed.qname,
                     parsed.qtype,
@@ -2787,6 +2826,7 @@ impl DnsContext {
     #[allow(clippy::too_many_arguments)]
     async fn resolve_upstream(
         self: &Arc<Self>,
+        deadline: tokio::time::Instant,
         query: &[u8],
         qname: &str,
         qtype: u16,
@@ -2800,8 +2840,13 @@ impl DnsContext {
         let network_first = to_network || is_connectivity_check_name(qname);
         let local = if network_first && active_tcp_proxy(proxy).is_none() {
             // Bounded as a whole (server discovery + two servers), so a slow
-            // `dumpsys` can never pin this upstream slot.
-            tokio::time::timeout(NETWORK_DNS_TOTAL_TIMEOUT, self.forward_network_dns(query))
+            // `dumpsys` can never pin this upstream slot; the upstream keeps its own budget.
+            let until = (tokio::time::Instant::now() + NETWORK_DNS_TOTAL_TIMEOUT).min(
+                deadline
+                    .checked_sub(self.upstream_timeout())
+                    .unwrap_or(deadline),
+            );
+            tokio::time::timeout_at(until, self.forward_network_dns(query))
                 .await
                 .ok()
                 .flatten()
@@ -2811,17 +2856,36 @@ impl DnsContext {
         let res = match local {
             Some(r) => Ok((r, false)),
             None => {
-                let res = self
-                    .forward_upstream_tagged(
+                // Leave a little of the budget for the network's own DNS (captive portals),
+                // unless it was already asked first.
+                let up_until = if network_first {
+                    deadline
+                } else {
+                    deadline
+                        .checked_sub(NETWORK_LAST_RESORT_RESERVE)
+                        .unwrap_or(deadline)
+                };
+                let res = tokio::time::timeout_at(
+                    up_until,
+                    self.forward_upstream_tagged(
                         query,
                         upstream_mode,
                         upstream_dns,
                         fallback_dns,
                         proxy,
-                    )
-                    .await;
-                self.network_dns_last_resort(query, res, upstream_mode, proxy, network_first)
-                    .await
+                    ),
+                )
+                .await
+                .unwrap_or_else(|_| Err("lookup deadline".to_string()));
+                self.network_dns_last_resort(
+                    deadline,
+                    query,
+                    res,
+                    upstream_mode,
+                    proxy,
+                    network_first,
+                )
+                .await
             }
         };
         match res {
@@ -2851,7 +2915,9 @@ impl DnsContext {
         let res = match permit {
             Some(_permit) => {
                 let qtype = cache_key.qtype;
+                let deadline = tokio::time::Instant::now() + self.lookup_budget();
                 self.resolve_upstream(
+                    deadline,
                     query,
                     qname,
                     qtype,
@@ -3145,6 +3211,7 @@ impl DnsContext {
     /// DNS was already asked first for this name. Answers are cached for at most 60 s.
     async fn network_dns_last_resort(
         &self,
+        deadline: tokio::time::Instant,
         query: &[u8],
         res: Result<(Vec<u8>, bool), String>,
         mode: &str,
@@ -3158,8 +3225,9 @@ impl DnsContext {
         if (m == "doh" || m == "dot") && self.config.read().await.strict_encrypted_dns {
             return res;
         }
-        match tokio::time::timeout(NETWORK_DNS_TOTAL_TIMEOUT, self.forward_network_dns(query)).await
-        {
+        // Gets what is left of the lookup budget, at most the usual network DNS budget.
+        let until = (tokio::time::Instant::now() + NETWORK_DNS_TOTAL_TIMEOUT).min(deadline);
+        match tokio::time::timeout_at(until, self.forward_network_dns(query)).await {
             Ok(Some(mut r)) => {
                 cap_response_ttls(&mut r, PLAIN_FALLBACK_MAX_TTL);
                 Ok((r, true))

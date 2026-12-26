@@ -874,3 +874,40 @@ async fn netqa_refresh_strips_ech() {
         "cached answer still carries ech"
     );
 }
+
+/// A cache miss (leader and coalesced follower) ends within one lookup budget even when the
+/// network's DNS and the upstream are both silent, below the client's own retry.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn netqa_lookup_has_one_deadline() {
+    let (net1, _) = fake_udp(Duration::ZERO, usize::MAX).await;
+    let (net2, _) = fake_udp(Duration::ZERO, usize::MAX).await;
+    let (up_port, _) = fake_udp(Duration::ZERO, usize::MAX).await;
+    let ctx = ctx_with(plain_cfg(up_port), None);
+    *ctx.test_network_dns.lock().unwrap() = Some(vec![
+        format!("127.0.0.1:{}", net1),
+        format!("127.0.0.1:{}", net2),
+    ]);
+    let budget = ctx.lookup_budget();
+    assert_eq!(budget, LOOKUP_DEADLINE_MIN);
+    let t = Instant::now();
+    let mut tasks = Vec::new();
+    for id in [0x6001u16, 0x6002] {
+        let c = ctx.clone();
+        tasks.push(tokio::spawn(async move {
+            let q = make_query(id, "printer.lan", QTYPE_A);
+            let r = c.handle_query(&q, false).await.unwrap();
+            (t.elapsed(), r[3] & 0x0F)
+        }));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    for task in tasks {
+        let (took, rcode) = task.await.unwrap();
+        println!("[DN-5] lookup ended after {:?} rcode={}", took, rcode);
+        assert!(
+            took < budget + FOLLOWER_GRACE + Duration::from_millis(300),
+            "{:?}",
+            took
+        );
+        assert_ne!(rcode, 0, "no answer expected");
+    }
+}
