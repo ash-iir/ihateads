@@ -306,7 +306,7 @@ async fn connect_public(host: &str, port: u16) -> Result<TcpStream, String> {
     Err(last)
 }
 
-fn tls_connector() -> TlsConnector {
+pub(crate) fn tls_connector() -> TlsConnector {
     static CFG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
     let cfg = CFG.get_or_init(|| {
         let mut roots = rustls::RootCertStore::empty();
@@ -783,7 +783,10 @@ mod tests {
     #[test]
     fn non_ascii_request_target_is_percent_encoded() {
         assert_eq!(super::encode_non_ascii("/a/b?c=d"), "/a/b?c=d");
-        assert_eq!(super::encode_non_ascii("/f%\u{20ac}.mp4"), "/f%%E2%82%AC.mp4");
+        assert_eq!(
+            super::encode_non_ascii("/f%\u{20ac}.mp4"),
+            "/f%%E2%82%AC.mp4"
+        );
     }
 
     use super::*;
