@@ -1,3 +1,7 @@
+## [1.0.166]
+
+- **Cleaner Apps page**: the HTTPS filtering switch and the certificate status now live only in Settings → HTTPS Filtering & Bypass; the Apps page shows just the app selection.
+
 ## [1.0.165]
 
 - **Smaller on disk**: after an update the previous version's copy is removed as soon as the new version has started, so the module takes about half the space it did.
