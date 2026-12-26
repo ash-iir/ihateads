@@ -3692,7 +3692,7 @@
           });
         }
       } catch {
-        return;
+        // Keep daemon labels for this batch and publish the successful batches at the end.
       }
       if (pos < apps.length) { idle(step); return; }
       if (!changed) return;
