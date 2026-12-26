@@ -113,6 +113,8 @@ PACKAGES_LIST="${IHATEADS_PACKAGES_LIST:-/data/system/packages.list}"
 STATE_FILE="${RUN_DIR}/.ihateads_ipt.state"
 # Cached Private DNS mode: "<settings mtime> <mode> <checked_at>"
 PDNS_CACHE="${RUN_DIR}/.ihateads_pdns.cache"
+# Resolved IPs of a custom Private DNS hostname: "<hostname> <uptime s> <ip>..."
+PDNS_IPS_CACHE="${RUN_DIR}/.ihateads_pdns_ips"
 SETTINGS_GLOBAL="/data/system/users/0/settings_global.xml"
 # DNS / DoT of VPN apps and tunnels goes to the VPN's own resolver (NET #6): never hijack it.
 VPN_IFACES="tun+ ppp+ ipsec+"
@@ -1100,12 +1102,35 @@ private_dns_server_ips() {
     esac
     case "$_s" in *:*) _all="$_all $_s" ;; esac
     # Unknown hostname only (the table above covers the common servers without a lookup).
+    # The result is cached on tmpfs (PDNS_IPS_CACHE) for 1 h, 10 min when nothing resolved, per
+    # hostname: a `sync` runs every 2 min and on every network change, and a fresh lookup each time
+    # meant two DNS queries and two ICMP echoes (radio wake-ups) plus up to 6 s under the lock.
     [ -n "$_all" ] || case "$_s" in
         *[a-z]*)
-            if command -v timeout >/dev/null 2>&1; then
+            _now="$(cut -d. -f1 /proc/uptime 2>/dev/null)"
+            case "$_now" in ''|*[!0-9]*) _now="" ;; esac
+            _c=""
+            [ -r "$PDNS_IPS_CACHE" ] && read -r _c < "$PDNS_IPS_CACHE" 2>/dev/null
+            # "<hostname> <uptime s> <ip>..."
+            set -- $_c
+            if [ -n "$_now" ] && [ "${1:-}" = "$_s" ] && case "${2:-}" in ''|*[!0-9]*) false ;; *) true ;; esac; then
+                _cached_at="$2"
+                shift 2
+                _ttl=3600
+                [ $# -eq 0 ] && _ttl=600
+                if [ "$_now" -ge "$_cached_at" ] && [ $((_now - _cached_at)) -lt "$_ttl" ]; then
+                    _all="$* "
+                fi
+            fi
+            if [ -z "$_all" ] && command -v timeout >/dev/null 2>&1; then
                 _r4="$(timeout 3 ping -c 1 -W 1 "$_s" 2>/dev/null | sed -n '1s/^PING [^(]*(\([0-9.]*\)).*/\1/p')"
                 _r6="$(timeout 3 ping6 -c 1 -W 1 "$_s" 2>/dev/null | sed -n '1s/^PING [^(]*(\([0-9a-fA-F:]*\)).*/\1/p')"
-                _all="$_all $_r4 $_r6"
+                _all="$_r4 $_r6 "
+                if [ -n "$_now" ]; then
+                    echo "$_s $_now $_r4 $_r6" > "$PDNS_IPS_CACHE.tmp" 2>/dev/null \
+                        && mv -f "$PDNS_IPS_CACHE.tmp" "$PDNS_IPS_CACHE" 2>/dev/null
+                    rm -f "$PDNS_IPS_CACHE.tmp" 2>/dev/null
+                fi
             fi
             ;;
     esac

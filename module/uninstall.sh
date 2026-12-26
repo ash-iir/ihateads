@@ -42,7 +42,8 @@ if [ -n "$SUP" ] && pid_cmdline_has "$SUP" supervise; then
     kill "$SUP" 2>/dev/null || true
 fi
 rm -f /dev/.ihateads_supervisor.pid /dev/.ihateads_start_failed /dev/.ihateads_deactivated \
-    /dev/.ihateads_ipt.state /dev/.ihateads_pdns.cache 2>/dev/null
+    /dev/.ihateads_ipt.state /dev/.ihateads_pdns.cache /dev/.ihateads_pdns_ips /dev/.ihateads_ipt.dirty \
+    /dev/.ihateads_wg.dirty 2>/dev/null
 
 # 1. Fail open before the daemon is stopped: its own shutdown removes the redirect rules last
 # and may be killed first, which left DNS pointing at dead ports until step 2.
