@@ -8594,9 +8594,11 @@
     }
   }
 
+  let appLogRequest = 0;
   async function loadAppLog(uid) {
+    const request = ++appLogRequest;
     const data = await api(`/api/app_log?uid=${uid}`);
-    if (state.appLogUid !== uid) return;
+    if (state.appLogUid !== uid || request !== appLogRequest) return;
     if (data.app) state.logApps[String(uid)] = data.app;
     state.appLog = data;
     const app = appInfo(uid);
