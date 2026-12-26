@@ -9,19 +9,20 @@ unset TMPDIR ZIPFILE OUTFD MODPATH BOOTMODE ASH_STANDALONE MODID ZIP INSTALLER 2
 # from customize.sh for zero-reboot activation.
 
 MODDIR="${0%/*}"
-DATA_DIR="/data/adb/ihateads"
+DATA_DIR="${IHATEADS_DATA_DIR:-/data/adb/ihateads}"
+RUN_DIR="${IHATEADS_RUN_DIR:-/dev}"   # overridable for off-device tests only
 PID_FILE="${DATA_DIR}/ihateadsd.pid"
 BOOT_FILE="${DATA_DIR}/ihateadsd.boot"
 DAEMON="${MODDIR}/bin/ihateadsd"
 BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo 'unknown')"
-RESTART_MARKER="/dev/.ihateads_restarting"
-SUPERVISOR_PID_FILE="/dev/.ihateads_supervisor.pid"
+RESTART_MARKER="${RUN_DIR}/.ihateads_restarting"
+SUPERVISOR_PID_FILE="${RUN_DIR}/.ihateads_supervisor.pid"
 # Daemon pid on tmpfs: always writable (a full /data can leave the file above empty) and gone
 # after a reboot, so it can never name a process of an earlier boot.
-RUN_PID_FILE="/dev/.ihateads_daemon.pid"
+RUN_PID_FILE="${RUN_DIR}/.ihateads_daemon.pid"
 
-START_FAILED_MARKER="/dev/.ihateads_start_failed"
-DEACTIVATED_MARKER="/dev/.ihateads_deactivated"
+START_FAILED_MARKER="${RUN_DIR}/.ihateads_start_failed"
+DEACTIVATED_MARKER="${RUN_DIR}/.ihateads_deactivated"
 
 # True if /proc/<pid>/cmdline contains <text>. Uses `cat` in a command substitution
 # (NUL bytes are dropped, so "sh\0/x/supervise.sh" reads "sh/x/supervise.sh").
@@ -99,18 +100,12 @@ fi
 
 mkdir -p "${DATA_DIR}/cacerts" "${DATA_DIR}/lists"
 
-if [ "${IHATEADS_FROM_SUPERVISOR:-0}" != "1" ]; then
-    stop_supervisor
-fi
-rm -f "$DEACTIVATED_MARKER" 2>/dev/null
-restore_from_backup
-
 # RAM-only logs (zero flash wear): clean up any legacy disk logs or leftover update.zip
 rm -f "${DATA_DIR}/ihateadsd.log" "${DATA_DIR}/ihateadsd.log.old" "${DATA_DIR}/cacert.log" "${DATA_DIR}/update.zip" 2>/dev/null || true
 
 # Serialize overlapping service.sh runs so concurrent starts never kill each other's
 # newly spawned daemon or delete RESTART_MARKER mid-restart.
-SVC_LOCK_DIR="/dev/.ihateads_svc.lock"
+SVC_LOCK_DIR="${RUN_DIR}/.ihateads_svc.lock"
 acquire_svc_lock() {
     _n=0
     while ! mkdir "$SVC_LOCK_DIR" 2>/dev/null; do
@@ -131,14 +126,23 @@ acquire_svc_lock() {
 
 if ! acquire_svc_lock; then
     echo "[ihateads-service] another service.sh run is still active (lock busy 30s); skipping." >&2
+    # Never leave the device without a watchdog (no-op while one is running).
+    start_supervisor
     exit 0
 fi
+trap 'rm -f "$RESTART_MARKER" 2>/dev/null; rm -rf "$SVC_LOCK_DIR" 2>/dev/null' EXIT
+trap 'exit 1' INT TERM HUP
+
+# Only the run that holds the lock touches the supervisor, the switches and the backup.
+if [ "${IHATEADS_FROM_SUPERVISOR:-0}" != "1" ]; then
+    stop_supervisor
+fi
+rm -f "$DEACTIVATED_MARKER" 2>/dev/null
+restore_from_backup
 
 # Tell a running daemon / the supervisor that this is a restart.
 touch "$RESTART_MARKER" 2>/dev/null || true
 set_prop_desc "[🔄 Starting] Starting protection… | Ultra-lightweight Rust AdBlocker with WebUI"
-trap 'rm -f "$RESTART_MARKER" 2>/dev/null; rm -rf "$SVC_LOCK_DIR" 2>/dev/null' EXIT
-trap 'exit 1' INT TERM HUP
 
 # A live update killed in the middle of its swap: put back what is missing from the previous
 # files, so the daemon, the supervisor and the fail-open scripts are all there.
@@ -161,6 +165,34 @@ rm -rf "$MODDIR/.iha_stage" 2>/dev/null
 if [ -f "$MODDIR/scripts/iptables.sh" ]; then
     sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
 fi
+
+# First start right after a live update failed: put the previous version back once and
+# start it (the marker goes first, so this can never loop).
+rollback_failed_update() {
+    [ -f "${DATA_DIR}/post_update" ] && [ -s "$MODDIR/.iha_prev/bin/ihateadsd" ] \
+        && [ -s "$MODDIR/.iha_prev/service.sh" ] && [ -s "$MODDIR/.iha_prev/module.prop" ] || return 0
+    rm -f "${DATA_DIR}/post_update"
+    _bad_ver="$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)"
+    rm -rf "$MODDIR/.iha_bad"
+    mkdir -p "$MODDIR/.iha_bad"
+    _rb_ok=1
+    for _e in "$MODDIR"/.iha_prev/* "$MODDIR"/.iha_prev/.[!.]*; do
+        [ -e "$_e" ] || continue
+        _b="${_e##*/}"
+        [ -e "$MODDIR/$_b" ] && { mv -f "$MODDIR/$_b" "$MODDIR/.iha_bad/$_b" || _rb_ok=0; }
+        mv -f "$_e" "$MODDIR/$_b" || _rb_ok=0
+    done
+    [ "$_rb_ok" -eq 1 ] && [ -s "$MODDIR/service.sh" ] && [ -s "$MODDIR/bin/ihateadsd" ] || return 0
+    rm -rf "$MODDIR/.iha_bad" "$MODDIR/.iha_prev"
+    echo "${_bad_ver:-unknown}" > "${DATA_DIR}/rolled_back_from" 2>/dev/null
+    echo "[ihateads-service] new version ${_bad_ver} failed to start; previous version restored" >&2
+    rm -f "$START_FAILED_MARKER" 2>/dev/null
+    # exec keeps this PID and skips the EXIT trap: release the lock first, or the new run
+    # finds it held by its own PID and gives up. RESTART_MARKER stays until that run ends.
+    trap - EXIT INT TERM HUP
+    rm -rf "$SVC_LOCK_DIR" 2>/dev/null
+    IHATEADS_IMMEDIATE=1 exec sh "$MODDIR/service.sh"
+}
 
 # SIGTERM, then up to 5 s for its shutdown (settings flush, stats) before SIGKILL.
 stop_old_daemon() {
@@ -208,42 +240,20 @@ if [ ! -x "$DAEMON" ]; then
     if [ -f "$MODDIR/scripts/iptables.sh" ]; then
         sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
     fi
-    # First start right after a live update failed: put the previous version back once and
-    # start it (the marker goes first, so this can never loop).
-    if [ -f "${DATA_DIR}/post_update" ] && [ -s "$MODDIR/.iha_prev/bin/ihateadsd" ] \
-        && [ -s "$MODDIR/.iha_prev/service.sh" ] && [ -s "$MODDIR/.iha_prev/module.prop" ]; then
-        rm -f "${DATA_DIR}/post_update"
-        _bad_ver="$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)"
-        rm -rf "$MODDIR/.iha_bad"
-        mkdir -p "$MODDIR/.iha_bad"
-        _rb_ok=1
-        for _e in "$MODDIR"/.iha_prev/* "$MODDIR"/.iha_prev/.[!.]*; do
-            [ -e "$_e" ] || continue
-            _b="${_e##*/}"
-            [ -e "$MODDIR/$_b" ] && { mv -f "$MODDIR/$_b" "$MODDIR/.iha_bad/$_b" || _rb_ok=0; }
-            mv -f "$_e" "$MODDIR/$_b" || _rb_ok=0
-        done
-        if [ "$_rb_ok" -eq 1 ] && [ -s "$MODDIR/service.sh" ] && [ -s "$MODDIR/bin/ihateadsd" ]; then
-            rm -rf "$MODDIR/.iha_bad" "$MODDIR/.iha_prev"
-            echo "${_bad_ver:-unknown}" > "${DATA_DIR}/rolled_back_from" 2>/dev/null
-            echo "[ihateads-service] new version ${_bad_ver} failed to start; previous version restored" >&2
-            rm -f "$START_FAILED_MARKER" 2>/dev/null
-            IHATEADS_IMMEDIATE=1 exec sh "$MODDIR/service.sh"
-        fi
-    fi
+    rollback_failed_update
     start_supervisor
     exit 1
 fi
-# Started fine: no rollback pending any more (the previous version stays until the next update).
-rm -f "${DATA_DIR}/post_update" 2>/dev/null
+# post_update stays until the daemon is up (below): a daemon that exits right after its start
+# must still roll back.
 
 # Original kernel network values of this boot (RAM only), saved before the daemon or the
 # lines below change any, so Disable / Remove can put them back (supervise.sh, uninstall.sh).
-if [ ! -f /dev/.ihateads_sysctl.orig ]; then
+if [ ! -f "${RUN_DIR}/.ihateads_sysctl.orig" ]; then
     for _k in net/ipv4/tcp_congestion_control net/ipv4/tcp_fastopen net/ipv4/tcp_low_latency net/ipv4/tcp_mtu_probing net/ipv4/tcp_slow_start_after_idle net/ipv4/tcp_timestamps net/ipv4/tcp_sack net/ipv4/tcp_window_scaling net/ipv4/tcp_ecn net/core/netdev_max_backlog net/core/default_qdisc; do
         _v="$(cat "/proc/sys/$_k" 2>/dev/null)"
         [ -n "$_v" ] && echo "$_k=$_v"
-    done > /dev/.ihateads_sysctl.orig.tmp 2>/dev/null && mv -f /dev/.ihateads_sysctl.orig.tmp /dev/.ihateads_sysctl.orig 2>/dev/null
+    done > "${RUN_DIR}/.ihateads_sysctl.orig.tmp" 2>/dev/null && mv -f "${RUN_DIR}/.ihateads_sysctl.orig.tmp" "${RUN_DIR}/.ihateads_sysctl.orig" 2>/dev/null
 fi
 
 # Start ihateadsd cleanly detached (setsid + nohup + /dev/null) for zero flash wear
@@ -334,29 +344,7 @@ if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
     if [ -f "$MODDIR/scripts/iptables.sh" ]; then
         sh "$MODDIR/scripts/iptables.sh" stop </dev/null >/dev/null 2>&1
     fi
-    # First start right after a live update failed: put the previous version back once and
-    # start it (the marker goes first, so this can never loop).
-    if [ -f "${DATA_DIR}/post_update" ] && [ -s "$MODDIR/.iha_prev/bin/ihateadsd" ] \
-        && [ -s "$MODDIR/.iha_prev/service.sh" ] && [ -s "$MODDIR/.iha_prev/module.prop" ]; then
-        rm -f "${DATA_DIR}/post_update"
-        _bad_ver="$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)"
-        rm -rf "$MODDIR/.iha_bad"
-        mkdir -p "$MODDIR/.iha_bad"
-        _rb_ok=1
-        for _e in "$MODDIR"/.iha_prev/* "$MODDIR"/.iha_prev/.[!.]*; do
-            [ -e "$_e" ] || continue
-            _b="${_e##*/}"
-            [ -e "$MODDIR/$_b" ] && { mv -f "$MODDIR/$_b" "$MODDIR/.iha_bad/$_b" || _rb_ok=0; }
-            mv -f "$_e" "$MODDIR/$_b" || _rb_ok=0
-        done
-        if [ "$_rb_ok" -eq 1 ] && [ -s "$MODDIR/service.sh" ] && [ -s "$MODDIR/bin/ihateadsd" ]; then
-            rm -rf "$MODDIR/.iha_bad" "$MODDIR/.iha_prev"
-            echo "${_bad_ver:-unknown}" > "${DATA_DIR}/rolled_back_from" 2>/dev/null
-            echo "[ihateads-service] new version ${_bad_ver} failed to start; previous version restored" >&2
-            rm -f "$START_FAILED_MARKER" 2>/dev/null
-            IHATEADS_IMMEDIATE=1 exec sh "$MODDIR/service.sh"
-        fi
-    fi
+    rollback_failed_update
     start_supervisor
     exit 1
 fi
