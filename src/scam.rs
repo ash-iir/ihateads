@@ -19,7 +19,7 @@
 //! hour **or** when the daemon restarts, whichever comes first (the host is then blocked again).
 
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -203,16 +203,31 @@ pub fn entry_is_security(entry: &str, hashes: &[u64]) -> bool {
 
 // ------------------------------------------------------------------ temporary allows
 
-static HAS_TEMP: AtomicBool = AtomicBool::new(false);
+/// When the last temporary allow ends, in ms on the [`temp_clock_ms`] clock (0 = none).
+static TEMP_MAX_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 static TEMP_ALLOWS: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
 
+/// `t` in ms since a fixed point of the boot clock (saturating at 0).
+fn temp_clock_ms(t: Instant) -> u64 {
+    static BASE: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let base = *BASE.get_or_init(crate::dns::boot_now);
+    let ms = t.saturating_duration_since(base).as_millis();
+    u64::try_from(ms).unwrap_or(u64::MAX)
+}
+
 /// True when `norm` (normalised host) or a parent was allowed with "Continue anyway" and the
-/// hour has not passed yet. One atomic load when nothing is allowed.
+/// hour has not passed yet. One atomic load (and a clock read) when nothing is allowed now,
+/// including after every allow has run out.
 pub fn temp_allowed(norm: &str) -> bool {
-    if !HAS_TEMP.load(Ordering::Relaxed) {
+    let max_until = TEMP_MAX_UNTIL_MS.load(Ordering::Relaxed);
+    if max_until == 0 {
         return false;
     }
-    temp_allowed_at(norm, crate::dns::boot_now())
+    let now = crate::dns::boot_now();
+    if temp_clock_ms(now) >= max_until {
+        return false;
+    }
+    temp_allowed_at(norm, now)
 }
 
 fn temp_allowed_at(norm: &str, now: Instant) -> bool {
@@ -243,7 +258,8 @@ fn allow_temporarily_at(host: &str, now: Instant, ttl: Duration) {
             list.remove(0);
         }
         list.push((h, now + ttl));
-        HAS_TEMP.store(true, Ordering::Relaxed);
+        // +1: never ends before the entry itself (ms rounding).
+        TEMP_MAX_UNTIL_MS.fetch_max(temp_clock_ms(now + ttl) + 1, Ordering::Relaxed);
     }
 }
 
@@ -253,9 +269,6 @@ pub fn temp_allow_count() -> usize {
     match TEMP_ALLOWS.lock() {
         Ok(mut list) => {
             list.retain(|(_, until)| *until > now);
-            if list.is_empty() {
-                HAS_TEMP.store(false, Ordering::Relaxed);
-            }
             list.len()
         }
         Err(_) => 0,
@@ -1108,6 +1121,10 @@ mod tests {
             now + Duration::from_secs(3601)
         ));
         assert!(temp_allowed("temp.example"));
+        // Once every allow has run out, the check stops before the lock.
+        let max = TEMP_MAX_UNTIL_MS.load(Ordering::Relaxed);
+        assert!(max > temp_clock_ms(now + Duration::from_secs(3599)));
+        assert!(temp_clock_ms(now + Duration::from_secs(1_000_000)) >= max);
     }
 
     #[test]
