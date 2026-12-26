@@ -2123,7 +2123,7 @@ html[data-ui-theme="spatial"] {
   --muted-2: #93a8bd;
   --border: #ffffff10;
   --border-hi: #ffffff27;
-  --divider: #ffffff12;
+  --divider: #ffffff1a;
   --radius: 22px;
   --radius-sm: 14px;
 }
@@ -2280,10 +2280,10 @@ html[data-ui-theme="editorial"] {
   --surface-active: #28282c;
   --text: #fafaf7;
   --muted: #c1c1c8;
-  --muted-2: #9999a4;
-  --border: #ffffff13;
+  --muted-2: #adaeb9;
+  --border: #ffffff20;
   --border-hi: #ffffff29;
-  --divider: #ffffff12;
+  --divider: #ffffff1a;
   --radius: 21px;
   --radius-sm: 15px;
   --signal: #aaaab2;
@@ -3066,7 +3066,7 @@ html[data-ui-theme="material"] .us-subtab.active { box-shadow: none; }
 .nav-track {
   position: absolute; grid-column: 1 / 2; grid-row: 1 / 2; inset: 0;
   pointer-events: none; transform: translateX(var(--nav-offset, 0%));
-  transition: transform .23s var(--ease);
+  transition: transform .21s cubic-bezier(.2,.8,.2,1);
 }
 [dir="rtl"] .nav-track { transform: translateX(calc(0% - var(--nav-offset, 0%))); }
 .nav-indicator {
@@ -3083,15 +3083,14 @@ html[data-ui-theme="material"] .us-subtab.active { box-shadow: none; }
 .nav-btn svg { transition: color 0.18s var(--ease), transform 0.4s var(--spring); }
 .nav-btn.active svg { transform: translateY(-1px) scale(1.12); }
 
-/* Tabs slide in from the side of the tab you came from */
-.tab.active.from-right { animation: tabFromRight 0.42s var(--spring-soft) both; }
-.tab.active.from-left { animation: tabFromLeft 0.42s var(--spring-soft) both; }
-@keyframes tabFromRight { from { opacity: 0.6; transform: translateX(18px); } to { opacity: 1; transform: none; } }
-@keyframes tabFromLeft { from { opacity: 0.6; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
-/* Tab switches: one short slide of the page only. The per-card fade-ins stay for
-   the first open; replaying them on top of the slide stacked opacity 0 layers and
-   the page flashed black on every nav tap. */
-.tab.active.from-right, .tab.active.from-left { animation-duration: 0.24s; animation-timing-function: var(--ease); }
+/* Tab and bottom indicator finish together. */
+.tab.active.from-right, .tab.active.from-left {
+  --slide: 12px;
+  animation: tabSlide .21s cubic-bezier(.2,.8,.2,1) both;
+}
+.tab.active.from-left, [dir="rtl"] .tab.active.from-right { --slide: -12px; }
+[dir="rtl"] .tab.active.from-left { --slide: 12px; }
+@keyframes tabSlide { from { opacity: .84; transform: translateX(var(--slide)); } to { opacity: 1; transform: none; } }
 .tab.seen.active > *, .tab.seen.active .cat-group-card > .cat-row,
 html[data-ui-theme] .tab.seen.active > .card, html[data-ui-theme] .tab.seen.active .quick-actions,
 html[data-ui-theme] .tab.seen.active .stat-grid, html[data-ui-theme] .tab.seen.active .activity-card,
@@ -3752,7 +3751,7 @@ html[data-ui-theme="editorial"] #log-list .lg-dot { width: 7px; height: 7px; bor
 html[data-ui-theme="editorial"] #log-list .lg-meta { font-size: 0.82142857rem; line-height: 1.55; gap: 3px 8px; overflow-wrap: anywhere; }
 html[data-ui-theme="editorial"] #log-list .lg-meta > span + span::before { content: none; }
 html[data-ui-theme="editorial"] #log-list .lg-app { color: #98caff; max-width: 100%; }
-html[data-ui-theme="editorial"] #log-list .lg-act { width: 41px; height: 41px; border-radius: 50%; }
+
 html[data-ui-theme="editorial"] #log-list .lg-picked { background: var(--accent-soft); border-radius: 14px; }
 @media (prefers-reduced-motion: no-preference) {
   html[data-ui-theme="editorial"] #rate-fill { transition: transform .6s var(--ease); }
@@ -4063,13 +4062,13 @@ html[data-ui-theme="editorial"] .settings-search input,
 html[data-ui-theme="editorial"] #tab-https .search-wrap input,
 html[data-ui-theme="editorial"] #tab-logs .search-wrap input { min-height: 40px; border-radius: 14px; }
 html[data-ui-theme="editorial"] .settings-search { margin-bottom: 8px; }
-/* Settings categories: one scrolling row instead of two wrapped rows. */
+/* Keep complete category labels visible, including in RTL and larger text sizes. */
 html[data-ui-theme="editorial"] #settings-filters {
-  flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px 10px; padding: 0 14px;
-  scroll-padding-inline: 14px; -webkit-overflow-scrolling: touch;
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; margin: 0 0 12px;
 }
-html[data-ui-theme="editorial"] #settings-filters::-webkit-scrollbar { display: none; }
-html[data-ui-theme="editorial"] #settings-filters button { min-height: 32px; padding: 4px 12px; flex: 0 0 auto; white-space: nowrap; }
+html[data-ui-theme="editorial"] #settings-filters button {
+  min-height: 36px; padding: 5px 6px; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+}
 html[data-ui-theme="editorial"] #tab-https .apps-mode-bar { margin-bottom: 8px; }
 html[data-ui-theme="editorial"] .seg-btn { min-height: 36px; }
 html[data-ui-theme="editorial"] #tab-https .app-scope-bar { margin-bottom: 8px; padding: 3px; }
@@ -4085,3 +4084,75 @@ html[data-ui-theme="editorial"] #tab-logs .log-tools > *,
 html[data-ui-theme="editorial"] #btn-clear-logs { min-height: 34px; }
 html[data-ui-theme="editorial"] #tab-logs .log-tools .btn { flex: 1 0 auto; padding-inline: 10px; white-space: nowrap; }
 html[data-ui-theme="editorial"] #tab-https .card-head .btn { min-height: 34px; padding-block: 4px; }
+
+/* Home, list controls and feedback share the current theme's surface and type. */
+.rate-label { text-align: start; display: grid; gap: 2px; max-width: 57%; overflow-wrap: anywhere; }
+#hero-since { font-size: .79rem; line-height: 1.3; color: var(--muted-2); }
+#hero-since:empty { display: none; }
+#hero-rate, #filter-progress-pct { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#filter-cat-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 10px 12px; }
+#filter-cat-bar .chip {
+  min-height: 34px; max-width: 100%; padding: 5px 10px; white-space: normal;
+  overflow-wrap: anywhere; font-size: .86rem; line-height: 1.25; font-variant-numeric: tabular-nums;
+}
+#filter-progress, .load-error {
+  margin-block: 10px; padding: 12px; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--surface-recessed);
+  color: var(--text); font-size: .93rem; line-height: 1.45;
+}
+#filter-progress .row-between { gap: 8px; }
+#filter-progress .list-sched-bar { background: var(--border-hi); }
+.load-error { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.load-error span { flex: 1 1 150px; overflow-wrap: anywhere; }
+.load-error .btn { min-height: 42px; }
+#log-list .lg-act {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  width: auto; height: auto; min-height: 44px; min-width: 58px; max-width: 32%;
+  padding: 6px 10px; border-radius: var(--radius-sm); font: inherit;
+  font-size: .86rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere;
+}
+#log-list .lg-act > svg { flex: none; width: 16px; height: 16px; }
+#log-list .lg-act-block { color: var(--text); }
+@media (max-width: 379px) {
+  #log-list .lg-act { flex-direction: column; gap: 2px; padding: 5px 7px; }
+}
+@supports (contain-intrinsic-size: auto 72px) {
+  #tab-https .app-list > :is(.app-row,.fw-item) {
+    content-visibility: auto; contain-intrinsic-block-size: auto 72px;
+  }
+  #tab-https #fw-list > .fw-item { contain-intrinsic-block-size: auto 112px; }
+}
+.loading-rows { display: grid; gap: 16px; padding: 16px 6px; }
+.loading-rows .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.loading-rows i { display: grid; grid-template-columns: 38px 1fr; gap: 12px; align-items: center; }
+.loading-rows i::before, .loading-rows i::after { content: ''; display: block; border-radius: 12px; }
+.loading-rows i::before { width: 38px; height: 38px; background: var(--border-hi); }
+.loading-rows i::after {
+  height: 28px; border-radius: 3px;
+  background: linear-gradient(var(--border-hi),var(--border-hi)) left top / 54% 10px no-repeat,
+              linear-gradient(var(--border),var(--border)) left bottom / 80% 8px no-repeat;
+}
+[dir="rtl"] .loading-rows i::after { background-position: right top, right bottom; }
+.loading-rows i:nth-child(3) { width: 82%; }
+.loading-rows i:nth-child(4) { width: 93%; }
+@media (prefers-reduced-motion: no-preference) {
+  .loading-rows i { animation: loadFade 1.1s ease-in-out alternate 6; }
+  .loading-rows i:nth-child(3) { animation-delay: .12s; }
+  .loading-rows i:nth-child(4) { animation-delay: .24s; }
+  @keyframes loadFade { from { opacity: .5; } to { opacity: 1; } }
+  #filter-progress-fill.indeterminate { animation: loadSweep 1.2s ease-in-out infinite alternate; }
+  @keyframes loadSweep { from { transform: translateX(0); } to { transform: translateX(178%); } }
+  [dir="rtl"] #filter-progress-fill.indeterminate { margin-inline-start: auto; }
+  #act-curves path { transition: d .28s var(--ease); }
+  #act-cursor i { transition: top .18s var(--ease); }
+  .act-col > i { transition: height .28s var(--ease); }
+  .switch:active .slider { scale: .95; }
+  .switch .slider { transition-property: background-color, border-color, transform, scale, color; }
+  .nav-btn:active svg { scale: .9; }
+  :is(.btn,.seg-btn,.chip):active { transition-duration: 75ms; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .list-sched-bar > span, .nav-track, .rate-track i, .switch .slider, .switch .slider::before {
+    transition: none !important;
+  }
+}

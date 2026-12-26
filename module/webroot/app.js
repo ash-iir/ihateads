@@ -1138,6 +1138,12 @@
   }
 
   function setProtectionUI(enabled) {
+    const power = $('master-power');
+    if (power.dataset.ready && state.enabled !== !!enabled && !document.hidden && smoothOrAuto() === 'smooth') {
+      power.animate?.([{ scale: '1' }, { scale: '1.07', offset: .36 }, { scale: '1' }],
+        { duration: 330, easing: 'ease-out' });
+    }
+    power.dataset.ready = '1';
     state.enabled = !!enabled;
     $('master-power').setAttribute('aria-pressed', String(state.enabled));
     const txt = state.enabled ? t('Protected') : t('Paused');
@@ -1155,6 +1161,19 @@
     applyThemeState();
   }
 
+  function renderListCount(status) {
+    const lists = state.config?.filter_lists || [];
+    const update = status?.lists_update;
+    const label = $('orbit-rules-count');
+    if (update?.running || update?.initial) {
+      label.textContent = $('rules-badge').textContent;
+    } else {
+      label.textContent = lists.length
+        ? t('Lists {done}/{total}', { done: lists.filter(l => l.enabled).length, total: lists.length })
+        : t('Filter Lists');
+    }
+  }
+
   // Lists download (first start or any running update): show it live everywhere a rule
   // count would otherwise look final (top badge, hero, orbit chip, Filters row, buttons).
   function renderListsUpdate(s, totalRules) {
@@ -1164,6 +1183,7 @@
     const luInitial = !!lu.initial;
     const luTotal = Number(lu.total) || 0;
     const luDone = Math.min(Number(lu.done) || 0, luTotal);
+    if (luRunning && !state.listsRunning && !state.listUpdating && !$("category-sheet")?.classList.contains("hidden")) loadListSchedule();
     const luText = luRunning
       ? (luTotal ? t('Lists {done}/{total}', { done: luDone, total: luTotal }) : t('Downloading filter lists…'))
       : t('Lists not downloaded');
@@ -1184,15 +1204,7 @@
       }
     }
     if ($('stat-rules')) $('stat-rules').textContent = fmt(totalRules);
-    if ($('orbit-rules-count')) {
-      $('orbit-rules-count').textContent = luInitial
-        ? luText
-        : totalRules >= 1000000
-          ? fmtCompact(totalRules, `${(totalRules / 1000000).toFixed(1)}M`)
-          : totalRules >= 1000
-            ? fmtCompact(totalRules, `${Math.round(totalRules / 1000)}K`)
-            : fmt(totalRules);
-    }
+    renderListCount(s);
     const flPill = $('filter-lists-pill');
     if (flPill) {
       flPill.textContent = showLists ? luText : t('Active');
@@ -1386,16 +1398,21 @@
     $('act-detail').classList.toggle('hidden', !sumT);
     const max = Math.max(1, ...buckets.map((b) => b.total || 0));
     if ($('act-axis-mid')) $('act-axis-mid').textContent = t('{n}h ago', { n: 12 });
-    chart.innerHTML = buckets
-      .map((b, i) => {
-        const tot = b.total || 0;
-        const bl = Math.min(tot, b.blocked || 0);
-        const hA = ((tot - bl) / max) * 100;
-        const hB = (bl / max) * 100;
-        const when = i === buckets.length - 1 ? t('this hour') : t('{n}h ago', { n: buckets.length - 1 - i });
-        return `<div class="act-col${i === buckets.length - 1 ? ' now' : ''}" title="${esc(`${when}: ${t('{n} queries', { n: Math.round(tot) })}, ${t('{n} blocked', { n: Math.round(bl) })}`)}"><i class="seg-a" style="height:${hA.toFixed(1)}%"></i><i class="seg-b" style="height:${hB.toFixed(1)}%"></i></div>`;
-      })
-      .join('');
+    // Keep columns mounted so only changed heights transition on a live refresh.
+    if (chart.childElementCount !== buckets.length) {
+      chart.innerHTML = buckets.map((_, i) =>
+        `<div class="act-col${i === buckets.length - 1 ? ' now' : ''}"><i class="seg-a"></i><i class="seg-b"></i></div>`
+      ).join('');
+    }
+    buckets.forEach((b, i) => {
+      const col = chart.children[i];
+      const tot = b.total || 0;
+      const bl = Math.min(tot, b.blocked || 0);
+      const when = i === buckets.length - 1 ? t('this hour') : t('{n}h ago', { n: buckets.length - 1 - i });
+      col.title = `${when}: ${t('{n} queries', { n: Math.round(tot) })}, ${t('{n} blocked', { n: Math.round(bl) })}`;
+      col.children[0].style.height = ((tot - bl) / max * 100).toFixed(2) + '%';
+      col.children[1].style.height = (bl / max * 100).toFixed(2) + '%';
+    });
     showHour();
   }
 
@@ -1414,6 +1431,10 @@
     // Hero circular ring & Block Rate card
     $('rate-fill').style.transform = 'scaleX(' + rate / 100 + ')';
     $('ring-progress').style.strokeDashoffset = (RING_CIRC * (1 - rate / 100)).toFixed(2);
+    const since = st.stats_since ? new Date(st.stats_since * 1000) : null;
+    const sinceText = since && Number.isFinite(since.getTime())
+      ? t('Since {date}', { date: since.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' }) }) : '';
+    $('hero-since').textContent = sinceText;
     if ($('hero-rate')) animateNum($('hero-rate'), rate, fmtPct);
     if ($('stat-rate')) animateNum($('stat-rate'), rate, fmtPct);
     if ($('hero-blocked-num')) animateNum($('hero-blocked-num'), blocked, fmtInt);
@@ -1422,7 +1443,7 @@
 
     // 2x2 stat cards
     animateNum($('stat-blocked'), blocked, fmtInt);
-    $('stat-blocked-pct').textContent = t('{pct} of queries', { pct: fmtPct(rate) });
+    $('stat-blocked-pct').textContent = [t('{pct} of queries', { pct: fmtPct(rate) }), sinceText].filter(Boolean).join(' · ');
     animateNum($('stat-total'), total, fmtInt);
     $('stat-breakdown').textContent = `\u2068${fmt(st.dns_total)} DNS\u2069 · \u2068${fmt(st.https_total)} HTTPS\u2069`;
     animateNum($('stat-cache'), cachePctNum, fmtPct);
@@ -1848,17 +1869,19 @@
 
     const totalEnabled = lists.filter((l) => l.enabled).length;
     if (bar) {
-      const pills = [
-        `<button type="button" class="chip${state.filterCat === 'all' ? ' active' : ''}" data-fcat="all">${esc(t('All'))} (${totalEnabled}/${lists.length})</button>`,
-      ];
+      const chip = (id, label, on, total, showCount = true) => {
+        const count = total ? ` (${on}/${total})` : '';
+        const name = esc(label + count);
+        return `<button type="button" class="chip${state.filterCat === id ? ' active' : ''}" data-fcat="${id}" aria-label="${name}" title="${name}">${showCount ? name : esc(label)}</button>`;
+      };
+      const pills = [chip('all', t('All'), totalEnabled, lists.length)];
       ['web', 'dns', 'cosmetic', 'annoyances', 'privacy'].forEach((id) => {
         const c = FILTER_CATS.find((x) => x.id === id);
         const items = grouped.get(id) || [];
         if (!c || !items.length) return;
         const on = items.filter((x) => x.list.enabled).length;
-        pills.push(
-          `<button type="button" class="chip${state.filterCat === id ? ' active' : ''}" data-fcat="${id}">${esc(c.pill)} (${on}/${items.length})</button>`
-        );
+        // Group headers below already show the individual counts.
+        pills.push(chip(id, c.pill, on, items.length, false));
       });
       const shieldsOn =
         ($('settings-anti-adblock-toggle')?.checked ? 1 : 0) +
@@ -1867,20 +1890,16 @@
         ($('settings-scam-page-toggle')?.checked ? 1 : 0) +
         ($('settings-tracking-toggle')?.checked ? 1 : 0) +
         ($('settings-element-picker-toggle')?.checked ? 1 : 0);
-      pills.push(
-        `<button type="button" class="chip${state.filterCat === 'shields' ? ' active' : ''}" data-fcat="shields">${esc(t('Shields'))} (${shieldsOn}/6)</button>`
-      );
+      pills.push(chip('shields', t('Shields'), shieldsOn, 6));
       const usList = state.userscripts || [];
       const usOn = usList.filter((u) => u.enabled).length;
-      pills.push(
-        `<button type="button" class="chip${state.filterCat === 'scripts' ? ' active' : ''}" data-fcat="scripts">${esc(t('Scripts'))} (${usOn}/${usList.length})</button>`
-      );
+      pills.push(chip('scripts', t('Scripts'), usOn, usList.length));
       const customItems = grouped.get('custom') || [];
       const customOn = customItems.filter((x) => x.list.enabled).length;
-      pills.push(
-        `<button type="button" class="chip${state.filterCat === 'custom' ? ' active' : ''}" data-fcat="custom">${esc(t('Custom'))}${customItems.length ? ` (${customOn}/${customItems.length})` : ''}</button>`
-      );
+      pills.push(chip('custom', t('Custom'), customOn, customItems.length, false));
+      const focused = bar.contains(document.activeElement) && document.activeElement.dataset.fcat;
       bar.innerHTML = pills.join('');
+      if (focused) [...bar.children].find(b => b.dataset.fcat === focused)?.focus({ preventScroll: true });
       bar.querySelectorAll('[data-fcat]').forEach((b) => b.setAttribute('aria-pressed', String(b.classList.contains('active'))));
     }
 
@@ -2072,18 +2091,23 @@
   function renderListProgress(st) {
     const box = $('list-update-progress');
     if (!box) return;
-    const running = !!(st && st.running);
+    const running = !!st?.running || !!state.listUpdating;
+    $('filter-progress').classList.toggle('hidden', !running);
     box.classList.toggle('hidden', !running);
     if (!running) return;
-    const done = Number(st.progress_done) || 0;
-    const total = Number(st.progress_total) || 0;
+    const total = st?.running ? Math.max(0, Number(st.progress_total) || 0) : 0;
+    const done = Math.max(0, Math.min(total, Number(st?.progress_done) || 0));
     const pct = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
     const fill = $('list-update-progress-fill');
     if (fill) fill.style.width = `${pct}%`;
-    const txt = total && done >= total
+    const txt = !total ? t('Downloading filter lists…') : done >= total
       ? t('Loading rules…')
       : t('Downloading {done}/{total} lists', { done, total });
-    $('list-update-progress-text').textContent = `${txt} · ${listTriggerLabel(st.running_trigger)}`;
+    $('filter-progress-text').textContent = txt;
+    $('filter-progress-pct').textContent = total ? fmtPct(pct) : '';
+    $('filter-progress-fill').style.width = total ? pct + '%' : '36%';
+    $('filter-progress-fill').classList.toggle('indeterminate', !total);
+    $('list-update-progress-text').textContent = `${txt} · ${listTriggerLabel(st?.running_trigger)}`;
   }
   function renderListLastRun(st) {
     const box = $('list-last-run');
@@ -2151,7 +2175,7 @@
       state.listFailKey = failKey;
       if (state.config && $('filter-lists')) renderFilterLists();
     }
-    if (st.running) scheduleListPoll();
+    if (st.running || state.listUpdating) scheduleListPoll();
   }
   let listPollTimer = 0;
   function scheduleListPoll() {
@@ -2181,6 +2205,7 @@
   async function runListUpdate() {
     if (state.listUpdating) return null;
     state.listUpdating = true;
+    renderListProgress({ running: true });
     setListUpdateBusy(true);
     scheduleListPoll();
     try {
@@ -2205,6 +2230,7 @@
       return null;
     } finally {
       state.listUpdating = false;
+      renderListProgress({ running: false });
       setListUpdateBusy(false);
       loadListSchedule();
     }
@@ -2612,7 +2638,7 @@
     if (cfg) renderUpdateChannel(cfg.update_channel);
     if (cfg) renderListScheduleControls(cfg);
     state.config = cfg;
-    renderFilterLists();
+    renderListCount(state.status);
     if (!formHeld('rules')) {
       $('custom-block').value = (cfg.custom_block || []).join('\n');
       $('custom-allow').value = (cfg.custom_allow || []).join('\n');
@@ -2689,10 +2715,8 @@
     renderFilterLists();
     renderAdvanced();
     if (typeof renderTrustedWifi === 'function') renderTrustedWifi();
-    if (state.apps) {
-      renderFirewallApps(true);
-      renderExcludedApps(true);
-    }
+    if (state.apps && state.appsMode === 'firewall') renderFirewallApps(true);
+    if (state.apps && state.appsMode === 'exclude') renderExcludedApps(true);
 
     const mode = cfg.upstream_mode || 'doh';
     const radio = document.querySelector(`input[name="upstream_mode"][value="${mode}"]`);
@@ -2810,13 +2834,14 @@
     </label>`;
   }
 
+  // Keep the first package for shared UIDs, matching the original list order.
+  const appsByUid = new Map();
+  function indexApp(a) {
+    a.searchText = [a.label || '', a.package, a.uid].join('\n').toLowerCase();
+    if (!appsByUid.has(a.uid)) appsByUid.set(a.uid, a);
+  }
   function matchesAppQuery(a, q) {
-    if (!q) return true;
-    return (
-      (a.label || '').toLowerCase().includes(q) ||
-      a.package.toLowerCase().includes(q) ||
-      String(a.uid).includes(q)
-    );
+    return !q || a.searchText.includes(q);
   }
 
   state.appScope = 'user';
@@ -2828,7 +2853,7 @@
 
   function countInstalledUids(uidSet) {
     if (!state.apps) return uidSet.size;
-    const installed = new Set(state.apps.map((a) => a.uid));
+    const installed = appsByUid;
     let n = 0;
     uidSet.forEach((u) => { if (installed.has(u)) n++; });
     return n;
@@ -2836,7 +2861,7 @@
 
   function countInstalledFirewall() {
     if (!state.apps) return state.firewallMap.size;
-    const installed = new Set(state.apps.map((a) => a.uid));
+    const installed = appsByUid;
     let n = 0;
     state.firewallMap.forEach((_, u) => { if (installed.has(u)) n++; });
     return n;
@@ -2845,7 +2870,7 @@
   function renderApps() {
     const el = $('app-list');
     if (!state.apps) {
-      el.innerHTML = `<p class="empty">${esc(t('Loading installed apps…'))}</p>`;
+      el.innerHTML = appPlaceholder();
       return;
     }
     const scoped = state.apps.filter(matchesAppScope);
@@ -3116,7 +3141,7 @@
     if (!el) return;
     keep = keep === true;
     if (!state.apps) {
-      writeAppListEmpty(el, fwView, `<p class="empty">${esc(t('Loading installed apps…'))}</p>`, keep);
+      writeAppListEmpty(el, fwView, appPlaceholder(), keep);
       return;
     }
     const scoped = state.apps.filter(matchesAppScope);
@@ -3184,7 +3209,7 @@
     const el = $('excl-list');
     keep = keep === true;
     if (!state.apps) {
-      writeAppListEmpty(el, exclView, `<p class="empty">${esc(t('Loading installed apps…'))}</p>`, keep);
+      writeAppListEmpty(el, exclView, appPlaceholder(), keep);
       return;
     }
     const scoped = state.apps.filter(matchesAppScope);
@@ -3245,11 +3270,14 @@
     $('apps-mode-bar')
       .querySelectorAll('[data-apps-mode]')
       .forEach((b) => setPressedOption(b, b.dataset.appsMode === mode));
-    if (state.apps) {
-      if (mode === 'exclude') renderExcludedApps();
-      else if (mode === 'firewall') renderFirewallApps();
-      else renderApps();
-    }
+    renderAppPane();
+  }
+
+  function renderAppPane() {
+    // Inactive lists can contain hundreds of rows. Build them only when opened.
+    if (state.appsMode === 'exclude') renderExcludedApps(true);
+    else if (state.appsMode === 'firewall') renderFirewallApps(true);
+    else renderApps();
   }
 
   const BUILTIN_US_IDS = new Set([
@@ -3594,7 +3622,7 @@
           </div>
           ${selOn
             ? `<span class="lg-check${picked ? ' on' : ''}" aria-hidden="true">${picked ? ICO_CHECK : ''}</span>`
-            : `<button type="button" class="lg-act lg-act-${act}" data-quick="${act}" data-domain="${esc(l.domain)}"${pendingRules.has(l.domain) ? ' disabled aria-busy="true"' : ''} aria-label="${actAria}" title="${actTxt}">${actIco}</button>`}
+            : `<button type="button" class="lg-act lg-act-${act}" data-quick="${act}" data-domain="${esc(l.domain)}"${pendingRules.has(l.domain) ? ' disabled aria-busy="true"' : ''} aria-label="${actAria}" title="${actTxt}">${actIco}<span>${actTxt}</span></button>`}
         </div>`;
       })
       .join('');
@@ -3659,8 +3687,14 @@
   }
 
   async function loadConfig() {
-    const cfg = await api('/api/config');
-    applyConfigUI(cfg);
+    if (!state.config) $('filter-lists').innerHTML = loadingRows(t('Loading filter lists…'));
+    try {
+      const cfg = await api('/api/config');
+      applyConfigUI(cfg);
+    } catch (error) {
+      if (!state.config) $('filter-lists').innerHTML = retryRow('filters', t('Failed to load'));
+      throw error;
+    }
   }
 
   // KernelSU WebUI: app labels from the manager. Each bridge call blocks the page until the manager
@@ -3687,6 +3721,7 @@
             const nativeLabel = map.get(a.package);
             if (nativeLabel && typeof nativeLabel === 'string' && nativeLabel !== a.label) {
               a.label = nativeLabel;
+              indexApp(a);
               changed = true;
             }
           });
@@ -3696,33 +3731,77 @@
       }
       if (pos < apps.length) { idle(step); return; }
       if (!changed) return;
-      renderApps();
-      renderFirewallApps();
-      renderExcludedApps();
+      renderAppPane();
       if (typeof renderVpnScopeUI === 'function') renderVpnScopeUI();
       if (typeof renderSniProxyRules === 'function') renderSniProxyRules();
     };
     idle(step);
   }
 
-  async function loadApps() {
+  function loadingRows(message) {
+    return `<div class="loading-rows" role="status"><span class="sr-only">${esc(message)}</span><i></i><i></i><i></i></div>`;
+  }
+  function retryRow(action, message) {
+    return `<div class="load-error"><span role="alert">${esc(message)}</span><button type="button" class="btn btn-subtle btn-sm" data-load-retry="${action}">${esc(t('Retry'))}</button></div>`;
+  }
+  let appsFailed = false;
+  function appPlaceholder() {
+    return appsFailed ? retryRow('apps', t('Failed to load installed apps.')) : loadingRows(t('Loading installed apps…'));
+  }
+  function resetAppPanes(failed) {
+    appsFailed = failed;
+    const html = appPlaceholder();
+    $('app-list').innerHTML = html;
+    writeAppListEmpty($('fw-list'), fwView, html, false);
+    writeAppListEmpty($('excl-list'), exclView, html, false);
+  }
+  let appsPending;
+  function loadApps() {
+    if (!appsPending) appsPending = requestApps().finally(() => { appsPending = null; });
+    return appsPending;
+  }
+  async function requestApps() {
+    if (!state.apps && !$('app-list').querySelector('.loading-rows')) resetAppPanes(false);
     try {
       const data = await api('/api/apps', { timeout: 10000 });
       if (data && typeof data.icon_key === 'string' && data.icon_key) state.iconKey = data.icon_key;
       // UIDs go into markup attributes: keep them numbers.
       state.apps = (data.apps || []).map((x) => ({ ...x, uid: Number(x.uid) }));
+      appsByUid.clear();
+      state.apps.forEach(indexApp);
       // Show the list at once with the daemon's names; KernelSU's own labels follow in small idle steps.
-      renderApps();
-      renderFirewallApps();
-      renderExcludedApps();
+      renderAppPane();
       if (typeof renderVpnScopeUI === 'function') renderVpnScopeUI();
       if (typeof renderSniProxyRules === 'function') renderSniProxyRules();
       enrichKsuLabels(state.apps);
     } catch {
-      $('app-list').innerHTML = `<p class="empty">${esc(t('Failed to load installed apps.'))}</p>`;
-      $('excl-list').innerHTML = `<p class="empty">${esc(t('Failed to load installed apps.'))}</p>`;
+      if (!state.apps) resetAppPanes(true);
+      else toast(t('Failed to load installed apps.'));
     }
   }
+
+  async function openApps() {
+    if (!state.apps) resetAppPanes(false);
+    try {
+      await loadConfig();
+      if (!state.apps) await loadApps();
+      else if (state.appsMode === 'mitm') renderApps();
+    } catch {
+      if (!state.apps) resetAppPanes(true);
+      else toast(t('Failed to load'));
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    const button = e.target.closest('[data-load-retry]');
+    if (!button) return;
+    switch (button.dataset.loadRetry) {
+      case 'apps': openApps(); break;
+      case 'logs': refreshLogs().catch(() => {}); break;
+      case 'appLog': openAppLog(state.appLogUid); break;
+      case 'filters': loadConfig().catch(() => {}); break;
+    }
+  });
 
   let updateInfo = null;
   // Version whose popup was closed in THIS WebUI session (memory only), so every
@@ -3828,8 +3907,21 @@
   async function refreshLogs() {
     const request = ++logRequest;
     const app = state.logApp;
-    const data = await api(`/api/logs?limit=${state.logApp ? 300 : 400}${state.logApp ? `&uid=${encodeURIComponent(state.logApp)}` : ''}`);
+    let data;
+    const list = $('log-list');
+    const pending = !state.logs.length && (!appliedLogRequest || list.querySelector('.load-error'));
+    if (pending) list.innerHTML = loadingRows(t('Loading…'));
+    try {
+      data = await api(`/api/logs?limit=${state.logApp ? 300 : 400}${state.logApp ? `&uid=${encodeURIComponent(state.logApp)}` : ''}`);
+    } catch (error) {
+      if (request === logRequest && !state.logs.length) {
+        lastLogsSig = '';
+        $('log-list').innerHTML = retryRow('logs', t('Failed to load'));
+      }
+      throw error;
+    }
     if (request <= appliedLogRequest || app !== state.logApp) return;
+    if (pending || list.firstElementChild?.matches('.loading-rows,.load-error')) lastLogsSig = '';
     appliedLogRequest = request;
     state.logs = data.logs || [];
     Object.assign(state.logApps, data.apps || {});
@@ -4108,7 +4200,7 @@
     if (tab === 'filters' || tab === 'settings') loadConfig().catch(() => {});
     if (tab === 'settings') { loadListSchedule(); loadCerts(); }
     if (tab === 'https') {
-      loadConfig().then(() => (state.apps ? renderApps() : loadApps())).catch(() => {});
+      openApps();
     }
     if (tab === 'logs') refreshLogs().catch(() => {});
   }
@@ -4414,7 +4506,7 @@
     }
   });
 
-  $('app-search').addEventListener('input', debounce(renderApps, 120));
+  $('app-search').addEventListener('input', debounce(() => renderApps(), 70));
   document.querySelectorAll('[data-app-filter]').forEach((btn) =>
     btn.addEventListener('click', () => {
       state.appFilter = btn.dataset.appFilter;
@@ -5188,12 +5280,10 @@
     document.querySelectorAll('#app-scope-bar [data-app-scope]').forEach((c) =>
       setPressedOption(c, c === btn)
     );
-    renderApps();
-    renderFirewallApps();
-    renderExcludedApps();
+    renderAppPane();
   });
 
-  $('fw-search').addEventListener('input', debounce(renderFirewallApps, 120));
+  $('fw-search').addEventListener('input', debounce(() => renderFirewallApps(), 70));
   document.querySelectorAll('[data-fw-filter]').forEach((btn) =>
     btn.addEventListener('click', () => {
       state.fwFilter = btn.dataset.fwFilter;
@@ -5338,7 +5428,7 @@
     }
   }));
 
-  $('excl-search').addEventListener('input', debounce(renderExcludedApps, 120));
+  $('excl-search').addEventListener('input', debounce(() => renderExcludedApps(), 70));
   document.querySelectorAll('[data-excl-filter]').forEach((btn) =>
     btn.addEventListener('click', () => {
       state.exclFilter = btn.dataset.exclFilter;
@@ -6609,7 +6699,7 @@
     return n;
   }
   function advAppName(uid) {
-    const a = (state.apps || []).find((x) => Number(x.uid) === Number(uid));
+    const a = appsByUid.get(Number(uid));
     return a ? (a.label || a.package) : `UID ${uid}`;
   }
   function advTags(id, items, labelOf) {
@@ -7563,7 +7653,7 @@
     if (radio) radio.checked = true;
     $('chip-vpn-include-filter')?.classList.toggle('hidden', state.vpnMode !== 'include');
     syncNoVpnUI();
-    if (state.apps) renderExcludedApps();
+    if (state.apps && state.appsMode === 'exclude') renderExcludedApps(true);
     renderVpnScopeUI();
   }
 
@@ -7784,7 +7874,7 @@
         let scopeTxt = t('All Apps');
         if (Array.isArray(r.uids) && r.uids.length) {
           if (state.apps) {
-            const names = r.uids.map((u) => state.apps.find((a) => a.uid === u)?.label || `UID ${u}`);
+            const names = r.uids.map((u) => appsByUid.get(Number(u))?.label || `UID ${u}`);
             scopeTxt = names.length <= 2 ? names.join(', ') : t('{first} +{n} more', { first: names[0], n: names.length - 1 });
           } else {
             scopeTxt = t('{n} apps', { n: r.uids.length });
@@ -8192,7 +8282,7 @@
         let scopeTxt = t('All MITM Apps');
         if (Array.isArray(r.uids) && r.uids.length) {
           if (state.apps) {
-            const names = r.uids.map((u) => state.apps.find((a) => a.uid === u)?.label || `UID ${u}`);
+            const names = r.uids.map((u) => appsByUid.get(Number(u))?.label || `UID ${u}`);
             scopeTxt = names.length <= 2 ? names.join(', ') : t('{first} +{n} more', { first: names[0], n: names.length - 1 });
           } else {
             scopeTxt = t('{n} apps', { n: r.uids.length });
@@ -8344,7 +8434,7 @@
   function appInfo(uid) {
     const u = String(uid);
     const fromLogs = state.logApps[u];
-    const fromList = (state.apps || []).find((a) => Number(a.uid) === Number(uid));
+    const fromList = appsByUid.get(Number(uid));
     const label = (fromList && fromList.label) || (fromLogs && fromLogs.label) || `UID ${uid}`;
     const pkg = (fromList && fromList.package) || (fromLogs && fromLogs.package) || '';
     return { uid: Number(uid), label, package: pkg.startsWith('uid.') ? '' : pkg };
@@ -8575,7 +8665,7 @@
     $('app-log-head').innerHTML = '';
     appLogHeadHtml = null;
     appLogHtml = null;
-    $('app-log-list').innerHTML = `<p class="empty">${esc(t('Loading…'))}</p>`;
+    $('app-log-list').innerHTML = loadingRows(t('Loading…'));
     $('applog-title').textContent = app.label;
     const sheet = $('category-sheet');
     if (sheet && !sheet.classList.contains('hidden')) {
@@ -8589,7 +8679,7 @@
     } catch (err) {
       if (state.appLogUid === uid && !state.appLog) {
         appLogHtml = null;
-        $('app-log-list').innerHTML = `<p class="empty">${esc(err?.message || t('Failed to load'))}</p>`;
+        $('app-log-list').innerHTML = retryRow('appLog', err?.message || t('Failed to load'));
       }
     }
   }
