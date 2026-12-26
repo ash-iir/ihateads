@@ -124,6 +124,8 @@ fn public_v4(ip: Ipv4Addr) -> bool {
         || o[0] == 0
         || (o[0] == 100 && (o[1] & 0xC0) == 64)
         || (o[0] == 198 && (o[1] & 0xFE) == 18)
+        || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+        || (o[0] == 192 && o[1] == 88 && o[2] == 99)
         || o[0] >= 240)
 }
 
@@ -132,11 +134,26 @@ fn public_v6(ip: Ipv6Addr) -> bool {
         return public_v4(v4);
     }
     let s = ip.segments();
+    let o = ip.octets();
+    let embedded = |a: usize| Ipv4Addr::new(o[a], o[a + 1], o[a + 2], o[a + 3]);
+    // NAT64 (64:ff9b::/96, 64:ff9b:1::/48) and 6to4 (2002::/16) reach an embedded IPv4.
+    if s[0] == 0x64 && s[1] == 0xff9b && s[2..6] == [0, 0, 0, 0] {
+        return public_v4(embedded(12));
+    }
+    if s[0] == 0x64 && s[1] == 0xff9b && s[2] == 1 {
+        return false;
+    }
+    if s[0] == 0x2002 {
+        return public_v4(embedded(2));
+    }
     !(ip.is_loopback()
         || ip.is_unspecified()
         || ip.is_multicast()
+        || s[0..6] == [0, 0, 0, 0, 0, 0] // ::/96 IPv4-compatible
+        || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
         || (s[0] & 0xfe00) == 0xfc00
-        || (s[0] & 0xffc0) == 0xfe80)
+        || (s[0] & 0xffc0) == 0xfe80
+        || (s[0] & 0xffc0) == 0xfec0) // site-local
 }
 
 pub fn public_ip(ip: IpAddr) -> bool {
@@ -662,10 +679,26 @@ mod tests {
             "fd00::1",
             "fe80::1",
             "::ffff:192.168.1.1",
+            "64:ff9b::c0a8:101",
+            "64:ff9b::7f00:1",
+            "64:ff9b:1::a00:1",
+            "2002:c0a8:101::1",
+            "2002:a00:1::",
+            "fec0::1",
+            "::c0a8:101",
+            "2001:db8::1",
+            "192.0.0.8",
+            "192.88.99.1",
         ] {
             assert!(!public_ip(ip.parse().unwrap()), "{}", ip);
         }
-        for ip in ["1.1.1.1", "142.250.1.1", "2606:4700::1111"] {
+        for ip in [
+            "1.1.1.1",
+            "142.250.1.1",
+            "2606:4700::1111",
+            "64:ff9b::101:101",
+            "2002:101:101::1",
+        ] {
             assert!(public_ip(ip.parse().unwrap()), "{}", ip);
         }
     }
