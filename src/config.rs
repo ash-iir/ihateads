@@ -1459,6 +1459,30 @@ fn valid_token(t: &str) -> bool {
     t.len() == 32 && t.chars().all(|c| c.is_ascii_hexdigit())
 }
 
+/// Config revision: moves on every `Config::save()`, so the WebUI can skip re-reading the
+/// full config (with every site script's code) while nothing changed. Starts at the daemon's
+/// start time in ms, so a restarted daemon never repeats a revision the WebUI already saw.
+static CONFIG_REV_BUMPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static CONFIG_REV_BASE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+
+fn config_rev_base() -> u64 {
+    *CONFIG_REV_BASE.get_or_init(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(1)
+    })
+}
+
+pub fn config_rev() -> u64 {
+    config_rev_base() + CONFIG_REV_BUMPS.load(std::sync::atomic::Ordering::Acquire)
+}
+
+pub fn bump_config_rev() {
+    config_rev_base();
+    CONFIG_REV_BUMPS.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+}
+
 pub fn webui_token() -> String {
     let path = data_dir().join("webui_token");
     let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
@@ -1869,6 +1893,9 @@ impl Config {
     /// (CLI, tests) the save is synchronous. A path whose saves are refused for this run
     /// still returns the error at once.
     pub fn save(&self) -> io::Result<()> {
+        // Every change to the live config is saved: the WebUI sees the new revision and
+        // reads the full config again only then (even when this save is refused).
+        bump_config_rev();
         let path = config_path();
         if tokio::runtime::Handle::try_current().is_ok() {
             if let Some(reason) = config_save_blocked(&path) {
@@ -4302,5 +4329,17 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         assert_eq!(cfg.https_skip_domains, vec!["bank.example".to_string()]);
         assert_eq!(cfg.filter_lists.len(), defaults + 1);
         assert!(!cfg.filter_lists.last().unwrap().enabled);
+    }
+}
+
+#[cfg(test)]
+mod config_rev_tests {
+    #[test]
+    fn config_rev_moves_on_every_bump_and_starts_at_start_time() {
+        let a = super::config_rev();
+        assert!(a > 1_600_000_000_000, "starts at the start time in ms");
+        super::bump_config_rev();
+        let b = super::config_rev();
+        assert!(b > a);
     }
 }

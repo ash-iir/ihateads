@@ -3625,6 +3625,8 @@
   async function fetchStatus() {
     const asked = Date.now();
     const st = await api('/api/status');
+    // Config revision (moves on every saved change): Site Scripts skips unchanged re-reads.
+    if (st && st.config_rev != null) { state.configRev = st.config_rev; state.configRevAt = Date.now(); }
     if (st && (state.toggleBusy || asked < (state.toggleDoneAt || 0))) st.enabled = state.enabled;
     state.statusKnown = true;
     return st;
@@ -5624,7 +5626,13 @@
           renderListsUpdate(st);
         }
         else if (state.tab === 'logs' && $('logs-autorefresh').checked) await refreshLogs();
-        if (usSheetOpen() && Date.now() - lastUsSync > 4000) syncUserScripts();
+        if (usSheetOpen() && Date.now() - lastUsSync > 4000) {
+          // A fresh revision equal to the one last read: nothing to re-read but the errors.
+          if (state.configRev != null && state.configRev === usSyncedRev && Date.now() - state.configRevAt < 6000) {
+            lastUsSync = Date.now();
+            if (usOptsOpen.size) loadUsErrors();
+          } else syncUserScripts();
+        }
       } catch (_) {
         // Errors handled inside refreshDashboard/refreshLogs via setOnline(false)
       } finally {
@@ -5640,6 +5648,7 @@
   // list is also re-read on focus and every few seconds while Site Scripts is open.
   let usSyncInFlight = false;
   let lastUsSync = 0;
+  let usSyncedRev = null;
   function usSheetOpen() {
     const sheet = $('category-sheet');
     const panel = document.querySelector('#category-sheet-body .sheet-panel[data-sheet-panel="userscripts"]');
@@ -5650,6 +5659,8 @@
     usSyncInFlight = true;
     state.usStale = false;
     lastUsSync = Date.now();
+    // Taken before the read: a change saved meanwhile shows a newer revision and is read next.
+    usSyncedRev = state.configRev != null ? state.configRev : null;
     try {
       if (usOptsOpen.size) loadUsErrors();
       const cfg = await api('/api/config');
@@ -5661,6 +5672,7 @@
       }
     } catch (_) {
       // Offline: the next poll shows it.
+      usSyncedRev = null;
     } finally {
       usSyncInFlight = false;
     }

@@ -636,6 +636,7 @@ async fn handle_connection(
                     "trusted_paused": crate::trusted_wifi::vpn_paused(),
                 },
                 "trusted_wifi": crate::trusted_wifi::status(),
+                "config_rev": crate::config::config_rev(),
             });
             let mut payload = payload;
             payload["trust_user_certs"] = json!(cfg.trust_user_certs);
