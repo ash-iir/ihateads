@@ -210,7 +210,7 @@ live_swap() {
     rm -f "${LIVE_MOD}/disable" "${LIVE_MOD}/remove" "${LIVE_MOD}/customize.sh"
     rm -rf "$_stage"
     # Keep the previous version (same filesystem, a rename) for one automatic rollback when the
-    # new daemon cannot start (service.sh); replaced by the next update.
+    # new daemon cannot start (service.sh); service.sh deletes it once the new daemon is up.
     rm -rf "${LIVE_MOD}/.iha_prev"
     if [ -s "$_old/bin/ihateadsd" ] && [ -s "$_old/service.sh" ] && [ -s "$_old/module.prop" ] \
         && mv -f "$_old" "${LIVE_MOD}/.iha_prev" 2>/dev/null; then

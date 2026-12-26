@@ -348,8 +348,11 @@ if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
     start_supervisor
     exit 1
 fi
-# Started fine: no rollback pending any more (the previous version stays until the next update).
+# Started fine: no rollback pending any more. The previous version's copy is only used by that
+# one rollback (it needs post_update), so drop it now instead of keeping a second full module
+# (binary + WebUI) on disk until the next update.
 rm -f "${DATA_DIR}/post_update" 2>/dev/null
+rm -rf "$MODDIR/.iha_prev" "$MODDIR/.iha_bad" 2>/dev/null
 
 # Issue #17: "system_ca_trust": false (WebUI: HTTPS Filtering -> System CA trust) or the
 # disable_ca file = DNS-only mode. Then there is no CA to wait for; cacert.sh itself checks the
