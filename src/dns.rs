@@ -894,7 +894,15 @@ fn question_range(msg: &[u8]) -> Option<std::ops::Range<usize>> {
 /// A reply really answers `query`: same ID, QR=1 and the same question (case-insensitive).
 /// An error reply without a question section (e.g. FORMERR) is accepted.
 fn response_matches_query(resp: &[u8], query: &[u8]) -> bool {
-    if resp.len() < DNS_HEADER_LEN || query.len() < 2 || resp[..2] != query[..2] {
+    if query.len() < 2 || resp.get(..2) != Some(&query[..2]) {
+        return false;
+    }
+    response_matches_question(resp, query)
+}
+
+/// [`response_matches_query`] without the ID check (DoH: the ID carries no meaning there).
+fn response_matches_question(resp: &[u8], query: &[u8]) -> bool {
+    if resp.len() < DNS_HEADER_LEN || query.len() < 2 {
         return false;
     }
     if resp[2] & 0x80 == 0 {
@@ -3368,6 +3376,7 @@ impl DnsContext {
         self.pooled_tls_exchange(
             TlsProto::Dot,
             query,
+            query,
             &pool_key,
             &host,
             port,
@@ -3411,16 +3420,28 @@ impl DnsContext {
         );
         req.extend_from_slice(query);
 
-        self.pooled_tls_exchange(TlsProto::Doh, &req, &pool_key, &host, port, fallback, proxy)
-            .await
-            .map_err(|e| e.unwrap_or_else(|| format!("DoH timeout ({})", upstream)))
+        self.pooled_tls_exchange(
+            TlsProto::Doh,
+            &req,
+            query,
+            &pool_key,
+            &host,
+            port,
+            fallback,
+            proxy,
+        )
+        .await
+        .map_err(|e| e.unwrap_or_else(|| format!("DoH timeout ({})", upstream)))
     }
 
     /// One request/response on a TLS stream. Returns (dns bytes, connection reusable).
+    /// An answer to another question (a stream out of step) is an error, so the connection
+    /// is dropped instead of serving and caching a wrong answer.
     async fn tls_exchange(
         proto: TlsProto,
         tls: &mut TlsStream<TcpStream>,
         payload: &[u8],
+        query: &[u8],
     ) -> Result<(Vec<u8>, bool), String> {
         match proto {
             TlsProto::Dot => {
@@ -3430,9 +3451,18 @@ impl DnsContext {
                 let resp = read_tcp_dns_frame(tls)
                     .await
                     .map_err(|e| format!("dot read: {}", e))?;
+                if !response_matches_query(&resp, query) {
+                    return Err("dot answer does not match the query".to_string());
+                }
                 Ok((resp, true))
             }
-            TlsProto::Doh => send_and_read_doh_exchange(tls, payload).await,
+            TlsProto::Doh => {
+                let (resp, keep) = send_and_read_doh_exchange(tls, payload).await?;
+                if !response_matches_question(&resp, query) {
+                    return Err("doh answer does not match the query".to_string());
+                }
+                Ok((resp, keep))
+            }
         }
     }
 
@@ -3448,6 +3478,7 @@ impl DnsContext {
         &self,
         proto: TlsProto,
         payload: &[u8],
+        query: &[u8],
         pool_key: &str,
         host: &str,
         port: u16,
@@ -3462,7 +3493,7 @@ impl DnsContext {
                 if let Some(mut tls) = self.tls_pool.checkout(pool_key) {
                     match tokio::time::timeout(
                         pooled_budget,
-                        Self::tls_exchange(proto, &mut tls, payload),
+                        Self::tls_exchange(proto, &mut tls, payload, query),
                     )
                     .await
                     {
@@ -3490,7 +3521,7 @@ impl DnsContext {
                         }
                         let mut tls = self.connect_tls(host, port, fallback, proxy).await?;
                         let (resp, keep_alive) =
-                            Self::tls_exchange(proto, &mut tls, payload).await?;
+                            Self::tls_exchange(proto, &mut tls, payload, query).await?;
                         if keep_alive {
                             self.tls_pool.checkin(pool_key.to_string(), tls);
                         }

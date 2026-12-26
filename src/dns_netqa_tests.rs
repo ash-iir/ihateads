@@ -46,6 +46,14 @@ struct FakeDot {
 /// TLS DoT server for "dot.test". `handshake_delay` simulates RTTs spent in TCP+TLS setup.
 /// Connections whose 1-based accept index is in `blackhole` complete TLS but never answer.
 async fn fake_dot(handshake_delay: Duration, blackhole: Vec<usize>) -> FakeDot {
+    fake_dot_with(handshake_delay, blackhole, |q| answer(q, [1, 2, 3, 4])).await
+}
+
+async fn fake_dot_with(
+    handshake_delay: Duration,
+    blackhole: Vec<usize>,
+    reply: fn(&[u8]) -> Vec<u8>,
+) -> FakeDot {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let ck = rcgen::generate_simple_self_signed(vec!["dot.test".to_string()]).unwrap();
     let cert_der = ck.cert.der().clone();
@@ -83,7 +91,7 @@ async fn fake_dot(handshake_delay: Duration, blackhole: Vec<usize>) -> FakeDot {
                         tokio::time::sleep(Duration::from_secs(30)).await;
                         return;
                     }
-                    let r = answer(&q, [1, 2, 3, 4]);
+                    let r = reply(&q);
                     if write_tcp_dns_frame(&mut tls, &r).await.is_err() {
                         return;
                     }
@@ -910,4 +918,38 @@ async fn netqa_lookup_has_one_deadline() {
         );
         assert_ne!(rcode, 0, "no answer expected");
     }
+}
+
+/// A DoT answer for another question (a stream out of step) is never used or pooled.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn netqa_dot_rejects_answer_for_other_question() {
+    let dot = fake_dot_with(Duration::ZERO, vec![], |q| {
+        let other = make_query(u16::from_be_bytes([q[0], q[1]]), "other.example", QTYPE_A);
+        answer(&other, [6, 6, 6, 6])
+    })
+    .await;
+    let ctx = ctx_with(Config::default(), Some(dot.connector.clone()));
+    seed_bootstrap(&ctx);
+    let up = format!("tls://dot.test:{}", dot.port);
+    let r = ctx
+        .forward_dot(&make_query(0x7777, "t.example.com", QTYPE_A), &up, "", None)
+        .await;
+    assert!(r.is_err(), "mismatched answer accepted: {:?}", r);
+    assert!(!ctx
+        .tls_pool
+        .has_idle(&tls_pool_key("dot", "dot.test", dot.port, None)));
+    // A matching answer still passes.
+    let good = fake_dot(Duration::ZERO, vec![]).await;
+    let ctx = ctx_with(Config::default(), Some(good.connector.clone()));
+    seed_bootstrap(&ctx);
+    let r = ctx
+        .forward_dot(
+            &make_query(0x7778, "t.example.com", QTYPE_A),
+            &format!("tls://dot.test:{}", good.port),
+            "",
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(first_ip(&r), "Some(1.2.3.4)");
 }
