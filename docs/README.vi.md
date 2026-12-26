@@ -19,7 +19,7 @@ Một module root cho KernelSU, Magisk và APatch: lọc DNS và lọc HTTPS nga
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[Cài đặt](#install) · [Tính năng](#features) · [So sánh](#compare) · [Câu hỏi thường gặp](#faq)
+[Cài đặt](#install) · [Tính năng](#features) · [So sánh](#compare) · [Câu hỏi thường gặp](#faq) · [Gỡ cài đặt](#uninstall)
 
 </div>
 
@@ -281,6 +281,21 @@ Chưa có. Việc đưa lên danh mục [KernelSU Modules](https://modules.kerne
 3. Vẫn chưa được? Chuyển bảo vệ sang **Off** (internet vẫn hoạt động) và [mở một issue](https://github.com/ash-iir/ihateads/issues) kèm theo mẫu điện thoại, phiên bản Android và trình quản lý root của bạn.
 
 </details>
+
+## <a name="uninstall"></a>Gỡ cài đặt
+
+Gỡ IHateAds trong trình quản lý root (**Mô-đun**). Việc dọn dẹp chạy khi trình quản lý gỡ mô-đun, với hầu hết trình quản lý là ở lần khởi động lại kế tiếp.
+
+**Bị xóa:**
+- các quy tắc chuyển hướng và tường lửa (iptables / ip6tables), giao diện WireGuard và các tuyến của nó;
+- IHateAds Root CA và các chứng chỉ CA bạn thêm qua IHateAds, khỏi kho hệ thống và kho người dùng (các chứng chỉ CA khác vẫn giữ nguyên); Certificate Transparency trở về mặc định;
+- thư mục dữ liệu `/data/adb/ihateads/` (cài đặt, danh sách đã tải, thống kê).
+
+**Được giữ lại:**
+- một bản sao lưu, `/data/adb/ihateads-backup-<ngày>.tar.gz` (chỉ root đọc được): cài đặt và quy tắc riêng, hồ sơ WireGuard (kèm khóa), userscript, chứng chỉ CA của riêng bạn và IHateAds Root CA. Khi cài lại IHateAds, bản sao lưu được khôi phục ở lần khởi động đầu tiên. Chỉ giữ bản mới nhất, và bản cũ hơn 30 ngày sẽ bị xóa thay vì khôi phục.
+- nếu không ghi được bản sao lưu đó, cài đặt của bạn vẫn nằm trong `/data/adb/ihateads/` (chỉ danh sách và tệp lúc chạy bị xóa).
+
+Để xóa sạch, hãy xóa cả bản sao lưu: `su -c 'rm -f /data/adb/ihateads-backup-*.tar.gz'`.
 
 <a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
 <div align="center"><sub>Được xây dựng bằng Rust · <a href="../LICENSE">MIT</a> · <a href="../CHANGELOG.md">Nhật ký thay đổi</a> · <a href="https://github.com/ash-iir/ihateads/issues">Báo cáo sự cố</a><br>Nếu IHateAds giúp điện thoại của bạn sạch sẽ hơn, một ⭐ sẽ giúp người khác tìm thấy nó.</sub></div>

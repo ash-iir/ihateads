@@ -19,7 +19,7 @@ KernelSU, Magisk और APatch के लिए एक root मॉड्यू�
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[इंस्टॉल करें](#install) · [फ़ीचर](#features) · [तुलना](#compare) · [अक्सर पूछे जाने वाले प्रश्न](#faq)
+[इंस्टॉल करें](#install) · [फ़ीचर](#features) · [तुलना](#compare) · [अक्सर पूछे जाने वाले प्रश्न](#faq) · [अनइंस्टॉल](#uninstall)
 
 </div>
 
@@ -281,6 +281,21 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 3. अब भी अटके हैं? सुरक्षा को **Off** करें (इंटरनेट चलता रहता है) और अपने फ़ोन मॉडल, Android वर्ज़न और root मैनेजर के साथ [एक issue खोलें](https://github.com/ash-iir/ihateads/issues)।
 
 </details>
+
+## <a name="uninstall"></a>अनइंस्टॉल
+
+अपने रूट मैनेजर (**Modules**) में IHateAds हटाएँ। सफ़ाई तब चलती है जब मैनेजर मॉड्यूल हटाता है, ज़्यादातर मैनेजर में अगले रीबूट पर।
+
+**हटाया जाता है:**
+- रीडायरेक्ट और फ़ायरवॉल नियम (iptables / ip6tables), WireGuard इंटरफ़ेस और उसके रूट;
+- IHateAds Root CA और IHateAds से जोड़े गए CA सर्टिफ़िकेट, सिस्टम और यूज़र स्टोर से (बाकी CA सर्टिफ़िकेट रहते हैं); Certificate Transparency डिफ़ॉल्ट पर लौट आता है;
+- डेटा फ़ोल्डर `/data/adb/ihateads/` (सेटिंग्स, डाउनलोड की गई सूचियाँ, आँकड़े)।
+
+**बचा रहता है:**
+- एक बैकअप, `/data/adb/ihateads-backup-<तारीख>.tar.gz` (सिर्फ़ रूट पढ़ सकता है): सेटिंग्स और अपने नियम, WireGuard प्रोफ़ाइल (उनकी कुंजियों के साथ), यूज़रस्क्रिप्ट, आपके अपने CA सर्टिफ़िकेट और IHateAds Root CA। IHateAds फिर से इंस्टॉल करने पर पहली शुरुआत में यह वापस आ जाता है। सिर्फ़ सबसे नया बैकअप रखा जाता है, और 30 दिन से पुराना बैकअप वापस लाने के बजाय मिटा दिया जाता है।
+- अगर वह बैकअप नहीं लिखा जा सका, तो आपकी सेटिंग्स `/data/adb/ihateads/` में रहती हैं (सिर्फ़ सूचियाँ और रनटाइम फ़ाइलें मिटती हैं)।
+
+सब कुछ हटाने के लिए बैकअप भी मिटाएँ: `su -c 'rm -f /data/adb/ihateads-backup-*.tar.gz'`।
 
 <a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
 <div align="center"><sub>Rust से बना · <a href="../LICENSE">MIT</a> · <a href="../CHANGELOG.md">चेंजलॉग</a> · <a href="https://github.com/ash-iir/ihateads/issues">समस्या रिपोर्ट करें</a><br>अगर IHateAds ने आपके फ़ोन को साफ़-सुथरा बनाया है, तो एक ⭐ दूसरों को इसे ढूँढने में मदद करता है।</sub></div>

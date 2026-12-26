@@ -19,7 +19,7 @@ A root module for KernelSU, Magisk and APatch: DNS and in-page HTTPS filtering, 
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[Install](#install) · [Features](#features) · [Compare](#compare) · [FAQ](#faq)
+[Install](#install) · [Features](#features) · [Compare](#compare) · [FAQ](#faq) · [Uninstall](#uninstall)
 
 </div>
 
@@ -281,6 +281,21 @@ Not yet. Listing in the [KernelSU Modules](https://modules.kernelsu.org) catalog
 3. Still stuck? Switch protection **Off** (the internet keeps working) and [open an issue](https://github.com/ash-iir/ihateads/issues) with your phone model, Android version and root manager.
 
 </details>
+
+## <a name="uninstall"></a>Uninstall
+
+Remove IHateAds in your root manager (**Modules**). The cleanup runs when the manager removes the module, on most managers at the next reboot.
+
+**Removed:**
+- the redirect and firewall rules (iptables / ip6tables), the WireGuard interface and its routes;
+- the IHateAds Root CA and the CA certificates you added through IHateAds, from the system and user stores (other CA certificates stay); Certificate Transparency goes back to the default;
+- the data folder `/data/adb/ihateads/` (settings, downloaded lists, stats).
+
+**Kept:**
+- one backup, `/data/adb/ihateads-backup-<date>.tar.gz` (root only): settings and custom rules, WireGuard profiles (with their keys), userscripts, your own CA certificates and the IHateAds Root CA. Installing IHateAds again restores it on the first start. Only the newest backup is kept, and one older than 30 days is deleted instead of restored.
+- if that backup cannot be written, your settings stay in `/data/adb/ihateads/` (only lists and runtime files are deleted).
+
+To remove everything, also delete the backup: `su -c 'rm -f /data/adb/ihateads-backup-*.tar.gz'`.
 
 <a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
 <div align="center"><sub>Built with Rust · <a href="LICENSE">MIT</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/ash-iir/ihateads/issues">Report an issue</a><br>If IHateAds made your phone cleaner, a ⭐ helps others find it.</sub></div>

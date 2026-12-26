@@ -19,7 +19,7 @@ Modul root untuk KernelSU, Magisk, dan APatch: penyaringan DNS dan HTTPS langsun
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[Instalasi](#install) · [Fitur](#features) · [Perbandingan](#compare) · [FAQ](#faq)
+[Instalasi](#install) · [Fitur](#features) · [Perbandingan](#compare) · [FAQ](#faq) · [Copot pemasangan](#uninstall)
 
 </div>
 
@@ -281,6 +281,21 @@ Belum. Pencantuman di katalog [KernelSU Modules](https://modules.kernelsu.org) d
 3. Masih bermasalah? Ubah perlindungan ke **Off** (internet tetap berjalan) lalu [buka issue](https://github.com/ash-iir/ihateads/issues) dengan menyertakan model ponsel, versi Android, dan root manager Anda.
 
 </details>
+
+## <a name="uninstall"></a>Copot pemasangan
+
+Hapus IHateAds di pengelola root Anda (**Modul**). Pembersihan berjalan saat pengelola menghapus modul; di sebagian besar pengelola, saat mulai ulang berikutnya.
+
+**Yang dihapus:**
+- aturan pengalihan dan firewall (iptables / ip6tables), antarmuka WireGuard, dan rutenya;
+- IHateAds Root CA dan sertifikat CA yang Anda tambahkan lewat IHateAds, dari penyimpanan sistem dan pengguna (sertifikat CA lain tetap ada); Certificate Transparency kembali ke bawaan;
+- folder data `/data/adb/ihateads/` (pengaturan, daftar yang diunduh, statistik).
+
+**Yang tetap ada:**
+- satu cadangan, `/data/adb/ihateads-backup-<tanggal>.tar.gz` (hanya root): pengaturan dan aturan sendiri, profil WireGuard (beserta kuncinya), userscript, sertifikat CA milik Anda, dan IHateAds Root CA. Jika IHateAds dipasang lagi, cadangan dipulihkan saat mulai pertama. Hanya cadangan terbaru yang disimpan, dan cadangan yang lebih dari 30 hari dihapus, bukan dipulihkan.
+- jika cadangan itu gagal ditulis, pengaturan Anda tetap ada di `/data/adb/ihateads/` (hanya daftar dan file runtime yang dihapus).
+
+Untuk menghapus semuanya, hapus juga cadangannya: `su -c 'rm -f /data/adb/ihateads-backup-*.tar.gz'`.
 
 <a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
 <div align="center"><sub>Dibuat dengan Rust · <a href="../LICENSE">MIT</a> · <a href="../CHANGELOG.md">Changelog</a> · <a href="https://github.com/ash-iir/ihateads/issues">Laporkan masalah</a><br>Jika IHateAds membuat ponsel Anda lebih bersih, sebuah ⭐ membantu orang lain menemukannya.</sub></div>

@@ -19,7 +19,7 @@
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[التثبيت](#install) · [الميزات](#features) · [المقارنة](#compare) · [الأسئلة الشائعة](#faq)
+[التثبيت](#install) · [الميزات](#features) · [المقارنة](#compare) · [الأسئلة الشائعة](#faq) · [إلغاء التثبيت](#uninstall)
 
 </div>
 
@@ -281,6 +281,21 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 3. ما زالت المشكلة قائمة؟ اضبط الحماية على **Off** (يظل الإنترنت يعمل) و[افتح بلاغًا](https://github.com/ash-iir/ihateads/issues) يتضمن طراز هاتفك وإصدار أندرويد ومدير الروت الذي تستخدمه.
 
 </details>
+
+## <a name="uninstall"></a>إلغاء التثبيت
+
+أزل IHateAds من مدير الروت (**الوحدات**). يجري التنظيف عندما يزيل المدير الوحدة، وفي معظم المديرين عند إعادة التشغيل التالية.
+
+**ما يُزال:**
+- قواعد إعادة التوجيه والجدار الناري (iptables / ip6tables)، وواجهة WireGuard ومساراتها؛
+- شهادة IHateAds Root CA وشهادات CA التي أضفتها عبر IHateAds، من مخزني النظام والمستخدم (تبقى شهادات CA الأخرى)؛ ويعود Certificate Transparency إلى الوضع الافتراضي؛
+- مجلد البيانات `/data/adb/ihateads/` (الإعدادات والقوائم المنزّلة والإحصاءات).
+
+**ما يبقى:**
+- نسخة احتياطية واحدة، `/data/adb/ihateads-backup-<date>.tar.gz` (للروت فقط): الإعدادات والقواعد المخصصة وملفات تعريف WireGuard (مع مفاتيحها) والسكربتات وشهادات CA الخاصة بك وIHateAds Root CA. عند تثبيت IHateAds مجددًا تُستعاد عند أول تشغيل. تُحفظ أحدث نسخة فقط، والنسخة الأقدم من 30 يومًا تُحذف بدل استعادتها.
+- إذا تعذّرت كتابة هذه النسخة، تبقى إعداداتك في `/data/adb/ihateads/` (تُحذف القوائم وملفات التشغيل فقط).
+
+لإزالة كل شيء، احذف النسخة الاحتياطية أيضًا: `su -c 'rm -f /data/adb/ihateads-backup-*.tar.gz'`.
 
 <a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
 <div align="center"><sub>مبني بـ Rust · <a href="../LICENSE">MIT</a> · <a href="../CHANGELOG.md">سجل التغييرات</a> · <a href="https://github.com/ash-iir/ihateads/issues">الإبلاغ عن مشكلة</a><br>إذا جعل IHateAds هاتفك أنظف، فإن منحه ⭐ يساعد الآخرين على العثور عليه.</sub></div>

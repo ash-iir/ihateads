@@ -19,7 +19,7 @@
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[安裝](#install) · [功能](#features) · [比較](#compare) · [常見問題](#faq)
+[安裝](#install) · [功能](#features) · [比較](#compare) · [常見問題](#faq) · [解除安裝](#uninstall)
 
 </div>
 
@@ -281,6 +281,21 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 3. 仍未解決？將保護切換為 **Off**（網路仍可正常使用），然後[回報 issue](https://github.com/ash-iir/ihateads/issues)，並附上你的手機型號、Android 版本和 root 管理器。
 
 </details>
+
+## <a name="uninstall"></a>解除安裝
+
+在 root 管理器（**模組**）中移除 IHateAds。清理會在管理器移除模組時執行，大多數管理器是在下次重新開機時。
+
+**會移除：**
+- 重新導向和防火牆規則（iptables / ip6tables）、WireGuard 介面及其路由；
+- IHateAds Root CA 以及你透過 IHateAds 加入的 CA 憑證，從系統和使用者憑證庫中移除（其他 CA 憑證保留）；Certificate Transparency 恢復預設；
+- 資料資料夾 `/data/adb/ihateads/`（設定、已下載的清單、統計）。
+
+**會保留：**
+- 一個備份 `/data/adb/ihateads-backup-<日期>.tar.gz`（僅 root 可讀）：設定和自訂規則、WireGuard 設定檔（含金鑰）、使用者腳本、你自己的 CA 憑證和 IHateAds Root CA。重新安裝 IHateAds 後，首次啟動時自動還原。只保留最新的一個備份，超過 30 天的備份會被刪除而不會還原。
+- 如果無法寫入該備份，你的設定會保留在 `/data/adb/ihateads/`（只刪除清單和執行期檔案）。
+
+要徹底刪除，請同時刪除備份：`su -c 'rm -f /data/adb/ihateads-backup-*.tar.gz'`。
 
 <a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
 <div align="center"><sub>使用 Rust 建置 · <a href="../LICENSE">MIT</a> · <a href="../CHANGELOG.md">更新紀錄</a> · <a href="https://github.com/ash-iir/ihateads/issues">回報問題</a><br>如果 IHateAds 讓你的手機更清爽，點一個 ⭐ 能幫助更多人發現它。</sub></div>

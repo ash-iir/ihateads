@@ -19,7 +19,7 @@ KernelSU, Magisk ve APatch için bir root modülü: DNS ve sayfa içi HTTPS filt
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[Kurulum](#install) · [Özellikler](#features) · [Karşılaştırma](#compare) · [SSS](#faq)
+[Kurulum](#install) · [Özellikler](#features) · [Karşılaştırma](#compare) · [SSS](#faq) · [Kaldırma](#uninstall)
 
 </div>
 
@@ -281,6 +281,21 @@ Henüz değil. [KernelSU Modules](https://modules.kernelsu.org) kataloğunda ve 
 3. Sorun devam mı ediyor? Korumayı **Off** konumuna getirin (internet çalışmaya devam eder) ve telefon modelinizi, Android sürümünüzü ve root yöneticinizi belirterek [bir issue açın](https://github.com/ash-iir/ihateads/issues).
 
 </details>
+
+## <a name="uninstall"></a>Kaldırma
+
+IHateAds'i kök yöneticinizden (**Modüller**) kaldırın. Temizlik, yönetici modülü kaldırdığında çalışır; çoğu yöneticide bir sonraki yeniden başlatmada.
+
+**Kaldırılanlar:**
+- yönlendirme ve güvenlik duvarı kuralları (iptables / ip6tables), WireGuard arayüzü ve rotaları;
+- IHateAds Root CA ve IHateAds üzerinden eklediğiniz CA sertifikaları, sistem ve kullanıcı depolarından (diğer CA sertifikaları kalır); Certificate Transparency varsayılana döner;
+- veri klasörü `/data/adb/ihateads/` (ayarlar, indirilen listeler, istatistikler).
+
+**Kalanlar:**
+- bir yedek, `/data/adb/ihateads-backup-<tarih>.tar.gz` (yalnızca root): ayarlar ve özel kurallar, WireGuard profilleri (anahtarlarıyla), userscript'ler, kendi CA sertifikalarınız ve IHateAds Root CA. IHateAds'i yeniden kurduğunuzda ilk başlatmada geri yüklenir. Yalnızca en yeni yedek tutulur; 30 günden eski bir yedek geri yüklenmez, silinir.
+- bu yedek yazılamazsa ayarlarınız `/data/adb/ihateads/` içinde kalır (yalnızca listeler ve çalışma dosyaları silinir).
+
+Her şeyi kaldırmak için yedeği de silin: `su -c 'rm -f /data/adb/ihateads-backup-*.tar.gz'`.
 
 <a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
 <div align="center"><sub>Rust ile geliştirildi · <a href="../LICENSE">MIT</a> · <a href="../CHANGELOG.md">Değişiklik günlüğü</a> · <a href="https://github.com/ash-iir/ihateads/issues">Sorun bildir</a><br>IHateAds telefonunuzu temizlediyse, bir ⭐ başkalarının da onu bulmasına yardımcı olur.</sub></div>

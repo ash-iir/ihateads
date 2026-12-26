@@ -19,7 +19,7 @@ KernelSU, Magisk, APatch용 루트 모듈입니다. DNS 및 페이지 내 HTTPS 
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[설치](#install) · [기능](#features) · [비교](#compare) · [FAQ](#faq)
+[설치](#install) · [기능](#features) · [비교](#compare) · [FAQ](#faq) · [제거](#uninstall)
 
 </div>
 
@@ -281,6 +281,21 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 3. 그래도 해결되지 않나요? 보호를 **Off**로 전환하고(인터넷은 계속 작동) 휴대폰 모델, Android 버전, 루트 관리자 정보를 포함해 [이슈를 등록하세요](https://github.com/ash-iir/ihateads/issues).
 
 </details>
+
+## <a name="uninstall"></a>제거
+
+루트 관리자(**모듈**)에서 IHateAds를 제거하세요. 정리 작업은 관리자가 모듈을 제거할 때 실행되며, 대부분의 관리자에서는 다음 재부팅 때입니다.
+
+**제거되는 것:**
+- 리디렉션 및 방화벽 규칙(iptables / ip6tables), WireGuard 인터페이스와 그 경로
+- IHateAds Root CA와 IHateAds로 추가한 CA 인증서(시스템 및 사용자 저장소에서 제거, 다른 CA 인증서는 유지), Certificate Transparency는 기본값으로 복원
+- 데이터 폴더 `/data/adb/ihateads/`(설정, 다운로드한 목록, 통계)
+
+**남는 것:**
+- 백업 하나, `/data/adb/ihateads-backup-<날짜>.tar.gz`(루트만 읽기 가능): 설정과 사용자 규칙, WireGuard 프로필(키 포함), 사용자 스크립트, 직접 추가한 CA 인증서와 IHateAds Root CA. IHateAds를 다시 설치하면 첫 시작 때 복원됩니다. 가장 최신 백업만 보관하며, 30일이 지난 백업은 복원하지 않고 삭제합니다.
+- 이 백업을 쓸 수 없으면 설정은 `/data/adb/ihateads/`에 남습니다(목록과 실행 파일만 삭제).
+
+모두 지우려면 백업도 삭제하세요: `su -c 'rm -f /data/adb/ihateads-backup-*.tar.gz'`.
 
 <a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
 <div align="center"><sub>Rust로 제작 · <a href="../LICENSE">MIT</a> · <a href="../CHANGELOG.md">변경 내역</a> · <a href="https://github.com/ash-iir/ihateads/issues">문제 신고</a><br>IHateAds 덕분에 휴대폰이 깔끔해졌다면, ⭐ 하나가 다른 사람들이 이 프로젝트를 찾는 데 도움이 됩니다.</sub></div>

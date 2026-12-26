@@ -19,7 +19,7 @@ Root-модуль для KernelSU, Magisk и APatch: фильтрация DNS и
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[Установка](#install) · [Возможности](#features) · [Сравнение](#compare) · [FAQ](#faq)
+[Установка](#install) · [Возможности](#features) · [Сравнение](#compare) · [FAQ](#faq) · [Удаление](#uninstall)
 
 </div>
 
@@ -281,6 +281,21 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 3. Не помогло? Переведите защиту в **Off** (интернет продолжит работать) и [создайте issue](https://github.com/ash-iir/ihateads/issues), указав модель телефона, версию Android и root-менеджер.
 
 </details>
+
+## <a name="uninstall"></a>Удаление
+
+Удалите IHateAds в root-менеджере (**Модули**). Очистка выполняется, когда менеджер удаляет модуль, у большинства менеджеров — при следующей перезагрузке.
+
+**Удаляется:**
+- правила перенаправления и брандмауэра (iptables / ip6tables), интерфейс WireGuard и его маршруты;
+- IHateAds Root CA и CA-сертификаты, добавленные через IHateAds, из системного и пользовательского хранилищ (другие CA-сертификаты остаются); Certificate Transparency возвращается к значению по умолчанию;
+- папка данных `/data/adb/ihateads/` (настройки, загруженные списки, статистика).
+
+**Остаётся:**
+- одна резервная копия, `/data/adb/ihateads-backup-<дата>.tar.gz` (только для root): настройки и свои правила, профили WireGuard (с ключами), пользовательские скрипты, ваши CA-сертификаты и IHateAds Root CA. При повторной установке IHateAds она восстанавливается при первом запуске. Хранится только самая новая копия; копия старше 30 дней удаляется, а не восстанавливается.
+- если эту копию записать не удалось, настройки остаются в `/data/adb/ihateads/` (удаляются только списки и рабочие файлы).
+
+Чтобы удалить всё, удалите и резервную копию: `su -c 'rm -f /data/adb/ihateads-backup-*.tar.gz'`.
 
 <a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
 <div align="center"><sub>Сделано на Rust · <a href="../LICENSE">MIT</a> · <a href="../CHANGELOG.md">Changelog</a> · <a href="https://github.com/ash-iir/ihateads/issues">Сообщить о проблеме</a><br>Если IHateAds сделал ваш телефон чище, ⭐ поможет другим найти его.</sub></div>

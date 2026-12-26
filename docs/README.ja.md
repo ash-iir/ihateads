@@ -19,7 +19,7 @@ KernelSU・Magisk・APatch 向けの root モジュールです。DNS フィル�
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[インストール](#install) · [機能](#features) · [比較](#compare) · [FAQ](#faq)
+[インストール](#install) · [機能](#features) · [比較](#compare) · [FAQ](#faq) · [アンインストール](#uninstall)
 
 </div>
 
@@ -281,6 +281,21 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 3. それでも解決しない場合は、保護を **Off** にして（インターネットは引き続き使えます）、端末の機種、Android のバージョン、root マネージャーを添えて [Issue を作成](https://github.com/ash-iir/ihateads/issues)してください。
 
 </details>
+
+## <a name="uninstall"></a>アンインストール
+
+root マネージャー（**モジュール**）で IHateAds を削除します。後片付けはマネージャーがモジュールを削除するときに実行され、多くのマネージャーでは次回の再起動時です。
+
+**削除されるもの：**
+- リダイレクトとファイアウォールのルール（iptables / ip6tables）、WireGuard インターフェースとそのルート
+- IHateAds Root CA と、IHateAds で追加した CA 証明書（システムとユーザーのストアから。ほかの CA 証明書は残ります）。Certificate Transparency は既定に戻ります
+- データフォルダー `/data/adb/ihateads/`（設定、ダウンロードしたリスト、統計）
+
+**残るもの：**
+- バックアップ 1 つ `/data/adb/ihateads-backup-<日付>.tar.gz`（root のみ読み取り可）：設定と独自ルール、WireGuard プロファイル（鍵を含む）、ユーザースクリプト、自分で追加した CA 証明書、IHateAds Root CA。IHateAds を再インストールすると、初回起動時に復元されます。最新のバックアップだけが残り、30 日より古いものは復元されずに削除されます。
+- このバックアップを書き込めなかった場合、設定は `/data/adb/ihateads/` に残ります（リストと実行時ファイルのみ削除）。
+
+すべて削除するには、バックアップも消してください：`su -c 'rm -f /data/adb/ihateads-backup-*.tar.gz'`
 
 <a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
 <div align="center"><sub>Rust 製 · <a href="../LICENSE">MIT</a> · <a href="../CHANGELOG.md">変更履歴</a> · <a href="https://github.com/ash-iir/ihateads/issues">問題を報告</a><br>IHateAds でスマホがすっきりしたら、⭐ を付けて、ほかの人が見つけやすくなるよう応援してください。</sub></div>

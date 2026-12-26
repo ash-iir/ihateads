@@ -19,7 +19,7 @@ Um módulo root para KernelSU, Magisk e APatch: filtragem DNS e HTTPS dentro das
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](../LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[Instalação](#install) · [Recursos](#features) · [Comparativo](#compare) · [Perguntas frequentes](#faq)
+[Instalação](#install) · [Recursos](#features) · [Comparativo](#compare) · [Perguntas frequentes](#faq) · [Desinstalar](#uninstall)
 
 </div>
 
@@ -281,6 +281,21 @@ Ainda não. A inclusão no catálogo do [KernelSU Modules](https://modules.kerne
 3. Ainda com problemas? Coloque a proteção em **Off** (a internet continua funcionando) e [abra uma issue](https://github.com/ash-iir/ihateads/issues) informando o modelo do celular, a versão do Android e o gerenciador de root.
 
 </details>
+
+## <a name="uninstall"></a>Desinstalar
+
+Remova o IHateAds no seu gerenciador root (**Módulos**). A limpeza roda quando o gerenciador remove o módulo; na maioria, na próxima reinicialização.
+
+**É removido:**
+- as regras de redirecionamento e de firewall (iptables / ip6tables), a interface WireGuard e suas rotas;
+- a IHateAds Root CA e os certificados CA que você adicionou pelo IHateAds, dos repositórios do sistema e do usuário (outros certificados CA continuam); o Certificate Transparency volta ao padrão;
+- a pasta de dados `/data/adb/ihateads/` (configurações, listas baixadas, estatísticas).
+
+**Fica:**
+- um backup, `/data/adb/ihateads-backup-<data>.tar.gz` (só root): configurações e regras próprias, perfis WireGuard (com as chaves), userscripts, seus próprios certificados CA e a IHateAds Root CA. Ao instalar o IHateAds de novo, ele é restaurado na primeira inicialização. Só o backup mais recente é mantido, e um com mais de 30 dias é apagado em vez de restaurado.
+- se esse backup não puder ser gravado, suas configurações ficam em `/data/adb/ihateads/` (só as listas e os arquivos de execução são apagados).
+
+Para remover tudo, apague também o backup: `su -c 'rm -f /data/adb/ihateads-backup-*.tar.gz'`.
 
 <a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
 <div align="center"><sub>Feito com Rust · <a href="../LICENSE">MIT</a> · <a href="../CHANGELOG.md">Changelog</a> · <a href="https://github.com/ash-iir/ihateads/issues">Relatar um problema</a><br>Se o IHateAds deixou seu celular mais limpo, uma ⭐ ajuda outras pessoas a encontrá-lo.</sub></div>
