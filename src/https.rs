@@ -8922,7 +8922,10 @@ mod tests {
         assert!(is_direct_passthrough_sni("login.gov.uk", &custom));
         assert!(is_direct_passthrough_sni("api.gcash.com", &custom));
         assert!(is_direct_passthrough_sni("mgs-gw.paas.mynt.xyz", &custom));
-        assert!(is_direct_passthrough_sni("iclientgw-sea.alipay.com", &custom));
+        assert!(is_direct_passthrough_sni(
+            "iclientgw-sea.alipay.com",
+            &custom
+        ));
         assert!(!is_direct_passthrough_sni("notgcash.com", &custom));
 
         // Custom user skip domains
