@@ -1,3 +1,6 @@
+#[path = "packs.rs"]
+pub(crate) mod packs;
+
 use crate::config::{data_dir, Config, SharedConfig};
 use crate::stats::unix_now;
 use flate2::read::GzDecoder;

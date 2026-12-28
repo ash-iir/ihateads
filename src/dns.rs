@@ -2197,7 +2197,7 @@ impl DnsSnapshot {
             https_uids: cfg.https_uids.clone(),
             strict_encrypted_dns: cfg.strict_encrypted_dns,
             upstream_mode: cfg.upstream_mode.clone(),
-            upstream_dns: cfg.upstream_dns.clone(),
+            upstream_dns: crate::api::auto_dns::endpoint(cfg),
             fallback_dns: cfg.fallback_dns.clone(),
             proxy: cfg.proxy.clone(),
             dns_timeout_ms: cfg.tuning.dns_timeout_ms,

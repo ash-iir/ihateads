@@ -1293,6 +1293,10 @@ async fn handle_connection(
             crate::certs_api::request_sync();
             write_json(&mut stream, 200, &json!({ "ok": true, "started": true })).await?;
         }
+        ("POST", "/api/packs/preview") => {
+            let payload = crate::filter::packs::preview(&config, &stats, body).await;
+            write_json(&mut stream, 200, &payload).await?;
+        }
         ("GET", "/api/lists/schedule") => {
             // Issue #26: update schedule, last and next automatic update.
             let sched = {
@@ -1375,6 +1379,10 @@ async fn handle_connection(
                 }
             }
         }
+        ("GET", "/api/dns/selection") => {
+            let report = auto_dns::info(&*config.read().await);
+            write_json(&mut stream, 200, &report).await?;
+        }
         ("POST", "/api/dns/benchmark") => {
             let requested_mode = serde_json::from_slice::<serde_json::Value>(body)
                 .ok()
@@ -1387,7 +1395,7 @@ async fn handle_connection(
                 Some("doh") | Some("dot") | Some("plain") => requested_mode.unwrap(),
                 _ => config.read().await.upstream_mode.to_ascii_lowercase(),
             };
-            let results = run_dns_benchmark(&mode).await;
+            let results = run_dns_benchmark(&mode, None).await;
             write_json(
                 &mut stream,
                 200,
@@ -2971,6 +2979,7 @@ const API_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Serialize)]
 struct BenchmarkResult {
+    samples: usize,
     id: String,
     name: String,
     endpoint: String,
@@ -3093,11 +3102,16 @@ fn make_tls_connector() -> TlsConnector {
     TlsConnector::from(Arc::new(tls_cfg))
 }
 
-async fn run_dns_benchmark(mode: &str) -> Vec<BenchmarkResult> {
+#[path = "auto_dns.rs"]
+pub(crate) mod auto_dns;
+async fn run_dns_benchmark(mode: &str, only: Option<&[String]>) -> Vec<BenchmarkResult> {
     let connector = make_tls_connector();
     let mut handles = Vec::new();
 
     for p in BENCH_PROVIDERS {
+        if only.is_some_and(|ids| !ids.iter().any(|id| id == p.id)) {
+            continue;
+        }
         let endpoint = match mode {
             "dot" => p.dot_endpoint.to_string(),
             "plain" => match p.plain_endpoint {
@@ -3122,6 +3136,7 @@ async fn run_dns_benchmark(mode: &str) -> Vec<BenchmarkResult> {
             };
             if samples.is_empty() {
                 BenchmarkResult {
+                    samples: samples.len(),
                     id: id.to_string(),
                     name: name.to_string(),
                     endpoint,
@@ -3137,6 +3152,7 @@ async fn run_dns_benchmark(mode: &str) -> Vec<BenchmarkResult> {
                 let min_ms = *samples.iter().min().unwrap_or(&0);
                 let max_ms = *samples.iter().max().unwrap_or(&0);
                 BenchmarkResult {
+                    samples: samples.len(),
                     id: id.to_string(),
                     name: name.to_string(),
                     endpoint,
