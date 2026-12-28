@@ -2933,11 +2933,6 @@ html[data-ui-theme="material"] .us-subtab.active { box-shadow: none; }
 
 /* v1.0.127: Settings -> Certificates (same sheet layout as Filter updates) */
 .ico-amber { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
-.cert-warn { display: flex; gap: 12px; align-items: flex-start; border-color: rgba(245, 158, 11, 0.28); background: rgba(245, 158, 11, 0.07); }
-.cert-warn-ico { width: 22px; height: 22px; flex-shrink: 0; color: #fbbf24; margin-top: 1px; }
-.cert-warn-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.cert-warn-text strong { font-size: 0.96428571rem; font-weight: 600; }
-.cert-warn-text p { margin: 0; font-size: 0.85714286rem; line-height: 1.45; }
 .cert-list { display: flex; flex-direction: column; gap: 8px; }
 .cert-list:empty { display: none; }
 .cert-empty { margin: 0; text-align: center; padding: 6px 0 2px; }
@@ -3974,7 +3969,7 @@ html[data-ui-theme="editorial"][data-swiss-mode="light"] :focus-visible { outlin
 
 /* Status colours that were tuned for black, made readable on white */
 html[data-ui-theme="editorial"][data-swiss-mode="light"] :is(.pill-on,.badge-glow,.badge-allowed,.cat-privacy,.update-banner .banner-text strong,.app-row.checked .app-label,.profile-card.active-prof .prof-name,.proxy-test-ok,.ms-fast,.leak-banner-protected,.lf-btn.lf-allowed .lf-n,.lg-st,.lg-act-allow,.badge-verified,.lg-good,.am-good .am-ico,.fw-chip.game-on,.cert-chip.ok) { color: #047857; }
-html[data-ui-theme="editorial"][data-swiss-mode="light"] :is(.pill-off,.pill-warn,.cat-mobile,.app-row.excluded-checked .app-label,.ms-med,.leak-banner-warning,.nord-warn,.cert-warn-ico,.cert-item-ico,.cert-chip.warn,.cert-note,.adv-warn::before,.ico-amber,.badge-warn) { color: #a34a04; }
+html[data-ui-theme="editorial"][data-swiss-mode="light"] :is(.pill-off,.pill-warn,.cat-mobile,.app-row.excluded-checked .app-label,.ms-med,.leak-banner-warning,.nord-warn,.cert-item-ico,.cert-chip.warn,.cert-note,.adv-warn::before,.ico-amber,.badge-warn) { color: #a34a04; }
 html[data-ui-theme="editorial"][data-swiss-mode="light"] :is(.pill-offline,.pill-err,.badge-blocked,.cat-security,.banner-ico,.banner-text strong,.btn-danger,.fw-chip.fw-on,.proxy-test-err,.ms-slow,.leak-banner-leaking,.lf-btn.lf-blocked .lf-n,.log-top-n,.lgr-blocked .lg-domain,.lgr-blocked .lg-st,.lg-act-block:active,.badge-rose,.lg-bad,.al-stats .al-bad b,.am-bad .am-ico,.am-danger .am-label,.list-sched-bad,.list-sched-failed li,.list-fail,.cert-chip.bad,.cert-remove:hover,.cert-error,.cert-note.bad,.fw-tag,.dbg-chip-err,.dbg-err code,.list-preview.list-preview-bad .list-preview-summary) { color: #c81e3a; }
 html[data-ui-theme="editorial"][data-swiss-mode="light"] .update-banner .banner-text strong { color: #047857; }
 html[data-ui-theme="editorial"][data-swiss-mode="light"] :is(.lf-btn.lf-cached .lf-n,.lgr-cached .lg-st,.sni-vpn-link,.cert-item.is-user .cert-item-ico) { color: #1d5fd1; }
@@ -3994,7 +3989,6 @@ html[data-ui-theme="editorial"][data-swiss-mode="light"] .ping-mid { background:
 html[data-ui-theme="editorial"][data-swiss-mode="light"] .ping-slow { background: rgba(200,30,58,.09); color: #c81e3a; }
 html[data-ui-theme="editorial"][data-swiss-mode="light"] .badge-picker { background: rgba(3,105,161,.1); border-color: rgba(3,105,161,.35); color: #0369a1; }
 html[data-ui-theme="editorial"][data-swiss-mode="light"] .badge-warn { background: rgba(180,83,9,.1); border-color: rgba(180,83,9,.35); }
-html[data-ui-theme="editorial"][data-swiss-mode="light"] .cert-warn { background: rgba(180,83,9,.06); }
 html[data-ui-theme="editorial"][data-swiss-mode="light"] .cert-item-ico { background: rgba(180,83,9,.1); }
 html[data-ui-theme="editorial"][data-swiss-mode="light"] .sni-info-banner { background: rgba(29,95,209,.07); }
 html[data-ui-theme="editorial"][data-swiss-mode="light"] .sheet-panel > :is(.dns-subtabs,.us-subtabs,.segmented[role="tablist"]) { background: var(--dialog-face); }
@@ -4162,3 +4156,4 @@ html[data-ui-theme="editorial"] #tab-https .card-head .btn { min-height: 34px; p
   .activity-head { flex-wrap: wrap; }
   .activity-link { white-space: nowrap; }
 }
+.cert-warn-note { margin: 2px 0 8px; line-height: 1.45; }

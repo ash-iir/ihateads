@@ -182,8 +182,8 @@ Four distinct designs, not just accent colors, switched in one tap under **Setti
 <details>
 <summary><b>The 4 themes and 16 languages</b></summary>
 
-- **Spatial Glass** (default): split hero card, translucent glass surfaces, floating pill dock.
-- **Swiss OLED**: light or pure `#000` dark (follows your phone by default, or pick **Light** / **Dark**), with an animated protection dial, interactive hourly charts, Home shortcuts for your favourite settings and settings that open as floating popups.
+- **Spatial Glass**: split hero card, translucent glass surfaces, floating pill dock.
+- **Swiss OLED** (default): light or pure `#000` dark (follows your phone by default, or pick **Light** / **Dark**), with an animated protection dial, interactive hourly charts, Home shortcuts for your favourite settings and settings that open as floating popups.
 - **Material Expressive**: Material 3 tonal containers with a shape-morphing power button.
 - **Aurora Alive**: animated ambient hero with orbital status chips.
 
@@ -270,9 +270,9 @@ Yes. It handles both Conscrypt APEX (`/apex/com.android.conscrypt/cacerts`) and 
 
 Yes, with no extra module. Open **Settings → Protection → Certificates**:
 
-- **Add certificate**: upload or paste a PEM, DER, CRT / CER, P7B / P7C, P12 / PFX (asks for its password) or Android `<hash>.0` file. IHateAds checks it, shows its subject, issuer, expiry and SHA-256 fingerprint, and puts it into the system store (Conscrypt APEX on Android 14+, `/system/etc/security/cacerts` before) with no reboot. A certificate that is not marked as a CA gets a warning, and you decide.
-- **Trust user certificates**: also trusts every CA you installed in Android Settings (all users and work profiles), and follows when you add or remove one there.
-- **Export user certificate** saves IHateAds's own certificate as a `.crt` file you can install yourself in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. **Export system certificate** saves that same certificate as the file the module installs into the system trust store. Neither file includes any other certificate.
+- **IHateAds certificate** (top card): its name and whether it is installed in the **System store** and in **Android Settings (User)**. **Export .crt** saves it as a file you can install yourself in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. **Export system file** saves the same certificate as the `<hash>.0` file the module places in the system store. Neither file includes any other certificate.
+- **Certificates in Android Settings**: every CA installed there, the IHateAds certificate marked **IHateAds**. The switch also trusts them in every app (all users and work profiles), and follows when you add or remove one there.
+- **Your certificates → Add certificate**: upload or paste a PEM, DER, CRT / CER, P7B / P7C, P12 / PFX (asks for its password) or Android `<hash>.0` file. IHateAds checks it, shows its subject, issuer, expiry and SHA-256 fingerprint, and puts it into the system store (Conscrypt APEX on Android 14+, `/system/etc/security/cacerts` before) with no reboot. A certificate that is not marked as a CA gets a warning, and you decide.
 
 Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for. Removing a certificate, switching the setting off, disabling or uninstalling IHateAds takes out only what IHateAds added; your certificates in Android Settings are never changed.
 

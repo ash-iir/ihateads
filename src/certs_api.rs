@@ -142,12 +142,16 @@ pub(crate) fn status(cfg: &Config) -> Value {
             v
         })
         .collect();
-    let user: Vec<Value> = certparse::list_user_stores(Path::new(USER_STORE_ROOT), &own_ca_ders())
+    let own = own_ca_ders();
+    let user_store = certparse::list_user_stores(Path::new(USER_STORE_ROOT), &[]);
+    let in_user = user_store.iter().any(|(_, c)| own.contains(&c.der));
+    let user: Vec<Value> = user_store
         .iter()
         .map(|(uid, c)| {
             let mut v = cert_json(&c.info, &c.der, &live);
             v["file"] = json!(c.file);
             v["user"] = json!(uid);
+            v["module"] = json!(own.contains(&c.der));
             v
         })
         .collect();
@@ -173,16 +177,31 @@ pub(crate) fn status(cfg: &Config) -> Value {
         "progress": progress.map(|(done, total)| json!({ "done": done, "total": total })),
         "last_apply": last.map(|(at, ok)| json!({ "at": at, "ok": ok })),
         "max_custom": certparse::MAX_CUSTOM,
-        "root": root_info(),
+        "root": root_info(&own, in_user),
     })
 }
 
-/// The module's own root certificate, if it has been created on this device.
-fn root_info() -> Value {
-    let Some(der) = own_ca_ders().into_iter().next() else {
-        return json!({ "present": false });
+/// True when a system CA store Android reads holds `der` right now, as init's mount namespace
+/// sees it (the store every app's zygote copies).
+fn in_system_store(der: &[u8]) -> bool {
+    trust_store_dirs(android_sdk()).iter().any(|&dir| {
+        let in_init = PathBuf::from(format!("/proc/1/root{}", dir));
+        let listed = certparse::list_dir(if in_init.is_dir() {
+            &in_init
+        } else {
+            Path::new(dir)
+        });
+        listed.iter().any(|c| c.der == der)
+    })
+}
+
+/// The module's own root certificate, if it has been created on this device, and where it is
+/// trusted: the system store and/or Android Settings (user store).
+fn root_info(own: &[Vec<u8>], in_user: bool) -> Value {
+    let Some(der) = own.first() else {
+        return json!({ "present": false, "in_system": false, "in_user": false });
     };
-    match certparse::parse_x509(&der) {
+    let mut v = match certparse::parse_x509(der) {
         Ok((info, _)) => json!({
             "present": true,
             "name": info.name,
@@ -191,7 +210,10 @@ fn root_info() -> Value {
             "not_after": info.not_after,
         }),
         Err(_) => json!({ "present": true }),
-    }
+    };
+    v["in_system"] = json!(in_system_store(der));
+    v["in_user"] = json!(in_user);
+    v
 }
 
 /// IHateAds's own root: the system-store file name (`<hash>.0`) and its PEM.

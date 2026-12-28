@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-QQECMGKPC7sV/We1G0tUSvKZXBgSQkbN/8VTUabZhds=' 'sha256-/GlTrm0UpWmpQL61YORNwbNlE21yHMQBCLY3HZ4loTU='; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://127.0.0.1:*; connect-src 'self' http://127.0.0.1:* blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#090f17">
+  <meta name="theme-color" content="#000000">
   <meta name="referrer" content="no-referrer">
   <title>IHateAds</title>
-  <script>(function(){var h=document.documentElement,t='spatial',m='dark';try{t=localStorage.getItem('ihateads_ui_theme')||'spatial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='spatial';var p=localStorage.getItem('ihateads_swiss_mode');m=(p==='light'||p==='dark')?p:(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');}catch(e){}h.setAttribute('data-ui-theme',t);h.setAttribute('data-swiss-mode',m);if(t==='editorial'){var c=document.querySelector('meta[name="theme-color"]');if(c)c.setAttribute('content',m==='light'?'#f3f3f0':'#000000');}})();</script>
-  <link rel="stylesheet" href="style.css?v=1171">
+  <script>(function(){var h=document.documentElement,t='editorial',m='dark';try{t=localStorage.getItem('ihateads_ui_theme')||'editorial';if(!/^(spatial|editorial|material|aurora)$/.test(t))t='editorial';var p=localStorage.getItem('ihateads_swiss_mode');m=(p==='light'||p==='dark')?p:(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');}catch(e){}h.setAttribute('data-ui-theme',t);h.setAttribute('data-swiss-mode',m);var c=document.querySelector('meta[name="theme-color"]');if(c)c.setAttribute('content',t==='editorial'?(m==='light'?'#f3f3f0':'#000000'):'#090f17');})();</script>
+  <link rel="stylesheet" href="style.css?v=1174">
   <link rel="stylesheet" href="i18n.css?v=9">
 </head>
 <body class="state-on on-dashboard">
@@ -1654,7 +1654,7 @@
         <div id="sheet-appearance" class="sheet-panel" data-sheet-panel="appearance">
           <div class="sub-label" data-i18n>Theme</div>
           <div id="ui-theme-grid" class="theme-grid" role="radiogroup" aria-label="UI Theme" data-i18n-aria>
-            <button type="button" class="theme-card active" data-ui-theme-pick="spatial" role="radio" aria-checked="true">
+            <button type="button" class="theme-card" data-ui-theme-pick="spatial" role="radio" aria-checked="false">
               <span class="theme-preview tp-spatial" aria-hidden="true">
                 <span class="tp-bar"></span>
                 <span class="tp-row"><span class="tp-box"></span><span class="tp-box"></span></span>
@@ -1665,7 +1665,7 @@
                 <span class="muted">Liquid Glass</span>
               </span>
             </button>
-            <button type="button" class="theme-card" data-ui-theme-pick="editorial" role="radio" aria-checked="false">
+            <button type="button" class="theme-card active" data-ui-theme-pick="editorial" role="radio" aria-checked="true">
               <span class="theme-preview tp-editorial" aria-hidden="true">
                 <span class="tp-bar"></span>
                 <span class="tp-row"><span class="tp-box"></span><span class="tp-box"></span></span>
@@ -2086,12 +2086,33 @@
 
         <!-- Sheet: Certificates (v1.0.127) -->
         <div id="sheet-certs" class="sheet-panel" data-sheet-panel="certs">
-          <div class="sheet-subcard cert-warn" role="note">
-            <svg class="cert-warn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/><path d="M12 8v5"/><path d="M12 16.5h.01"/></svg>
-            <div class="cert-warn-text">
-              <strong data-i18n>Only add certificates you trust</strong>
-              <p class="muted small" data-i18n>A trusted CA can read the HTTPS traffic it is used for, in every app. Add only certificates you created yourself or got from a source you trust.</p>
+          <div class="sheet-subcard list-sched-card cert-own">
+            <h3 data-i18n>IHateAds certificate</h3>
+            <div class="meta-card">
+              <div class="row-between"><span class="muted" data-i18n>Name</span><span id="certs-root-name" class="list-sched-val">—</span></div>
+              <div class="row-between"><span class="muted" data-i18n>System store</span><span id="certs-root-system" class="cert-chip">—</span></div>
+              <div class="row-between"><span class="muted" data-i18n>Android Settings (User)</span><span id="certs-root-user" class="cert-chip">—</span></div>
             </div>
+            <div class="dual-actions">
+              <button type="button" id="btn-cert-export-user" class="btn btn-subtle btn-sm" data-i18n>Export .crt</button>
+              <button type="button" id="btn-cert-export-system" class="btn btn-subtle btn-sm" data-i18n>Export system file</button>
+            </div>
+            <p class="muted small" data-i18n>.crt: install it in Android Settings → Security → Encryption &amp; credentials → Install a certificate → CA certificate. System file: the &lt;hash&gt;.0 file the module places in the system store.</p>
+          </div>
+
+          <div class="sheet-subcard list-sched-card">
+            <div class="row-between list-sched-row">
+              <div class="card-title-block">
+                <span class="subrow-title" data-i18n>Certificates in Android Settings</span>
+                <p class="muted small" data-i18n>Trust them in every app, not only in apps that allow user certificates.</p>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="certs-user-toggle" role="switch" aria-label="Trust user certificates" data-i18n-aria>
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div id="certs-user-list" class="cert-list"></div>
+            <p id="certs-user-empty" class="muted small cert-empty" data-i18n>No certificates installed in Android Settings.</p>
           </div>
 
           <div class="sheet-subcard list-sched-card">
@@ -2099,6 +2120,7 @@
               <h3 data-i18n>Your certificates</h3>
               <span id="certs-custom-count" class="muted small" dir="ltr"></span>
             </div>
+            <p class="muted small cert-warn-note" data-i18n>Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for, in every app.</p>
             <div id="certs-custom-list" class="cert-list"></div>
             <p id="certs-custom-empty" class="muted small cert-empty" data-i18n>No certificates added yet.</p>
             <button type="button" id="btn-cert-add" class="btn btn-primary btn-block btn-sm">
@@ -2131,39 +2153,14 @@
           </div>
 
           <div class="sheet-subcard list-sched-card">
-            <div class="row-between list-sched-row">
-              <div class="card-title-block">
-                <span class="subrow-title" data-i18n>Trust user certificates</span>
-                <p class="muted small" data-i18n>Also trust, in every app, the CA certificates installed in Android Settings (Security → Encryption &amp; credentials).</p>
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="certs-user-toggle" role="switch" aria-label="Trust user certificates" data-i18n-aria>
-                <span class="slider"></span>
-              </label>
-            </div>
-            <div id="certs-user-list" class="cert-list"></div>
-            <p id="certs-user-empty" class="muted small cert-empty" data-i18n>No certificates installed in Android Settings.</p>
-          </div>
-
-          <div class="sheet-subcard list-sched-card">
-            <h3 data-i18n>System trust store</h3>
             <div class="meta-card">
-              <div class="row-between"><span class="muted" data-i18n>Added by IHateAds</span><span id="certs-injected" class="list-sched-val">—</span></div>
+              <div class="row-between"><span class="muted" data-i18n>Added to the system store</span><span id="certs-injected" class="list-sched-val">—</span></div>
               <div class="row-between"><span class="muted" data-i18n>Last applied</span><span id="certs-last-apply" class="list-sched-val">—</span></div>
-              <div class="row-between"><span class="muted" data-i18n>Module certificate</span><span id="certs-root-name" class="list-sched-val">—</span></div>
             </div>
             <button type="button" id="btn-certs-apply" class="btn btn-subtle btn-block btn-sm">
               <svg class="ico spin-target" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
               <span id="certs-apply-label" data-i18n>Apply now</span>
             </button>
-            <button type="button" id="btn-cert-export-user" class="btn btn-subtle btn-block btn-sm">
-              <span data-i18n>Export user certificate</span>
-            </button>
-            <p class="muted small" data-i18n>IHateAds's own certificate, as a .crt file. Install it yourself in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate.</p>
-            <button type="button" id="btn-cert-export-system" class="btn btn-subtle btn-block btn-sm">
-              <span data-i18n>Export system certificate</span>
-            </button>
-            <p class="muted small" data-i18n>IHateAds's own certificate, as the file the module installs into the system trust store.</p>
             <p class="muted small" data-i18n>Changes apply by themselves within a minute, with no reboot. Open browsers restart once to pick them up. Your certificates in Android Settings are never changed.</p>
           </div>
         </div>
@@ -2314,8 +2311,8 @@
       </div>
     </div>
   </div>
-  <script src="i18n.js?v=26"></script>
+  <script src="i18n.js?v=27"></script>
   <script>window.I18N && I18N.init();</script>
-  <script src="app.js?v=1173"></script>
+  <script src="app.js?v=1174"></script>
 </body>
 </html>

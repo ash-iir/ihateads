@@ -298,7 +298,7 @@
   }
 
   function applyUiTheme(key) {
-    const k = UI_THEMES[key] ? key : 'spatial';
+    const k = UI_THEMES[key] ? key : 'editorial';
     const prevLight = swissLight();
     document.documentElement.setAttribute('data-ui-theme', k);
     syncThemeColor();
@@ -2263,6 +2263,7 @@
   }
   // Status chip of one certificate: in the system store now / pending / expired / not trusted.
   function certChip(c, userList) {
+    if (c.module) return `<span class="cert-chip ok">IHateAds</span>`;
     if (c.expired) return `<span class="cert-chip bad">${esc(t('Expired'))}</span>`;
     if (c.trusted_now) return `<span class="cert-chip ok">${esc(t('Trusted'))}</span>`;
     if (userList && !(state.certs && state.certs.trust_user_certs)) return `<span class="cert-chip">${esc(t('Not trusted by apps'))}</span>`;
@@ -2344,12 +2345,22 @@
     if (tg && !state.certToggleBusy) tg.checked = !!st.trust_user_certs;
     const inj = $('certs-injected');
     if (inj) inj.textContent = String((st.injected || []).length);
+    const root = st.root || {};
     const rootName = $('certs-root-name');
     if (rootName) {
-      rootName.textContent = st.root && st.root.present && st.root.name
-        ? st.root.name
-        : (st.root && st.root.present ? t('Module certificate') : t('Not created yet'));
+      rootName.textContent = root.present && root.name
+        ? root.name
+        : (root.present ? t('Module certificate') : t('Not created yet'));
     }
+    // Where the module certificate is trusted right now.
+    const where = (el, on) => {
+      if (!el) return;
+      el.textContent = root.present ? (on ? t('Installed') : t('Not installed')) : '—';
+      el.classList.toggle('ok', !!(root.present && on));
+      el.classList.toggle('warn', !!(root.present && !on));
+    };
+    where($('certs-root-system'), root.in_system);
+    where($('certs-root-user'), root.in_user);
     const pr = st.applying && st.progress && st.progress.total ? ` ${Math.min(st.progress.done, st.progress.total)}/${st.progress.total}` : '';
     const la = $('certs-last-apply');
     if (la) {
@@ -9026,7 +9037,7 @@
   });
 
   // Initial load
-  try { applyUiTheme(localStorage.getItem('ihateads_ui_theme') || 'spatial'); } catch { applyUiTheme('spatial'); }
+  try { applyUiTheme(localStorage.getItem('ihateads_ui_theme') || 'editorial'); } catch { applyUiTheme('editorial'); }
   applySwissMode(swissModePref(), false);
   try { applyAccent(localStorage.getItem('ihateads_accent') || 'emerald'); } catch { applyAccent('emerald'); }
   moveNavIndicator();

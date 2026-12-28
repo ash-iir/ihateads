@@ -1,3 +1,8 @@
+## [1.0.174]
+
+- **Certificates**: a simpler page. The IHateAds certificate is on top, with whether it is installed in the system store and in Android Settings, and its two export buttons. The list of certificates in Android Settings now includes the IHateAds certificate, marked **IHateAds**.
+- **Look**: Swiss OLED is the default theme for anyone who has not picked one.
+
 ## [1.0.173]
 
 - **Certificates**: Export user certificate and Export system certificate both save IHateAds's own certificate. The user file is a `.crt` you can install yourself in Android Settings. The system file is the one the module installs into the system trust store. Other certificates are not included.
