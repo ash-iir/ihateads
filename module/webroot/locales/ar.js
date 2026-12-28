@@ -1265,11 +1265,18 @@
  "Android Settings (User)": "إعدادات Android (المستخدم)",
  "Export .crt": "تصدير ‎.crt",
  "Export system file": "تصدير ملف النظام",
- ".crt: install it in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. System file: the <hash>.0 file the module places in the system store.": "‎.crt: ثبّته من إعدادات Android ← الأمان ← التشفير وبيانات الاعتماد ← تثبيت شهادة ← شهادة CA. ملف النظام: ملف ‎<hash>.0 الذي تضعه الوحدة في مخزن النظام.",
  "Certificates in Android Settings": "الشهادات في إعدادات Android",
  "Trust them in every app, not only in apps that allow user certificates.": "الوثوق بها في كل التطبيقات، وليس فقط في التطبيقات التي تقبل شهادات المستخدم.",
  "Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for, in every app.": "أضف فقط شهادات تثق بها: يمكن لشهادة CA موثوقة قراءة حركة HTTPS التي تُستخدم لها، في كل التطبيقات.",
  "Added to the system store": "أُضيفت إلى مخزن النظام",
- "Not installed": "غير مثبتة"
+ "Not installed": "غير مثبتة",
+ "Install it in Android Settings": "ثبّته في إعدادات Android",
+ "Tap Export .crt to save the file.": "اضغط «تصدير ‎.crt» لحفظ الملف.",
+ "Tap Open Android Settings, then Encryption & credentials → Install a certificate → CA certificate, and pick ihateads-user-ca.crt.": "اضغط «فتح إعدادات Android»، ثم التشفير وبيانات الاعتماد ← تثبيت شهادة ← شهادة CA، واختر ihateads-user-ca.crt.",
+ "Come back here. The status updates by itself.": "ارجع إلى هنا. تتحدّث الحالة تلقائيًا.",
+ "Open Android Settings": "فتح إعدادات Android",
+ "Check again": "تحقّق مرة أخرى",
+ "System file: the <hash>.0 file the module places in the system store.": "ملف النظام: ملف ‎<hash>.0 الذي تضعه الوحدة في مخزن النظام.",
+ "Open Android Settings → Security yourself.": "افتح إعدادات Android ← الأمان بنفسك."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

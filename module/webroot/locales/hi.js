@@ -1206,11 +1206,18 @@
  "Android Settings (User)": "Android सेटिंग्स (उपयोगकर्ता)",
  "Export .crt": ".crt एक्सपोर्ट करें",
  "Export system file": "सिस्टम फ़ाइल एक्सपोर्ट करें",
- ".crt: install it in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. System file: the <hash>.0 file the module places in the system store.": ".crt: इसे Android सेटिंग्स → सुरक्षा → एन्क्रिप्शन और क्रेडेंशियल → प्रमाणपत्र इंस्टॉल करें → CA प्रमाणपत्र में इंस्टॉल करें। सिस्टम फ़ाइल: वह <hash>.0 फ़ाइल जिसे मॉड्यूल सिस्टम स्टोर में रखता है।",
  "Certificates in Android Settings": "Android सेटिंग्स में प्रमाणपत्र",
  "Trust them in every app, not only in apps that allow user certificates.": "इन पर हर ऐप में भरोसा करें, सिर्फ़ उन ऐप्स में नहीं जो उपयोगकर्ता प्रमाणपत्र स्वीकार करते हैं।",
  "Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for, in every app.": "सिर्फ़ भरोसेमंद प्रमाणपत्र जोड़ें: भरोसेमंद CA हर ऐप में उस HTTPS ट्रैफ़िक को पढ़ सकता है जिसके लिए वह इस्तेमाल होता है।",
  "Added to the system store": "सिस्टम स्टोर में जोड़े गए",
- "Not installed": "इंस्टॉल नहीं"
+ "Not installed": "इंस्टॉल नहीं",
+ "Install it in Android Settings": "इसे Android सेटिंग्स में इंस्टॉल करें",
+ "Tap Export .crt to save the file.": "फ़ाइल सेव करने के लिए Export .crt पर टैप करें।",
+ "Tap Open Android Settings, then Encryption & credentials → Install a certificate → CA certificate, and pick ihateads-user-ca.crt.": "Open Android Settings पर टैप करें, फिर Encryption & credentials → Install a certificate → CA certificate, और ihateads-user-ca.crt चुनें।",
+ "Come back here. The status updates by itself.": "यहाँ वापस आएँ। स्थिति अपने आप अपडेट हो जाती है।",
+ "Open Android Settings": "Android सेटिंग्स खोलें",
+ "Check again": "फिर से जाँचें",
+ "System file: the <hash>.0 file the module places in the system store.": "सिस्टम फ़ाइल: <hash>.0 फ़ाइल जिसे मॉड्यूल सिस्टम स्टोर में रखता है।",
+ "Open Android Settings → Security yourself.": "Android सेटिंग्स → सुरक्षा खुद खोलें।"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

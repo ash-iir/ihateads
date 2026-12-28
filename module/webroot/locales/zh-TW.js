@@ -1146,11 +1146,18 @@
  "Android Settings (User)": "Android 設定（使用者）",
  "Export .crt": "匯出 .crt",
  "Export system file": "匯出系統檔案",
- ".crt: install it in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. System file: the <hash>.0 file the module places in the system store.": ".crt：在 Android 設定 → 安全性 → 加密和憑證 → 安裝憑證 → CA 憑證 中安裝。系統檔案：模組放入系統儲存區的 <hash>.0 檔案。",
  "Certificates in Android Settings": "Android 設定中的憑證",
  "Trust them in every app, not only in apps that allow user certificates.": "在所有應用程式中信任它們，而不只是允許使用者憑證的應用程式。",
  "Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for, in every app.": "只新增你信任的憑證：受信任的 CA 可以在所有應用程式中讀取它所用於的 HTTPS 流量。",
  "Added to the system store": "已加入系統儲存區",
- "Not installed": "未安裝"
+ "Not installed": "未安裝",
+ "Install it in Android Settings": "在 Android 設定中安裝",
+ "Tap Export .crt to save the file.": "點按「匯出 .crt」儲存檔案。",
+ "Tap Open Android Settings, then Encryption & credentials → Install a certificate → CA certificate, and pick ihateads-user-ca.crt.": "點按「開啟 Android 設定」，然後前往 加密與憑證 → 安裝憑證 → CA 憑證，選擇 ihateads-user-ca.crt。",
+ "Come back here. The status updates by itself.": "回到這裡，狀態會自動更新。",
+ "Open Android Settings": "開啟 Android 設定",
+ "Check again": "再次檢查",
+ "System file: the <hash>.0 file the module places in the system store.": "系統檔案：模組放入系統存放區的 <hash>.0 檔案。",
+ "Open Android Settings → Security yourself.": "請自行開啟 Android 設定 → 安全性。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

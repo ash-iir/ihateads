@@ -1146,11 +1146,18 @@
  "Android Settings (User)": "Android 설정(사용자)",
  "Export .crt": ".crt 내보내기",
  "Export system file": "시스템 파일 내보내기",
- ".crt: install it in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. System file: the <hash>.0 file the module places in the system store.": ".crt: Android 설정 → 보안 → 암호화 및 사용자 인증 정보 → 인증서 설치 → CA 인증서에서 설치하세요. 시스템 파일: 모듈이 시스템 저장소에 넣는 <hash>.0 파일입니다.",
  "Certificates in Android Settings": "Android 설정의 인증서",
  "Trust them in every app, not only in apps that allow user certificates.": "사용자 인증서를 허용하는 앱뿐 아니라 모든 앱에서 신뢰합니다.",
  "Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for, in every app.": "신뢰하는 인증서만 추가하세요. 신뢰된 CA는 모든 앱에서 해당 HTTPS 트래픽을 읽을 수 있습니다.",
  "Added to the system store": "시스템 저장소에 추가됨",
- "Not installed": "설치 안 됨"
+ "Not installed": "설치 안 됨",
+ "Install it in Android Settings": "Android 설정에서 설치",
+ "Tap Export .crt to save the file.": ".crt 내보내기를 눌러 파일을 저장하세요.",
+ "Tap Open Android Settings, then Encryption & credentials → Install a certificate → CA certificate, and pick ihateads-user-ca.crt.": "Android 설정 열기를 누른 다음 암호화 및 사용자 인증 정보 → 인증서 설치 → CA 인증서에서 ihateads-user-ca.crt를 선택하세요.",
+ "Come back here. The status updates by itself.": "여기로 돌아오세요. 상태가 자동으로 업데이트됩니다.",
+ "Open Android Settings": "Android 설정 열기",
+ "Check again": "다시 확인",
+ "System file: the <hash>.0 file the module places in the system store.": "시스템 파일: 모듈이 시스템 저장소에 넣는 <hash>.0 파일입니다.",
+ "Open Android Settings → Security yourself.": "Android 설정 → 보안을 직접 여세요."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

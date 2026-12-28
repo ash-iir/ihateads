@@ -1146,11 +1146,18 @@
  "Android Settings (User)": "Setelan Android (Pengguna)",
  "Export .crt": "Ekspor .crt",
  "Export system file": "Ekspor file sistem",
- ".crt: install it in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. System file: the <hash>.0 file the module places in the system store.": ".crt: pasang di Setelan Android → Keamanan → Enkripsi & kredensial → Instal sertifikat → Sertifikat CA. File sistem: file <hash>.0 yang ditaruh modul di penyimpanan sistem.",
  "Certificates in Android Settings": "Sertifikat di Setelan Android",
  "Trust them in every app, not only in apps that allow user certificates.": "Percayai di semua aplikasi, bukan hanya aplikasi yang menerima sertifikat pengguna.",
  "Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for, in every app.": "Tambahkan hanya sertifikat yang Anda percayai: CA tepercaya dapat membaca lalu lintas HTTPS yang memakainya, di setiap aplikasi.",
  "Added to the system store": "Ditambahkan ke penyimpanan sistem",
- "Not installed": "Tidak terpasang"
+ "Not installed": "Tidak terpasang",
+ "Install it in Android Settings": "Pasang di Setelan Android",
+ "Tap Export .crt to save the file.": "Ketuk Ekspor .crt untuk menyimpan file.",
+ "Tap Open Android Settings, then Encryption & credentials → Install a certificate → CA certificate, and pick ihateads-user-ca.crt.": "Ketuk Buka Setelan Android, lalu Enkripsi & kredensial → Instal sertifikat → Sertifikat CA, dan pilih ihateads-user-ca.crt.",
+ "Come back here. The status updates by itself.": "Kembali ke sini. Status diperbarui sendiri.",
+ "Open Android Settings": "Buka Setelan Android",
+ "Check again": "Periksa lagi",
+ "System file: the <hash>.0 file the module places in the system store.": "File sistem: file <hash>.0 yang ditempatkan modul di penyimpanan sistem.",
+ "Open Android Settings → Security yourself.": "Buka sendiri Setelan Android → Keamanan."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

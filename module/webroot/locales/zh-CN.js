@@ -1146,11 +1146,18 @@
  "Android Settings (User)": "Android 设置（用户）",
  "Export .crt": "导出 .crt",
  "Export system file": "导出系统文件",
- ".crt: install it in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. System file: the <hash>.0 file the module places in the system store.": ".crt：在 Android 设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书 中安装。系统文件：模块放入系统存储区的 <hash>.0 文件。",
  "Certificates in Android Settings": "Android 设置中的证书",
  "Trust them in every app, not only in apps that allow user certificates.": "在所有应用中信任它们，而不仅是允许用户证书的应用。",
  "Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for, in every app.": "只添加你信任的证书：受信任的 CA 可以在所有应用中读取它所用于的 HTTPS 流量。",
  "Added to the system store": "已加入系统存储区",
- "Not installed": "未安装"
+ "Not installed": "未安装",
+ "Install it in Android Settings": "在 Android 设置中安装",
+ "Tap Export .crt to save the file.": "点按“导出 .crt”保存文件。",
+ "Tap Open Android Settings, then Encryption & credentials → Install a certificate → CA certificate, and pick ihateads-user-ca.crt.": "点按“打开 Android 设置”，然后依次进入 加密与凭据 → 安装证书 → CA 证书，选择 ihateads-user-ca.crt。",
+ "Come back here. The status updates by itself.": "回到这里，状态会自动更新。",
+ "Open Android Settings": "打开 Android 设置",
+ "Check again": "再次检查",
+ "System file: the <hash>.0 file the module places in the system store.": "系统文件：模块放入系统存储区的 <hash>.0 文件。",
+ "Open Android Settings → Security yourself.": "请自行打开 Android 设置 → 安全。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

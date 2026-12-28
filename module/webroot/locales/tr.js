@@ -1149,11 +1149,18 @@
  "Android Settings (User)": "Android Ayarları (Kullanıcı)",
  "Export .crt": ".crt dışa aktar",
  "Export system file": "Sistem dosyasını dışa aktar",
- ".crt: install it in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. System file: the <hash>.0 file the module places in the system store.": ".crt: Android Ayarları → Güvenlik → Şifreleme ve kimlik bilgileri → Sertifika yükle → CA sertifikası yolundan yükleyin. Sistem dosyası: modülün sistem deposuna koyduğu <hash>.0 dosyası.",
  "Certificates in Android Settings": "Android Ayarlarındaki sertifikalar",
  "Trust them in every app, not only in apps that allow user certificates.": "Yalnızca kullanıcı sertifikalarına izin veren uygulamalarda değil, her uygulamada güvenilsin.",
  "Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for, in every app.": "Yalnızca güvendiğiniz sertifikaları ekleyin: güvenilen bir CA, kullanıldığı HTTPS trafiğini her uygulamada okuyabilir.",
  "Added to the system store": "Sistem deposuna eklenen",
- "Not installed": "Yüklü değil"
+ "Not installed": "Yüklü değil",
+ "Install it in Android Settings": "Android Ayarlarında yükleyin",
+ "Tap Export .crt to save the file.": "Dosyayı kaydetmek için .crt dışa aktar'a dokunun.",
+ "Tap Open Android Settings, then Encryption & credentials → Install a certificate → CA certificate, and pick ihateads-user-ca.crt.": "Android Ayarlarını Aç'a dokunun, ardından Şifreleme ve kimlik bilgileri → Sertifika yükle → CA sertifikası'na gidip ihateads-user-ca.crt dosyasını seçin.",
+ "Come back here. The status updates by itself.": "Buraya geri dönün. Durum kendiliğinden güncellenir.",
+ "Open Android Settings": "Android Ayarlarını Aç",
+ "Check again": "Tekrar kontrol et",
+ "System file: the <hash>.0 file the module places in the system store.": "Sistem dosyası: modülün sistem deposuna koyduğu <hash>.0 dosyası.",
+ "Open Android Settings → Security yourself.": "Android Ayarları → Güvenlik'i kendiniz açın."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

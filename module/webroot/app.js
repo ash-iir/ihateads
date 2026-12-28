@@ -2370,6 +2370,8 @@
     };
     where($('certs-root-system'), root.in_system);
     where($('certs-root-user'), root.in_user);
+    // Step-by-step install in Android Settings, only while the certificate is not there yet.
+    $('cert-user-steps')?.classList.toggle('hidden', !(root.present && !root.in_user));
     const pr = st.applying && st.progress && st.progress.total ? ` ${Math.min(st.progress.done, st.progress.total)}/${st.progress.total}` : '';
     const la = $('certs-last-apply');
     if (la) {
@@ -2658,6 +2660,34 @@
   $('btn-certs-apply')?.addEventListener('click', () => applyCertsNow());
   $('btn-cert-export-system')?.addEventListener('click', () => exportCerts('system'));
   $('btn-cert-export-user')?.addEventListener('click', () => exportCerts('user'));
+  // Opens Android's Security settings through the root bridge (the user picks the CA there;
+  // Android does not let apps install a CA certificate for the user).
+  const SECURITY_SETTINGS_CMD = 'am start -a android.settings.SECURITY_SETTINGS -f 0x10000000 >/dev/null 2>&1';
+  function openSecuritySettings() {
+    const bridge = rootBridge();
+    if (bridge) {
+      const cb = `__ihaSec${Date.now()}${Math.floor(Math.random() * 1e6)}`;
+      window[cb] = () => { delete window[cb]; };
+      setTimeout(() => { delete window[cb]; }, 30000);
+      try {
+        bridge.exec(SECURITY_SETTINGS_CMD, '{}', cb);
+        state.certReturnCheck = true;
+        return;
+      } catch {
+        delete window[cb];
+      }
+    }
+    toast(t('Open Android Settings → Security yourself.'), 4000);
+  }
+  $('btn-cert-open-settings')?.addEventListener('click', () => openSecuritySettings());
+  $('btn-cert-recheck')?.addEventListener('click', () => loadCerts());
+  // Back from Android Settings: read the status again so the new state shows at once.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    const sheet = $('category-sheet');
+    const visible = sheet && !sheet.classList.contains('hidden') && $('sheet-certs')?.classList.contains('active');
+    if (visible || state.certReturnCheck) { state.certReturnCheck = false; loadCerts(); }
+  });
 
   // Forms the user is editing keep their text when the config reloads (another save,
   // a list update finishing, a tab switch); a successful save of that form clears it.

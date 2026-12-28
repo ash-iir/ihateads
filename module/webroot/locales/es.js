@@ -1206,11 +1206,18 @@
  "Android Settings (User)": "Ajustes de Android (usuario)",
  "Export .crt": "Exportar .crt",
  "Export system file": "Exportar archivo del sistema",
- ".crt: install it in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. System file: the <hash>.0 file the module places in the system store.": ".crt: instálalo en Ajustes de Android → Seguridad → Cifrado y credenciales → Instalar un certificado → Certificado de CA. Archivo del sistema: el archivo <hash>.0 que el módulo coloca en el almacén del sistema.",
  "Certificates in Android Settings": "Certificados en Ajustes de Android",
  "Trust them in every app, not only in apps that allow user certificates.": "Confiar en ellos en todas las apps, no solo en las que aceptan certificados de usuario.",
  "Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for, in every app.": "Añade solo certificados en los que confíes: una CA de confianza puede leer el tráfico HTTPS para el que se usa, en todas las apps.",
  "Added to the system store": "Añadidos al almacén del sistema",
- "Not installed": "No instalado"
+ "Not installed": "No instalado",
+ "Install it in Android Settings": "Instálalo en los Ajustes de Android",
+ "Tap Export .crt to save the file.": "Toca «Exportar .crt» para guardar el archivo.",
+ "Tap Open Android Settings, then Encryption & credentials → Install a certificate → CA certificate, and pick ihateads-user-ca.crt.": "Toca «Abrir Ajustes de Android», luego Cifrado y credenciales → Instalar un certificado → Certificado de CA, y elige ihateads-user-ca.crt.",
+ "Come back here. The status updates by itself.": "Vuelve aquí. El estado se actualiza solo.",
+ "Open Android Settings": "Abrir Ajustes de Android",
+ "Check again": "Comprobar de nuevo",
+ "System file: the <hash>.0 file the module places in the system store.": "Archivo del sistema: el archivo <hash>.0 que el módulo coloca en el almacén del sistema.",
+ "Open Android Settings → Security yourself.": "Abre tú mismo Ajustes de Android → Seguridad."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('es');

@@ -1146,11 +1146,18 @@
  "Android Settings (User)": "Cài đặt Android (Người dùng)",
  "Export .crt": "Xuất .crt",
  "Export system file": "Xuất tệp hệ thống",
- ".crt: install it in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. System file: the <hash>.0 file the module places in the system store.": ".crt: cài trong Cài đặt Android → Bảo mật → Mã hóa và thông tin xác thực → Cài đặt chứng chỉ → Chứng chỉ CA. Tệp hệ thống: tệp <hash>.0 mà mô-đun đặt vào kho hệ thống.",
  "Certificates in Android Settings": "Chứng chỉ trong Cài đặt Android",
  "Trust them in every app, not only in apps that allow user certificates.": "Tin cậy trong mọi ứng dụng, không chỉ các ứng dụng chấp nhận chứng chỉ người dùng.",
  "Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for, in every app.": "Chỉ thêm chứng chỉ bạn tin cậy: một CA được tin cậy có thể đọc lưu lượng HTTPS mà nó được dùng, trong mọi ứng dụng.",
  "Added to the system store": "Đã thêm vào kho hệ thống",
- "Not installed": "Chưa cài đặt"
+ "Not installed": "Chưa cài đặt",
+ "Install it in Android Settings": "Cài đặt trong Cài đặt Android",
+ "Tap Export .crt to save the file.": "Nhấn Xuất .crt để lưu tệp.",
+ "Tap Open Android Settings, then Encryption & credentials → Install a certificate → CA certificate, and pick ihateads-user-ca.crt.": "Nhấn Mở Cài đặt Android, rồi Mã hóa và thông tin xác thực → Cài đặt chứng chỉ → Chứng chỉ CA, và chọn ihateads-user-ca.crt.",
+ "Come back here. The status updates by itself.": "Quay lại đây. Trạng thái tự cập nhật.",
+ "Open Android Settings": "Mở Cài đặt Android",
+ "Check again": "Kiểm tra lại",
+ "System file: the <hash>.0 file the module places in the system store.": "Tệp hệ thống: tệp <hash>.0 mà module đặt vào kho hệ thống.",
+ "Open Android Settings → Security yourself.": "Hãy tự mở Cài đặt Android → Bảo mật."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

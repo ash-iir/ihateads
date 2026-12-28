@@ -2948,6 +2948,9 @@ html[data-ui-theme="material"] .us-subtab.active { box-shadow: none; }
 .cert-chip.ok { background: var(--emerald-bg); color: #4ade80; }
 .cert-chip.warn { background: var(--amber-bg); color: #fbbf24; }
 .cert-chip.bad { background: var(--rose-bg); color: #fb7185; }
+.cert-steps { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.04); }
+.cert-steps-list { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; line-height: 1.4; }
+html[data-ui-theme="editorial"][data-swiss-mode="light"] .cert-steps { background: #0000000a; }
 .cert-details summary { cursor: pointer; font-size: 0.85714286rem; color: var(--muted-2); list-style: none; margin-top: 2px; width: fit-content; }
 .cert-details summary::-webkit-details-marker { display: none; }
 .cert-details summary::after { content: ' ▾'; }

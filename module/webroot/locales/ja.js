@@ -1146,11 +1146,18 @@
  "Android Settings (User)": "Android の設定（ユーザー）",
  "Export .crt": ".crt を書き出す",
  "Export system file": "システムファイルを書き出す",
- ".crt: install it in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. System file: the <hash>.0 file the module places in the system store.": ".crt: Android の設定 → セキュリティ → 暗号化と認証情報 → 証明書のインストール → CA 証明書 でインストールします。システムファイル: モジュールがシステムストアに置く <hash>.0 ファイルです。",
  "Certificates in Android Settings": "Android の設定にある証明書",
  "Trust them in every app, not only in apps that allow user certificates.": "ユーザー証明書を許可するアプリだけでなく、すべてのアプリで信頼します。",
  "Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for, in every app.": "信頼できる証明書だけを追加してください。信頼された CA は、使われる HTTPS 通信をすべてのアプリで読み取れます。",
  "Added to the system store": "システムストアに追加",
- "Not installed": "未インストール"
+ "Not installed": "未インストール",
+ "Install it in Android Settings": "Android の設定でインストール",
+ "Tap Export .crt to save the file.": "「.crt をエクスポート」をタップしてファイルを保存します。",
+ "Tap Open Android Settings, then Encryption & credentials → Install a certificate → CA certificate, and pick ihateads-user-ca.crt.": "「Android の設定を開く」をタップし、暗号化と認証情報 → 証明書のインストール → CA 証明書 で ihateads-user-ca.crt を選びます。",
+ "Come back here. The status updates by itself.": "ここに戻ってください。状態は自動で更新されます。",
+ "Open Android Settings": "Android の設定を開く",
+ "Check again": "再確認",
+ "System file: the <hash>.0 file the module places in the system store.": "システムファイル: モジュールがシステムストアに置く <hash>.0 ファイルです。",
+ "Open Android Settings → Security yourself.": "Android の設定 → セキュリティ をご自分で開いてください。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

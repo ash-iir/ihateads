@@ -1246,11 +1246,18 @@
  "Android Settings (User)": "Настройки Android (пользователь)",
  "Export .crt": "Экспорт .crt",
  "Export system file": "Экспорт системного файла",
- ".crt: install it in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. System file: the <hash>.0 file the module places in the system store.": ".crt: установите его в Настройках Android → Безопасность → Шифрование и учётные данные → Установка сертификата → Сертификат ЦС. Системный файл: файл <hash>.0, который модуль кладёт в системное хранилище.",
  "Certificates in Android Settings": "Сертификаты в настройках Android",
  "Trust them in every app, not only in apps that allow user certificates.": "Доверять им во всех приложениях, а не только в тех, что принимают пользовательские сертификаты.",
  "Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for, in every app.": "Добавляйте только сертификаты, которым доверяете: доверенный ЦС может читать HTTPS-трафик, для которого он используется, в любом приложении.",
  "Added to the system store": "Добавлено в системное хранилище",
- "Not installed": "Не установлен"
+ "Not installed": "Не установлен",
+ "Install it in Android Settings": "Установить в настройках Android",
+ "Tap Export .crt to save the file.": "Нажмите «Экспорт .crt», чтобы сохранить файл.",
+ "Tap Open Android Settings, then Encryption & credentials → Install a certificate → CA certificate, and pick ihateads-user-ca.crt.": "Нажмите «Открыть настройки Android», затем Шифрование и учётные данные → Установить сертификат → Сертификат ЦС и выберите ihateads-user-ca.crt.",
+ "Come back here. The status updates by itself.": "Вернитесь сюда. Статус обновится сам.",
+ "Open Android Settings": "Открыть настройки Android",
+ "Check again": "Проверить снова",
+ "System file: the <hash>.0 file the module places in the system store.": "Системный файл: файл <hash>.0, который модуль кладёт в системное хранилище.",
+ "Open Android Settings → Security yourself.": "Откройте настройки Android → Безопасность вручную."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

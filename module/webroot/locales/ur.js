@@ -1206,11 +1206,18 @@
  "Android Settings (User)": "Android سیٹنگز (یوزر)",
  "Export .crt": ".crt ایکسپورٹ کریں",
  "Export system file": "سسٹم فائل ایکسپورٹ کریں",
- ".crt: install it in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. System file: the <hash>.0 file the module places in the system store.": ".crt: اسے Android سیٹنگز ← سیکیورٹی ← انکرپشن اور اسناد ← سرٹیفکیٹ انسٹال کریں ← CA سرٹیفکیٹ میں انسٹال کریں۔ سسٹم فائل: وہ ‎<hash>.0 فائل جو ماڈیول سسٹم اسٹور میں رکھتا ہے۔",
  "Certificates in Android Settings": "Android سیٹنگز میں سرٹیفکیٹس",
  "Trust them in every app, not only in apps that allow user certificates.": "ان پر ہر ایپ میں بھروسہ کریں، صرف ان ایپس میں نہیں جو یوزر سرٹیفکیٹس مانتی ہیں۔",
  "Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for, in every app.": "صرف وہ سرٹیفکیٹس شامل کریں جن پر آپ بھروسہ کرتے ہیں: بھروسہ شدہ CA ہر ایپ میں وہ HTTPS ٹریفک پڑھ سکتا ہے جس کے لیے وہ استعمال ہو۔",
  "Added to the system store": "سسٹم اسٹور میں شامل",
- "Not installed": "انسٹال نہیں"
+ "Not installed": "انسٹال نہیں",
+ "Install it in Android Settings": "اسے Android سیٹنگز میں انسٹال کریں",
+ "Tap Export .crt to save the file.": "فائل محفوظ کرنے کے لیے Export .crt پر ٹیپ کریں۔",
+ "Tap Open Android Settings, then Encryption & credentials → Install a certificate → CA certificate, and pick ihateads-user-ca.crt.": "Open Android Settings پر ٹیپ کریں، پھر Encryption & credentials ← Install a certificate ← CA certificate، اور ihateads-user-ca.crt چنیں۔",
+ "Come back here. The status updates by itself.": "یہاں واپس آئیں۔ اسٹیٹس خود اپ ڈیٹ ہو جاتا ہے۔",
+ "Open Android Settings": "Android سیٹنگز کھولیں",
+ "Check again": "دوبارہ چیک کریں",
+ "System file: the <hash>.0 file the module places in the system store.": "سسٹم فائل: وہ <hash>.0 فائل جو ماڈیول سسٹم اسٹور میں رکھتا ہے۔",
+ "Open Android Settings → Security yourself.": "Android سیٹنگز ← سیکیورٹی خود کھولیں۔"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

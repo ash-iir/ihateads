@@ -1206,11 +1206,18 @@
  "Android Settings (User)": "Android-Einstellungen (Nutzer)",
  "Export .crt": ".crt exportieren",
  "Export system file": "Systemdatei exportieren",
- ".crt: install it in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. System file: the <hash>.0 file the module places in the system store.": ".crt: in den Android-Einstellungen → Sicherheit → Verschlüsselung & Anmeldedaten → Zertifikat installieren → CA-Zertifikat installieren. Systemdatei: die <hash>.0-Datei, die das Modul in den Systemspeicher legt.",
  "Certificates in Android Settings": "Zertifikate in den Android-Einstellungen",
  "Trust them in every app, not only in apps that allow user certificates.": "In jeder App vertrauen, nicht nur in Apps, die Nutzerzertifikate zulassen.",
  "Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for, in every app.": "Füge nur Zertifikate hinzu, denen du vertraust: Eine vertrauenswürdige CA kann den HTTPS-Verkehr lesen, für den sie genutzt wird, in jeder App.",
  "Added to the system store": "Zum Systemspeicher hinzugefügt",
- "Not installed": "Nicht installiert"
+ "Not installed": "Nicht installiert",
+ "Install it in Android Settings": "In den Android-Einstellungen installieren",
+ "Tap Export .crt to save the file.": "Tippe auf „.crt exportieren“, um die Datei zu speichern.",
+ "Tap Open Android Settings, then Encryption & credentials → Install a certificate → CA certificate, and pick ihateads-user-ca.crt.": "Tippe auf „Android-Einstellungen öffnen“, dann Verschlüsselung & Anmeldedaten → Zertifikat installieren → CA-Zertifikat, und wähle ihateads-user-ca.crt.",
+ "Come back here. The status updates by itself.": "Komm hierher zurück. Der Status aktualisiert sich von selbst.",
+ "Open Android Settings": "Android-Einstellungen öffnen",
+ "Check again": "Erneut prüfen",
+ "System file: the <hash>.0 file the module places in the system store.": "Systemdatei: die Datei <hash>.0, die das Modul in den Systemspeicher legt.",
+ "Open Android Settings → Security yourself.": "Öffne selbst Android-Einstellungen → Sicherheit."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('de');

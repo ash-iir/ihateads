@@ -2098,7 +2098,19 @@
               <button type="button" id="btn-cert-export-user" class="btn btn-subtle btn-sm" data-i18n>Export .crt</button>
               <button type="button" id="btn-cert-export-system" class="btn btn-subtle btn-sm" data-i18n>Export system file</button>
             </div>
-            <p class="muted small" data-i18n>.crt: install it in Android Settings → Security → Encryption &amp; credentials → Install a certificate → CA certificate. System file: the &lt;hash&gt;.0 file the module places in the system store.</p>
+            <div id="cert-user-steps" class="cert-steps hidden">
+              <span class="subrow-title" data-i18n>Install it in Android Settings</span>
+              <ol class="cert-steps-list">
+                <li data-i18n>Tap Export .crt to save the file.</li>
+                <li data-i18n>Tap Open Android Settings, then Encryption &amp; credentials → Install a certificate → CA certificate, and pick ihateads-user-ca.crt.</li>
+                <li data-i18n>Come back here. The status updates by itself.</li>
+              </ol>
+              <div class="dual-actions">
+                <button type="button" id="btn-cert-open-settings" class="btn btn-primary btn-sm" data-i18n>Open Android Settings</button>
+                <button type="button" id="btn-cert-recheck" class="btn btn-subtle btn-sm" data-i18n>Check again</button>
+              </div>
+            </div>
+            <p class="muted small" data-i18n>System file: the &lt;hash&gt;.0 file the module places in the system store.</p>
           </div>
 
           <div class="sheet-subcard list-sched-card">
@@ -2312,7 +2324,7 @@
       </div>
     </div>
   </div>
-  <script src="i18n.js?v=27"></script>
+  <script src="i18n.js?v=28"></script>
   <script>window.I18N && I18N.init();</script>
   <script src="app.js?v=1176"></script>
 </body>
