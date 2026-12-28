@@ -7443,7 +7443,11 @@
     swipeView(event.target, (dx < 0) !== rtl ? 1 : -1);
   }, { passive: false });
 
-  function openSheet(panelId, title) {
+  const featureViews = {
+    'sites': 'IhaSites',};
+  let featureVisit = 0;
+  function openSheet(panelId, title, detail) {
+    const visit = ++featureVisit;
     const sheet = $('category-sheet');
     if (!sheet) return;
     $('category-sheet-title').textContent = title || t('Settings');
@@ -7452,6 +7456,30 @@
       p.classList.toggle('active', p.dataset.sheetPanel === panelId)
     );
     const body = $('category-sheet-body');
+    if (featureViews[panelId]) {
+      const root = $('view-' + panelId);
+      const active = () => visit === featureVisit && !sheet.classList.contains('hidden');
+      root.replaceChildren();
+      root.innerHTML = loadingRows(t('Loading…'));
+      const render = async () => {
+        if (!state.config) await loadConfig();
+        if (!active()) return;
+        const view = document.createElement('div');
+        view.className = 'tool-view';
+        root.replaceChildren(view);
+        await window[featureViews[panelId]]({ root: view, api, t, esc, fmt, toast, savePartialConfig, state,
+          loadApps, askSheet, appInfo, appIconHtml, openSheet, openDomainMenu, openAppLog, openActionMenu,
+          AM_ICO, detail, active, copyText, loadConfig, switchTab });
+      };
+      Promise.resolve().then(render).catch((err) => {
+        if (!active()) return;
+        root.innerHTML = '<div class="load-error"><span role="alert"></span><button class="btn"></button></div>';
+        root.querySelector('span').textContent = err.message;
+        const retry = root.querySelector('button');
+        retry.textContent = t('Retry');
+        retry.onclick = () => openSheet(panelId, title, detail);
+      });
+    }
     if (panelId === 'dns') setDnsSubTab('server');
     if (panelId === 'userscripts') {
       setUsSubTab('installed');
@@ -7481,6 +7509,7 @@
     const sheet = $('category-sheet');
     if (!sheet || sheet.classList.contains('hidden')) return;
     sheet.classList.add('hidden');
+    featureVisit++;
     // Closing a sheet drops its unsaved edits, so it reopens showing the saved values.
     const sheetForms = ['rules', 'dns', 'proxy', 'tuning'].filter((f) => dirtyForms.has(f));
     if (sheetForms.length && state.config) {

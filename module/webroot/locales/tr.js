@@ -1161,6 +1161,18 @@
  "Open Android Settings": "Android Ayarlarını Aç",
  "Check again": "Tekrar kontrol et",
  "System file: the <hash>.0 file the module places in the system store.": "Sistem dosyası: modülün sistem deposuna koyduğu <hash>.0 dosyası.",
- "Open Android Settings → Security yourself.": "Android Ayarları → Güvenlik'i kendiniz açın."
+ "Open Android Settings → Security yourself.": "Android Ayarları → Güvenlik'i kendiniz açın.",
+ "Website controls": "Site denetimleri",
+ "In-page menu": "Sayfa içi menü",
+ "Shorts & Reels": "Shorts ve Reels",
+ "Recommendations": "Öneriler",
+ "Comments": "Yorumlar",
+ "App prompts": "Uygulama önerileri",
+ "Stop autoplay": "Otomatik oynatmayı durdur",
+ "Reading breaks": "Okuma molaları",
+ "Reload the page in an HTTPS-filtered browser.": "Sayfayı HTTPS filtreli tarayıcıda yeniden yükleyin.",
+ "Pause page edits": "Sayfa değişikliklerini duraklat",
+ "Distraction-free browsing": "Dikkat dağıtmadan gezinme",
+ "Compare page visits": "Sayfa ziyaretlerini karşılaştır"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

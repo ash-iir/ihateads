@@ -1218,6 +1218,18 @@
  "Open Android Settings": "Android सेटिंग्स खोलें",
  "Check again": "फिर से जाँचें",
  "System file: the <hash>.0 file the module places in the system store.": "सिस्टम फ़ाइल: <hash>.0 फ़ाइल जिसे मॉड्यूल सिस्टम स्टोर में रखता है।",
- "Open Android Settings → Security yourself.": "Android सेटिंग्स → सुरक्षा खुद खोलें।"
+ "Open Android Settings → Security yourself.": "Android सेटिंग्स → सुरक्षा खुद खोलें।",
+ "Website controls": "वेबसाइट नियंत्रण",
+ "In-page menu": "पेज पर मेन्यू",
+ "Shorts & Reels": "शॉर्ट्स और रील्स",
+ "Recommendations": "सुझाव",
+ "Comments": "टिप्पणियाँ",
+ "App prompts": "ऐप इंस्टॉल करने के संदेश",
+ "Stop autoplay": "ऑटोप्ले रोकें",
+ "Reading breaks": "पढ़ने के दौरान विराम",
+ "Reload the page in an HTTPS-filtered browser.": "HTTPS फ़िल्टर वाले ब्राउज़र में पेज फिर से लोड करें।",
+ "Pause page edits": "पेज में बदलाव रोकें",
+ "Distraction-free browsing": "बिना व्यवधान ब्राउज़ करें",
+ "Compare page visits": "पेज विज़िट की तुलना करें"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

@@ -1158,6 +1158,18 @@
  "Open Android Settings": "打开 Android 设置",
  "Check again": "再次检查",
  "System file: the <hash>.0 file the module places in the system store.": "系统文件：模块放入系统存储区的 <hash>.0 文件。",
- "Open Android Settings → Security yourself.": "请自行打开 Android 设置 → 安全。"
+ "Open Android Settings → Security yourself.": "请自行打开 Android 设置 → 安全。",
+ "Website controls": "网站控制",
+ "In-page menu": "页内菜单",
+ "Shorts & Reels": "短视频和 Reels",
+ "Recommendations": "推荐内容",
+ "Comments": "评论",
+ "App prompts": "应用安装提示",
+ "Stop autoplay": "停止自动播放",
+ "Reading breaks": "阅读休息",
+ "Reload the page in an HTTPS-filtered browser.": "请在启用 HTTPS 过滤的浏览器中重新加载页面。",
+ "Pause page edits": "暂停修改页面",
+ "Distraction-free browsing": "专注浏览",
+ "Compare page visits": "比较页面访问记录"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

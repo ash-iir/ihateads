@@ -1158,6 +1158,18 @@
  "Open Android Settings": "Mở Cài đặt Android",
  "Check again": "Kiểm tra lại",
  "System file: the <hash>.0 file the module places in the system store.": "Tệp hệ thống: tệp <hash>.0 mà module đặt vào kho hệ thống.",
- "Open Android Settings → Security yourself.": "Hãy tự mở Cài đặt Android → Bảo mật."
+ "Open Android Settings → Security yourself.": "Hãy tự mở Cài đặt Android → Bảo mật.",
+ "Website controls": "Điều khiển trang web",
+ "In-page menu": "Trình đơn trên trang",
+ "Shorts & Reels": "Shorts và Reels",
+ "Recommendations": "Đề xuất",
+ "Comments": "Bình luận",
+ "App prompts": "Lời mời cài ứng dụng",
+ "Stop autoplay": "Dừng tự động phát",
+ "Reading breaks": "Nghỉ khi đọc",
+ "Reload the page in an HTTPS-filtered browser.": "Tải lại trang trong trình duyệt có lọc HTTPS.",
+ "Pause page edits": "Tạm dừng chỉnh sửa trang",
+ "Distraction-free browsing": "Duyệt web tập trung",
+ "Compare page visits": "So sánh lượt truy cập trang"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

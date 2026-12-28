@@ -1158,6 +1158,18 @@
  "Open Android Settings": "Android の設定を開く",
  "Check again": "再確認",
  "System file: the <hash>.0 file the module places in the system store.": "システムファイル: モジュールがシステムストアに置く <hash>.0 ファイルです。",
- "Open Android Settings → Security yourself.": "Android の設定 → セキュリティ をご自分で開いてください。"
+ "Open Android Settings → Security yourself.": "Android の設定 → セキュリティ をご自分で開いてください。",
+ "Website controls": "サイトの設定",
+ "In-page menu": "ページ内メニュー",
+ "Shorts & Reels": "ショートとリール",
+ "Recommendations": "おすすめ",
+ "Comments": "コメント",
+ "App prompts": "アプリへの誘導",
+ "Stop autoplay": "自動再生を停止",
+ "Reading breaks": "閲覧の休憩",
+ "Reload the page in an HTTPS-filtered browser.": "HTTPS フィルターを使用中のブラウザーでページを再読み込みしてください。",
+ "Pause page edits": "ページの変更を一時停止",
+ "Distraction-free browsing": "集中ブラウジング",
+ "Compare page visits": "ページへのアクセスを比較"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

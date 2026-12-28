@@ -1258,6 +1258,18 @@
  "Open Android Settings": "Открыть настройки Android",
  "Check again": "Проверить снова",
  "System file: the <hash>.0 file the module places in the system store.": "Системный файл: файл <hash>.0, который модуль кладёт в системное хранилище.",
- "Open Android Settings → Security yourself.": "Откройте настройки Android → Безопасность вручную."
+ "Open Android Settings → Security yourself.": "Откройте настройки Android → Безопасность вручную.",
+ "Website controls": "Настройки сайтов",
+ "In-page menu": "Меню на странице",
+ "Shorts & Reels": "Shorts и Reels",
+ "Recommendations": "Рекомендации",
+ "Comments": "Комментарии",
+ "App prompts": "Предложения установить приложение",
+ "Stop autoplay": "Остановить автовоспроизведение",
+ "Reading breaks": "Перерывы в чтении",
+ "Reload the page in an HTTPS-filtered browser.": "Обновите страницу в браузере с фильтрацией HTTPS.",
+ "Pause page edits": "Приостановить изменение страниц",
+ "Distraction-free browsing": "Просмотр без отвлечений",
+ "Compare page visits": "Сравнить посещения страниц"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

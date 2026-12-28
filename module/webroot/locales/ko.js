@@ -1158,6 +1158,18 @@
  "Open Android Settings": "Android 설정 열기",
  "Check again": "다시 확인",
  "System file: the <hash>.0 file the module places in the system store.": "시스템 파일: 모듈이 시스템 저장소에 넣는 <hash>.0 파일입니다.",
- "Open Android Settings → Security yourself.": "Android 설정 → 보안을 직접 여세요."
+ "Open Android Settings → Security yourself.": "Android 설정 → 보안을 직접 여세요.",
+ "Website controls": "웹사이트 설정",
+ "In-page menu": "페이지 내 메뉴",
+ "Shorts & Reels": "쇼츠 및 릴스",
+ "Recommendations": "추천",
+ "Comments": "댓글",
+ "App prompts": "앱 설치 안내",
+ "Stop autoplay": "자동 재생 중지",
+ "Reading breaks": "읽기 휴식",
+ "Reload the page in an HTTPS-filtered browser.": "HTTPS 필터링이 켜진 브라우저에서 페이지를 새로고침하세요.",
+ "Pause page edits": "페이지 수정 일시 중지",
+ "Distraction-free browsing": "집중 탐색",
+ "Compare page visits": "페이지 방문 비교"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

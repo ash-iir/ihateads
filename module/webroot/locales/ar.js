@@ -1277,6 +1277,18 @@
  "Open Android Settings": "فتح إعدادات Android",
  "Check again": "تحقّق مرة أخرى",
  "System file: the <hash>.0 file the module places in the system store.": "ملف النظام: ملف ‎<hash>.0 الذي تضعه الوحدة في مخزن النظام.",
- "Open Android Settings → Security yourself.": "افتح إعدادات Android ← الأمان بنفسك."
+ "Open Android Settings → Security yourself.": "افتح إعدادات Android ← الأمان بنفسك.",
+ "Website controls": "عناصر تحكم المواقع",
+ "In-page menu": "قائمة داخل الصفحة",
+ "Shorts & Reels": "مقاطع Shorts وReels",
+ "Recommendations": "التوصيات",
+ "Comments": "التعليقات",
+ "App prompts": "دعوات تثبيت التطبيقات",
+ "Stop autoplay": "إيقاف التشغيل التلقائي",
+ "Reading breaks": "فواصل القراءة",
+ "Reload the page in an HTTPS-filtered browser.": "أعد تحميل الصفحة في متصفح يخضع لتصفية HTTPS.",
+ "Pause page edits": "إيقاف تعديلات الصفحة مؤقتًا",
+ "Distraction-free browsing": "تصفح بلا تشتيت",
+ "Compare page visits": "مقارنة زيارات الصفحة"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

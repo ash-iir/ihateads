@@ -1158,6 +1158,18 @@
  "Open Android Settings": "Buka Setelan Android",
  "Check again": "Periksa lagi",
  "System file: the <hash>.0 file the module places in the system store.": "File sistem: file <hash>.0 yang ditempatkan modul di penyimpanan sistem.",
- "Open Android Settings → Security yourself.": "Buka sendiri Setelan Android → Keamanan."
+ "Open Android Settings → Security yourself.": "Buka sendiri Setelan Android → Keamanan.",
+ "Website controls": "Kontrol situs",
+ "In-page menu": "Menu di halaman",
+ "Shorts & Reels": "Shorts dan Reels",
+ "Recommendations": "Rekomendasi",
+ "Comments": "Komentar",
+ "App prompts": "Tawaran pemasangan aplikasi",
+ "Stop autoplay": "Hentikan putar otomatis",
+ "Reading breaks": "Jeda membaca",
+ "Reload the page in an HTTPS-filtered browser.": "Muat ulang halaman di peramban dengan filter HTTPS.",
+ "Pause page edits": "Jeda perubahan halaman",
+ "Distraction-free browsing": "Jelajah tanpa gangguan",
+ "Compare page visits": "Bandingkan kunjungan halaman"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');
