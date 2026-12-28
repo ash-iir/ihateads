@@ -1,3 +1,3 @@
-## [1.0.175]
+## [1.0.176]
 
-- **DNS**: the DNS server chooser shows each provider's own coloured icon (AdGuard, Cloudflare, Google, Quad9, Mullvad, Custom).
+- **Apps → Bypass / VPN**: a **DNS** filter with its count shows only the apps whose DNS goes straight to the network. In **All**, apps with any Bypass, Game, DNS or VPN choice are listed first, each group in its usual order. A tap never moves the row; the new order shows when you change the filter, search or open the tab again. (#32)
