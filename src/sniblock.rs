@@ -168,6 +168,13 @@ pub(crate) fn verdict(
     if crate::dns::is_never_filtered_name(&host) {
         return Verdict::Pass;
     }
+    if let Some(block) = crate::temporary::lookup(&host, uid).1 {
+        return if block {
+            Verdict::Block("temporary")
+        } else {
+            Verdict::Pass
+        };
+    }
     // Per-app rules: the most specific rule for this app wins, block wins a tie (as in DNS).
     if let Some(app) = app {
         if let Some(r) = cfg

@@ -846,6 +846,13 @@ async fn handle_connection(
             )
             .await?;
         }
+        ("GET" | "POST", "/api/temporary") => {
+            let (code, result) = match crate::temporary::api((method == "POST").then_some(body)) {
+                Ok(v) => (200, v),
+                Err(error) => (400, json!({"ok":false,"error":error})),
+            };
+            write_json(&mut stream, code, &result).await?;
+        }
         ("GET", "/api/config") => {
             let cfg = config.read().await.clone();
             write_json(&mut stream, 200, &cfg).await?;

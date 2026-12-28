@@ -28,6 +28,7 @@ mod sniblock;
 mod sockdiag;
 mod stats;
 mod tabclose;
+mod temporary;
 mod trusted_wifi;
 mod tuning;
 mod us_download;

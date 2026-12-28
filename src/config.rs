@@ -661,6 +661,8 @@ pub struct Config {
     /// Per-app DNS allow/block rules (issue #15).
     #[serde(default)]
     pub app_rules: Vec<AppRule>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub dns_rewrites: std::collections::BTreeMap<String, std::net::IpAddr>,
     /// Days of statistics to keep (issue #15); 0 = keep until reset.
     #[serde(default)]
     pub stats_retention_days: u32,
@@ -1499,6 +1501,7 @@ impl Default for Config {
             quic_allowed_uids: Vec::new(),
             trusted_wifi: TrustedWifi::default(),
             app_rules: Vec::new(),
+            dns_rewrites: Default::default(),
             stats_retention_days: 0,
             webui_idle_minutes: default_webui_idle_minutes(),
             list_update_interval_hours: default_list_update_interval_hours(),
@@ -2270,6 +2273,24 @@ impl Config {
             current["trusted_wifi"]["bssids"] = serde_json::json!(aps);
         }
         let mut updated: Config = serde_json::from_value(current).map_err(|e| e.to_string())?;
+        if updated.dns_rewrites.len() > 128
+            || updated.dns_rewrites.iter().any(|(host, ip)| {
+                !crate::temporary::host(host)
+                    || host != &host.to_ascii_lowercase()
+                    || ![".lan", ".home.arpa", ".test", ".internal", ".local"]
+                        .iter()
+                        .any(|end| host.ends_with(end))
+                    || !match ip {
+                        std::net::IpAddr::V4(ip) => ip.is_private(),
+                        std::net::IpAddr::V6(ip) => ip.is_unique_local(),
+                    }
+            })
+        {
+            return Err(
+                "Use a local name (.lan, .home.arpa, .test, .internal, .local) and a private IP"
+                    .into(),
+            );
+        }
         updated.tuning.clamp_bounds();
         updated.focus_mode.sanitize();
         updated.dns_block_mode = normalize_dns_block_mode(&updated.dns_block_mode);

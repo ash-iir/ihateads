@@ -2132,6 +2132,7 @@ struct DnsSnapshot {
     bypass_apps: Vec<u32>,
     /// Per-app rules. Empty while disabled.
     app_rules: Vec<crate::config::AppRule>,
+    rewrites: std::collections::BTreeMap<String, std::net::IpAddr>,
     /// Block mode for per-app blocks ("null_ip" while disabled, as before).
     app_block_mode: &'static str,
     blocked_ttl: u32,
@@ -2179,6 +2180,7 @@ impl DnsSnapshot {
             revision,
             enabled: cfg.enabled,
             bypass_apps,
+            rewrites: cfg.dns_rewrites.clone(),
             app_rules,
             app_block_mode,
             blocked_ttl,
@@ -2450,7 +2452,7 @@ impl DnsContext {
                     && needs_app_attribution(
                         excluded_apps,
                         app_rules,
-                        self.stats.is_logging_enabled(),
+                        self.stats.is_logging_enabled() || crate::temporary::active(),
                     ) =>
             {
                 // A dump of every unix socket on the phone: only when a feature needs the app,
@@ -2477,7 +2479,25 @@ impl DnsContext {
         if let Some(reply) = non_query_reply(query, &parsed_query) {
             return reply;
         }
-        if !app_rules.is_empty() {
+        let mut temporary = false;
+        if enabled && !bypass {
+            if let Ok(parsed) = &parsed_query {
+                let (scoped, rule) = crate::temporary::lookup(&parsed.qname, uid);
+                zero_ttl |= scoped;
+                if let Some(block) = rule {
+                    temporary = true;
+                    zero_ttl = true;
+                    if block {
+                        let mut response = build_blocked_response(query, parsed, block_mode);
+                        zero_response_ttls(&mut response);
+                        self.record(&parsed.qname, true, false, Some("temporary"), arrived, uid);
+                        return Some(enforce_udp_limit(response, query, parsed, is_tcp));
+                    }
+                    bypass = true;
+                }
+            }
+        }
+        if !temporary && !app_rules.is_empty() {
             if let Ok(parsed) = &parsed_query {
                 if app_rules.iter().any(|r| r.matches(&parsed.qname)) {
                     // A per-app answer must never be cached by netd and shared with other apps.
@@ -2508,6 +2528,19 @@ impl DnsContext {
                             }
                         }
                     }
+                }
+            }
+        }
+        if enabled && !bypass && !snap.rewrites.is_empty() {
+            if let Ok(q) = &parsed_query {
+                if let Some(ip) = snap.rewrites.get(&q.qname.to_ascii_lowercase()) {
+                    let (v4, v6) = match ip {
+                        std::net::IpAddr::V4(ip) => (Some(*ip), None),
+                        std::net::IpAddr::V6(ip) => (None, Some(*ip)),
+                    };
+                    let response = build_synthetic_ip_response(query, q, v4, v6, 0);
+                    self.record(&q.qname, false, false, Some("rewrite"), arrived, uid);
+                    return Some(enforce_udp_limit(response, query, q, is_tcp));
                 }
             }
         }
