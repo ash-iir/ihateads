@@ -1270,6 +1270,16 @@
  "Reload the page in an HTTPS-filtered browser.": "Обновите страницу в браузере с фильтрацией HTTPS.",
  "Pause page edits": "Приостановить изменение страниц",
  "Distraction-free browsing": "Просмотр без отвлечений",
- "Compare page visits": "Сравнить посещения страниц"
+ "Compare page visits": "Сравнить посещения страниц",
+ "Data usage": "Расход трафика",
+ "Connections": "Подключения",
+ "Daily": "За день",
+ "Monthly": "За месяц",
+ "Limits": "Лимиты",
+ "Hotspot": "Точка доступа",
+ "All traffic counts. Choose which network to pause at the limit.": "Учитывается весь трафик. Выберите сеть, которую отключить при достижении лимита.",
+ "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "Лимиты точки доступа требуют поддержки ядра. Аппаратное ускорение может их обойти.",
+ "Track byte totals locally. Turning this off clears them and stops limits.": "Считать объём данных на устройстве. При выключении счётчики очищаются, лимиты отключаются.",
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "Укажите свои диапазоны IP по странам. Блокируются только прямые подключения приложений."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

@@ -1170,6 +1170,16 @@
  "Reload the page in an HTTPS-filtered browser.": "請在啟用 HTTPS 過濾的瀏覽器中重新載入頁面。",
  "Pause page edits": "暫停修改頁面",
  "Distraction-free browsing": "專注瀏覽",
- "Compare page visits": "比較頁面造訪記錄"
+ "Compare page visits": "比較頁面造訪記錄",
+ "Data usage": "數據用量",
+ "Connections": "連線",
+ "Daily": "每日",
+ "Monthly": "每月",
+ "Limits": "上限",
+ "Hotspot": "熱點",
+ "All traffic counts. Choose which network to pause at the limit.": "統計所有流量。請選擇達到上限時要暫停的網路。",
+ "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "熱點上限需要核心支援。硬體卸載可能略過限制。",
+ "Track byte totals locally. Turning this off clears them and stops limits.": "在本機統計流量。關閉後會清除統計並停用上限。",
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "請輸入各國的 IP 範圍。僅封鎖應用程式的直接連線。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

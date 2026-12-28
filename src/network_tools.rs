@@ -116,10 +116,8 @@ fn per_uid(s: &str, legacy: bool) -> BTreeMap<u32, Pair> {
             continue;
         }
         let mut cols = line.split_ascii_whitespace();
-        if legacy {
-            if cols.nth(2) != Some("0x0") {
-                continue;
-            }
+        if legacy && cols.nth(2) != Some("0x0") {
+            continue;
         }
         let Some(uid) = cols.next().and_then(|u| u.parse::<u32>().ok()) else {
             if !legacy {

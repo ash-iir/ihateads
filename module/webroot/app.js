@@ -7444,6 +7444,7 @@
   }, { passive: false });
 
   const featureViews = {
+    'network-tools': 'IhaNetwork',
     'sites': 'IhaSites',};
   let featureVisit = 0;
   function openSheet(panelId, title, detail) {

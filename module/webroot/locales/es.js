@@ -1230,6 +1230,16 @@
  "Reload the page in an HTTPS-filtered browser.": "Recarga la página en un navegador con filtrado HTTPS.",
  "Pause page edits": "Pausar cambios de página",
  "Distraction-free browsing": "Navegación sin distracciones",
- "Compare page visits": "Comparar visitas a páginas"
+ "Compare page visits": "Comparar visitas a páginas",
+ "Data usage": "Uso de datos",
+ "Connections": "Conexiones",
+ "Daily": "Diario",
+ "Monthly": "Mensual",
+ "Limits": "Límites",
+ "Hotspot": "Punto de acceso",
+ "All traffic counts. Choose which network to pause at the limit.": "Cuenta todo el tráfico. Elige la red que se pausará al llegar al límite.",
+ "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "Los límites requieren soporte del kernel. La aceleración por hardware puede eludirlos.",
+ "Track byte totals locally. Turning this off clears them and stops limits.": "Cuenta los bytes localmente. Al desactivar, se borran los totales y se suspenden los límites.",
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "Introduce rangos IP por país. El bloqueo afecta solo a las conexiones directas de las apps."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('es');

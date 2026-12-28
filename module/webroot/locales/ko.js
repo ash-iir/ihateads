@@ -1170,6 +1170,16 @@
  "Reload the page in an HTTPS-filtered browser.": "HTTPS 필터링이 켜진 브라우저에서 페이지를 새로고침하세요.",
  "Pause page edits": "페이지 수정 일시 중지",
  "Distraction-free browsing": "집중 탐색",
- "Compare page visits": "페이지 방문 비교"
+ "Compare page visits": "페이지 방문 비교",
+ "Data usage": "데이터 사용량",
+ "Connections": "연결",
+ "Daily": "매일",
+ "Monthly": "매월",
+ "Limits": "한도",
+ "Hotspot": "핫스팟",
+ "All traffic counts. Choose which network to pause at the limit.": "모든 트래픽을 집계합니다. 한도에 도달하면 중지할 네트워크를 선택하세요.",
+ "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "핫스팟 제한에는 커널 지원이 필요하며 하드웨어 오프로드로 우회될 수 있습니다.",
+ "Track byte totals locally. Turning this off clears them and stops limits.": "기기에 데이터 사용량을 기록합니다. 끄면 기록이 지워지고 제한이 중단됩니다.",
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "국가별 IP 범위를 입력하세요. 앱의 직접 연결에만 차단이 적용됩니다."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

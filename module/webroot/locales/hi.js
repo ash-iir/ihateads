@@ -1230,6 +1230,16 @@
  "Reload the page in an HTTPS-filtered browser.": "HTTPS फ़िल्टर वाले ब्राउज़र में पेज फिर से लोड करें।",
  "Pause page edits": "पेज में बदलाव रोकें",
  "Distraction-free browsing": "बिना व्यवधान ब्राउज़ करें",
- "Compare page visits": "पेज विज़िट की तुलना करें"
+ "Compare page visits": "पेज विज़िट की तुलना करें",
+ "Data usage": "डेटा इस्तेमाल",
+ "Connections": "कनेक्शन",
+ "Daily": "रोज़ाना",
+ "Monthly": "मासिक",
+ "Limits": "सीमाएँ",
+ "Hotspot": "हॉटस्पॉट",
+ "All traffic counts. Choose which network to pause at the limit.": "सारा ट्रैफ़िक गिना जाता है। सीमा पर किस नेटवर्क को रोकना है यह चुनें।",
+ "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "हॉटस्पॉट सीमाओं के लिए कर्नेल सपोर्ट चाहिए। हार्डवेयर ऑफ़लोडिंग इन्हें बायपास कर सकती है।",
+ "Track byte totals locally. Turning this off clears them and stops limits.": "बाइट का कुल हिसाब फ़ोन पर रखें। बंद करने पर हिसाब मिट जाएगा और सीमाएँ हट जाएँगी।",
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "देश के अनुसार अपनी IP रेंज डालें। सिर्फ़ सीधे ऐप कनेक्शन ब्लॉक होंगे।"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

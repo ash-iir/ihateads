@@ -1170,6 +1170,16 @@
  "Reload the page in an HTTPS-filtered browser.": "HTTPS フィルターを使用中のブラウザーでページを再読み込みしてください。",
  "Pause page edits": "ページの変更を一時停止",
  "Distraction-free browsing": "集中ブラウジング",
- "Compare page visits": "ページへのアクセスを比較"
+ "Compare page visits": "ページへのアクセスを比較",
+ "Data usage": "データ使用量",
+ "Connections": "接続",
+ "Daily": "毎日",
+ "Monthly": "毎月",
+ "Limits": "上限",
+ "Hotspot": "テザリング",
+ "All traffic counts. Choose which network to pause at the limit.": "すべての通信を集計します。上限に達したときに停止する回線を選択してください。",
+ "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "制限にはカーネルの対応が必要です。ハードウェアオフロードで回避される場合があります。",
+ "Track byte totals locally. Turning this off clears them and stops limits.": "通信量を端末で集計します。オフにすると集計を削除し、制限を停止します。",
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "国ごとの IP 範囲を入力してください。アプリの直接通信のみがブロック対象です。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

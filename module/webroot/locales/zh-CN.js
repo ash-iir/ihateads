@@ -1170,6 +1170,16 @@
  "Reload the page in an HTTPS-filtered browser.": "请在启用 HTTPS 过滤的浏览器中重新加载页面。",
  "Pause page edits": "暂停修改页面",
  "Distraction-free browsing": "专注浏览",
- "Compare page visits": "比较页面访问记录"
+ "Compare page visits": "比较页面访问记录",
+ "Data usage": "流量使用情况",
+ "Connections": "连接",
+ "Daily": "每天",
+ "Monthly": "每月",
+ "Limits": "限额",
+ "Hotspot": "热点",
+ "All traffic counts. Choose which network to pause at the limit.": "统计所有流量。请选择达到限额时暂停的网络。",
+ "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "热点限额需要内核支持。硬件分流可能绕过限制。",
+ "Track byte totals locally. Turning this off clears them and stops limits.": "在本机统计流量。关闭后会清空统计并停用限额。",
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "请输入各国的 IP 范围。仅拦截应用的直连流量。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-CN');

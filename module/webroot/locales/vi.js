@@ -1170,6 +1170,16 @@
  "Reload the page in an HTTPS-filtered browser.": "Tải lại trang trong trình duyệt có lọc HTTPS.",
  "Pause page edits": "Tạm dừng chỉnh sửa trang",
  "Distraction-free browsing": "Duyệt web tập trung",
- "Compare page visits": "So sánh lượt truy cập trang"
+ "Compare page visits": "So sánh lượt truy cập trang",
+ "Data usage": "Mức sử dụng dữ liệu",
+ "Connections": "Kết nối",
+ "Daily": "Hằng ngày",
+ "Monthly": "Hằng tháng",
+ "Limits": "Giới hạn",
+ "Hotspot": "Điểm phát sóng",
+ "All traffic counts. Choose which network to pause at the limit.": "Tính mọi lưu lượng. Chọn mạng sẽ tạm dừng khi đạt giới hạn.",
+ "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "Giới hạn điểm phát sóng cần nhân hỗ trợ và có thể bị tăng tốc phần cứng bỏ qua.",
+ "Track byte totals locally. Turning this off clears them and stops limits.": "Đếm byte trên thiết bị. Tắt để xóa tổng số và ngừng áp dụng giới hạn.",
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "Nhập dải IP theo quốc gia. Chỉ chặn kết nối trực tiếp của ứng dụng."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

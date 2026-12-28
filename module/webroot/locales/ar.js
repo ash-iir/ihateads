@@ -1289,6 +1289,16 @@
  "Reload the page in an HTTPS-filtered browser.": "أعد تحميل الصفحة في متصفح يخضع لتصفية HTTPS.",
  "Pause page edits": "إيقاف تعديلات الصفحة مؤقتًا",
  "Distraction-free browsing": "تصفح بلا تشتيت",
- "Compare page visits": "مقارنة زيارات الصفحة"
+ "Compare page visits": "مقارنة زيارات الصفحة",
+ "Data usage": "استخدام البيانات",
+ "Connections": "الاتصالات",
+ "Daily": "يومي",
+ "Monthly": "شهري",
+ "Limits": "الحدود",
+ "Hotspot": "نقطة الاتصال",
+ "All traffic counts. Choose which network to pause at the limit.": "تُحتسب كل البيانات. اختر الشبكة التي ستتوقف عند بلوغ الحد.",
+ "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "تتطلب حدود نقطة الاتصال دعم النواة وقد يتجاوزها تسريع الأجهزة.",
+ "Track byte totals locally. Turning this off clears them and stops limits.": "احسب حجم البيانات محليًا. يؤدي الإيقاف إلى مسح المجاميع وتعطيل الحدود.",
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "أدخل نطاقات عناوين الدول. يقتصر الحظر على اتصالات التطبيقات المباشرة."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

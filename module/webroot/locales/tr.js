@@ -1173,6 +1173,16 @@
  "Reload the page in an HTTPS-filtered browser.": "Sayfayı HTTPS filtreli tarayıcıda yeniden yükleyin.",
  "Pause page edits": "Sayfa değişikliklerini duraklat",
  "Distraction-free browsing": "Dikkat dağıtmadan gezinme",
- "Compare page visits": "Sayfa ziyaretlerini karşılaştır"
+ "Compare page visits": "Sayfa ziyaretlerini karşılaştır",
+ "Data usage": "Veri kullanımı",
+ "Connections": "Bağlantılar",
+ "Daily": "Günlük",
+ "Monthly": "Aylık",
+ "Limits": "Sınırlar",
+ "Hotspot": "Erişim noktası",
+ "All traffic counts. Choose which network to pause at the limit.": "Tüm trafik sayılır. Sınıra ulaşınca duraklatılacak ağı seçin.",
+ "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "Erişim noktası sınırları çekirdek desteği gerektirir. Donanım hızlandırması bu sınırları aşabilir.",
+ "Track byte totals locally. Turning this off clears them and stops limits.": "Baytları cihazda sayın. Kapatmak toplamları siler ve sınırları durdurur.",
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "Ülkelere göre IP aralıkları girin. Yalnızca doğrudan uygulama bağlantıları engellenir."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

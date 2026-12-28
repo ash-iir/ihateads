@@ -1230,6 +1230,16 @@
  "Reload the page in an HTTPS-filtered browser.": "HTTPS فلٹر والے براؤزر میں صفحہ دوبارہ لوڈ کریں۔",
  "Pause page edits": "صفحے کی تبدیلیاں روکیں",
  "Distraction-free browsing": "بغیر خلل براؤزنگ",
- "Compare page visits": "صفحے کے دوروں کا موازنہ کریں"
+ "Compare page visits": "صفحے کے دوروں کا موازنہ کریں",
+ "Data usage": "ڈیٹا کا استعمال",
+ "Connections": "کنکشن",
+ "Daily": "روزانہ",
+ "Monthly": "ماہانہ",
+ "Limits": "حدود",
+ "Hotspot": "ہاٹ اسپاٹ",
+ "All traffic counts. Choose which network to pause at the limit.": "تمام ٹریفک شمار ہوتی ہے۔ حد پوری ہونے پر روکنے کے لیے نیٹ ورک منتخب کریں۔",
+ "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "ہاٹ اسپاٹ کی حدود کے لیے کرنل سپورٹ درکار ہے۔ ہارڈویئر آف لوڈنگ ان حدود کو نظرانداز کر سکتی ہے۔",
+ "Track byte totals locally. Turning this off clears them and stops limits.": "بائٹس کا حساب فون پر رکھیں۔ بند کرنے سے حساب مٹ جائے گا اور حدود ہٹ جائیں گی۔",
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "ملک کے حساب سے اپنی آئی پی رینج درج کریں۔ صرف ایپس کے براہ راست کنکشن بلاک ہوں گے۔"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');
