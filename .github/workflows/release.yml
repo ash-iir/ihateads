@@ -1,13 +1,32 @@
-name: Build & Release Universal Module
+name: CI
 
+# One workflow for everything (owner, 2026-12-29): every push to main runs the tests; a push of a
+# release commit ("release: vX.Y.Z ...", made by tools/release.py) also builds the 4 ABIs and
+# publishes vX.Y.Z (the tag is created by the release itself, on this commit). Canary tags
+# (vX.Y.Z-channel.N) still build when pushed. Runs on main, so the Rust caches are saved on main
+# and every later run reuses them.
 on:
   push:
+    branches: [main]
     tags:
-      - 'v*'
+      - 'v*-*'
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**'
+      - 'changelog-latest.md'
+      - 'update.json'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**'
+      - 'CHANGELOG.md'
+      - 'changelog-latest.md'
+      - 'update.json'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.10; defaults to version in module.prop)'
+        description: 'Re-publish an existing release tag (e.g. v1.0.10); empty = tests only'
         required: false
         default: ''
 
@@ -15,9 +34,47 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+
 jobs:
+  meta:
+    name: Release or tests only
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.m.outputs.release }}
+      tag: ${{ steps.m.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: m
+        env:
+          # Never expand event text inside the script text
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          INPUT_TAG: ${{ inputs.tag }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          VER="$(sed -n 's/^version=//p' module/module.prop | head -n 1 | tr -d '\r')"
+          REL=false; TAG=""
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
+            REL=true; TAG="$GITHUB_REF_NAME"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            FIRST="$(printf '%s\n' "$HEAD_MSG" | head -n 1)"
+            case "$FIRST" in
+              "release: ${VER} "*|"release: ${VER}") REL=true; TAG="$VER" ;;
+            esac
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TAG" ]; then
+            REL=true; TAG="$INPUT_TAG"
+          fi
+          echo "release=$REL" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "release=$REL tag=$TAG"
+
   test:
-    name: Unit Tests & Script Lint
+    name: Unit Tests & Lint
+    needs: meta
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -27,30 +84,16 @@ jobs:
           fetch-depth: 0
 
       - name: Release version checks
+        if: needs.meta.outputs.release == 'true'
         env:
-          # Never expand workflow inputs inside the script text
-          INPUT_TAG: ${{ inputs.tag }}
+          TAG: ${{ needs.meta.outputs.tag }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "$EVENT_NAME" = "push" ]; then
-            TAG="${GITHUB_REF_NAME}"
-          elif [ -n "$INPUT_TAG" ]; then
-            TAG="$INPUT_TAG"
-          else
-            TAG="$(sed -n 's/^version=//p' module.prop | head -n 1 | tr -d '\r')"
-          fi
-          # A manual run only (re)publishes an existing tag, built from that tag's commit:
-          # it can never create a new release from another branch.
-          if [ "$EVENT_NAME" != "push" ]; then
+          # A manual run only re-publishes an existing tag, built from that tag's commit.
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             TAG_SHA="$(git rev-parse -q --verify "refs/tags/${TAG}^{commit}" 2>/dev/null || true)"
-            if [ -z "$TAG_SHA" ]; then
-              echo "::error::tag ${TAG} does not exist; push the tag to release"
-              exit 1
-            fi
-            if [ "$TAG_SHA" != "$GITHUB_SHA" ]; then
-              echo "::error::tag ${TAG} points at ${TAG_SHA}, this run is on ${GITHUB_SHA}"
-              exit 1
-            fi
+            if [ -z "$TAG_SHA" ]; then echo "::error::tag ${TAG} does not exist"; exit 1; fi
+            if [ "$TAG_SHA" != "$GITHUB_SHA" ]; then echo "::error::tag ${TAG} points at ${TAG_SHA}, this run is on ${GITHUB_SHA}"; exit 1; fi
           fi
           sh .github/scripts/release_checks.sh "$TAG"
 
@@ -115,8 +158,8 @@ jobs:
           '
 
       - name: Minify WebUI (dry run)
-        # The release zip ships a minified WebUI (sources in git stay readable). Fails here,
-        # before anything is built, if a file cannot be minified or changes meaning.
+        # The release zip ships a minified WebUI (sources in git stay readable). Fails here
+        # if a file cannot be minified or changes meaning.
         run: |
           set -euo pipefail
           npm ci --prefix .github/scripts/webui-minify --ignore-scripts --no-audit --no-fund
@@ -140,11 +183,18 @@ jobs:
           for f in module/*.sh module/scripts/*.sh; do
             sh -n "$f"
           done
+          # Android runs the scripts with mksh (/system/bin/sh) or busybox ash.
+          sudo apt-get install -y -qq mksh busybox >/dev/null
+          for f in module/*.sh module/scripts/*.sh; do
+            mksh -n "$f"
+            busybox sh -n "$f"
+          done
           shellcheck -s sh -S error module/*.sh module/scripts/*.sh build_module.sh .github/scripts/release_checks.sh
 
-  # The 4 Android ABIs build in parallel, at the same time as the tests.
   compile:
     name: Build ${{ matrix.target }}
+    needs: meta
+    if: needs.meta.outputs.release == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true
@@ -170,10 +220,9 @@ jobs:
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          # Same key as cache-warm.yml on main: a tag run cannot read caches saved by other
-          # tags, only main's, so main keeps the Android dependency builds warm.
+          # Release builds run on main, so this cache is saved on main and reused.
           shared-key: android-${{ matrix.target }}
-          save-if: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Android NDK toolchain
         env:
@@ -209,7 +258,8 @@ jobs:
   build-universal:
     name: Build 4-ABI Universal Android Module
     # Publishes only when the tests passed and all 4 binaries are built.
-    needs: [test, compile]
+    needs: [meta, test, compile]
+    if: needs.meta.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -236,8 +286,7 @@ jobs:
         id: meta
         env:
           # Never expand workflow inputs inside the script text (injection, T3 L10)
-          INPUT_TAG: ${{ inputs.tag }}
-          EVENT_NAME: ${{ github.event_name }}
+          META_TAG: ${{ needs.meta.outputs.tag }}
         run: |
           NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-${ANDROID_NDK_HOME:-}}}"
           if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
@@ -262,13 +311,7 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "Using NDK: $NDK"
 
-          if [ "$EVENT_NAME" = "push" ]; then
-            TAG="${GITHUB_REF_NAME}"
-          elif [ -n "$INPUT_TAG" ]; then
-            TAG="$INPUT_TAG"
-          else
-            TAG="$(sed -n 's/^version=//p' module.prop | head -n 1 | tr -d '\r')"
-          fi
+          TAG="$META_TAG"
           if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$'; then
             echo "ERROR: invalid release tag '$TAG' (expected vX.Y.Z or vX.Y.Z-channel.N)" >&2
             exit 1
@@ -430,6 +473,8 @@ jobs:
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
+          # The release creates the tag on exactly this commit.
+          target_commitish: ${{ github.sha }}
           name: IHateAds ${{ steps.meta.outputs.tag }}
           body_path: dist/RELEASE_NOTES.md
           # Tags with a suffix (v1.0.92-canary.1) are canary builds: publish as pre-release so
