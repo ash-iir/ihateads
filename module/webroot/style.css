@@ -4157,3 +4157,7 @@ html[data-ui-theme="editorial"] #tab-https .card-head .btn { min-height: 34px; p
   .activity-link { white-space: nowrap; }
 }
 .cert-warn-note { margin: 2px 0 8px; line-height: 1.45; }
+/* DNS provider logos: each draws its own coloured tile, in every theme. */
+.provider-ico.provider-logo, html[data-ui-theme] #sheet-dns .provider-ico.provider-logo, html[data-ui-theme] #sheet-dns .provider-card.selected .provider-ico.provider-logo { background: transparent !important; overflow: hidden; }
+.provider-ico.provider-logo svg, html[data-ui-theme] #sheet-dns .provider-ico.provider-logo svg { width: 100% !important; height: 100% !important; fill: none; }
+.provider-card.selected .provider-ico.provider-logo { box-shadow: 0 0 0 2px var(--accent); }

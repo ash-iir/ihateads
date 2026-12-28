@@ -350,6 +350,7 @@
       tag: t('Adblock'),
       tagCls: 'cat-privacy',
       icon: '<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.58L17 10l-6 6z"/>',
+      logo: '<rect width="24" height="24" rx="6" fill="#68BC71"/><path d="M12 4.5 6 6.8v4.6c0 3.8 2.6 7.1 6 8.1 3.4-1 6-4.3 6-8.1V6.8z" fill="#fff"/><path d="m9.2 12.1 2 2 3.8-4" fill="none" stroke="#68BC71" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
       endpoints: {
         doh: 'https://dns.adguard-dns.com/dns-query',
         dot: 'tls://dns.adguard-dns.com:853',
@@ -363,6 +364,7 @@
       tag: t('Speed'),
       tagCls: 'cat-dns',
       icon: '<path d="M7 2v11h3v9l7-12h-4l4-8z"/>',
+      logo: '<rect width="24" height="24" rx="6" fill="#fff"/><path d="M7.6 17.2h9.6a3.1 3.1 0 0 0 .3-6.2 5.3 5.3 0 0 0-10.1-1.3 3.8 3.8 0 0 0 .2 7.5z" fill="#F38020"/><path d="M15.4 17.2h2a2.2 2.2 0 0 0 .4-4.4 3.7 3.7 0 0 1-2.4 4.4z" fill="#FBAD41"/>',
       endpoints: {
         doh: 'https://cloudflare-dns.com/dns-query',
         dot: 'tls://1.1.1.1:853',
@@ -376,6 +378,7 @@
       tag: t('Stable'),
       tagCls: 'cat-mobile',
       icon: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>',
+      logo: '<rect width="24" height="24" rx="6" fill="#fff"/><path d="M17.8 12.2c0-.4 0-.8-.1-1.2H12v2.3h3.3a2.8 2.8 0 0 1-1.2 1.8v1.5h2c1.1-1.1 1.7-2.6 1.7-4.4z" fill="#4285F4"/><path d="M12 18.2c1.6 0 3-.5 4-1.5l-2-1.5c-.5.4-1.2.6-2 .6-1.6 0-2.9-1-3.3-2.4H6.6v1.5A6.1 6.1 0 0 0 12 18.2z" fill="#34A853"/><path d="M8.7 13.4a3.6 3.6 0 0 1 0-2.8V9.1H6.6a6.1 6.1 0 0 0 0 5.8z" fill="#FBBC05"/><path d="M12 8.2c.9 0 1.7.3 2.3.9l1.8-1.7A6.1 6.1 0 0 0 6.6 9.1l2.1 1.5c.4-1.4 1.7-2.4 3.3-2.4z" fill="#EA4335"/>',
       endpoints: {
         doh: 'https://dns.google/dns-query',
         dot: 'tls://dns.google:853',
@@ -389,6 +392,7 @@
       tag: t('Malware'),
       tagCls: 'cat-security',
       icon: '<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/>',
+      logo: '<rect width="24" height="24" rx="6" fill="#D7266A"/><text x="12" y="16.4" font-size="11.5" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-weight="800" text-anchor="middle" fill="#fff">Q9</text>',
       endpoints: {
         doh: 'https://dns.quad9.net/dns-query',
         dot: 'tls://dns.quad9.net:853',
@@ -402,6 +406,7 @@
       tag: t('Privacy'),
       tagCls: 'cat-cosmetic',
       icon: '<path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/>',
+      logo: '<rect width="24" height="24" rx="6" fill="#192E45"/><text x="12" y="16.8" font-size="13" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-weight="800" text-anchor="middle" fill="#FFD524">M</text>',
       endpoints: {
         doh: 'https://adblock.dns.mullvad.net/dns-query',
         dot: 'tls://adblock.dns.mullvad.net:853',
@@ -414,6 +419,7 @@
       tag: t('Manual'),
       tagCls: 'badge',
       icon: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 000-1.41l-2.34-2.34a.996.996 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>',
+      logo: '<rect width="24" height="24" rx="6" fill="#5B6170"/><path d="M6.5 15.6v2h2l6.3-6.3-2-2zm10.4-5.5a.6.6 0 0 0 0-.8l-1.2-1.2a.6.6 0 0 0-.8 0l-1 1 2 2z" fill="#fff"/>',
       endpoints: {},
     },
   ];
@@ -717,7 +723,7 @@
       const sel = p.id === state.selectedProvider;
       return `<button type="button" class="provider-card${sel ? ' selected' : ''}" data-provider="${p.id}" role="radio" aria-checked="${sel}">
         <div class="provider-head">
-          <span class="provider-ico"><svg viewBox="0 0 24 24" aria-hidden="true">${p.icon}</svg></span>
+          <span class="provider-ico${p.logo ? ' provider-logo' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${p.logo || p.icon}</svg></span>
           <span class="provider-tag ${p.tagCls}">${p.tag}</span>
         </div>
         <div class="provider-name">${esc(p.name)}</div>

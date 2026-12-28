@@ -1,3 +1,7 @@
+## [1.0.175]
+
+- **DNS**: the DNS server chooser shows each provider's own coloured icon (AdGuard, Cloudflare, Google, Quad9, Mullvad, Custom).
+
 ## [1.0.174]
 
 - **Certificates**: a simpler page. The IHateAds certificate is on top, with whether it is installed in the system store and in Android Settings, and its two export buttons. The list of certificates in Android Settings now includes the IHateAds certificate, marked **IHateAds**.
