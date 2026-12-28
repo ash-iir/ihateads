@@ -42,35 +42,6 @@ pub async fn tcp_uid_async(local: SocketAddr, remote: SocketAddr) -> Option<u32>
         .flatten()
 }
 
-/// UID of the UDP socket bound to `local`. A socket connected to `remote` wins (with `remote`
-/// unknown, any one socket bound exactly to `local`); otherwise an unconnected socket on `local`
-/// (or on the wildcard address with that port) counts.
-/// `None` when nothing or more than one owner matches. Blocking.
-#[allow(dead_code)] // shared helper for DNS attribution
-pub fn udp_uid(local: SocketAddr, remote: Option<SocketAddr>) -> Option<u32> {
-    let local = normalize(local);
-    let remote = remote.map(normalize);
-    let read = |p: &str| std::fs::read_to_string(p).ok();
-    if local.is_ipv4() {
-        if let Some(c) = read("/proc/net/udp") {
-            if let Some(uid) = udp_uid_in(&c, local, remote, false) {
-                return Some(uid);
-            }
-        }
-    }
-    let c = read("/proc/net/udp6")?;
-    udp_uid_in(&c, local, remote, true)
-}
-
-/// [`udp_uid`] on the blocking pool.
-#[allow(dead_code)] // shared helper for DNS attribution
-pub async fn udp_uid_async(local: SocketAddr, remote: Option<SocketAddr>) -> Option<u32> {
-    tokio::task::spawn_blocking(move || udp_uid(local, remote))
-        .await
-        .ok()
-        .flatten()
-}
-
 /// v4-mapped IPv6 becomes plain IPv4.
 pub fn normalize(a: SocketAddr) -> SocketAddr {
     match a.ip() {
@@ -168,7 +139,10 @@ pub(crate) fn proc_tcp_uid_in(content: &str, local_hex: &str, remote_hex: &str) 
     found
 }
 
-/// UDP match over a `/proc/net/udp{,6}` table (see [`udp_uid`]).
+/// UID of the UDP socket bound to `local` in a `/proc/net/udp{,6}` table. A socket connected
+/// to `remote` wins (with `remote` unknown, any one socket bound exactly to `local`); otherwise
+/// an unconnected socket on `local` (or on the wildcard address with that port) counts.
+/// `None` when nothing or more than one owner matches. Used by DNS attribution.
 pub(crate) fn udp_uid_in(
     content: &str,
     local: SocketAddr,

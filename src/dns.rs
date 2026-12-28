@@ -131,31 +131,18 @@ const CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
 const CACHE_MAX_ENTRY_BYTES: usize = 8192;
 
 // Common DNS QTYPEs (RFC 1035, 3596, 9460, etc.)
-#[allow(dead_code)]
 pub const QTYPE_A: u16 = 1;
-#[allow(dead_code)]
 pub const QTYPE_NS: u16 = 2;
-#[allow(dead_code)]
 pub const QTYPE_CNAME: u16 = 5;
-#[allow(dead_code)]
 pub const QTYPE_SOA: u16 = 6;
-#[allow(dead_code)]
 pub const QTYPE_PTR: u16 = 12;
-#[allow(dead_code)]
 pub const QTYPE_MX: u16 = 15;
-#[allow(dead_code)]
 pub const QTYPE_TXT: u16 = 16;
-#[allow(dead_code)]
 pub const QTYPE_AAAA: u16 = 28;
-#[allow(dead_code)]
 pub const QTYPE_SRV: u16 = 33;
-#[allow(dead_code)]
 pub const QTYPE_OPT: u16 = 41;
-#[allow(dead_code)]
 pub const QTYPE_SVCB: u16 = 64;
-#[allow(dead_code)]
 pub const QTYPE_HTTPS: u16 = 65;
-#[allow(dead_code)]
 pub const QTYPE_ANY: u16 = 255;
 
 pub const QCLASS_IN: u16 = 1;
@@ -2423,7 +2410,7 @@ impl DnsContext {
     }
 
     /// Process a single raw DNS query packet and return the wire response.
-    #[allow(dead_code)] // used by the tests
+    #[cfg(test)]
     pub async fn handle_query(self: &Arc<Self>, query: &[u8], is_tcp: bool) -> Option<Vec<u8>> {
         self.handle_query_with_uid(query, is_tcp, None).await
     }
@@ -3194,7 +3181,6 @@ impl DnsContext {
     /// Resolve via the configured upstream. `Ok((answer, via_plain_fallback))`, where the flag is
     /// true when DoH/DoT is configured but the answer came from the plaintext UDP/53 fallback.
     /// SERVFAIL/NOTIMP/REFUSED never win over a usable answer from the other path (review #2).
-    #[allow(dead_code)] // used by the netqa tests
     async fn forward_upstream(
         self: &Arc<Self>,
         query: &[u8],
@@ -4285,7 +4271,7 @@ async fn read_doh_http_keepalive<R: AsyncReadExt + Unpin>(
 }
 
 /// Decode HTTP/1.1 chunked body ONLY if the final `0\r\n...\r\n` terminator is present.
-#[allow(dead_code)]
+#[cfg(test)]
 fn try_decode_http_chunked_complete(data: &[u8]) -> Option<Vec<u8>> {
     try_decode_http_chunked_complete_exact(data).map(|(out, _)| out)
 }

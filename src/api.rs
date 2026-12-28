@@ -34,8 +34,6 @@ static UID_APP_CACHE: OnceLock<Mutex<HashMap<u32, (String, String)>>> = OnceLock
 type CachedIcon = Option<(Vec<u8>, &'static str)>;
 static ICON_CACHE: OnceLock<Mutex<HashMap<String, CachedIcon>>> = OnceLock::new();
 static UPDATE_CACHE: OnceLock<Mutex<Option<(Instant, String, UpdateInfo)>>> = OnceLock::new();
-#[allow(dead_code)]
-static UPDATE_JOB: OnceLock<Mutex<serde_json::Value>> = OnceLock::new();
 
 #[derive(Debug, Serialize)]
 struct AppInfo {
@@ -3919,7 +3917,7 @@ fn extract_best_icon_across_apks(apk_paths: &[String]) -> Option<(Vec<u8>, &'sta
     best.map(|(_, bytes, mime)| (bytes, mime))
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 fn extract_apk_icon(apk_path: &Path) -> Option<(Vec<u8>, &'static str)> {
     extract_apk_icon_scored(apk_path).map(|(_, bytes, mime)| (bytes, mime))
 }

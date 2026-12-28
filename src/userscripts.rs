@@ -389,7 +389,6 @@ pub fn cached_body(id: &str) -> Option<Arc<String>> {
 /// True when the cached remote script declared `@run-at document-start`, so the HTML
 /// injector should place its `<script src>` right after `<head>`, before page scripts
 /// (review filter #13; the injection itself lives in `https.rs`).
-#[allow(dead_code)]
 pub fn cached_connects(id: &str) -> Option<Vec<String>> {
     cache()
         .read()

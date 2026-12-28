@@ -6042,7 +6042,7 @@ pub fn parse_and_validate_picker_body(body: &[u8], host: &str) -> Result<String,
 
 /// Injects `<style data-ihateads="1">...</style>` before `</head>` (case-insensitive),
 /// falling back to before `<body` or `</html>`. Leaves non-HTML fragments untouched.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn inject_cosmetic_css(html: &[u8], css: &str) -> Vec<u8> {
     inject_html_payload(
         html,

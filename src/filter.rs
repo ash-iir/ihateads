@@ -2046,7 +2046,6 @@ const FIRST_FILL_MIN_MISSING: usize = 4;
 const AUTO_MIN_GAP: u64 = 15 * 60;
 
 /// Write `data` to `path` atomically: unique temp file, fsync, rename, fsync dir.
-#[allow(dead_code)] // kept for tests / other callers
 fn write_file_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -4407,7 +4406,7 @@ fn extract_adguard_domain(s: &str) -> Option<String> {
 /// Reject a 200 response that is not a usable filter list (an HTML error / captive-portal
 /// page, or a list with no rules), so a bad download never replaces the cached good copy
 /// and the UI reports it as failed instead of silently showing 0 rules.
-#[allow(dead_code)] // kept for tests / other callers
+#[cfg(test)]
 fn validate_list_body(body: String) -> Result<String, String> {
     let head: String = body
         .trim_start()
@@ -4424,7 +4423,7 @@ fn validate_list_body(body: String) -> Result<String, String> {
     Ok(body)
 }
 
-#[allow(dead_code)] // kept for tests / other callers
+#[cfg(test)]
 fn count_non_comment_lines(content: &str) -> usize {
     content
         .lines()
@@ -4624,7 +4623,7 @@ async fn connect_prefer_ipv4(host: &str, port: u16) -> Result<TcpStream, String>
 pub(crate) const MAX_LIST_BYTES: usize = 32 * 1024 * 1024;
 
 /// Minimal pure-Rust async HTTP/HTTPS GET client for filter list updates.
-#[allow(dead_code)] // kept for tests / other callers
+#[cfg(test)]
 pub(crate) async fn fetch_url(url: &str, max_redirects: usize) -> Result<String, String> {
     fetch_url_limited(url, max_redirects, MAX_LIST_BYTES).await
 }
