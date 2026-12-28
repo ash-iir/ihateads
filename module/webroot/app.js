@@ -663,6 +663,9 @@
     appFilter: 'all',
     fwFilter: 'all',
     exclFilter: 'all',
+    // Apps with any Bypass / Game / DNS / VPN choice, listed first in All. Taken when the list
+    // opens, the filter or search changes, so a row never jumps away from the finger on a tap.
+    exclPinned: null,
     appsMode: 'mitm',
     logs: [],
     logFilter: 'all',
@@ -3228,6 +3231,7 @@
     if (!matchesAppScope(a)) return false;
     if (state.exclFilter === 'excluded' && !state.excludedUids.has(a.uid)) return false;
     if (state.exclFilter === 'gaming' && !state.gamingUids.has(a.uid)) return false;
+    if (state.exclFilter === 'dns' && !state.dnsDirectUids.has(a.uid)) return false;
     if (state.exclFilter === 'vpn' && !state.vpnIncludeUids.has(a.uid)) return false;
     if (state.exclFilter === 'novpn' && !state.vpnExcludeUids.has(a.uid)) return false;
     return matchesAppQuery(a, q);
@@ -3257,9 +3261,15 @@
     $('excluded-tab-count').textContent = exclCnt;
     $('settings-excluded-pill').textContent = exclCnt;
     $('gaming-app-count').textContent = countInstalledUids(state.gamingUids);
+    $('dns-direct-count').textContent = countInstalledUids(state.dnsDirectUids);
     $('vpn-include-count').textContent = countInstalledUids(state.vpnIncludeUids);
   }
 
+  function exclHasChoice(uid) {
+    return state.excludedUids.has(uid) || state.gamingUids.has(uid) || state.dnsDirectUids.has(uid)
+      || (state.vpnMode === 'include' && state.vpnIncludeUids.has(uid))
+      || (noVpnAvailable() && state.vpnExcludeUids.has(uid));
+  }
   // keep: leave the list as it is when it would come out the same (config reloads).
   function renderExcludedApps(keep) {
     const el = $('excl-list');
@@ -3276,6 +3286,12 @@
 
     const q = $('excl-search').value.trim().toLowerCase();
     const filtered = scoped.filter((a) => exclAppVisible(a, q));
+    if (state.exclFilter === 'all') {
+      if (!keep || !state.exclPinned) state.exclPinned = new Set(scoped.filter((a) => exclHasChoice(a.uid)).map((a) => a.uid));
+      const pinned = state.exclPinned;
+      // Stable sort: apps with a choice first, each group in its usual order.
+      if (pinned.size) filtered.sort((a, b) => (pinned.has(b.uid) ? 1 : 0) - (pinned.has(a.uid) ? 1 : 0));
+    }
     if (!filtered.length) {
       writeAppListEmpty(el, exclView, `<p class="empty">${esc(t('No matching apps found.'))}</p>`, keep);
       return;
@@ -3320,6 +3336,7 @@
 
   function switchAppsMode(mode) {
     state.appsMode = mode;
+    state.exclPinned = null;
     $('apps-pane-mitm').classList.toggle('hidden', mode !== 'mitm');
     $('apps-pane-firewall').classList.toggle('hidden', mode !== 'firewall');
     $('apps-pane-exclude').classList.toggle('hidden', mode !== 'exclude');
@@ -4185,6 +4202,11 @@
   function switchTab(tab, fromPop = false) {
     const prevTab = state.tab;
     state.tab = tab;
+    // Opening the Apps tab lists apps with a choice first again (see exclPinned).
+    if (tab === 'https' && prevTab !== 'https' && state.exclPinned) {
+      state.exclPinned = null;
+      if (state.apps && state.appsMode === 'exclude') renderExcludedApps(true);
+    }
     if (tab === 'applog') {
       // Per-app log page (issue #15): its own history entry, so Back returns to where it was opened.
       if (prevTab !== 'applog') state.appReturnTab = prevTab || 'dashboard';
