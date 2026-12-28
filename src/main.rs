@@ -29,6 +29,7 @@ mod sockdiag;
 mod stats;
 mod tabclose;
 mod temporary;
+mod tile_pause;
 mod trusted_wifi;
 mod tuning;
 mod us_download;
@@ -386,6 +387,7 @@ async fn async_main() {
     // whole session. While it is down the phone stays online (fail open, owner rule).
     proxy::spawn_wireguard_watchdog(shared_config.clone());
     fw_newapps::spawn(shared_config.clone());
+    tile_pause::spawn(shared_config.clone());
     // Keep an active public SOCKS5/HTTP profile working: re-check it every minute and switch
     // to a fresh proxy from the maintained lists when it stops working.
     proxy::spawn_public_proxy_watchdog(shared_config.clone());

@@ -846,6 +846,10 @@ async fn handle_connection(
             )
             .await?;
         }
+        ("POST", "/api/companion") => {
+            let (code, payload) = crate::tile_pause::apply(&config, body).await;
+            write_json(&mut stream, code, &payload).await?;
+        }
         ("GET" | "POST", "/api/temporary") => {
             let (code, result) = match crate::temporary::api((method == "POST").then_some(body)) {
                 Ok(v) => (200, v),
@@ -1126,6 +1130,7 @@ async fn handle_connection(
             let (was_enabled, enabled, https_mitm) = {
                 let mut cfg = config.write().await;
                 let prev = cfg.enabled;
+                crate::tile_pause::cancel(&mut cfg, None);
                 cfg.enabled = requested.unwrap_or(!cfg.enabled);
                 let _ = cfg.save();
                 (prev, cfg.enabled, cfg.https_mitm_effective())
@@ -2020,6 +2025,7 @@ fn apply_config_post(
 ) -> Result<(), String> {
     cfg.merge_json(val)?;
     apply_config_ops(cfg, ops)?;
+    crate::tile_pause::changed(cfg, val, ops);
     if val.get("https_uids").is_some() || val.get("https_mitm_enabled").is_some() {
         cfg.https_uids_customized = true;
     }
