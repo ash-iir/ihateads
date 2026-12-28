@@ -7166,7 +7166,7 @@
 
   // Backup parts: every config key belongs to one part; keys not listed are "general".
   const BACKUP_PARTS = {
-    rules: ['custom_block', 'custom_allow', 'filter_lists', 'known_preset_lists', 'list_update_interval_hours', 'list_update_time',
+    rules: ['site_controls', 'dns_rewrites', 'custom_block', 'custom_allow', 'filter_lists', 'known_preset_lists', 'list_update_interval_hours', 'list_update_time',
       'list_update_wifi_only', 'list_download_concurrency', 'app_rules', 'web_filters_migrated', 'dns_block_mode',
       'collapse_empty_ads', 'cookie_auto_reject', 'scam_warning_page', 'anti_adblock_enabled', 'element_picker_enabled', 'strip_tracking_params'],
     apps: ['firewall_rules', 'fw_new_apps_wifi', 'fw_new_apps_mobile', 'excluded_uids', 'gaming_uids', 'dns_direct_uids',
@@ -7190,7 +7190,7 @@
   // Keeps only the keys of the chosen parts.
   function pickBackupParts(obj, parts) {
     const out = {};
-    Object.keys(obj).forEach((k) => { if (parts.has(backupPartOf(k))) out[k] = obj[k]; });
+    Object.keys(obj).forEach((k) => { if (!['profile_history','profile_mode','profile_base','companion_timers_v1'].includes(k) && parts.has(backupPartOf(k))) out[k] = obj[k]; });
     return out;
   }
 

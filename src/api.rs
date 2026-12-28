@@ -655,6 +655,7 @@ async fn handle_connection(
                 "config_rev": crate::config::config_rev(),
             });
             let mut payload = payload;
+            payload["profile_mode"] = json!(crate::profiles::mode(&cfg));
             payload["trust_user_certs"] = json!(cfg.trust_user_certs);
             payload["web_filter"] = json!(filter.web().info());
             // First start: the WebUI shows the list download instead of a near-empty rule count.
@@ -2023,7 +2024,7 @@ fn apply_config_post(
     val: &serde_json::Value,
     ops: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<(), String> {
-    cfg.merge_json(val)?;
+    crate::profiles::apply(cfg, val)?;
     apply_config_ops(cfg, ops)?;
     crate::tile_pause::changed(cfg, val, ops);
     if val.get("https_uids").is_some() || val.get("https_mitm_enabled").is_some() {

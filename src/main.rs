@@ -21,6 +21,7 @@ mod list_schedule;
 mod nordvpn;
 mod oem;
 mod proc_run;
+mod profiles;
 mod proxy;
 mod requester;
 mod scam;
@@ -398,6 +399,7 @@ async fn async_main() {
     let stats = Stats::load_from_file(&crate::stats::stats_file());
     stats.set_logging_enabled(query_logging_enabled);
     stats.sync_live_counters();
+    profiles::spawn(shared_config.clone(), stats.clone());
 
     // Periodic persistence (perf #4): the small counters file every 30 s when the numbers
     // moved, the full file (domain tables, logs, per-app tables) every 10 min, right after a
