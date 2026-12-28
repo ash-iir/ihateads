@@ -194,15 +194,6 @@ fn root_info() -> Value {
     }
 }
 
-/// PEM text of each certificate, in order.
-pub(crate) fn pem_bundle(ders: &[Vec<u8>]) -> String {
-    let mut out = String::new();
-    for der in ders {
-        out.push_str(&certparse::to_pem(der));
-    }
-    out
-}
-
 /// IHateAds's own root: the system-store file name (`<hash>.0`) and its PEM.
 /// A certificate the user added is never returned.
 fn module_ca() -> Option<(String, String)> {
@@ -556,14 +547,6 @@ mod tests {
         assert_eq!(parse_progress("12"), None, "partial write");
         assert_eq!(parse_progress("a b"), None);
         assert_eq!(parse_progress("1 2 3"), None);
-    }
-
-    #[test]
-    fn pem_bundle_wraps_every_certificate() {
-        let pem = super::pem_bundle(&[b"abc".to_vec(), b"def".to_vec()]);
-        assert_eq!(pem.matches("-----BEGIN CERTIFICATE-----").count(), 2);
-        assert_eq!(pem.matches("-----END CERTIFICATE-----").count(), 2);
-        assert!(pem.ends_with("\n"));
     }
 
     #[test]
