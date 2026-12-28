@@ -2569,7 +2569,6 @@
     }
   }
   function certExportError(res) {
-    if (res.code === 'no_user') return t('No user certificates found in Android Settings.');
     if (res.code === 'no_root') return t('The module certificate is not on this device yet.');
     return t('Export failed: {msg}', { msg: res.error || res.code || '' });
   }
@@ -2580,7 +2579,7 @@
       const res = await api('/api/certs/export?which=' + encodeURIComponent(which), { timeout: 20000, allowError: true });
       if (!res || res.ok === false) { toast(certExportError(res || {})); return; }
       const pem = res.pem || '';
-      const filename = res.filename || (which === 'system' ? 'system-ca.pem' : 'user-cas.pem');
+      const filename = res.filename || (which === 'system' ? 'ihateads-system-ca.pem' : 'ihateads-user-ca.crt');
       const copied = await copyText(pem);
       try {
         const blob = new Blob([pem], { type: 'application/x-pem-file' });

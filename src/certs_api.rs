@@ -203,44 +203,54 @@ pub(crate) fn pem_bundle(ders: &[Vec<u8>]) -> String {
     out
 }
 
-/// `GET /api/certs/export?which=system|user`.
-/// `system` is the certificate the module installs. `user` is every CA in Android
-/// Settings except that one.
-pub(crate) fn export(which: &str) -> (u16, Value) {
+/// IHateAds's own root: the system-store file name (`<hash>.0`) and its PEM.
+/// A certificate the user added is never returned.
+fn module_ca() -> Option<(String, String)> {
+    let dir = crate::config::data_dir();
+    let stores = certparse::list_dir(&dir.join("cacerts"));
+    if let Ok(text) = std::fs::read_to_string(dir.join("ca.pem")) {
+        if let Ok(parsed) = certparse::parse_input(text.as_bytes(), None) {
+            if let Some((info, der)) = parsed.certs.into_iter().next() {
+                let name = stores
+                    .iter()
+                    .find(|c| c.der == der)
+                    .map(|c| c.file.clone())
+                    .unwrap_or_else(|| format!("{}.0", info.hash));
+                return Some((name, certparse::to_pem(&der)));
+            }
+        }
+    }
+    let c = stores.into_iter().next()?;
+    Some((c.file, certparse::to_pem(&c.der)))
+}
+
+/// One export response. `system` keeps the system-store file name; `user` is the same
+/// certificate as a `.crt` for Android's "Install a certificate" screen.
+fn export_of(which: &str, store_name: &str, pem: &str) -> (u16, Value) {
+    if store_name.is_empty() || pem.is_empty() {
+        return (404, json!({ "ok": false, "code": "no_root" }));
+    }
     match which {
-        "system" => {
-            let ders = own_ca_ders();
-            if ders.is_empty() {
-                return (404, json!({ "ok": false, "code": "no_root" }));
-            }
-            (
-                200,
-                json!({
-                    "ok": true,
-                    "filename": "system-ca.pem",
-                    "pem": pem_bundle(&ders),
-                }),
-            )
-        }
-        "user" => {
-            let own = own_ca_ders();
-            let ders: Vec<Vec<u8>> = certparse::list_user_stores(Path::new(USER_STORE_ROOT), &own)
-                .into_iter()
-                .map(|(_, c)| c.der)
-                .collect();
-            if ders.is_empty() {
-                return (404, json!({ "ok": false, "code": "no_user" }));
-            }
-            (
-                200,
-                json!({
-                    "ok": true,
-                    "filename": "user-cas.pem",
-                    "pem": pem_bundle(&ders),
-                }),
-            )
-        }
+        "system" => (
+            200,
+            json!({ "ok": true, "filename": store_name, "pem": pem }),
+        ),
+        "user" => (
+            200,
+            json!({ "ok": true, "filename": "ihateads-user-ca.crt", "pem": pem }),
+        ),
         _ => (400, json!({ "ok": false, "code": "bad_which" })),
+    }
+}
+
+/// `GET /api/certs/export?which=system|user`.
+/// Both files are IHateAds's own root. `system` is the file the module installs into the
+/// system trust store. `user` is that same certificate as a `.crt`, so it can be installed
+/// by hand in Android Settings. No other certificate is included.
+pub(crate) fn export(which: &str) -> (u16, Value) {
+    match module_ca() {
+        Some((name, pem)) => export_of(which, &name, &pem),
+        None => (404, json!({ "ok": false, "code": "no_root" })),
     }
 }
 
@@ -554,5 +564,22 @@ mod tests {
         assert_eq!(pem.matches("-----BEGIN CERTIFICATE-----").count(), 2);
         assert_eq!(pem.matches("-----END CERTIFICATE-----").count(), 2);
         assert!(pem.ends_with("\n"));
+    }
+
+    #[test]
+    fn export_is_only_the_module_certificate() {
+        let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+        let (code, user) = super::export_of("user", "aabbccdd.0", pem);
+        assert_eq!(code, 200);
+        assert_eq!(user["filename"], "ihateads-user-ca.crt");
+        assert_eq!(user["pem"], pem);
+        let (code, system) = super::export_of("system", "aabbccdd.0", pem);
+        assert_eq!(code, 200);
+        assert_eq!(system["filename"], "aabbccdd.0");
+        assert_eq!(system["pem"], pem);
+        assert_eq!(user["pem"], system["pem"]);
+        assert_eq!(super::export_of("other", "aabbccdd.0", pem).0, 400);
+        assert_eq!(super::export_of("user", "", pem).0, 404);
+        assert_eq!(super::export_of("system", "aabbccdd.0", "").0, 404);
     }
 }

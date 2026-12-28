@@ -272,7 +272,7 @@ Yes, with no extra module. Open **Settings → Protection → Certificates**:
 
 - **Add certificate**: upload or paste a PEM, DER, CRT / CER, P7B / P7C, P12 / PFX (asks for its password) or Android `<hash>.0` file. IHateAds checks it, shows its subject, issuer, expiry and SHA-256 fingerprint, and puts it into the system store (Conscrypt APEX on Android 14+, `/system/etc/security/cacerts` before) with no reboot. A certificate that is not marked as a CA gets a warning, and you decide.
 - **Trust user certificates**: also trusts every CA you installed in Android Settings (all users and work profiles), and follows when you add or remove one there.
-- **Export system certificate** saves the root certificate the module installs. **Export user certificates** saves the CA certificates found in Android Settings. The module's own certificate is not included in that file.
+- **Export user certificate** saves IHateAds's own certificate as a `.crt` file you can install yourself in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. **Export system certificate** saves that same certificate as the file the module installs into the system trust store. Neither file includes any other certificate.
 
 Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for. Removing a certificate, switching the setting off, disabling or uninstalling IHateAds takes out only what IHateAds added; your certificates in Android Settings are never changed.
 

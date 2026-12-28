@@ -1,3 +1,7 @@
+## [1.0.173]
+
+- **Certificates**: Export user certificate and Export system certificate both save IHateAds's own certificate. The user file is a `.crt` you can install yourself in Android Settings. The system file is the one the module installs into the system trust store. Other certificates are not included.
+
 ## [1.0.172]
 
 - **Certificates**: the system trust store shows the module certificate by name. Export it, or export the CA certificates found in Android Settings, as a PEM file. The module's own certificate is not included in the user export.
