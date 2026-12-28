@@ -6728,6 +6728,7 @@ fn inject_head_scriptlet_checked(html: &[u8], scriptlet: &str, csp_nonce: Option
     out
 }
 
+#[cfg(test)]
 pub fn inject_html_payload(
     html: &[u8],
     css: Option<&str>,
