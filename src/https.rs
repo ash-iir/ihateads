@@ -1,3 +1,6 @@
+#[path = "site_controls.rs"]
+mod site_controls;
+
 use crate::ca::CaAuthority;
 use crate::config::{SharedConfig, SniProxyRule, SniSpoofRule, UserScript};
 use crate::filter::FilterEngine;
@@ -2975,42 +2978,52 @@ where
             fb_desktop_ua,
             us_desktop,
             mut matched_scripts,
+            site,
         ) = {
             let cfg = config.read().await;
-            let matched = if match_html_scripts && cfg.enabled && !domain.is_empty() {
-                matching_userscripts(&cfg.userscripts, &domain)
-                    .into_iter()
-                    .filter(|s| {
-                        (!is_yt && !is_reddit)
-                            || (s.id != "adguard-extra" && s.id != "adguard-popup-blocker")
-                    })
-                    // Only pages the script can run on get its `<script src>` (the in-page
-                    // guard still has the final word).
-                    .filter(|s| userscript_may_run(s, &full_url))
-                    // `@noframes` scripts are not added to iframe documents.
-                    .filter(|s| !(is_frame_request && userscript_noframes(s)))
-                    .cloned()
-                    .collect::<Vec<_>>()
+            let site = if cfg.enabled && !domain.is_empty() {
+                site_controls::Controls::read(cfg.extra.get("site_controls"), &domain)
             } else {
-                Vec::new()
+                site_controls::Controls::default()
             };
+            let matched =
+                if match_html_scripts && cfg.enabled && !domain.is_empty() && !site.skip_scripts {
+                    matching_userscripts(&cfg.userscripts, &domain)
+                        .into_iter()
+                        .filter(|s| {
+                            (!is_yt && !is_reddit)
+                                || (s.id != "adguard-extra" && s.id != "adguard-popup-blocker")
+                        })
+                        // Only pages the script can run on get its `<script src>` (the in-page
+                        // guard still has the final word).
+                        .filter(|s| userscript_may_run(s, &full_url))
+                        // `@noframes` scripts are not added to iframe documents.
+                        .filter(|s| !(is_frame_request && userscript_noframes(s)))
+                        .cloned()
+                        .collect::<Vec<_>>()
+                } else {
+                    Vec::new()
+                };
             let fb_ua = cfg.enabled
+                && !site.skip_scripts
                 && !domain.is_empty()
                 && should_rewrite_fb_desktop_ua(&domain, &target, &cfg.userscripts);
             let us_desktop = cfg.enabled
+                && !site.skip_scripts
                 && !domain.is_empty()
                 && userscript_desktop_site(&cfg.userscripts, &domain);
             (
                 cfg.enabled,
-                cfg.anti_adblock_enabled,
+                cfg.anti_adblock_enabled && !site.skip_ads,
                 cfg.privacy_shield_enabled,
-                cfg.strip_tracking_params,
-                cfg.element_picker_enabled,
-                cfg.collapse_empty_ads,
-                cfg.cookie_auto_reject,
+                cfg.strip_tracking_params && !site.skip_links,
+                cfg.element_picker_enabled && !site.pause,
+                cfg.collapse_empty_ads && !site.skip_ads,
+                cfg.cookie_auto_reject && !site.skip_cookies,
                 fb_ua,
                 us_desktop,
                 matched,
+                site,
             )
         };
         let picker_cache_bypass = picker_cache_bypass_now(enabled && element_picker_enabled);
@@ -3672,11 +3685,26 @@ where
             && !domain.is_empty()
             && !filter.is_collapse_exempt_site(&domain);
         let is_us_store = enabled && !domain.is_empty() && is_userscript_store_domain(&domain);
-        // Web filters (cosmetic filters + scriptlets of the HTTPS filter engine) for this page.
-        let mut web_page = if inject_candidate && web_filters_allowed(&domain, filter) {
+        // An exception is for document changes only. DNS, request blocking, fraud warnings
+        // and privacy headers remain active even while cosmetic filtering is paused.
+        let page_filters =
+            inject_candidate && !site.skip_ads && web_filters_allowed(&domain, filter);
+        let focus = if inject_candidate
+            && !is_frame_request
+            && site.mask != 0
+            && !filter.is_collapse_exempt_site(&domain)
+            && web_scripts_allowed(&domain, &target)
+        {
+            site.mask
+        } else {
+            0
+        };
+        let mut web_page = if page_filters || focus != 0 {
             Some(WebPage {
                 url: full_url.clone(),
-                scripts: web_scripts_allowed(&domain, &target),
+                scripts: page_filters && web_scripts_allowed(&domain, &target),
+                page_filters,
+                focus,
             })
         } else {
             None
@@ -3695,7 +3723,7 @@ where
         // Cosmetic CSS is built only for responses that may get injected, and only once the
         // response is known to be injectable, unless it alone decides whether to inject
         // (net-mitm audit F9). It is cached per host for a minute.
-        let css_wanted = inject_candidate && !domain.is_empty();
+        let css_wanted = inject_candidate && !domain.is_empty() && !site.skip_ads;
         let mut cosmetic_css: Option<Arc<str>> = None;
         let mut css_computed = false;
         if css_wanted && !other_payload {
@@ -3998,7 +4026,9 @@ where
                             || is_us_store
                             || has_userscripts
                             || us_desktop_page
-                            || web_page.as_ref().is_some_and(|w| w.scripts));
+                            || web_page
+                                .as_ref()
+                                .is_some_and(|w| w.scripts || (styles_ok && w.focus != 0)));
                     let has_styles =
                         styles_ok && (pipe_css.is_some() || eff_picker || web_page.is_some());
                     let out = run_html_pipeline_offloaded(HtmlPipelineInput {
@@ -4009,7 +4039,7 @@ where
                         decode_limit,
                         domain: domain.clone(),
                         filter: filter.clone(),
-                        strip_scripts: enabled,
+                        strip_scripts: enabled && !site.skip_ads,
                         collapse: eff_collapse && scripts_ok,
                         cookie_reject: eff_cookie && scripts_ok,
                         clean_links: eff_clean_links && scripts_ok,
@@ -4028,6 +4058,7 @@ where
                         meta_csp_styles: has_styles,
                         web: web_page.take().map(|w| WebPage {
                             scripts: w.scripts && scripts_ok,
+                            focus: if scripts_ok && styles_ok { w.focus } else { 0 },
                             ..w
                         }),
                         web_styles: styles_ok,
@@ -5068,6 +5099,8 @@ struct WebPage {
     url: String,
     /// Scriptlets may run on it (not a sign-in page, the CSP allows our scripts).
     scripts: bool,
+    page_filters: bool,
+    focus: u8,
 }
 
 /// Strips known tracking query parameters from an HTTP request target (`path?query#frag` or full URL)
@@ -6454,13 +6487,14 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
     // Web filters: their stylesheet joins the page's `<style>`; their scriptlets go first.
     let mut web_payload = web
         .as_ref()
+        .filter(|w| w.page_filters)
         .map(|w| {
             filter
                 .web()
                 .page_payload(&w.url, &body, w.scripts, web_styles)
         })
         .unwrap_or_default();
-    let debug_pages = crate::debuglog::pages_on() && web.is_some();
+    let debug_pages = crate::debuglog::pages_on() && web.as_ref().is_some_and(|w| w.page_filters);
     if debug_pages {
         let calls = web_payload
             .script
@@ -6504,6 +6538,15 @@ fn run_html_pipeline(inp: HtmlPipelineInput) -> HtmlPipelineOutput {
             csp_nonce.as_deref(),
         ),
         None => out,
+    };
+    let out = if let Some(page) = web.as_ref().filter(|w| w.focus != 0) {
+        inject_head_scriptlet_checked(
+            &out,
+            &site_controls::script(page.focus),
+            csp_nonce.as_deref(),
+        )
+    } else {
+        out
     };
     // Debug page log: the reporter counts what the stylesheet hid once the page settles.
     let out = if debug_pages && web.as_ref().map(|w| w.scripts).unwrap_or(false) {
