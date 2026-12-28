@@ -4203,6 +4203,10 @@ const DIRECT_PASSTHROUGH_DOMAINS: &[&str] = &[
     "ubldigital.com",
     "nayapay.com",
     "sadapay.pk",
+    "gcash.com",
+    "mynt.xyz",
+    "alipay.com",
+    "alipayplus.com",
     "skatteverket.se",
     "irs.gov",
     "gov.uk",
@@ -8916,6 +8920,10 @@ mod tests {
         assert!(is_direct_passthrough_sni("checkout.stripe.com", &custom));
         assert!(is_direct_passthrough_sni("WWW.HBL.COM.", &custom));
         assert!(is_direct_passthrough_sni("login.gov.uk", &custom));
+        assert!(is_direct_passthrough_sni("api.gcash.com", &custom));
+        assert!(is_direct_passthrough_sni("mgs-gw.paas.mynt.xyz", &custom));
+        assert!(is_direct_passthrough_sni("iclientgw-sea.alipay.com", &custom));
+        assert!(!is_direct_passthrough_sni("notgcash.com", &custom));
 
         // Custom user skip domains
         assert!(is_direct_passthrough_sni("mybank.example", &custom));
