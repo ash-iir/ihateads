@@ -1,3 +1,7 @@
+## [1.0.178]
+
+- **Certificates**: while the IHateAds certificate is not in Android Settings yet, the page shows three short steps to install it, with an **Open Android Settings** button and **Check again**. When you come back from Android Settings, the status updates by itself.
+
 ## [1.0.177]
 
 - **Under the hood**: test-only helpers are no longer built into the daemon, and unused code was removed. No change in behaviour.
