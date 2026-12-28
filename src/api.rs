@@ -668,6 +668,10 @@ async fn handle_connection(
             });
             write_json(&mut stream, 200, &payload).await?;
         }
+        ("GET", "/api/network/activity") => {
+            let payload = crate::network_tools::activity(&config).await;
+            write_json(&mut stream, 200, &payload).await?;
+        }
         ("GET", "/api/stats") => {
             let snap = stats.snapshot(10);
             // Keep the module description fresh whenever the WebUI is open / polling

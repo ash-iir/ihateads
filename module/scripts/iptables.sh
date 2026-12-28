@@ -105,6 +105,10 @@ PID_FILE="${DATA_DIR}/ihateadsd.pid"
 # RAM-only runtime files (overridable for off-device tests only).
 RUN_DIR="${IHATEADS_RUN_DIR:-/dev}"
 # Daemon pid on tmpfs (written by service.sh next to the legacy file on /data).
+NET_PLAN="${RUN_DIR}/.ihateads_limits"
+NET_MARKER="${RUN_DIR}/.ihateads_peers"
+NET_RANGES=""
+NET_PEERS=""
 RUN_PID_FILE="${RUN_DIR}/.ihateads_daemon.pid"
 # Temporary API grants, one "<uid> <expiry epoch s>" per line (RAM only, gone on reboot).
 API_GRANTS_FILE="${RUN_DIR}/.ihateads_api_grants"
@@ -872,7 +876,7 @@ stop_leftovers() {
         if [ "$_sl_cmd" = ipt6 ]; then
             command -v ip6tables >/dev/null 2>&1 || continue
         fi
-        for _sl_th in nat:OUTPUT filter:OUTPUT filter:INPUT mangle:OUTPUT mangle:PREROUTING mangle:FORWARD mangle:POSTROUTING; do
+        for _sl_th in nat:OUTPUT filter:OUTPUT filter:INPUT filter:FORWARD mangle:OUTPUT mangle:PREROUTING mangle:FORWARD mangle:POSTROUTING; do
             _sl_t="${_sl_th%%:*}"
             _sl_h="${_sl_th#*:}"
             _sl_out="$(ipt_retry "$_sl_cmd" -t "$_sl_t" -S "$_sl_h" 2>/dev/null)"
@@ -911,6 +915,8 @@ stop_rules() {
 }
 
 stop_rules_once() {
+    NET_PEERS=""
+    network_peers
     # IPv4 teardown
     cleanup_chain ipt4 nat "$DNS_CHAIN" OUTPUT
     cleanup_chain ipt4 nat "$HTTP_CHAIN" OUTPUT
@@ -1156,6 +1162,7 @@ compute_desired() {
     case "$TRUSTED_PAUSE" in *" https "*) TW_HTTPS=1 ;; esac
     case "$TRUSTED_PAUSE" in *" fw "*) TW_FW=1 ;; esac
 
+    read_network_limits
     TARGET_UIDS=""
     if [ "$TW_HTTPS" -eq 0 ]; then
         [ "$HTTPS_MITM_ENABLED" = "true" ] && TARGET_UIDS="$HTTPS_UIDS"
@@ -1218,7 +1225,7 @@ compute_desired() {
     [ "$BLOCK_DOH_BYPASS" = "true" ] && [ "$W_DNS4_UDP" -eq 1 ] && W_QUIC=1
     [ "$W_SNI4" -eq 1 ] && W_QUIC=1
     # The per-app firewall is a user block list, independent of the daemon's listeners.
-    [ "$ENABLED" = "true" ] && [ -n "$FIREWALL_RULES" ] && [ "$TW_FW" -eq 0 ] && W_FW=1
+    [ "$ENABLED" = "true" ] && [ -n "$FIREWALL_RULES$NET_RANGES" ] && [ "$TW_FW" -eq 0 ] && W_FW=1
 
     # WebUI / API gate: whenever the daemon runs (also with protection paused), unless opted out.
     W_API=0
@@ -1234,7 +1241,7 @@ compute_desired() {
     _cfgv="$(printf '%s|' "$DNS_PORT" "$DNS6_PORT" "$HTTP_PORT" "$SNI_PORT" "$TARGET_UIDS" \
         "$EXCLUDED_UIDS" "$DNS_DIRECT_UIDS" "$GAMING_UIDS" "$QUIC_OK_UIDS" "$EXTRA_PORTS" \
         "$NEVER_RANGES" "$FIREWALL_RULES" "$SNI_FW_UIDS" "$SNI_BLOCK" "$PROXY_ROUTE_HTTPS" \
-        "$PROXY_VPN_MODE" "$BLOCK_DOH_BYPASS" | cksum)"
+        "$PROXY_VPN_MODE" "$BLOCK_DOH_BYPASS$NET_PEERS$NET_RANGES" | cksum)"
     _cfgv="${_cfgv%% *}"
     DESIRED_SIG="e=${ENABLED} tw=${TW_DNS}${TW_HTTPS}${TW_FW} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} doh3=v1 quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} cfgv=${_cfgv} ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
 }
@@ -1652,6 +1659,72 @@ get_active_net_type() {
     echo "$_ty"
 }
 
+# Short-lived decisions from the optional traffic monitor. Heartbeats never enter the
+# rule signature, only the normalized policy. Ignore stale plans and stopped daemons.
+read_network_limits() {
+    NET_PEERS=""
+    NET_RANGES=""
+    [ "$ENABLED" = true ] && [ "$TW_FW" = 0 ] && [ "$DAEMON_ALIVE" = 1 ] && [ -f "$NET_PLAN" ] || return 0
+    _nl_now="$(now_epoch)"
+    _nl_plan="$(awk -v now="$_nl_now" -v pids=" $_pids " '
+        NR == 1 { if ($1 !~ /^[0-9]+$/ || !index(pids," " $1 " ") ||
+                        $2 !~ /^[0-9]+$/ || $2 <= now || $2 > now + 121) exit
+                  next }
+        NR > 121 { exit }
+        $1=="app" && $2 ~ /^1[0-9][0-9][0-9][0-9]$/ && ($3=="all" || $3=="mobile") {print $1, $2, $3}
+        $1=="peer" && $2 ~ /^[A-Za-z0-9_-]+$/ && length($2)<=15 && length($3)==17 &&
+            $3 ~ /^[a-f0-9:]+$/ && $4 ~ /^[0-9]+$/ && ($4==0 || ($4>=16 && $4<=100000)) {print $1, $2, $3, $4}
+        $1=="region" && $2 ~ /^[a-f0-9:.]+\/[0-9]+$/ && length($2)<=48 {print $1, $2}
+    ' "$NET_PLAN" 2>/dev/null)"
+    [ -n "$_nl_plan" ] || return 0
+    _nl_apps="$(printf '%s\n' "$_nl_plan" | awk '$1=="app" {print $2, ($3=="all"?"true":"false"), "true false"}')"
+    if [ -n "$_nl_apps" ]; then
+        FIREWALL_RULES="${FIREWALL_RULES:+$FIREWALL_RULES
+}$_nl_apps"
+        if [ "$SNI_BLOCK" = true ]; then
+            SNI_FW_UIDS="$(expand_uids_all_users "$(printf '%s\n' "$FIREWALL_RULES" | awk '{print $1}' | tr '\n' ' ')")"
+        fi
+    fi
+    NET_PEERS="$(printf '%s\n' "$_nl_plan" | awk '$1=="peer" {print $2,$3,$4}')"
+    NET_RANGES="$(printf '%s\n' "$_nl_plan" | awk '$1=="region" {print $2}')"
+}
+
+# A client rule matches only traffic forwarded from a currently tethered interface
+# and a selected hardware address. It can never apply to the phone's own connections.
+network_peers() {
+    if [ -z "$NET_PEERS" ]; then
+        if [ -f "$NET_MARKER" ]; then
+            cleanup_chain ipt4 filter IHATEADS_PEER FORWARD
+            command -v ip6tables >/dev/null 2>&1 && cleanup_chain ipt6 filter IHATEADS_PEER FORWARD
+            if ! ipt4 -t filter -S FORWARD | grep -q IHATEADS_PEER &&
+               ! ipt6 -t filter -S FORWARD 2>/dev/null | grep -q IHATEADS_PEER; then
+                rm -f "$NET_MARKER"
+            fi
+        fi
+        return 0
+    fi
+    : > "$NET_MARKER" || return 0
+    for _np_cmd in ipt4 ipt6; do
+        if [ "$_np_cmd" = ipt6 ]; then has_ip6_filter || continue; fi
+        prep_chain "$_np_cmd" filter IHATEADS_PEER FORWARD
+        _np_index=0
+        while IFS=' ' read -r _np_if _np_mac _np_kb; do
+            [ -n "$_np_if" ] && [ -n "$_np_mac" ] || continue
+            _np_index=$((_np_index + 1))
+            if [ "$_np_kb" = 0 ]; then
+                "$_np_cmd" -t filter -A IHATEADS_PEER -i "$_np_if" -m mac --mac-source "$_np_mac" -j DROP
+            else
+                "$_np_cmd" -t filter -A IHATEADS_PEER -i "$_np_if" -m mac --mac-source "$_np_mac" \
+                    -m hashlimit --hashlimit-above "${_np_kb}kb/s" --hashlimit-mode srcip \
+                    --hashlimit-name "iha${_np_cmd}${_np_index}" -j DROP
+            fi
+        done <<NET_ROWS
+$NET_PEERS
+NET_ROWS
+        ensure_jump "$_np_cmd" filter FORWARD IHATEADS_PEER 1
+    done
+}
+
 # Per-App Firewall (block Wi-Fi and/or Mobile data by UID in filter OUTPUT)
 apply_fw_chain() {
     cmd="$1"
@@ -1702,6 +1775,12 @@ apply_fw_chain() {
         done
     done
 
+    for _nr in $NET_RANGES; do
+        case "$cmd:$_nr" in
+            ipt4:*:*|ipt6:*.*) continue ;;
+        esac
+        "$cmd" -t filter -A "$FW_CHAIN" -d "$_nr" -m owner --uid-owner 10000-19999 -j REJECT
+    done
     ensure_jump "$cmd" filter OUTPUT "$FW_CHAIN" 1
 }
 
@@ -1965,6 +2044,7 @@ start_rules() {
     start_http_mitm "$W_HTTP4" "$W_HTTP6"
     start_sni_block "$W_SNI4" "$W_SNI6"
     start_firewall "$W_FW"
+    network_peers
     start_api_gate "$W_API"
     if [ "$ENABLED" = "true" ]; then
         start_hotspot_mangle 1

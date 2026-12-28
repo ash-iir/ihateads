@@ -18,6 +18,7 @@ mod gm_xhr;
 mod https;
 mod icon_helper;
 mod list_schedule;
+mod network_tools;
 mod nordvpn;
 mod oem;
 mod proc_run;
@@ -388,6 +389,7 @@ async fn async_main() {
     // whole session. While it is down the phone stays online (fail open, owner rule).
     proxy::spawn_wireguard_watchdog(shared_config.clone());
     fw_newapps::spawn(shared_config.clone());
+    network_tools::spawn(shared_config.clone());
     tile_pause::spawn(shared_config.clone());
     // Keep an active public SOCKS5/HTTP profile working: re-check it every minute and switch
     // to a fresh proxy from the maintained lists when it stops working.
