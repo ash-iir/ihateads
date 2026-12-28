@@ -173,7 +173,75 @@ pub(crate) fn status(cfg: &Config) -> Value {
         "progress": progress.map(|(done, total)| json!({ "done": done, "total": total })),
         "last_apply": last.map(|(at, ok)| json!({ "at": at, "ok": ok })),
         "max_custom": certparse::MAX_CUSTOM,
+        "root": root_info(),
     })
+}
+
+/// The module's own root certificate, if it has been created on this device.
+fn root_info() -> Value {
+    let Some(der) = own_ca_ders().into_iter().next() else {
+        return json!({ "present": false });
+    };
+    match certparse::parse_x509(&der) {
+        Ok((info, _)) => json!({
+            "present": true,
+            "name": info.name,
+            "subject": info.subject,
+            "sha256": info.sha256,
+            "not_after": info.not_after,
+        }),
+        Err(_) => json!({ "present": true }),
+    }
+}
+
+/// PEM text of each certificate, in order.
+pub(crate) fn pem_bundle(ders: &[Vec<u8>]) -> String {
+    let mut out = String::new();
+    for der in ders {
+        out.push_str(&certparse::to_pem(der));
+    }
+    out
+}
+
+/// `GET /api/certs/export?which=system|user`.
+/// `system` is the certificate the module installs. `user` is every CA in Android
+/// Settings except that one.
+pub(crate) fn export(which: &str) -> (u16, Value) {
+    match which {
+        "system" => {
+            let ders = own_ca_ders();
+            if ders.is_empty() {
+                return (404, json!({ "ok": false, "code": "no_root" }));
+            }
+            (
+                200,
+                json!({
+                    "ok": true,
+                    "filename": "system-ca.pem",
+                    "pem": pem_bundle(&ders),
+                }),
+            )
+        }
+        "user" => {
+            let own = own_ca_ders();
+            let ders: Vec<Vec<u8>> = certparse::list_user_stores(Path::new(USER_STORE_ROOT), &own)
+                .into_iter()
+                .map(|(_, c)| c.der)
+                .collect();
+            if ders.is_empty() {
+                return (404, json!({ "ok": false, "code": "no_user" }));
+            }
+            (
+                200,
+                json!({
+                    "ok": true,
+                    "filename": "user-cas.pem",
+                    "pem": pem_bundle(&ders),
+                }),
+            )
+        }
+        _ => (400, json!({ "ok": false, "code": "bad_which" })),
+    }
 }
 
 /// The bytes of an upload (`b64`, a file read in the browser) or a paste (`text`).
@@ -478,5 +546,13 @@ mod tests {
         assert_eq!(parse_progress("12"), None, "partial write");
         assert_eq!(parse_progress("a b"), None);
         assert_eq!(parse_progress("1 2 3"), None);
+    }
+
+    #[test]
+    fn pem_bundle_wraps_every_certificate() {
+        let pem = super::pem_bundle(&[b"abc".to_vec(), b"def".to_vec()]);
+        assert_eq!(pem.matches("-----BEGIN CERTIFICATE-----").count(), 2);
+        assert_eq!(pem.matches("-----END CERTIFICATE-----").count(), 2);
+        assert!(pem.ends_with("\n"));
     }
 }

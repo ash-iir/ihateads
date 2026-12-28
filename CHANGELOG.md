@@ -1,3 +1,7 @@
+## [1.0.172]
+
+- **Certificates**: the system trust store shows the module certificate by name. Export it, or export the CA certificates found in Android Settings, as a PEM file. The module's own certificate is not included in the user export.
+
 ## [1.0.171]
 
 - **Dashboard**: the block rate shows since when it counts, the filter shortcut shows how many lists are on, and the 24-hour chart updates smoothly.

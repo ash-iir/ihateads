@@ -2344,6 +2344,12 @@
     if (tg && !state.certToggleBusy) tg.checked = !!st.trust_user_certs;
     const inj = $('certs-injected');
     if (inj) inj.textContent = String((st.injected || []).length);
+    const rootName = $('certs-root-name');
+    if (rootName) {
+      rootName.textContent = st.root && st.root.present && st.root.name
+        ? st.root.name
+        : (st.root && st.root.present ? t('Module certificate') : t('Not created yet'));
+    }
     const pr = st.applying && st.progress && st.progress.total ? ` ${Math.min(st.progress.done, st.progress.total)}/${st.progress.total}` : '';
     const la = $('certs-last-apply');
     if (la) {
@@ -2562,6 +2568,38 @@
       loadCerts();
     }
   }
+  function certExportError(res) {
+    if (res.code === 'no_user') return t('No user certificates found in Android Settings.');
+    if (res.code === 'no_root') return t('The module certificate is not on this device yet.');
+    return t('Export failed: {msg}', { msg: res.error || res.code || '' });
+  }
+  async function exportCerts(which) {
+    const btn = $(which === 'system' ? 'btn-cert-export-system' : 'btn-cert-export-user');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api('/api/certs/export?which=' + encodeURIComponent(which), { timeout: 20000, allowError: true });
+      if (!res || res.ok === false) { toast(certExportError(res || {})); return; }
+      const pem = res.pem || '';
+      const filename = res.filename || (which === 'system' ? 'system-ca.pem' : 'user-cas.pem');
+      const copied = await copyText(pem);
+      try {
+        const blob = new Blob([pem], { type: 'application/x-pem-file' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      } catch {}
+      toast(copied ? t('Certificate copied and saved') : t('Certificate saved'), 3500);
+    } catch (err) {
+      toast(t('Export failed: {msg}', { msg: err.message }));
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
   async function applyCertsNow() {
     try {
       state.certApplyAt = Date.now();
@@ -2599,6 +2637,8 @@
   });
   $('certs-user-toggle')?.addEventListener('change', (e) => setUserCertTrust(e.target.checked));
   $('btn-certs-apply')?.addEventListener('click', () => applyCertsNow());
+  $('btn-cert-export-system')?.addEventListener('click', () => exportCerts('system'));
+  $('btn-cert-export-user')?.addEventListener('click', () => exportCerts('user'));
 
   // Forms the user is editing keep their text when the config reloads (another save,
   // a list update finishing, a tab switch); a successful save of that form clears it.

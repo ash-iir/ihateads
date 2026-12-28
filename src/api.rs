@@ -1243,6 +1243,14 @@ async fn handle_connection(
             write_json(&mut stream, 200, &json!({ "ok": true })).await?;
         }
         // v1.0.127: Settings -> Certificates (custom CAs + user-certificate trust).
+        ("GET", "/api/certs/export") => {
+            let which = parse_query_str(query, "which").unwrap_or_default();
+            let (code, payload) =
+                tokio::task::spawn_blocking(move || crate::certs_api::export(&which))
+                    .await
+                    .unwrap_or_else(|_| (500, json!({ "ok": false, "error": "internal error" })));
+            write_json(&mut stream, code, &payload).await?;
+        }
         ("GET", "/api/certs") => {
             let payload = {
                 let cfg = config.read().await.clone();
