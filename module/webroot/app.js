@@ -1079,6 +1079,8 @@
       // ihateadsd: never report it as success or show the daemon as online because of it.
       if (!parsed && res.status !== 204) throw new Error('Bad response');
       setOnline(true);
+      // Issue #33: a WireGuard routing change still applying in the background.
+      if (data && data.wg_pending) waitForWireGuard();
       return data;
     } catch (err) {
       if (err instanceof TypeError && rootBridge() && !opts._woke) {
@@ -1090,7 +1092,9 @@
           return api(path, { ...opts, _woke: true });
         }
       }
-      if (err.name === 'AbortError' || err instanceof TypeError) {
+      // opts.keepOnline: a slow request (a WireGuard switch can take several seconds) that
+      // timed out says nothing about the daemon; the caller checks the real state itself.
+      if ((err.name === 'AbortError' || err instanceof TypeError) && !(opts.keepOnline && err.name === 'AbortError')) {
         setOnline(false, err.name === 'AbortError' ? t('Request timed out.') : t('Cannot reach ihateadsd API.'));
       }
       throw err;
@@ -6369,8 +6373,28 @@
     }
   });
 
-  $('proxy-toggle').addEventListener('change', async (e) => {
-    const want = e.target.checked;
+  // Issue #33: one WireGuard switch request at a time. Taps while one is running only remember
+  // the last wanted state, which is sent when it finishes; the daemon applies the last one too.
+  var proxyToggleBusy = false;
+  var proxyToggleWant = null;
+  $('proxy-toggle').addEventListener('change', (e) => {
+    proxyToggleWant = e.target.checked;
+    if (!proxyToggleBusy) runProxyToggles();
+  });
+  async function runProxyToggles() {
+    proxyToggleBusy = true;
+    try {
+      while (proxyToggleWant !== null) {
+        const want = proxyToggleWant;
+        proxyToggleWant = null;
+        await sendProxyToggle(want);
+      }
+    } finally {
+      proxyToggleBusy = false;
+    }
+  }
+  async function sendProxyToggle(want) {
+    const toggle = $('proxy-toggle');
     const activeProf =
       state.proxyProfiles.find((p) => p.id === state.activeProxyId) || state.proxyProfiles[0] || null;
     let payload;
@@ -6393,7 +6417,7 @@
     if (want && payload.protocol === 'wireguard') {
       const wgErr = validateWgConf(payload.wg_config);
       if (wgErr) {
-        e.target.checked = false;
+        if (proxyToggleWant === null) toggle.checked = false;
         $('vpn-add-form-wrap')?.classList.remove('hidden');
         showProxyBanner(false, wgErr);
         toast(wgErr, 3500);
@@ -6401,17 +6425,52 @@
       }
     }
     try {
-      const res = await api('/api/proxy/toggle', { method: 'POST', body: payload, timeout: 12000 });
+      const res = await api('/api/proxy/toggle', { method: 'POST', body: payload, timeout: 20000, keepOnline: true });
       $('proxy-test-result').classList.add('hidden');
       renderProxyProfiles();
-      toast(res.enabled ? t('Root VPN / Proxy enabled') : t('Root VPN / Proxy disabled'));
+      if (proxyToggleWant === null) toast(res.enabled ? t('Root VPN / Proxy enabled') : t('Root VPN / Proxy disabled'));
       refreshDashboard().catch(() => {});
     } catch (err) {
-      e.target.checked = !want;
+      if (err.name === 'AbortError') {
+        // Still switching in the daemon: wait for it and show what it really did.
+        toast(t('Applying…'), 2500);
+        await waitForWireGuard();
+        return;
+      }
+      if (proxyToggleWant === null) toggle.checked = !want;
       showProxyBanner(false, err.message);
       toast(t('Toggle failed: {msg}', { msg: err.message }), 3500);
     }
-  });
+  }
+
+  // Waits (up to 45 s) until the daemon has finished changing the tunnel or its rules, then
+  // shows the real state: the switch follows the saved config unless a newer tap is pending.
+  var wgWaitRunning = false;
+  async function waitForWireGuard() {
+    if (wgWaitRunning) return;
+    wgWaitRunning = true;
+    try {
+      const until = Date.now() + 45000;
+      while (Date.now() < until) {
+        await new Promise((r) => setTimeout(r, 1500));
+        let st;
+        try {
+          st = await api('/api/status', { timeout: 5000, keepOnline: true });
+        } catch (_) {
+          continue;
+        }
+        if (st && st.proxy && st.proxy.busy) continue;
+        if (st && st.proxy && proxyToggleWant === null) $('proxy-toggle').checked = !!st.proxy.enabled;
+        break;
+      }
+    } finally {
+      wgWaitRunning = false;
+    }
+    renderProxyProfiles();
+    refreshDashboard().catch(() => {});
+  }
+
+
 
   $('btn-test-proxy').addEventListener('click', async () => {
     const btn = $('btn-test-proxy');

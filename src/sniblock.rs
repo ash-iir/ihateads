@@ -382,6 +382,21 @@ impl FsUidGuard {
         let Some(uid) = uid.filter(|u| u % 100_000 >= 10_000) else {
             return Self { prev: None };
         };
+        Self::set(uid)
+    }
+}
+
+impl FsUidGuard {
+    /// Like `enter`, for a system UID (below 10000, never root): the daemon's own sockets that
+    /// must leave outside the WireGuard tunnel (`dns::DIRECT_ROUTE_UID`).
+    pub(crate) fn enter_system(uid: Option<u32>) -> Self {
+        let Some(uid) = uid.filter(|u| *u != 0 && *u < 10_000) else {
+            return Self { prev: None };
+        };
+        Self::set(uid)
+    }
+
+    fn set(uid: u32) -> Self {
         // SAFETY: plain libc calls without pointers; `setfsuid(-1)` only reads the value.
         unsafe {
             if libc::geteuid() != 0 {

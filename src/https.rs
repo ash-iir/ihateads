@@ -1096,11 +1096,10 @@ async fn connect_upstream_tcp(
     let (proxy_cfg, direct_mark) = {
         let cfg = config.read().await;
         let proto = cfg.proxy.protocol.to_ascii_lowercase();
-        // Apps kept out of WireGuard (VPN off, filtering on): what IHateAds fetches for them
+        // Apps kept out of WireGuard (exclude list, or not on the include list): what IHateAds fetches for them
         // is dialed with a socket owned by the app, so it leaves the way the app's own traffic
         // does (outside the tunnel) instead of the way the daemon's traffic does.
-        let direct_mark = if wg_excluded_app(&cfg.proxy, client_uid) && crate::proxy::is_wg_active()
-        {
+        let direct_mark = if wg_direct_app(&cfg.proxy, client_uid) && crate::proxy::is_wg_active() {
             client_uid
         } else {
             None
@@ -1178,23 +1177,26 @@ async fn connect_upstream_tcp(
     Ok(stream)
 }
 
-/// True when `uid` is on the WireGuard-only exclude list (`proxy.vpn_exclude_uids`) of an
-/// enabled WireGuard proxy. Matched by app id, so clones and work-profile copies count too.
-pub(crate) fn wg_excluded_app(proxy: &crate::config::ProxyConfig, uid: Option<u32>) -> bool {
+/// True when the WireGuard routing sends `uid`'s own traffic outside the tunnel: in exclude
+/// mode it is on `proxy.vpn_exclude_uids`, in include mode it is NOT on `proxy.vpn_include_uids`
+/// (issue #33). Only for app UIDs of an enabled WireGuard proxy. Matched by app id, so clones
+/// and work-profile copies count too. What IHateAds fetches or resolves for such an app then
+/// leaves the same way (outside the tunnel); wireguard.sh lets the daemon's app-owned sockets
+/// out directly in both modes.
+pub(crate) fn wg_direct_app(proxy: &crate::config::ProxyConfig, uid: Option<u32>) -> bool {
     let Some(uid) = uid else {
         return false;
     };
-    if uid % 100_000 < 10_000
-        || !proxy.enabled
-        || !proxy.protocol.eq_ignore_ascii_case("wireguard")
-        || proxy.vpn_mode == "include"
+    if uid % 100_000 < 10_000 || !proxy.enabled || !proxy.protocol.eq_ignore_ascii_case("wireguard")
     {
         return false;
     }
-    proxy
-        .vpn_exclude_uids
-        .iter()
-        .any(|&u| u % 100_000 == uid % 100_000)
+    let same_app = |u: &u32| u % 100_000 == uid % 100_000;
+    if proxy.vpn_mode == "include" {
+        !proxy.vpn_include_uids.iter().any(same_app)
+    } else {
+        proxy.vpn_exclude_uids.iter().any(same_app)
+    }
 }
 
 /// `TcpStream::connect`, or with `owner` set, through a socket created under that app UID
@@ -7770,28 +7772,36 @@ mod tests {
     }
 
     #[test]
-    fn v130_wg_excluded_app_matches_app_id_in_exclude_mode_only() {
+    fn v130_wg_direct_app_matches_app_id_in_both_modes() {
         let mut p = crate::config::ProxyConfig {
             enabled: true,
             protocol: "wireguard".to_string(),
             vpn_exclude_uids: vec![10189],
             ..Default::default()
         };
-        assert!(wg_excluded_app(&p, Some(10189)));
+        assert!(wg_direct_app(&p, Some(10189)));
         assert!(
-            wg_excluded_app(&p, Some(1_010_189)),
+            wg_direct_app(&p, Some(1_010_189)),
             "clone / work profile copy"
         );
-        assert!(!wg_excluded_app(&p, Some(10190)));
-        assert!(!wg_excluded_app(&p, None));
+        assert!(!wg_direct_app(&p, Some(10190)));
+        assert!(!wg_direct_app(&p, None));
+        assert!(!wg_direct_app(&p, Some(1000)), "system uids never");
+        // Issue #33: include mode, apps NOT on the include list are direct.
         p.vpn_mode = "include".to_string();
-        assert!(!wg_excluded_app(&p, Some(10189)));
+        p.vpn_include_uids = vec![10200];
+        assert!(wg_direct_app(&p, Some(10189)));
+        assert!(!wg_direct_app(&p, Some(10200)));
+        assert!(
+            !wg_direct_app(&p, Some(1_010_200)),
+            "included in another user"
+        );
         p.vpn_mode = "exclude".to_string();
         p.protocol = "socks5".to_string();
-        assert!(!wg_excluded_app(&p, Some(10189)));
+        assert!(!wg_direct_app(&p, Some(10189)));
         p.protocol = "wireguard".to_string();
         p.enabled = false;
-        assert!(!wg_excluded_app(&p, Some(10189)));
+        assert!(!wg_direct_app(&p, Some(10189)));
     }
 
     #[test]

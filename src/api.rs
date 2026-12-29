@@ -640,6 +640,7 @@ async fn handle_connection(
                     "enabled": cfg.proxy.enabled,
                     "protocol": cfg.proxy.protocol,
                     "active": proxy_active,
+                    "busy": crate::proxy::wg_busy(),
                     "no_response": wg_on && crate::proxy::wg_stalled_secs() >= crate::proxy::WG_STALL_SECS,
                     "nord_repicks": crate::proxy::nord_repicks(),
                     "nord_gave_up": crate::proxy::nord_gave_up(),

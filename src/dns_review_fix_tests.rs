@@ -338,6 +338,7 @@ async fn fix3_plaintext_fallback_still_resolves_but_cache_ttl_is_capped() {
         qtype: QTYPE_A,
         qclass: QCLASS_IN,
         do_bit: false,
+        direct: false,
     };
     let g = c.cache.lock().unwrap();
     let idx = *g.map.get(&key).expect("cached");
@@ -578,6 +579,7 @@ fn fix9_cache_byte_budget_and_oversize_skip() {
         qtype: QTYPE_A,
         qclass: QCLASS_IN,
         do_bit: false,
+        direct: false,
     };
     cache.insert(key(0), vec![0u8; CACHE_MAX_ENTRY_BYTES + 1], 60, now);
     assert_eq!(cache.len(), 0, "oversized answer not cached");

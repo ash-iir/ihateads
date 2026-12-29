@@ -821,6 +821,7 @@ async fn netqa_refresh_keeps_local_names_on_network_dns() {
         qtype: QTYPE_A,
         qclass: QCLASS_IN,
         do_bit: false,
+        direct: false,
     };
     ctx.refresh_stale_entry(
         &q,
@@ -860,6 +861,7 @@ async fn netqa_refresh_strips_ech() {
         qtype: QTYPE_HTTPS,
         qclass: QCLASS_IN,
         do_bit: false,
+        direct: false,
     };
     ctx.refresh_stale_entry(
         &q,

@@ -460,6 +460,15 @@ include_daemon_tail() {
     $_it_cmd -t "$_it_table" -A "$_it_chain" -m owner --gid-owner "$BYPASS_GID" "$@"
 }
 
+# Issue #33: sockets the daemon opens for apps that WireGuard keeps out of the tunnel are not
+# owned by root: HTTPS it fetches for such an app is owned by that app's UID, and its upstream
+# DNS for such apps by AID_NOBODY (9999). They leave directly, in both routing modes, before
+# the daemon's own (root) rules; the kill switch and the IPv6 leak block let them through too.
+# daemon_direct_return <cmd> <table> <chain>
+daemon_direct_return() {
+    $1 -t "$2" -A "$3" -m owner --gid-owner "$BYPASS_GID" ! --uid-owner 0 -j RETURN
+}
+
 # Kill switch exemption for the daemon's own traffic (review https #13): when the user routes
 # the daemon's DNS or HTTPS outside the tunnel on purpose, the whole GID stays exempt (old
 # behaviour). Otherwise only its DNS ports (53/853) are exempt, so MITM'd HTTPS that the daemon
@@ -689,6 +698,7 @@ apply_firewall_rules() {
             case "$uid" in ''|*[!0-9]*) continue ;; esac
             ipt4 -t mangle -A "$WG_CHAIN" -m owner --uid-owner "$uid" -j RETURN
         done
+        daemon_direct_return ipt4 mangle "$WG_CHAIN"
         apply_daemon_gid_rules ipt4 mangle "$WG_CHAIN" "$route_dns" "$route_https"
         if [ "$vpn_mode" = "include" ]; then
             for uid in $vpn_include_uids; do
@@ -737,6 +747,7 @@ apply_firewall_rules() {
             case "$uid" in ''|*[!0-9]*) continue ;; esac
             ipt6 -t mangle -A "$WG_CHAIN" -m owner --uid-owner "$uid" -j RETURN
         done
+        daemon_direct_return ipt6 mangle "$WG_CHAIN"
         apply_daemon_gid_rules ipt6 mangle "$WG_CHAIN" "$route_dns" "$route_https"
         if [ "$vpn_mode" = "include" ]; then
             for uid in $vpn_include_uids; do
@@ -773,6 +784,7 @@ apply_firewall_rules() {
             case "$uid" in ''|*[!0-9]*) continue ;; esac
             ipt6 -t filter -A "$WG_V6BLK_CHAIN" -m owner --uid-owner "$uid" -j RETURN
         done
+        daemon_direct_return ipt6 filter "$WG_V6BLK_CHAIN"
         apply_daemon_gid_rules ipt6 filter "$WG_V6BLK_CHAIN" "$route_dns" "$route_https"
         if [ "$WG_ADD_ERR" -ne 0 ]; then
             # A missing RETURN (lock busy) would turn the leak block into an IPv6 blackout.
@@ -819,6 +831,7 @@ apply_firewall_rules() {
         ipt4 -t filter -A "$ks_new" -d 169.254.0.0/16 -j RETURN
         ipt4 -t filter -A "$ks_new" -m mark --mark "$WG_SELF_MARK" -j RETURN
         ks_daemon_exempt ipt4 "$ks_new"
+        daemon_direct_return ipt4 filter "$ks_new"
         case "$ep_host" in
             [0-9]*.[0-9]*.[0-9]*.[0-9]*)
                 ipt4 -t filter -A "$ks_new" -d "${ep_host}/32" -j RETURN
@@ -861,6 +874,7 @@ apply_firewall_rules() {
             ipt6 -t filter -A "$ks_new" -p udp --dport 53 -j RETURN
             ipt6 -t filter -A "$ks_new" -p tcp --dport 53 -j RETURN
             ks_daemon_exempt ipt6 "$ks_new"
+            daemon_direct_return ipt6 filter "$ks_new"
             case "$ep_host" in
                 *:*)
                     ipt6 -t filter -A "$ks_new" -d "${ep_host}/128" -j RETURN

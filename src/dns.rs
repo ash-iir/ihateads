@@ -1390,6 +1390,88 @@ pub struct CacheKey {
     pub qclass: u16,
     /// EDNS DO bit of the query: DNSSEC-validating clients get their own (RRSIG) answers.
     pub do_bit: bool,
+    /// Resolved outside the WireGuard tunnel (issue #33): apps kept out of the tunnel get
+    /// answers from the direct path, never one fetched through the tunnel, and the other way.
+    pub direct: bool,
+}
+
+/// UID of the daemon's upstream DNS sockets that must leave outside the WireGuard tunnel
+/// (issue #33). AID_NOBODY: a system UID (Android's per-app firewall and doze rules let
+/// UIDs below 10000 through), never an app. wireguard.sh lets every daemon socket (GID 19999)
+/// that is not owned by root out directly, the same way as the app-owned HTTPS sockets.
+pub(crate) const DIRECT_ROUTE_UID: u32 = 9999;
+
+tokio::task_local! {
+    /// Set for a lookup made for an app whose traffic WireGuard keeps out of the tunnel.
+    static UPSTREAM_DIRECT: bool;
+}
+
+/// True inside a lookup that must reach the upstream outside the WireGuard tunnel.
+fn upstream_direct() -> bool {
+    UPSTREAM_DIRECT.try_with(|d| *d).unwrap_or(false)
+}
+
+/// Runs `fut` with the upstream route of the calling lookup (spawned work keeps it).
+fn with_upstream_route<F: std::future::Future>(
+    direct: bool,
+    fut: F,
+) -> impl std::future::Future<Output = F::Output> {
+    UPSTREAM_DIRECT.scope(direct, fut)
+}
+
+/// Owner of the next upstream socket: `DIRECT_ROUTE_UID` on the direct route, else the daemon.
+fn upstream_socket_owner() -> crate::sniblock::FsUidGuard {
+    crate::sniblock::FsUidGuard::enter_system(upstream_direct().then_some(DIRECT_ROUTE_UID))
+}
+
+/// UDP socket for an upstream query, owned for the route of the current lookup.
+fn bind_upstream_udp(bind_addr: SocketAddr) -> std::io::Result<UdpSocket> {
+    let std_sock = {
+        let _owner = upstream_socket_owner();
+        std::net::UdpSocket::bind(bind_addr)?
+    };
+    std_sock.set_nonblocking(true)?;
+    UdpSocket::from_std(std_sock)
+}
+
+/// TCP connection to an upstream, owned for the route of the current lookup.
+async fn connect_upstream_tcp(addr: SocketAddr) -> std::io::Result<TcpStream> {
+    let sock = {
+        let _owner = upstream_socket_owner();
+        if addr.is_ipv4() {
+            tokio::net::TcpSocket::new_v4()?
+        } else {
+            tokio::net::TcpSocket::new_v6()?
+        }
+    };
+    sock.connect(addr).await
+}
+
+/// WireGuard splits the phone's traffic (issue #33): the tunnel is up, it carries the daemon's
+/// DNS (`route_dns`), and some apps stay outside it (include mode, or an exclude list).
+fn wg_dns_split(proxy: &ProxyConfig, wg_up: bool) -> bool {
+    wg_up
+        && proxy.enabled
+        && proxy.protocol.eq_ignore_ascii_case("wireguard")
+        && proxy.route_dns
+        && (proxy.vpn_mode == "include" || !proxy.vpn_exclude_uids.is_empty())
+}
+
+/// Whether a lookup for `uid` goes upstream outside the tunnel. Apps follow their own routing
+/// (`wg_direct_app`); other system UIDs are outside the tunnel only in include mode; netd /
+/// root (app unknown) and no UID stay in the tunnel, so an included app's lookups never leak.
+fn dns_route_direct(proxy: &ProxyConfig, uid: Option<u32>) -> bool {
+    match uid {
+        Some(u) if u % 100_000 >= 10_000 => crate::https::wg_direct_app(proxy, Some(u)),
+        Some(u) if u == crate::requester::AID_ROOT || u == crate::requester::AID_DNS => false,
+        Some(u) => proxy.vpn_mode == "include" && !proxy.vpn_include_uids.contains(&u),
+        None => false,
+    }
+}
+
+/// Route of a lookup netd made: direct only when every app waiting on netd is direct.
+fn dns_route_direct_all(proxy: &ProxyConfig, apps: &[u32]) -> bool {
+    !apps.is_empty() && apps.iter().all(|a| dns_route_direct(proxy, Some(*a)))
 }
 
 #[derive(Debug, Clone)]
@@ -2370,7 +2452,7 @@ impl DnsContext {
         } else {
             let ip = self.resolve_bootstrap(host, fallback).await?;
             let addr = SocketAddr::new(ip, port);
-            TcpStream::connect(addr)
+            connect_upstream_tcp(addr)
                 .await
                 .map_err(|e| format!("tcp connect {}: {}", addr, e))?
         };
@@ -2441,25 +2523,33 @@ impl DnsContext {
             0
         };
         let is_bypassed = |uid: u32| snap.is_bypassed(uid);
+        // Issue #33: WireGuard keeps some apps out of the tunnel while it carries the daemon's
+        // DNS. Their lookups then go upstream outside the tunnel too (same exit as their traffic).
+        let split = wg_dns_split(&snap.proxy, crate::proxy::is_wg_active());
+        let mut netd_apps: Option<Vec<u32>> = None;
+        let attribution = enabled
+            && needs_app_attribution(
+                excluded_apps,
+                app_rules,
+                self.stats.is_logging_enabled() || crate::temporary::active(),
+            );
         // Attribute the lookup to an app (Bypass, per-app rules, per-app log: issues #14, #15).
         // Android sends app lookups from netd as root / AID_DNS; the app is found from the
         // lookups netd has in progress. With several apps waiting at once it stays unknown.
         let (bypass, uid) = match client_uid {
             Some(u) if is_bypassed(u) => (true, Some(u)),
             Some(u)
-                if enabled
-                    && (u == crate::requester::AID_ROOT || u == crate::requester::AID_DNS)
-                    && needs_app_attribution(
-                        excluded_apps,
-                        app_rules,
-                        self.stats.is_logging_enabled() || crate::temporary::active(),
-                    ) =>
+                if (u == crate::requester::AID_ROOT || u == crate::requester::AID_DNS)
+                    && (attribution || split) =>
             {
                 // A dump of every unix socket on the phone: only when a feature needs the app,
                 // off the async workers, and one dump serves a whole burst of lookups.
                 let pending = crate::requester::pending_lookup_uids_since(arrived).await;
                 let apps: Vec<u32> = pending.into_iter().filter(|p| *p >= 10_000).collect();
-                if !excluded_apps.is_empty()
+                let apps = netd_apps.insert(apps);
+                if !attribution {
+                    (false, client_uid)
+                } else if !excluded_apps.is_empty()
                     && !apps.is_empty()
                     && apps.iter().all(|p| is_bypassed(*p))
                 {
@@ -2472,8 +2562,16 @@ impl DnsContext {
             }
             other => (false, other),
         };
+        let route_direct = split
+            && match &netd_apps {
+                Some(apps) => dns_route_direct_all(&snap.proxy, apps),
+                None => dns_route_direct(&snap.proxy, uid.or(client_uid)),
+            };
         let mut bypass = bypass;
-        let mut zero_ttl = bypass;
+        // While the routes are split, netd must not cache an answer and hand it to an app on
+        // the other route (its cache is shared by every app on the network); the daemon's own
+        // cache keeps the two routes apart.
+        let mut zero_ttl = bypass || split;
         // Parsed once for the per-app rules and the lookup itself.
         let parsed_query = parse_dns_query(query);
         if let Some(reply) = non_query_reply(query, &parsed_query) {
@@ -2544,8 +2642,9 @@ impl DnsContext {
                 }
             }
         }
-        let resp = self
-            .handle_query_impl(
+        let resp = with_upstream_route(
+            route_direct,
+            self.handle_query_impl(
                 &snap,
                 query,
                 parsed_query,
@@ -2553,8 +2652,9 @@ impl DnsContext {
                 uid,
                 bypass,
                 blocked_ttl_val,
-            )
-            .await?;
+            ),
+        )
+        .await?;
         if zero_ttl {
             // Never let netd cache (and share with other apps) an answer meant for one app.
             let mut resp = resp;
@@ -2758,6 +2858,7 @@ impl DnsContext {
             qtype: parsed.qtype,
             qclass: parsed.qclass,
             do_bit: query_do_bit(query, &parsed),
+            direct: upstream_direct(),
         };
         let mut rejoined = false;
         let inflight_tx = loop {
@@ -2805,7 +2906,7 @@ impl DnsContext {
                         let q_bg = query.to_vec();
                         let key_bg = cache_key.clone();
                         let qname_bg = parsed.qname.clone();
-                        tokio::spawn(async move {
+                        tokio::spawn(with_upstream_route(key_bg.direct, async move {
                             let snap_bg = ctx_bg.snapshot().await;
                             ctx_bg
                                 .refresh_stale_entry(
@@ -2821,7 +2922,7 @@ impl DnsContext {
                                     check_rebind,
                                 )
                                 .await;
-                        });
+                        }));
                     }
                     let resp = cap_temp_allow_ttl(
                         finalize_for_client(hit.response, query, &parsed, is_tcp),
@@ -3328,7 +3429,8 @@ impl DnsContext {
                     let q = query.to_vec();
                     let up = upstream.to_string();
                     let fb = fb_owned.clone();
-                    tokio::spawn(async move {
+                    let direct = upstream_direct();
+                    tokio::spawn(with_upstream_route(direct, async move {
                         let _slot = slot;
                         let r = if is_doh {
                             me.forward_doh(&q, &up, &fb, None).await
@@ -3336,7 +3438,7 @@ impl DnsContext {
                             me.forward_dot(&q, &up, &fb, None).await
                         };
                         let _ = tx.send(r); // receiver gone = hedge won; conn is pooled anyway
-                    });
+                    }));
                     Box::pin(async move {
                         rx.await
                             .unwrap_or_else(|_| Err("primary task dropped".to_string()))
@@ -3526,7 +3628,7 @@ impl DnsContext {
         let mut udp_res: Option<Vec<u8>> = None;
         for attempt in 0..2 {
             let attempt_res = tokio::time::timeout_at(deadline, async {
-                let sock = UdpSocket::bind(bind_addr).await?;
+                let sock = bind_upstream_udp(bind_addr)?;
                 sock.connect(addr).await?;
                 // Reserved, not zero-filled: the datagram is written into the spare capacity.
                 let mut buf: Vec<u8> = Vec::with_capacity(UPSTREAM_UDP_RECV_BUF);
@@ -3594,7 +3696,7 @@ impl DnsContext {
         timeout: Duration,
     ) -> Result<Vec<u8>, String> {
         tokio::time::timeout(timeout, async {
-            let mut stream = TcpStream::connect(addr)
+            let mut stream = connect_upstream_tcp(addr)
                 .await
                 .map_err(|e| format!("tcp connect {}: {}", addr, e))?;
             let _ = stream.set_nodelay(true);
@@ -4145,6 +4247,7 @@ fn tls_pool_key(proto: &str, host: &str, port: u16, proxy: Option<&ProxyConfig>)
             p.host.trim(),
             p.port
         ),
+        None if upstream_direct() => format!("{}:{}:{}:direct", proto, host, port),
         None => format!("{}:{}:{}", proto, host, port),
     }
 }
@@ -5830,6 +5933,7 @@ mod tests {
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
             do_bit: false,
+            direct: false,
         };
 
         let q2 = make_query(0x0002, "two.example.com", QTYPE_A);
@@ -5840,6 +5944,7 @@ mod tests {
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
             do_bit: false,
+            direct: false,
         };
 
         let q3 = make_query(0x0003, "three.example.com", QTYPE_A);
@@ -5850,6 +5955,7 @@ mod tests {
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
             do_bit: false,
+            direct: false,
         };
 
         cache.insert(k1.clone(), r1, 30, base);
@@ -5911,6 +6017,7 @@ mod tests {
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
             do_bit: false,
+            direct: false,
         };
 
         cache.insert(key.clone(), resp, 60, base);
@@ -5986,6 +6093,7 @@ mod tests {
                     qtype: QTYPE_A,
                     qclass: QCLASS_IN,
                     do_bit: false,
+                    direct: false,
                 },
                 seed_resp,
                 120,
@@ -6164,6 +6272,7 @@ mod tests {
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
             do_bit: false,
+            direct: false,
         };
         let now = Instant::now();
         cache.insert(key.clone(), resp, 120, now);
@@ -6481,6 +6590,7 @@ mod tests {
                     qtype: QTYPE_A,
                     qclass: QCLASS_IN,
                     do_bit: false,
+                    direct: false,
                 },
                 r_priv,
                 120,
@@ -6519,6 +6629,7 @@ mod tests {
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
             do_bit: false,
+            direct: false,
         };
 
         // Simulate an in-flight leader in `ctx.inflight` with a Drop guard
@@ -6585,6 +6696,7 @@ mod tests {
             qtype: QTYPE_A,
             qclass: QCLASS_IN,
             do_bit: false,
+            direct: false,
         };
 
         // Insert with 100s TTL (hits=1). Threshold: hits >= 3 and remaining < 15s (15%).
@@ -6690,6 +6802,117 @@ mod tests {
             })
             .collect();
         assert!(ids.len() > 32, "{} distinct ids", ids.len());
+    }
+
+    fn wg_proxy(mode: &str) -> ProxyConfig {
+        ProxyConfig {
+            enabled: true,
+            protocol: "wireguard".to_string(),
+            route_dns: true,
+            vpn_mode: mode.to_string(),
+            vpn_include_uids: vec![10200],
+            vpn_exclude_uids: vec![10189],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn issue33_split_only_when_the_tunnel_carries_dns_and_some_apps_stay_out() {
+        let p = wg_proxy("include");
+        assert!(wg_dns_split(&p, true));
+        assert!(!wg_dns_split(&p, false), "tunnel down");
+        let mut q = p.clone();
+        q.route_dns = false;
+        assert!(
+            !wg_dns_split(&q, true),
+            "daemon DNS already outside the tunnel"
+        );
+        let mut q = wg_proxy("exclude");
+        assert!(wg_dns_split(&q, true));
+        q.vpn_exclude_uids.clear();
+        assert!(
+            !wg_dns_split(&q, true),
+            "everything goes through the tunnel"
+        );
+        q.vpn_exclude_uids = vec![1];
+        q.protocol = "socks5".to_string();
+        assert!(!wg_dns_split(&q, true));
+    }
+
+    #[test]
+    fn issue33_dns_route_follows_the_apps_routing() {
+        let inc = wg_proxy("include");
+        assert!(dns_route_direct(&inc, Some(10189)), "not included = direct");
+        assert!(!dns_route_direct(&inc, Some(10200)), "included = tunnel");
+        assert!(
+            !dns_route_direct(&inc, Some(1_010_200)),
+            "included, other user"
+        );
+        assert!(
+            dns_route_direct(&inc, Some(1000)),
+            "system uid outside include list"
+        );
+        assert!(
+            !dns_route_direct(&inc, Some(0)),
+            "root / netd: unknown app stays in tunnel"
+        );
+        assert!(!dns_route_direct(&inc, Some(1051)));
+        assert!(!dns_route_direct(&inc, None));
+        let exc = wg_proxy("exclude");
+        assert!(dns_route_direct(&exc, Some(10189)), "excluded = direct");
+        assert!(!dns_route_direct(&exc, Some(10200)));
+        assert!(
+            !dns_route_direct(&exc, Some(1000)),
+            "system uid in exclude mode = tunnel"
+        );
+        // Several apps waiting on netd: direct only when all of them are.
+        assert!(dns_route_direct_all(&inc, &[10189, 10300]));
+        assert!(!dns_route_direct_all(&inc, &[10189, 10200]));
+        assert!(!dns_route_direct_all(&inc, &[]));
+    }
+
+    #[tokio::test]
+    async fn issue33_direct_route_has_its_own_pools_and_cache_keys() {
+        assert!(!upstream_direct());
+        assert_eq!(
+            tls_pool_key("doh", "dns.example", 443, None),
+            "doh:dns.example:443"
+        );
+        let (key, inner) = with_upstream_route(true, async {
+            let k = tls_pool_key("doh", "dns.example", 443, None);
+            let inner = tokio::spawn(with_upstream_route(upstream_direct(), async {
+                upstream_direct()
+            }))
+            .await
+            .unwrap();
+            (k, inner)
+        })
+        .await;
+        assert_eq!(key, "doh:dns.example:443:direct");
+        assert!(inner, "spawned work keeps the route");
+        assert!(!upstream_direct());
+        let mut cache = DnsCache::new(8);
+        let base = CacheKey {
+            qname: Arc::from("example.com"),
+            qtype: QTYPE_A,
+            qclass: QCLASS_IN,
+            do_bit: false,
+            direct: false,
+        };
+        let direct = CacheKey {
+            direct: true,
+            ..base.clone()
+        };
+        assert_ne!(base, direct);
+        let q = make_query(0x0001, "example.com", QTYPE_A);
+        let resp = build_blocked_response(&q, &parse_dns_query(&q).unwrap(), "null_ip");
+        let now = Instant::now();
+        cache.insert(base.clone(), resp, 60, now);
+        assert!(cache.get(&base, 1, 0x0100, now).is_some());
+        assert!(
+            cache.get(&direct, 1, 0x0100, now).is_none(),
+            "routes never share answers"
+        );
     }
 
     #[test]

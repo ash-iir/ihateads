@@ -747,6 +747,12 @@ fn wg_sync_lock() -> &'static tokio::sync::Mutex<()> {
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
+/// True while the tunnel or its routing rules are being changed (the WebUI shows it and waits
+/// instead of treating a slow switch as an unreachable daemon, issue #33).
+pub fn wg_busy() -> bool {
+    wg_sync_lock().try_lock().is_err()
+}
+
 /// Bumped by every `sync_wireguard` call, so the watchdog can tell that the API changed the
 /// tunnel while it was waiting and must not act on its older config snapshot.
 static WG_SYNC_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
