@@ -86,6 +86,8 @@ FILTER_VPN_DNS="false"
 HTTPS_UIDS=""
 EXCLUDED_UIDS=""
 DNS_DIRECT_UIDS=""
+# Bypass apps that are VPN apps: their own DNS skips the port-53 redirect (see vpn_app_ids).
+VPN_DNS_UIDS=""
 GAMING_UIDS=""
 QUIC_OK_UIDS=""
 EXTRA_PORTS=""
@@ -125,6 +127,8 @@ SETTINGS_GLOBAL="/data/system/users/0/settings_global.xml"
 # DNS / DoT of VPN apps and tunnels goes to the VPN's own resolver (NET #6), unless the user
 # turns on "Filter DNS inside other VPNs" (filter_vpn_dns, see add_dns_vpn_returns).
 VPN_IFACES="tun+ ppp+ ipsec+"
+# App ids of the installed VPN apps: "<packages.list mtime size>" on line 1, the ids on line 2.
+VPN_APPS_CACHE="${RUN_DIR}/.ihateads_vpnapps"
 
 # Detect iptables wait flag support
 IPT_WAIT=""
@@ -578,6 +582,7 @@ load_config() {
         SNI_PROXY_UIDS="$(json_get_sni_proxy_uids)"
         EXCLUDED_UIDS="$(expand_uids_all_users "$(json_get_uint_array excluded_uids)")"
         DNS_DIRECT_UIDS="$(expand_uids_all_users "$(json_get_uint_array dns_direct_uids)")"
+        VPN_DNS_UIDS="$(vpn_bypass_uids)"
         GAMING_UIDS="$(expand_uids_all_users "$(json_get_uint_array gaming_uids)")"
         QUIC_OK_UIDS="$(expand_uids_all_users "$(json_get_uint_array quic_allowed_uids)")"
         EXTRA_PORTS="$(json_get_uint_array https_extra_ports)"
@@ -711,6 +716,61 @@ add_dns_direct_returns() {
     table="$2"
     chain="$3"
     for uid in $DNS_DIRECT_UIDS; do
+        case "$uid" in ''|*[!0-9]*) continue ;; esac
+        $cmd -t "$table" -A "$chain" -m owner --uid-owner "$uid" -j RETURN
+    done
+}
+
+# App ids (10000-99999) of the installed VPN apps (a service for android.net.VpnService),
+# space separated. Asked from the package manager only when packages.list changed (cached in
+# RAM, one stat per sync otherwise); a failed query is not cached and leaves the list empty.
+vpn_app_ids() {
+    [ -r "$PACKAGES_LIST" ] || return 0
+    _va_key="$(stat -c '%Y %s' "$PACKAGES_LIST" 2>/dev/null)"
+    [ -n "$_va_key" ] || return 0
+    if [ -r "$VPN_APPS_CACHE" ] && [ "$(sed -n 1p "$VPN_APPS_CACHE" 2>/dev/null)" = "$_va_key" ]; then
+        sed -n 2p "$VPN_APPS_CACHE" 2>/dev/null
+        return 0
+    fi
+    _va_out="$(vpn_service_query)"
+    case "$_va_out" in *"ervices found"*) ;; *) return 0 ;; esac
+    _va_pkgs=" $(printf '%s\n' "$_va_out" | sed -n 's#^[[:space:]]*\([A-Za-z0-9_.]*\)/.*#\1#p' | sort -u | tr '\n' ' ') "
+    _va_ids="$(awk -v list="$_va_pkgs" '$2 ~ /^[0-9]+$/ && index(list, " " $1 " ") { a = $2 % 100000; if (a >= 10000) print a }' "$PACKAGES_LIST" 2>/dev/null | sort -un | tr '\n' ' ')"
+    printf '%s\n%s\n' "$_va_key" "$_va_ids" > "$VPN_APPS_CACHE.tmp" 2>/dev/null &&
+        mv -f "$VPN_APPS_CACHE.tmp" "$VPN_APPS_CACHE" 2>/dev/null
+    echo "$_va_ids"
+}
+
+# Services that handle android.net.VpnService (bounded: the package manager can be slow at boot).
+vpn_service_query() {
+    command -v cmd >/dev/null 2>&1 || return 0
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 5 cmd package query-services -a android.net.VpnService 2>/dev/null
+    else
+        cmd package query-services -a android.net.VpnService 2>/dev/null
+    fi
+}
+
+# UIDs (every user) of Bypass apps that are VPN apps. A VPN app resolves its own servers while
+# it connects; sent to ihateadsd, whose upstream may already be routed into the new tunnel,
+# those lookups stall. Bypass apps get unfiltered answers anyway, so their DNS goes straight
+# to the network (as with IHateAds off). Nothing changes for any other app.
+vpn_bypass_uids() {
+    [ -n "$(echo "$EXCLUDED_UIDS" | tr -d ' ')" ] || return 0
+    _vb_ids=" $(vpn_app_ids) "
+    [ -n "$(echo "$_vb_ids" | tr -d ' ')" ] || return 0
+    for _vb_uid in $EXCLUDED_UIDS; do
+        case "$_vb_uid" in ''|*[!0-9]*) continue ;; esac
+        case "$_vb_ids" in *" $((_vb_uid % 100000)) "*) printf '%s ' "$_vb_uid" ;; esac
+    done
+}
+
+# RETURN rules for the port-53 DNS chains only: Bypass VPN apps (see vpn_bypass_uids).
+add_vpn_app_dns_returns() {
+    cmd="$1"
+    table="$2"
+    chain="$3"
+    for uid in $VPN_DNS_UIDS; do
         case "$uid" in ''|*[!0-9]*) continue ;; esac
         $cmd -t "$table" -A "$chain" -m owner --uid-owner "$uid" -j RETURN
     done
@@ -1245,7 +1305,7 @@ compute_desired() {
     _cfgv="$(printf '%s|' "$DNS_PORT" "$DNS6_PORT" "$HTTP_PORT" "$SNI_PORT" "$TARGET_UIDS" \
         "$EXCLUDED_UIDS" "$DNS_DIRECT_UIDS" "$GAMING_UIDS" "$QUIC_OK_UIDS" "$EXTRA_PORTS" \
         "$NEVER_RANGES" "$FIREWALL_RULES" "$SNI_FW_UIDS" "$SNI_BLOCK" "$PROXY_ROUTE_HTTPS" \
-        "$PROXY_VPN_MODE" "$BLOCK_DOH_BYPASS$NET_PEERS$NET_RANGES" "$FILTER_VPN_DNS" | cksum)"
+        "$PROXY_VPN_MODE" "$BLOCK_DOH_BYPASS$NET_PEERS$NET_RANGES" "$FILTER_VPN_DNS" "$VPN_DNS_UIDS" | cksum)"
     _cfgv="${_cfgv%% *}"
     DESIRED_SIG="e=${ENABLED} tw=${TW_DNS}${TW_HTTPS}${TW_FW} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} doh3=v1 vdns=${FILTER_VPN_DNS} quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} cfgv=${_cfgv} ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
 }
@@ -1296,6 +1356,7 @@ start_dns_v4() {
     # Bypass ihateadsd daemon GID (19999) so netd (UID 0 / GID 0) IS intercepted
     ipt4 -t nat -A "$DNS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_dns_direct_returns ipt4 nat "$DNS_CHAIN"
+    add_vpn_app_dns_returns ipt4 nat "$DNS_CHAIN"
 
     # Redirect UDP & TCP DNS (port 53) to ihateadsd IPv4 DNS port, per verified listener
     if ! redirect_guard "IPv4 DNS"; then
@@ -1340,6 +1401,7 @@ start_dns_v6() {
         # Bypass ihateadsd daemon GID (19999)
         ipt6 -t nat -A "$DNS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_dns_direct_returns ipt6 nat "$DNS_CHAIN"
+        add_vpn_app_dns_returns ipt6 nat "$DNS_CHAIN"
 
         # Redirect UDP & TCP DNS (port 53) to ihateadsd IPv6 DNS port
         if ! redirect_guard "IPv6 DNS"; then
@@ -1385,6 +1447,7 @@ start_dns_v6() {
         add_dns_vpn_returns ipt6 mangle "$DNS6M_CHAIN"
         ipt6 -t mangle -A "$DNS6M_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_dns_direct_returns ipt6 mangle "$DNS6M_CHAIN"
+        add_vpn_app_dns_returns ipt6 mangle "$DNS6M_CHAIN"
         if ! redirect_guard "IPv6 DNS (TPROXY)"; then
             cleanup_chain ipt6 mangle "$DNS6M_CHAIN" OUTPUT
             EXPECTED_HOOKS="${EXPECTED_HOOKS}ipt6:mangle:OUTPUT:${DNS6M_CHAIN} "
