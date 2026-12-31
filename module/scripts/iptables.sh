@@ -127,7 +127,7 @@ SETTINGS_GLOBAL="/data/system/users/0/settings_global.xml"
 # DNS / DoT of VPN apps and tunnels goes to the VPN's own resolver (NET #6), unless the user
 # turns on "Filter DNS inside other VPNs" (filter_vpn_dns, see add_dns_vpn_returns).
 VPN_IFACES="tun+ ppp+ ipsec+"
-# App ids of the installed VPN apps: "<packages.list mtime size>" on line 1, the ids on line 2.
+# App ids of the installed VPN apps: "2 <packages.list mtime size>" on line 1, the ids on line 2.
 VPN_APPS_CACHE="${RUN_DIR}/.ihateads_vpnapps"
 
 # Detect iptables wait flag support
@@ -728,13 +728,17 @@ vpn_app_ids() {
     [ -r "$PACKAGES_LIST" ] || return 0
     _va_key="$(stat -c '%Y %s' "$PACKAGES_LIST" 2>/dev/null)"
     [ -n "$_va_key" ] || return 0
+    # "2": format of this parser (v1.0.182 cached an empty list from the long output format).
+    _va_key="2 $_va_key"
     if [ -r "$VPN_APPS_CACHE" ] && [ "$(sed -n 1p "$VPN_APPS_CACHE" 2>/dev/null)" = "$_va_key" ]; then
         sed -n 2p "$VPN_APPS_CACHE" 2>/dev/null
         return 0
     fi
     _va_out="$(vpn_service_query)"
     case "$_va_out" in *"ervices found"*) ;; *) return 0 ;; esac
-    _va_pkgs=" $(printf '%s\n' "$_va_out" | sed -n 's#^[[:space:]]*\([A-Za-z0-9_.]*\)/.*#\1#p' | sort -u | tr '\n' ' ') "
+    # --brief prints "<package>/<class>"; the long format (older Android) "packageName=<package>".
+    _va_pkgs=" $(printf '%s\n' "$_va_out" | sed -n -e 's#^[[:space:]]*\([A-Za-z0-9_.]*\)/.*#\1#p' \
+        -e 's#^[[:space:]]*packageName=\([A-Za-z0-9_.]*\).*#\1#p' | sort -u | tr '\n' ' ') "
     _va_ids="$(awk -v list="$_va_pkgs" '$2 ~ /^[0-9]+$/ && index(list, " " $1 " ") { a = $2 % 100000; if (a >= 10000) print a }' "$PACKAGES_LIST" 2>/dev/null | sort -un | tr '\n' ' ')"
     printf '%s\n%s\n' "$_va_key" "$_va_ids" > "$VPN_APPS_CACHE.tmp" 2>/dev/null &&
         mv -f "$VPN_APPS_CACHE.tmp" "$VPN_APPS_CACHE" 2>/dev/null
@@ -745,9 +749,9 @@ vpn_app_ids() {
 vpn_service_query() {
     command -v cmd >/dev/null 2>&1 || return 0
     if command -v timeout >/dev/null 2>&1; then
-        timeout 5 cmd package query-services -a android.net.VpnService 2>/dev/null
+        timeout 5 cmd package query-services --brief -a android.net.VpnService 2>/dev/null
     else
-        cmd package query-services -a android.net.VpnService 2>/dev/null
+        cmd package query-services --brief -a android.net.VpnService 2>/dev/null
     fi
 }
 
