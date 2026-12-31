@@ -1,3 +1,8 @@
+## [1.0.181]
+
+- **Filter DNS inside other VPNs** (#34): new switch, off by default.
+  In **Settings → Advanced settings → DNS**. When it is on, DNS lookups of apps that use another VPN app are filtered too, instead of going straight to that VPN's DNS server.
+
 ## [1.0.180]
 
 - **WireGuard split routing** (#33): apps that are kept out of the tunnel (No VPN list, or not on the "Only these apps" list) now also get their DNS lookups resolved outside the tunnel, so their IP and DNS exits match. Apps in the tunnel keep resolving through it. HTTPS that IHateAds filters for apps outside the tunnel now goes direct in "Only these apps" mode too.
