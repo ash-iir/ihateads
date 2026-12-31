@@ -1240,6 +1240,9 @@
  "All traffic counts. Choose which network to pause at the limit.": "Cuenta todo el tráfico. Elige la red que se pausará al llegar al límite.",
  "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "Los límites requieren soporte del kernel. La aceleración por hardware puede eludirlos.",
  "Track byte totals locally. Turning this off clears them and stops limits.": "Cuenta los bytes localmente. Al desactivar, se borran los totales y se suspenden los límites.",
- "Use your own country ranges. Blocking applies to direct app traffic only.": "Introduce rangos IP por país. El bloqueo afecta solo a las conexiones directas de las apps."
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "Introduce rangos IP por país. El bloqueo afecta solo a las conexiones directas de las apps.",
+ "Other VPN apps": "Otras apps de VPN",
+ "Filter DNS inside other VPNs": "Filtrar DNS dentro de otras VPN",
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "Las apps que usan otra app de VPN también reciben DNS filtrado, en lugar del servidor DNS de esa VPN."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('es');

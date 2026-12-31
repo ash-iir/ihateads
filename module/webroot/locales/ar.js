@@ -1299,6 +1299,9 @@
  "All traffic counts. Choose which network to pause at the limit.": "تُحتسب كل البيانات. اختر الشبكة التي ستتوقف عند بلوغ الحد.",
  "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "تتطلب حدود نقطة الاتصال دعم النواة وقد يتجاوزها تسريع الأجهزة.",
  "Track byte totals locally. Turning this off clears them and stops limits.": "احسب حجم البيانات محليًا. يؤدي الإيقاف إلى مسح المجاميع وتعطيل الحدود.",
- "Use your own country ranges. Blocking applies to direct app traffic only.": "أدخل نطاقات عناوين الدول. يقتصر الحظر على اتصالات التطبيقات المباشرة."
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "أدخل نطاقات عناوين الدول. يقتصر الحظر على اتصالات التطبيقات المباشرة.",
+ "Other VPN apps": "تطبيقات VPN الأخرى",
+ "Filter DNS inside other VPNs": "فلترة DNS داخل شبكات VPN الأخرى",
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "تحصل التطبيقات التي تستخدم تطبيق VPN آخر على DNS مُفلتر أيضًا، بدلًا من خادم DNS الخاص بذلك الـ VPN."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ar');

@@ -1180,6 +1180,9 @@
  "All traffic counts. Choose which network to pause at the limit.": "統計所有流量。請選擇達到上限時要暫停的網路。",
  "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "熱點上限需要核心支援。硬體卸載可能略過限制。",
  "Track byte totals locally. Turning this off clears them and stops limits.": "在本機統計流量。關閉後會清除統計並停用上限。",
- "Use your own country ranges. Blocking applies to direct app traffic only.": "請輸入各國的 IP 範圍。僅封鎖應用程式的直接連線。"
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "請輸入各國的 IP 範圍。僅封鎖應用程式的直接連線。",
+ "Other VPN apps": "其他 VPN 應用程式",
+ "Filter DNS inside other VPNs": "過濾其他 VPN 內的 DNS",
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "使用其他 VPN 應用程式的應用程式也會取得過濾後的 DNS，而不是該 VPN 自己的 DNS 伺服器。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

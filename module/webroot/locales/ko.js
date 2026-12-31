@@ -1180,6 +1180,9 @@
  "All traffic counts. Choose which network to pause at the limit.": "모든 트래픽을 집계합니다. 한도에 도달하면 중지할 네트워크를 선택하세요.",
  "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "핫스팟 제한에는 커널 지원이 필요하며 하드웨어 오프로드로 우회될 수 있습니다.",
  "Track byte totals locally. Turning this off clears them and stops limits.": "기기에 데이터 사용량을 기록합니다. 끄면 기록이 지워지고 제한이 중단됩니다.",
- "Use your own country ranges. Blocking applies to direct app traffic only.": "국가별 IP 범위를 입력하세요. 앱의 직접 연결에만 차단이 적용됩니다."
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "국가별 IP 범위를 입력하세요. 앱의 직접 연결에만 차단이 적용됩니다.",
+ "Other VPN apps": "다른 VPN 앱",
+ "Filter DNS inside other VPNs": "다른 VPN 안의 DNS 필터링",
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "다른 VPN 앱을 쓰는 앱도 그 VPN의 DNS 서버 대신 필터링된 DNS를 사용합니다."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

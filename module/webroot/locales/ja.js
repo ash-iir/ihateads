@@ -1180,6 +1180,9 @@
  "All traffic counts. Choose which network to pause at the limit.": "すべての通信を集計します。上限に達したときに停止する回線を選択してください。",
  "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "制限にはカーネルの対応が必要です。ハードウェアオフロードで回避される場合があります。",
  "Track byte totals locally. Turning this off clears them and stops limits.": "通信量を端末で集計します。オフにすると集計を削除し、制限を停止します。",
- "Use your own country ranges. Blocking applies to direct app traffic only.": "国ごとの IP 範囲を入力してください。アプリの直接通信のみがブロック対象です。"
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "国ごとの IP 範囲を入力してください。アプリの直接通信のみがブロック対象です。",
+ "Other VPN apps": "他の VPN アプリ",
+ "Filter DNS inside other VPNs": "他の VPN 内の DNS もフィルター",
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "他の VPN アプリを使うアプリにも、その VPN の DNS サーバーの代わりにフィルター済みの DNS を使います。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

@@ -1280,6 +1280,9 @@
  "All traffic counts. Choose which network to pause at the limit.": "Учитывается весь трафик. Выберите сеть, которую отключить при достижении лимита.",
  "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "Лимиты точки доступа требуют поддержки ядра. Аппаратное ускорение может их обойти.",
  "Track byte totals locally. Turning this off clears them and stops limits.": "Считать объём данных на устройстве. При выключении счётчики очищаются, лимиты отключаются.",
- "Use your own country ranges. Blocking applies to direct app traffic only.": "Укажите свои диапазоны IP по странам. Блокируются только прямые подключения приложений."
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "Укажите свои диапазоны IP по странам. Блокируются только прямые подключения приложений.",
+ "Other VPN apps": "Другие VPN-приложения",
+ "Filter DNS inside other VPNs": "Фильтровать DNS внутри других VPN",
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "Приложения, работающие через другое VPN-приложение, тоже получают фильтрованный DNS вместо DNS-сервера этого VPN."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

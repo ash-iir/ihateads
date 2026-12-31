@@ -1240,6 +1240,9 @@
  "All traffic counts. Choose which network to pause at the limit.": "सारा ट्रैफ़िक गिना जाता है। सीमा पर किस नेटवर्क को रोकना है यह चुनें।",
  "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "हॉटस्पॉट सीमाओं के लिए कर्नेल सपोर्ट चाहिए। हार्डवेयर ऑफ़लोडिंग इन्हें बायपास कर सकती है।",
  "Track byte totals locally. Turning this off clears them and stops limits.": "बाइट का कुल हिसाब फ़ोन पर रखें। बंद करने पर हिसाब मिट जाएगा और सीमाएँ हट जाएँगी।",
- "Use your own country ranges. Blocking applies to direct app traffic only.": "देश के अनुसार अपनी IP रेंज डालें। सिर्फ़ सीधे ऐप कनेक्शन ब्लॉक होंगे।"
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "देश के अनुसार अपनी IP रेंज डालें। सिर्फ़ सीधे ऐप कनेक्शन ब्लॉक होंगे।",
+ "Other VPN apps": "अन्य VPN ऐप",
+ "Filter DNS inside other VPNs": "अन्य VPN के अंदर DNS फ़िल्टर करें",
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "जो ऐप किसी दूसरे VPN ऐप का उपयोग करते हैं, उन्हें भी उस VPN के अपने DNS सर्वर की जगह फ़िल्टर किया हुआ DNS मिलता है।"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('hi');

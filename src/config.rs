@@ -566,6 +566,12 @@ pub struct Config {
     /// break DNS, so the WebUI warns about that.
     #[serde(default)]
     pub block_doh_bypass: bool,
+    /// Opt-in "Filter DNS inside other VPNs" (issue #34). By default DNS that leaves through
+    /// another VPN's tunnel (tun / ppp / ipsec interfaces) goes to that VPN's own DNS server
+    /// untouched. When on, `iptables.sh` leaves out those VPN exceptions in its DNS rules, so
+    /// these lookups are filtered too. Default off: nothing changes for existing setups.
+    #[serde(default)]
+    pub filter_vpn_dns: bool,
     /// Opt-in (review DNS #3): with DoH/DoT upstream, never fall back to plaintext UDP/53.
     /// A failed encrypted lookup returns SERVFAIL. Default off: a blocked DoH/DoT path would
     /// otherwise mean no DNS at all.
@@ -1473,6 +1479,7 @@ impl Default for Config {
             dns_rebinding_protection: default_true(),
             safe_search_enabled: false,
             block_doh_bypass: false,
+            filter_vpn_dns: false,
             strict_encrypted_dns: false,
             sni_block: false,
             sni_block_port: default_sni_block_port(),
@@ -4516,6 +4523,39 @@ description=[⚡ Ready] Ultra-lightweight Rust DNS + HTTPS AdBlocker with WebUI
         // A settings reset turns it off like the other opt-in protection switches.
         cfg.reset_to_defaults(true);
         assert!(!cfg.sni_block);
+    }
+
+    #[test]
+    fn test_filter_vpn_dns_defaults_off_and_round_trips() {
+        // Issue #34: configs written before the setting existed keep DNS inside other VPNs as is.
+        let old: Config = serde_json::from_str(r#"{"enabled": true}"#).unwrap();
+        assert!(!old.filter_vpn_dns);
+        assert!(!Config::default().filter_vpn_dns);
+        let mut cfg = Config::default();
+        cfg.merge_json(&serde_json::json!({ "filter_vpn_dns": true }))
+            .unwrap();
+        assert!(cfg.filter_vpn_dns);
+        let raw = serde_json::to_string_pretty(&cfg).unwrap();
+        assert!(
+            raw.contains("\"filter_vpn_dns\": true"),
+            "top-level key for iptables.sh"
+        );
+        let back: Config = serde_json::from_str(&raw).unwrap();
+        assert!(back.filter_vpn_dns);
+        // A wrong type is refused and leaves the config as it was.
+        let before = serde_json::to_string(&cfg).unwrap();
+        assert!(cfg
+            .merge_json(&serde_json::json!({ "filter_vpn_dns": "yes" }))
+            .is_err());
+        assert_eq!(serde_json::to_string(&cfg).unwrap(), before);
+        // iptables.sh reads exactly this key and only "true" turns it on.
+        let ipt = include_str!("../module/scripts/iptables.sh");
+        assert!(
+            ipt.contains("filter_vpn_dns=*) [ \"$val\" = \"true\" ] && FILTER_VPN_DNS=\"true\" ;;")
+        );
+        // A settings reset turns it off like the other opt-in switches.
+        cfg.reset_to_defaults(true);
+        assert!(!cfg.filter_vpn_dns);
     }
 
     #[test]

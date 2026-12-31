@@ -1180,6 +1180,9 @@
  "All traffic counts. Choose which network to pause at the limit.": "Semua lalu lintas dihitung. Pilih jaringan yang dijeda saat mencapai batas.",
  "Hotspot limits depend on kernel support and may be bypassed by hardware offload.": "Batas hotspot memerlukan dukungan kernel dan dapat dilewati oleh offload perangkat keras.",
  "Track byte totals locally. Turning this off clears them and stops limits.": "Hitung byte secara lokal. Menonaktifkannya menghapus total dan menghentikan batas.",
- "Use your own country ranges. Blocking applies to direct app traffic only.": "Masukkan rentang IP per negara. Pemblokiran hanya berlaku pada koneksi langsung aplikasi."
+ "Use your own country ranges. Blocking applies to direct app traffic only.": "Masukkan rentang IP per negara. Pemblokiran hanya berlaku pada koneksi langsung aplikasi.",
+ "Other VPN apps": "Aplikasi VPN lain",
+ "Filter DNS inside other VPNs": "Filter DNS di dalam VPN lain",
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "Aplikasi yang memakai aplikasi VPN lain juga mendapat DNS terfilter, bukan server DNS milik VPN itu."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

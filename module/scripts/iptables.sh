@@ -81,6 +81,8 @@ HTTPS_MITM_ENABLED="false"
 CA_TRUST="true"
 CA_DISABLE_FLAG="${DATA_DIR}/disable_ca"
 BLOCK_DOH_BYPASS="false"
+# Opt-in "Filter DNS inside other VPNs" (filter_vpn_dns, issue #34): see add_dns_vpn_returns.
+FILTER_VPN_DNS="false"
 HTTPS_UIDS=""
 EXCLUDED_UIDS=""
 DNS_DIRECT_UIDS=""
@@ -120,7 +122,8 @@ PDNS_CACHE="${RUN_DIR}/.ihateads_pdns.cache"
 # Resolved IPs of a custom Private DNS hostname: "<hostname> <uptime s> <ip>..."
 PDNS_IPS_CACHE="${RUN_DIR}/.ihateads_pdns_ips"
 SETTINGS_GLOBAL="/data/system/users/0/settings_global.xml"
-# DNS / DoT of VPN apps and tunnels goes to the VPN's own resolver (NET #6): never hijack it.
+# DNS / DoT of VPN apps and tunnels goes to the VPN's own resolver (NET #6), unless the user
+# turns on "Filter DNS inside other VPNs" (filter_vpn_dns, see add_dns_vpn_returns).
 VPN_IFACES="tun+ ppp+ ipsec+"
 
 # Detect iptables wait flag support
@@ -549,7 +552,7 @@ load_config() {
         # Every top-level scalar in one pass (same first-occurrence, depth-1 rule as
         # json_get_top_scalar). Values only ever contain [A-Za-z0-9_.-].
         _lc_out="$(json_get_top_scalars enabled dns_port dns6_port http_port https_mitm_enabled \
-            system_ca_trust block_doh_bypass sni_block sni_block_port api_port)"
+            system_ca_trust block_doh_bypass sni_block sni_block_port api_port filter_vpn_dns)"
         _lc_ifs="$IFS"
         IFS='
 '
@@ -563,6 +566,7 @@ load_config() {
                 https_mitm_enabled=*) [ -n "$val" ] && HTTPS_MITM_ENABLED="$val" ;;
                 system_ca_trust=*) [ -n "$val" ] && CA_TRUST="$val" ;;
                 block_doh_bypass=*) [ -n "$val" ] && BLOCK_DOH_BYPASS="$val" ;;
+                filter_vpn_dns=*) [ "$val" = "true" ] && FILTER_VPN_DNS="true" ;;
                 sni_block=*) [ -n "$val" ] && SNI_BLOCK="$val" ;;
                 sni_block_port=*) case "$val" in ''|0|*[!0-9]*) ;; *) SNI_PORT="$val" ;; esac ;;
                 api_port=*) case "$val" in ''|0|*[!0-9]*) ;; *) API_PORT="$val" ;; esac ;;
@@ -1241,9 +1245,9 @@ compute_desired() {
     _cfgv="$(printf '%s|' "$DNS_PORT" "$DNS6_PORT" "$HTTP_PORT" "$SNI_PORT" "$TARGET_UIDS" \
         "$EXCLUDED_UIDS" "$DNS_DIRECT_UIDS" "$GAMING_UIDS" "$QUIC_OK_UIDS" "$EXTRA_PORTS" \
         "$NEVER_RANGES" "$FIREWALL_RULES" "$SNI_FW_UIDS" "$SNI_BLOCK" "$PROXY_ROUTE_HTTPS" \
-        "$PROXY_VPN_MODE" "$BLOCK_DOH_BYPASS$NET_PEERS$NET_RANGES" | cksum)"
+        "$PROXY_VPN_MODE" "$BLOCK_DOH_BYPASS$NET_PEERS$NET_RANGES" "$FILTER_VPN_DNS" | cksum)"
     _cfgv="${_cfgv%% *}"
-    DESIRED_SIG="e=${ENABLED} tw=${TW_DNS}${TW_HTTPS}${TW_FW} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} doh3=v1 quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} cfgv=${_cfgv} ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
+    DESIRED_SIG="e=${ENABLED} tw=${TW_DNS}${TW_HTTPS}${TW_FW} d4u=${W_DNS4_UDP} d4t=${W_DNS4_TCP} d6u=${W_DNS6_UDP} d6t=${W_DNS6_TCP} h4=${W_HTTP4} h6=${W_HTTP6} dot=${W_DOT} doh3=v1 vdns=${FILTER_VPN_DNS} quic=${W_QUIC} sni=${W_SNI4}${W_SNI6} snig=${SNI_GATE} fw=${W_FW} fwnet=${_fw_net} cfgv=${_cfgv} ca=${CA_TRUST} cap=${CA_PRESENT:-n/a} mitm=${HTTPS_MITM_ENABLED} pdns=${PDNS_MODE} spec=${PDNS_SPEC} users=$(list_user_ids | tr '\n' ',') api=${W_API}:${API_PORT}:$(echo "$API_ALLOW_UIDS" | tr ' ' ',')"
 }
 
 start_input_guard_v6() {
@@ -1263,6 +1267,18 @@ add_vpn_returns() {
     done
 }
 
+# VPN RETURNs of the DNS chains (port-53 redirect, IPv6 TPROXY marking, DoT / DoH3 reject).
+# With "Filter DNS inside other VPNs" on (issue #34, default off) they are left out, so lookups
+# that would leave through another VPN's tunnel go to ihateadsd like every other lookup. Loops
+# stay impossible: loopback, the daemon's GID and the Bypass / DNS-direct RETURNs still come
+# first, and a VPN app's own (protected) sockets never use its tunnel. The DoT reject still
+# only exists in Private DNS Off / Automatic mode, so DNS over the tunnel falls back to port 53.
+# Fail open as before: no verified listener = no redirect.
+add_dns_vpn_returns() {
+    [ "$FILTER_VPN_DNS" = "true" ] && return 0
+    add_vpn_returns "$@"
+}
+
 # start_dns_v4 <udp 0|1> <tcp 0|1>
 start_dns_v4() {
     if [ "$1" -ne 1 ] && [ "$2" -ne 1 ]; then
@@ -1275,7 +1291,7 @@ start_dns_v4() {
     # Bypass loopback to prevent redirect loops
     ipt4 -t nat -A "$DNS_CHAIN" -o lo -j RETURN
     ipt4 -t nat -A "$DNS_CHAIN" -d 127.0.0.0/8 -j RETURN
-    add_vpn_returns ipt4 nat "$DNS_CHAIN"
+    add_dns_vpn_returns ipt4 nat "$DNS_CHAIN"
 
     # Bypass ihateadsd daemon GID (19999) so netd (UID 0 / GID 0) IS intercepted
     ipt4 -t nat -A "$DNS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
@@ -1319,7 +1335,7 @@ start_dns_v6() {
         # Bypass loopback
         ipt6 -t nat -A "$DNS_CHAIN" -o lo -j RETURN
         ipt6 -t nat -A "$DNS_CHAIN" -d ::1/128 -j RETURN
-        add_vpn_returns ipt6 nat "$DNS_CHAIN"
+        add_dns_vpn_returns ipt6 nat "$DNS_CHAIN"
 
         # Bypass ihateadsd daemon GID (19999)
         ipt6 -t nat -A "$DNS_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
@@ -1366,7 +1382,7 @@ start_dns_v6() {
         IPT_ADD_ERR=0
         ipt6 -t mangle -A "$DNS6M_CHAIN" -o lo -j RETURN
         ipt6 -t mangle -A "$DNS6M_CHAIN" -d ::1/128 -j RETURN
-        add_vpn_returns ipt6 mangle "$DNS6M_CHAIN"
+        add_dns_vpn_returns ipt6 mangle "$DNS6M_CHAIN"
         ipt6 -t mangle -A "$DNS6M_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_dns_direct_returns ipt6 mangle "$DNS6M_CHAIN"
         if ! redirect_guard "IPv6 DNS (TPROXY)"; then
@@ -1433,7 +1449,7 @@ start_dot_block() {
     prep_chain ipt4 filter "$DOT_CHAIN" OUTPUT
     ipt4 -t filter -A "$DOT_CHAIN" -o lo -j RETURN
     ipt4 -t filter -A "$DOT_CHAIN" -d 127.0.0.0/8 -j RETURN
-    add_vpn_returns ipt4 filter "$DOT_CHAIN"
+    add_dns_vpn_returns ipt4 filter "$DOT_CHAIN"
     ipt4 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
     add_excluded_returns ipt4 filter "$DOT_CHAIN"
     add_dns_direct_returns ipt4 filter "$DOT_CHAIN"
@@ -1452,7 +1468,7 @@ start_dot_block() {
         prep_chain ipt6 filter "$DOT_CHAIN" OUTPUT
         ipt6 -t filter -A "$DOT_CHAIN" -o lo -j RETURN
         ipt6 -t filter -A "$DOT_CHAIN" -d ::1/128 -j RETURN
-        add_vpn_returns ipt6 filter "$DOT_CHAIN"
+        add_dns_vpn_returns ipt6 filter "$DOT_CHAIN"
         ipt6 -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns ipt6 filter "$DOT_CHAIN"
         add_dns_direct_returns ipt6 filter "$DOT_CHAIN"

@@ -6830,7 +6830,7 @@
   var ADV_DEFAULTS = {
     blocked_ttl: 60, block_ip4: '', block_ip6: '', bootstrap_dns: '', fallback_domains: [], local_names_to_network: true,
     block_ech: false, validate_upstream: true, https_extra_ports: [], never_filter_ranges: [], quic_allowed_uids: [],
-    html_buffer_mb: 64, max_filtered_conns: 512, us_parallel_requests: 6, watchdog_checks: 2,
+    filter_vpn_dns: false, html_buffer_mb: 64, max_filtered_conns: 512, us_parallel_requests: 6, watchdog_checks: 2,
   };
   const ADV_PERF = [
     ['adv-html-mb', 'html_buffer_mb', 8, 256], ['adv-filter-conns', 'max_filtered_conns', 64, 2048],
@@ -6839,7 +6839,7 @@
   // Settings each Advanced tab's reset puts back. The lists (fallback domains, ports, ranges,
   // QUIC apps) are the user's own entries and are never reset.
   var ADV_TAB_KEYS = {
-    dns: ['blocked_ttl', 'block_ip4', 'block_ip6', 'bootstrap_dns', 'local_names_to_network', 'validate_upstream', 'block_ech'],
+    dns: ['blocked_ttl', 'block_ip4', 'block_ip6', 'bootstrap_dns', 'local_names_to_network', 'validate_upstream', 'block_ech', 'filter_vpn_dns'],
     filter: ['html_buffer_mb', 'max_filtered_conns', 'us_parallel_requests', 'watchdog_checks'],
   };
   var advTab = 'dns';
@@ -6890,6 +6890,7 @@
     $('adv-local-names').checked = !!g('local_names_to_network');
     $('adv-validate').checked = !!g('validate_upstream');
     $('adv-block-ech').checked = !!g('block_ech');
+    if ($('adv-vpn-dns')) $('adv-vpn-dns').checked = !!g('filter_vpn_dns');
     document.querySelectorAll('#sheet-advanced [data-adv-ttl]').forEach((b) => b.classList.toggle('active', Number(b.dataset.advTtl) === Number(g('blocked_ttl'))));
     advTags('adv-fb-list', g('fallback_domains'));
     advTags('adv-port-list', g('https_extra_ports'));
@@ -6953,7 +6954,7 @@
     $('adv-blocked-ttl').value = b.dataset.advTtl;
     advSave({ blocked_ttl: Number(b.dataset.advTtl) });
   }));
-  for (const [id, key] of [['adv-local-names', 'local_names_to_network'], ['adv-validate', 'validate_upstream'], ['adv-block-ech', 'block_ech']]) {
+  for (const [id, key] of [['adv-local-names', 'local_names_to_network'], ['adv-validate', 'validate_upstream'], ['adv-block-ech', 'block_ech'], ['adv-vpn-dns', 'filter_vpn_dns']]) {
     const el = $(id);
     if (el) el.addEventListener('change', () => advSave({ [key]: el.checked }));
   }
@@ -7233,7 +7234,7 @@
     dns: ['upstream_dns', 'upstream_mode', 'fallback_dns', 'cache_size', 'dns_rebinding_protection', 'strict_encrypted_dns',
       'block_doh_bypass', 'safe_search_enabled', 'privacy_shield_enabled', 'tuning', 'sni_block', 'sni_block_port',
       'sni_proxy_rules', 'sni_spoof_rules', 'blocked_ttl', 'block_ip4', 'block_ip6', 'bootstrap_dns', 'fallback_domains',
-      'local_names_to_network', 'block_ech', 'validate_upstream', 'https_extra_ports', 'never_filter_ranges', 'trusted_wifi'],
+      'local_names_to_network', 'block_ech', 'validate_upstream', 'https_extra_ports', 'never_filter_ranges', 'trusted_wifi', 'filter_vpn_dns'],
     vpn: ['proxy', 'proxy_profiles', 'active_proxy_id'],
     userscripts: ['userscripts', 'userscript_values'],
   };

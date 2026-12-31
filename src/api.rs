@@ -615,6 +615,7 @@ async fn handle_connection(
                 "dns_rebinding_protection": cfg.dns_rebinding_protection,
                 "safe_search_enabled": cfg.safe_search_enabled,
                 "block_doh_bypass": cfg.block_doh_bypass,
+                "filter_vpn_dns": cfg.filter_vpn_dns,
                 "strict_encrypted_dns": cfg.strict_encrypted_dns,
                 "sni_block": cfg.sni_block,
                 "sni_blocked": crate::sniblock::blocked_count(),
