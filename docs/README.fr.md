@@ -245,7 +245,7 @@ Non. Les domaines bancaires, de paiement, des administrations et des CAPTCHA ne 
 <details>
 <summary><b>J'utilise le DNS privé ou une autre application VPN. Sont-ils compatibles ?</b></summary>
 
-Oui. IHateAds n'occupe jamais l'emplacement VPN d'Android : n'importe quelle application VPN peut donc fonctionner en parallèle. Si le DNS privé est réglé sur un nom d'hôte personnalisé, Android contourne le DNS local (Internet fonctionne toujours) ; réglez le DNS privé sur **Off** ou **Automatic** pour bénéficier du blocage complet des publicités au niveau DNS. Les requêtes des applis qui passent par une autre appli VPN vont par défaut au serveur DNS de ce VPN ; pour les filtrer aussi, activez **Settings → Advanced settings → DNS → Filter DNS inside other VPNs** (#34).
+Oui. IHateAds n'occupe jamais l'emplacement VPN d'Android : n'importe quelle application VPN peut donc fonctionner en parallèle. Si le DNS privé est réglé sur un nom d'hôte personnalisé, Android contourne le DNS local (Internet fonctionne toujours) ; réglez le DNS privé sur **Off** ou **Automatic** pour bénéficier du blocage complet des publicités au niveau DNS. Les requêtes des applis qui passent par une autre appli VPN vont par défaut au serveur DNS de ce VPN ; pour les filtrer aussi, activez **Settings → Advanced settings → DNS → Filter DNS inside other VPNs** (#34). Si une appli VPN met longtemps à se connecter, ajoutez-la dans **Apps → Bypass / VPN** : ses propres requêtes DNS partent alors directement sur le réseau.
 
 </details>
 

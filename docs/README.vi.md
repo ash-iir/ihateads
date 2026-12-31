@@ -245,7 +245,7 @@ Không. Các tên miền ngân hàng, thanh toán, cơ quan nhà nước và CAP
 <details>
 <summary><b>Tôi dùng DNS riêng tư hoặc một ứng dụng VPN khác. Chúng có hoạt động cùng nhau không?</b></summary>
 
-Có. IHateAds không bao giờ chiếm khe VPN của Android, nên mọi ứng dụng VPN đều chạy song song được. Nếu DNS riêng tư được đặt thành một tên máy chủ tùy chỉnh, Android sẽ bỏ qua DNS cục bộ (internet vẫn hoạt động); hãy đặt DNS riêng tư thành **Off** hoặc **Automatic** để chặn quảng cáo qua DNS đầy đủ. Truy vấn DNS của các ứng dụng dùng ứng dụng VPN khác mặc định đi tới máy chủ DNS của VPN đó; để lọc cả chúng, hãy bật **Settings → Advanced settings → DNS → Filter DNS inside other VPNs** (#34).
+Có. IHateAds không bao giờ chiếm khe VPN của Android, nên mọi ứng dụng VPN đều chạy song song được. Nếu DNS riêng tư được đặt thành một tên máy chủ tùy chỉnh, Android sẽ bỏ qua DNS cục bộ (internet vẫn hoạt động); hãy đặt DNS riêng tư thành **Off** hoặc **Automatic** để chặn quảng cáo qua DNS đầy đủ. Truy vấn DNS của các ứng dụng dùng ứng dụng VPN khác mặc định đi tới máy chủ DNS của VPN đó; để lọc cả chúng, hãy bật **Settings → Advanced settings → DNS → Filter DNS inside other VPNs** (#34). Nếu một ứng dụng VPN kết nối lâu, hãy thêm nó vào **Apps → Bypass / VPN**: khi đó các truy vấn DNS của chính nó đi thẳng ra mạng.
 
 </details>
 
