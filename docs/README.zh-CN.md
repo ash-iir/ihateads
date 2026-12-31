@@ -245,7 +245,7 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 <details>
 <summary><b>我在用私人 DNS 或其他 VPN 应用，能一起使用吗？</b></summary>
 
-可以。IHateAds 从不占用 Android 的 VPN 槽位，因此任何 VPN 应用都能与它同时运行。如果私人 DNS 设置为自定义主机名，Android 会绕过本地 DNS（网络仍可正常使用）；要获得完整的 DNS 广告拦截，请将私人 DNS 设为 **Off** 或 **Automatic**。
+可以。IHateAds 从不占用 Android 的 VPN 槽位，因此任何 VPN 应用都能与它同时运行。如果私人 DNS 设置为自定义主机名，Android 会绕过本地 DNS（网络仍可正常使用）；要获得完整的 DNS 广告拦截，请将私人 DNS 设为 **Off** 或 **Automatic**。使用其他 VPN 应用的应用，其 DNS 查询默认发往该 VPN 自己的 DNS 服务器；如需同样过滤，请开启 **Settings → Advanced settings → DNS → Filter DNS inside other VPNs**（#34）。
 
 </details>
 

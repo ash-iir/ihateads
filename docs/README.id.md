@@ -245,7 +245,7 @@ Tidak. Domain bank, pembayaran, pemerintah, dan CAPTCHA tidak pernah dicegat. Pa
 <details>
 <summary><b>Saya memakai DNS Pribadi atau aplikasi VPN lain. Apakah keduanya bisa berjalan bersama?</b></summary>
 
-Ya. IHateAds tidak pernah memakai slot VPN Android, jadi aplikasi VPN apa pun bisa berjalan bersamanya. Jika DNS Pribadi diatur ke nama host khusus, Android melewati DNS lokal (internet tetap berjalan); atur DNS Pribadi ke **Off** atau **Automatic** untuk pemblokiran iklan DNS penuh.
+Ya. IHateAds tidak pernah memakai slot VPN Android, jadi aplikasi VPN apa pun bisa berjalan bersamanya. Jika DNS Pribadi diatur ke nama host khusus, Android melewati DNS lokal (internet tetap berjalan); atur DNS Pribadi ke **Off** atau **Automatic** untuk pemblokiran iklan DNS penuh. Kueri DNS aplikasi yang memakai aplikasi VPN lain secara default dikirim ke server DNS VPN tersebut; untuk ikut memfilternya, aktifkan **Settings → Advanced settings → DNS → Filter DNS inside other VPNs** (#34).
 
 </details>
 

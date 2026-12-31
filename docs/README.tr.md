@@ -245,7 +245,7 @@ Hayır. Bankacılık, ödeme, kamu kurumu ve CAPTCHA alan adlarına asla müdaha
 <details>
 <summary><b>Özel DNS veya başka bir VPN uygulaması kullanıyorum. Birlikte çalışırlar mı?</b></summary>
 
-Evet. IHateAds, Android'in VPN yuvasını asla kullanmaz; bu yüzden herhangi bir VPN uygulaması onunla birlikte çalışır. Özel DNS özel bir ana bilgisayar adına ayarlıysa Android yerel DNS'i atlar (internet yine çalışır); tam DNS reklam engelleme için Özel DNS'i **Off** veya **Automatic** olarak ayarlayın.
+Evet. IHateAds, Android'in VPN yuvasını asla kullanmaz; bu yüzden herhangi bir VPN uygulaması onunla birlikte çalışır. Özel DNS özel bir ana bilgisayar adına ayarlıysa Android yerel DNS'i atlar (internet yine çalışır); tam DNS reklam engelleme için Özel DNS'i **Off** veya **Automatic** olarak ayarlayın. Başka bir VPN uygulaması kullanan uygulamaların DNS sorguları varsayılan olarak o VPN'in DNS sunucusuna gider; bunları da filtrelemek için **Settings → Advanced settings → DNS → Filter DNS inside other VPNs** seçeneğini açın (#34).
 
 </details>
 

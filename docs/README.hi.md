@@ -245,7 +245,7 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 <details>
 <summary><b>मैं Private DNS या कोई दूसरा VPN ऐप इस्तेमाल करता/करती हूँ। क्या ये साथ में काम करेंगे?</b></summary>
 
-हाँ। IHateAds कभी Android का VPN स्लॉट नहीं लेता, इसलिए कोई भी VPN ऐप इसके साथ-साथ चलता है। अगर Private DNS किसी कस्टम होस्टनेम पर सेट है, तो Android लोकल DNS को बायपास कर देता है (इंटरनेट फिर भी चलता है); पूरी DNS ऐड ब्लॉकिंग के लिए Private DNS को **Off** या **Automatic** पर सेट करें।
+हाँ। IHateAds कभी Android का VPN स्लॉट नहीं लेता, इसलिए कोई भी VPN ऐप इसके साथ-साथ चलता है। अगर Private DNS किसी कस्टम होस्टनेम पर सेट है, तो Android लोकल DNS को बायपास कर देता है (इंटरनेट फिर भी चलता है); पूरी DNS ऐड ब्लॉकिंग के लिए Private DNS को **Off** या **Automatic** पर सेट करें। किसी दूसरे VPN ऐप का उपयोग करने वाले ऐप्स के DNS लुकअप डिफ़ॉल्ट रूप से उसी VPN के DNS सर्वर पर जाते हैं; उन्हें भी फ़िल्टर करने के लिए **Settings → Advanced settings → DNS → Filter DNS inside other VPNs** चालू करें (#34)।
 
 </details>
 
