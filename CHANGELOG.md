@@ -1,3 +1,8 @@
+## [1.0.182]
+
+- **VPN apps on the Bypass list connect faster**
+  Their own DNS lookups now go straight to the network instead of through IHateAds.
+
 ## [1.0.181]
 
 - **Filter DNS inside other VPNs** (#34): new switch, off by default.
