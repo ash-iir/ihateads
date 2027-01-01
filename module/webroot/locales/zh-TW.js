@@ -1183,6 +1183,7 @@
  "Use your own country ranges. Blocking applies to direct app traffic only.": "請輸入各國的 IP 範圍。僅封鎖應用程式的直接連線。",
  "Other VPN apps": "其他 VPN 應用程式",
  "Filter DNS inside other VPNs": "過濾其他 VPN 內的 DNS",
- "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "使用其他 VPN 應用程式的應用程式也會取得過濾後的 DNS，而不是該 VPN 自己的 DNS 伺服器。"
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "使用其他 VPN 應用程式的應用程式也會取得過濾後的 DNS，而不是該 VPN 自己的 DNS 伺服器。",
+ "Covers the system DNS of apps in the tunnel. A VPN app with its own DNS can use 127.0.0.1:15353 as its upstream DNS.": "作用於通道內應用程式的系統 DNS。自帶 DNS 的 VPN 應用程式可將 127.0.0.1:15353 設為上游 DNS。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('zh-TW');

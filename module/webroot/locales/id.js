@@ -1183,6 +1183,7 @@
  "Use your own country ranges. Blocking applies to direct app traffic only.": "Masukkan rentang IP per negara. Pemblokiran hanya berlaku pada koneksi langsung aplikasi.",
  "Other VPN apps": "Aplikasi VPN lain",
  "Filter DNS inside other VPNs": "Filter DNS di dalam VPN lain",
- "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "Aplikasi yang memakai aplikasi VPN lain juga mendapat DNS terfilter, bukan server DNS milik VPN itu."
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "Aplikasi yang memakai aplikasi VPN lain juga mendapat DNS terfilter, bukan server DNS milik VPN itu.",
+ "Covers the system DNS of apps in the tunnel. A VPN app with its own DNS can use 127.0.0.1:15353 as its upstream DNS.": "Mencakup DNS sistem aplikasi di dalam tunnel. Aplikasi VPN dengan DNS sendiri dapat memakai 127.0.0.1:15353 sebagai DNS upstream."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('id');

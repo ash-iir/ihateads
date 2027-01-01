@@ -1183,6 +1183,7 @@
  "Use your own country ranges. Blocking applies to direct app traffic only.": "国ごとの IP 範囲を入力してください。アプリの直接通信のみがブロック対象です。",
  "Other VPN apps": "他の VPN アプリ",
  "Filter DNS inside other VPNs": "他の VPN 内の DNS もフィルター",
- "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "他の VPN アプリを使うアプリにも、その VPN の DNS サーバーの代わりにフィルター済みの DNS を使います。"
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "他の VPN アプリを使うアプリにも、その VPN の DNS サーバーの代わりにフィルター済みの DNS を使います。",
+ "Covers the system DNS of apps in the tunnel. A VPN app with its own DNS can use 127.0.0.1:15353 as its upstream DNS.": "トンネル内アプリのシステム DNS が対象です。独自の DNS を持つ VPN アプリは 127.0.0.1:15353 を上流 DNS に設定できます。"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ja');

@@ -1283,6 +1283,7 @@
  "Use your own country ranges. Blocking applies to direct app traffic only.": "Укажите свои диапазоны IP по странам. Блокируются только прямые подключения приложений.",
  "Other VPN apps": "Другие VPN-приложения",
  "Filter DNS inside other VPNs": "Фильтровать DNS внутри других VPN",
- "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "Приложения, работающие через другое VPN-приложение, тоже получают фильтрованный DNS вместо DNS-сервера этого VPN."
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "Приложения, работающие через другое VPN-приложение, тоже получают фильтрованный DNS вместо DNS-сервера этого VPN.",
+ "Covers the system DNS of apps in the tunnel. A VPN app with its own DNS can use 127.0.0.1:15353 as its upstream DNS.": "Действует на системный DNS приложений в туннеле. VPN-приложение со своим DNS может указать 127.0.0.1:15353 как вышестоящий DNS."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ru');

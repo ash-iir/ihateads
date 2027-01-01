@@ -1243,6 +1243,7 @@
  "Use your own country ranges. Blocking applies to direct app traffic only.": "Introduce rangos IP por país. El bloqueo afecta solo a las conexiones directas de las apps.",
  "Other VPN apps": "Otras apps de VPN",
  "Filter DNS inside other VPNs": "Filtrar DNS dentro de otras VPN",
- "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "Las apps que usan otra app de VPN también reciben DNS filtrado, en lugar del servidor DNS de esa VPN."
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "Las apps que usan otra app de VPN también reciben DNS filtrado, en lugar del servidor DNS de esa VPN.",
+ "Covers the system DNS of apps in the tunnel. A VPN app with its own DNS can use 127.0.0.1:15353 as its upstream DNS.": "Cubre el DNS del sistema de las apps en el túnel. Una app VPN con DNS propio puede usar 127.0.0.1:15353 como DNS de origen."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('es');

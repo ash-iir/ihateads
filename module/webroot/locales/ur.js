@@ -1243,6 +1243,7 @@
  "Use your own country ranges. Blocking applies to direct app traffic only.": "ملک کے حساب سے اپنی آئی پی رینج درج کریں۔ صرف ایپس کے براہ راست کنکشن بلاک ہوں گے۔",
  "Other VPN apps": "دیگر VPN ایپس",
  "Filter DNS inside other VPNs": "دیگر VPN کے اندر DNS فلٹر کریں",
- "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "جو ایپس کسی دوسری VPN ایپ کو استعمال کرتی ہیں انہیں بھی اس VPN کے اپنے DNS سرور کی جگہ فلٹر شدہ DNS ملتا ہے۔"
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "جو ایپس کسی دوسری VPN ایپ کو استعمال کرتی ہیں انہیں بھی اس VPN کے اپنے DNS سرور کی جگہ فلٹر شدہ DNS ملتا ہے۔",
+ "Covers the system DNS of apps in the tunnel. A VPN app with its own DNS can use 127.0.0.1:15353 as its upstream DNS.": "ٹنل میں ایپس کے سسٹم DNS پر لاگو ہوتا ہے۔ اپنے DNS والی VPN ایپ 127.0.0.1:15353 کو اپ اسٹریم DNS کے طور پر استعمال کر سکتی ہے۔"
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ur');

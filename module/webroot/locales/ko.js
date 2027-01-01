@@ -1183,6 +1183,7 @@
  "Use your own country ranges. Blocking applies to direct app traffic only.": "국가별 IP 범위를 입력하세요. 앱의 직접 연결에만 차단이 적용됩니다.",
  "Other VPN apps": "다른 VPN 앱",
  "Filter DNS inside other VPNs": "다른 VPN 안의 DNS 필터링",
- "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "다른 VPN 앱을 쓰는 앱도 그 VPN의 DNS 서버 대신 필터링된 DNS를 사용합니다."
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "다른 VPN 앱을 쓰는 앱도 그 VPN의 DNS 서버 대신 필터링된 DNS를 사용합니다.",
+ "Covers the system DNS of apps in the tunnel. A VPN app with its own DNS can use 127.0.0.1:15353 as its upstream DNS.": "터널 안 앱의 시스템 DNS에 적용됩니다. 자체 DNS가 있는 VPN 앱은 127.0.0.1:15353을 업스트림 DNS로 쓸 수 있습니다."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('ko');

@@ -366,6 +366,7 @@
  "Other VPN apps": "Other VPN apps",
  "Filter DNS inside other VPNs": "Filter DNS inside other VPNs",
  "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.",
+ "Covers the system DNS of apps in the tunnel. A VPN app with its own DNS can use 127.0.0.1:15353 as its upstream DNS.": "Covers the system DNS of apps in the tunnel. A VPN app with its own DNS can use 127.0.0.1:15353 as its upstream DNS.",
  "Extra HTTPS ports": "Extra HTTPS ports",
  "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.": "Filter these ports like 443 for HTTPS-filtered apps, for example 8443 or 8080.",
  "Never filter these addresses": "Never filter these addresses",

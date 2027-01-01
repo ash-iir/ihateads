@@ -86,7 +86,8 @@ FILTER_VPN_DNS="false"
 HTTPS_UIDS=""
 EXCLUDED_UIDS=""
 DNS_DIRECT_UIDS=""
-# Bypass apps that are VPN apps: their own DNS skips the port-53 redirect (see vpn_app_ids).
+# Bypass apps that are VPN apps (every VPN app with filter_vpn_dns on): their own DNS skips
+# the port-53 redirect (see vpn_bypass_uids).
 VPN_DNS_UIDS=""
 GAMING_UIDS=""
 QUIC_OK_UIDS=""
@@ -759,7 +760,17 @@ vpn_service_query() {
 # it connects; sent to ihateadsd, whose upstream may already be routed into the new tunnel,
 # those lookups stall. Bypass apps get unfiltered answers anyway, so their DNS goes straight
 # to the network (as with IHateAds off). Nothing changes for any other app.
+# With "Filter DNS inside other VPNs" on (issue #36): every VPN app. ihateadsd's upstream then
+# rides that app's tunnel, so a VPN app's own port-53 DNS (e.g. the upstream of its built-in
+# resolver) sent to ihateadsd would come back through the same app: a query loop. Only
+# sockets the app opens itself match (Android's resolver sends app lookups as root), so the
+# system lookups of apps inside the tunnel are still filtered. A VPN app that wants filtering
+# for its own resolver uses the local DNS port as its upstream (see api_gate_chain).
 vpn_bypass_uids() {
+    if [ "$FILTER_VPN_DNS" = "true" ]; then
+        expand_uids_all_users "$(vpn_app_ids)"
+        return 0
+    fi
     [ -n "$(echo "$EXCLUDED_UIDS" | tr -d ' ')" ] || return 0
     _vb_ids=" $(vpn_app_ids) "
     [ -n "$(echo "$_vb_ids" | tr -d ' ')" ] || return 0
@@ -1977,6 +1988,18 @@ api_gate_chain() {
         case "$uid" in ''|*[!0-9]*) continue ;; esac
         $_gc -t filter -A "$API_CHAIN" -m owner --uid-owner "$uid" -j RETURN
     done
+    # Issue #36: with "Filter DNS inside other VPNs" on, VPN apps may use the local DNS port as
+    # the upstream of their own resolver (DNS ports only, UDP + TCP; nothing else opens).
+    if [ "$FILTER_VPN_DNS" = "true" ]; then
+        for uid in $VPN_DNS_UIDS; do
+            case "$uid" in ''|*[!0-9]*) continue ;; esac
+            for _gp in $DNS_PORT $DNS6_PORT; do
+                case "$_gp" in ''|0|*[!0-9]*) continue ;; esac
+                $_gc -t filter -A "$API_CHAIN" -p udp --dport "$_gp" -m owner --uid-owner "$uid" -j RETURN
+                $_gc -t filter -A "$API_CHAIN" -p tcp --dport "$_gp" -m owner --uid-owner "$uid" -j RETURN
+            done
+        done
+    fi
     # Same fail-open rule as the redirects: if an allow rule did not go in, the rejects are left
     # out (the ports stay reachable, as before) and the next sync retries.
     if ! redirect_guard "the local port gate ($2)"; then

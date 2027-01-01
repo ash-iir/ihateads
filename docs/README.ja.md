@@ -245,7 +245,7 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 <details>
 <summary><b>プライベート DNS やほかの VPN アプリを使っています。併用できますか？</b></summary>
 
-はい。IHateAds は Android の VPN スロットを一切使わないため、どの VPN アプリとも併用できます。プライベート DNS にカスタムのホスト名を設定している場合、Android はローカル DNS を経由しません（インターネットは引き続き使えます）。DNS による広告ブロックを完全に機能させるには、プライベート DNS を **Off** または **Automatic** に設定してください。他の VPN アプリを使うアプリの DNS 問い合わせは、既定ではその VPN の DNS サーバーに送られます。これもフィルターするには **Settings → Advanced settings → DNS → Filter DNS inside other VPNs** をオンにしてください（#34）。VPN アプリの接続に時間がかかる場合は、**Apps → Bypass / VPN** に追加してください。そのアプリ自身の DNS 問い合わせがネットワークへ直接送られます。
+はい。IHateAds は Android の VPN スロットを一切使わないため、どの VPN アプリとも併用できます。プライベート DNS にカスタムのホスト名を設定している場合、Android はローカル DNS を経由しません（インターネットは引き続き使えます）。DNS による広告ブロックを完全に機能させるには、プライベート DNS を **Off** または **Automatic** に設定してください。他の VPN アプリを使うアプリの DNS 問い合わせは、既定ではその VPN の DNS サーバーに送られます。これもフィルターするには **Settings → Advanced settings → DNS → Filter DNS inside other VPNs** をオンにしてください（#34）。VPN アプリの接続に時間がかかる場合は、**Apps → Bypass / VPN** に追加してください。そのアプリ自身の DNS 問い合わせがネットワークへ直接送られます。 このスイッチの対象はトンネル内アプリのシステム DNS です。独自の DNS リゾルバーを持つ VPN アプリ（fake-IP など）はその問い合わせに自分で応答します。フィルタリングするには、そのアプリの上流 DNS を `127.0.0.1:15353` に設定してください（スイッチがオンの間は VPN アプリに開放され、問い合わせは VPN アプリとしてログに記録されます）(#36)。
 
 </details>
 

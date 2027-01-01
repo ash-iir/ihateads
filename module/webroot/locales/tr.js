@@ -1186,6 +1186,7 @@
  "Use your own country ranges. Blocking applies to direct app traffic only.": "Ülkelere göre IP aralıkları girin. Yalnızca doğrudan uygulama bağlantıları engellenir.",
  "Other VPN apps": "Diğer VPN uygulamaları",
  "Filter DNS inside other VPNs": "Diğer VPN'lerin içindeki DNS'i filtrele",
- "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "Başka bir VPN uygulaması kullanan uygulamalar da o VPN'in kendi DNS sunucusu yerine filtrelenmiş DNS alır."
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "Başka bir VPN uygulaması kullanan uygulamalar da o VPN'in kendi DNS sunucusu yerine filtrelenmiş DNS alır.",
+ "Covers the system DNS of apps in the tunnel. A VPN app with its own DNS can use 127.0.0.1:15353 as its upstream DNS.": "Tüneldeki uygulamaların sistem DNS'ini kapsar. Kendi DNS'i olan bir VPN uygulaması 127.0.0.1:15353'ü üst DNS olarak kullanabilir."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('tr');

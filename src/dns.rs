@@ -2069,6 +2069,66 @@ pub fn clear_tls_pool() {
     }
 }
 
+/// App ids of the installed VPN apps, written by iptables.sh (RAM file; line 1 = cache key,
+/// line 2 = space-separated app ids). Read again only when the file changes.
+const VPN_APPS_FILE: &str = "/dev/.ihateads_vpnapps";
+/// TTL of the local answer for IHateAds' own upstream hostname (issue #36).
+const OWN_UPSTREAM_TTL: u32 = 60;
+
+fn parse_vpn_app_ids(text: &str) -> Vec<u32> {
+    let mut ids: Vec<u32> = text
+        .lines()
+        .nth(1)
+        .unwrap_or("")
+        .split_ascii_whitespace()
+        .filter_map(|t| t.parse::<u32>().ok())
+        .filter(|a| (10_000..100_000).contains(a))
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+type VpnAppsCache = Option<((std::time::SystemTime, u64), Vec<u32>)>;
+
+/// True when `uid` (any user) belongs to an installed VPN app.
+fn is_vpn_app(uid: u32) -> bool {
+    static CACHE: Mutex<VpnAppsCache> = Mutex::new(None);
+    let Ok(meta) = std::fs::metadata(VPN_APPS_FILE) else {
+        return false;
+    };
+    let key = (meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len());
+    let Ok(mut guard) = CACHE.lock() else {
+        return false;
+    };
+    if guard.as_ref().map(|(k, _)| *k) != Some(key) {
+        let ids = std::fs::read_to_string(VPN_APPS_FILE)
+            .map(|t| parse_vpn_app_ids(&t))
+            .unwrap_or_default();
+        *guard = Some((key, ids));
+    }
+    guard
+        .as_ref()
+        .is_some_and(|(_, ids)| ids.binary_search(&(uid % 100_000)).is_ok())
+}
+
+/// Hostname of the encrypted upstream (DoH / DoT) IHateAds itself uses, lowercase, when it is
+/// a name and not an IP literal.
+fn upstream_hostname(mode: &str, upstream: &str) -> Option<String> {
+    let host = match mode.trim().to_ascii_lowercase().as_str() {
+        "doh" => parse_doh_url(upstream).ok().map(|(h, _, _)| h),
+        "dot" => parse_dot_target(upstream).ok().map(|(h, _)| h),
+        _ => None,
+    }?;
+    let h = host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    (!h.is_empty() && h.parse::<IpAddr>().is_err()).then_some(h)
+}
+
 /// Well-known DoH/DoT bootstrap IPs so initial connection never blocks on DNS resolution.
 fn hardcoded_bootstrap_ip(host_lower: &str) -> Option<IpAddr> {
     match host_lower {
@@ -2236,6 +2296,8 @@ struct DnsSnapshot {
     fallback_dns: String,
     proxy: ProxyConfig,
     dns_timeout_ms: u32,
+    /// "Filter DNS inside other VPNs" (issue #34, #36).
+    filter_vpn_dns: bool,
 }
 
 impl DnsSnapshot {
@@ -2283,11 +2345,17 @@ impl DnsSnapshot {
             fallback_dns: cfg.fallback_dns.clone(),
             proxy: cfg.proxy.clone(),
             dns_timeout_ms: cfg.tuning.dns_timeout_ms,
+            filter_vpn_dns: cfg.filter_vpn_dns,
         }
     }
 
     fn is_bypassed(&self, uid: u32) -> bool {
-        uid >= 10_000 && self.bypass_apps.binary_search(&(uid % 100_000)).is_ok()
+        uid >= 10_000
+            && self.bypass_apps.binary_search(&(uid % 100_000)).is_ok()
+            // Issue #36: with "Filter DNS inside other VPNs" on, a VPN app may use the local
+            // resolver as the upstream of its own DNS. Those queries carry its tunnel's lookups,
+            // so they are filtered even when the VPN app itself is on the Bypass list.
+            && !(self.filter_vpn_dns && is_vpn_app(uid))
     }
 
     /// Same as `Config::https_mitm_effective`.
@@ -2382,6 +2450,24 @@ impl DnsContext {
             #[cfg(test)]
             test_network_dns: Mutex::new(None),
         })
+    }
+
+    /// Issue #36: the IP IHateAds connects to when `qname` is the hostname of its own
+    /// encrypted upstream (well-known bootstrap IP or the cached bootstrap answer).
+    fn own_upstream_ip(&self, snap: &DnsSnapshot, qname: &str) -> Option<IpAddr> {
+        let host = upstream_hostname(&snap.upstream_mode, &snap.upstream_dns)?;
+        if !qname.trim_end_matches('.').eq_ignore_ascii_case(&host) {
+            return None;
+        }
+        if let Some(ip) = hardcoded_bootstrap_ip(&host) {
+            return Some(ip);
+        }
+        let now = boot_now();
+        let guard = self.bootstrap_cache.lock().ok()?;
+        guard
+            .get(&host)
+            .filter(|e| now < e.expires_at)
+            .map(|e| e.ip)
     }
 
     /// Whole-lookup upstream budget (`tuning.dns_timeout_ms`, default 2.5 s).
@@ -2836,6 +2922,25 @@ impl DnsContext {
                     client_uid,
                 );
                 return Some(enforce_udp_limit(nodata, query, &parsed, is_tcp));
+            }
+        }
+
+        // Issue #36: a tunnel app that uses this resolver as the upstream of its own DNS asks it
+        // for the name of IHateAds' upstream before it carries IHateAds' upstream connection.
+        // Asking that upstream would wait on itself (a query loop), so the name is answered with
+        // the IP IHateAds connects to. Filtering above still applies; only while the switch is on.
+        if snap.filter_vpn_dns
+            && parsed.qclass == 1
+            && (parsed.qtype == QTYPE_A || parsed.qtype == QTYPE_AAAA)
+        {
+            if let Some(ip) = self.own_upstream_ip(snap, &parsed.qname) {
+                let (v4, v6) = match ip {
+                    IpAddr::V4(a) => (Some(a), None),
+                    IpAddr::V6(a) => (None, Some(a)),
+                };
+                let resp = build_synthetic_ip_response(query, &parsed, v4, v6, OWN_UPSTREAM_TTL);
+                self.record(&parsed.qname, false, false, None, started, client_uid);
+                return Some(resp);
             }
         }
 
@@ -6070,6 +6175,109 @@ mod tests {
         assert_eq!(snap.dns_blocked, 1);
         assert_eq!(snap.dns_cached, 0);
         assert_eq!(snap.top_blocked[0].domain, "test.local");
+    }
+
+    /// Issue #36: with "Filter DNS inside other VPNs" on, the hostname of IHateAds' own
+    /// encrypted upstream is answered locally, so a tunnel app that uses the local resolver as
+    /// its upstream never has to ask IHateAds' upstream for itself. Blocking still wins.
+    #[tokio::test]
+    async fn v187_own_upstream_host_answered_locally_with_vpn_dns() {
+        let ctx_for = |block_doh: bool| {
+            let mut cfg = Config::default();
+            cfg.filter_lists.clear();
+            cfg.filter_vpn_dns = true;
+            cfg.block_doh_bypass = block_doh;
+            cfg.upstream_mode = "doh".into();
+            cfg.upstream_dns = "https://dns.google/dns-query".into();
+            let filter = FilterEngine::new();
+            filter.load_from_disk(&cfg);
+            let shared = Arc::new(crate::config::ConfigLock::new(cfg));
+            DnsContext::new(shared, filter, Stats::new(), 64)
+        };
+        let ctx = ctx_for(false);
+        let r = ctx
+            .handle_query_with_uid(
+                &make_query(0x0101, "DNS.Google.", QTYPE_A),
+                false,
+                Some(10321),
+            )
+            .await
+            .unwrap();
+        assert_eq!(u16::from_be_bytes([r[0], r[1]]), 0x0101);
+        assert_eq!(
+            extract_first_a_record(&r),
+            Some(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)))
+        );
+        let r6 = ctx
+            .handle_query(&make_query(0x0102, "dns.google", QTYPE_AAAA), false)
+            .await
+            .unwrap();
+        assert_eq!(r6[3] & 0x0f, 0, "AAAA: NOERROR");
+        assert_eq!(u16::from_be_bytes([r6[6], r6[7]]), 0, "AAAA: no address");
+        // The opt-in DoH bypass block still answers first.
+        let ctx = ctx_for(true);
+        let rb = ctx
+            .handle_query(&make_query(0x0103, "dns.google", QTYPE_A), false)
+            .await
+            .unwrap();
+        assert_eq!(rb[3] & 0x0f, 3, "blocked: NXDOMAIN");
+        // A custom upstream host uses its cached bootstrap answer; unknown = normal path.
+        let mut cfg = Config::default();
+        cfg.filter_lists.clear();
+        cfg.filter_vpn_dns = true;
+        cfg.upstream_mode = "dot".into();
+        cfg.upstream_dns = "tls://resolver.example.net".into();
+        let snap = DnsSnapshot::build(&cfg, 1);
+        let filter = FilterEngine::new();
+        let ctx = DnsContext::new(
+            Arc::new(crate::config::ConfigLock::new(cfg)),
+            filter,
+            Stats::new(),
+            64,
+        );
+        ctx.bootstrap_cache
+            .lock()
+            .unwrap()
+            .remove("resolver.example.net");
+        assert_eq!(ctx.own_upstream_ip(&snap, "resolver.example.net"), None);
+        let ip = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 53));
+        ctx.bootstrap_cache.lock().unwrap().insert(
+            "resolver.example.net".into(),
+            BootstrapEntry {
+                ip,
+                expires_at: boot_now() + Duration::from_secs(60),
+            },
+        );
+        assert_eq!(
+            ctx.own_upstream_ip(&snap, "resolver.example.net."),
+            Some(ip)
+        );
+        assert_eq!(ctx.own_upstream_ip(&snap, "example.net"), None);
+        ctx.bootstrap_cache
+            .lock()
+            .unwrap()
+            .remove("resolver.example.net");
+    }
+
+    #[test]
+    fn v187_upstream_hostname_and_vpn_app_ids() {
+        assert_eq!(
+            upstream_hostname("doh", "https://dns.google/dns-query").as_deref(),
+            Some("dns.google")
+        );
+        assert_eq!(
+            upstream_hostname("DoT", "tls://Dns.Quad9.net:853").as_deref(),
+            Some("dns.quad9.net")
+        );
+        assert_eq!(upstream_hostname("doh", "https://1.1.1.1/dns-query"), None);
+        assert_eq!(upstream_hostname("dot", "[2606:4700::1111]:853"), None);
+        assert_eq!(upstream_hostname("plain", "8.8.8.8:53"), None);
+        assert_eq!(
+            parse_vpn_app_ids("2 1700000000 12345\n10775 10189 abc 999 10189 123456\n"),
+            vec![10189, 10775]
+        );
+        assert!(parse_vpn_app_ids("2 1 2\n").is_empty());
+        assert!(parse_vpn_app_ids("").is_empty());
     }
 
     #[tokio::test]

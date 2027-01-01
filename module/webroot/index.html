@@ -1921,6 +1921,7 @@
                 <div class="card-title-block">
                   <span class="subrow-title" data-i18n>Filter DNS inside other VPNs</span>
                   <p class="muted small" data-i18n>Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.</p>
+                  <p class="muted small" data-i18n>Covers the system DNS of apps in the tunnel. A VPN app with its own DNS can use 127.0.0.1:15353 as its upstream DNS.</p>
                 </div>
                 <label class="switch switch-sm">
                   <input type="checkbox" id="adv-vpn-dns" role="switch" aria-label="Filter DNS inside other VPNs" data-i18n-aria><span class="slider"></span>
@@ -2355,7 +2356,7 @@
       </div>
     </div>
   </div>
-  <script src="i18n.js?v=30"></script>
+  <script src="i18n.js?v=31"></script>
   <script>window.I18N && I18N.init();</script>
   <script src="site-controls.js?v=1"></script>
   <script src="network-tools.js?v=1"></script>

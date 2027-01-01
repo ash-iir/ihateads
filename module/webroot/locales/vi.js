@@ -1183,6 +1183,7 @@
  "Use your own country ranges. Blocking applies to direct app traffic only.": "Nhập dải IP theo quốc gia. Chỉ chặn kết nối trực tiếp của ứng dụng.",
  "Other VPN apps": "Ứng dụng VPN khác",
  "Filter DNS inside other VPNs": "Lọc DNS bên trong VPN khác",
- "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "Các ứng dụng dùng ứng dụng VPN khác cũng nhận DNS đã lọc, thay vì máy chủ DNS của VPN đó."
+ "Apps that use another VPN app get filtered DNS too, instead of that VPN's own DNS server.": "Các ứng dụng dùng ứng dụng VPN khác cũng nhận DNS đã lọc, thay vì máy chủ DNS của VPN đó.",
+ "Covers the system DNS of apps in the tunnel. A VPN app with its own DNS can use 127.0.0.1:15353 as its upstream DNS.": "Áp dụng cho DNS hệ thống của ứng dụng trong đường hầm. Ứng dụng VPN có DNS riêng có thể dùng 127.0.0.1:15353 làm DNS thượng nguồn."
 };
 if (window.I18N && window.I18N._late) window.I18N._late('vi');

@@ -245,7 +245,7 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 <details>
 <summary><b>개인 DNS나 다른 VPN 앱을 쓰고 있습니다. 함께 사용할 수 있나요?</b></summary>
 
-네. IHateAds는 Android의 VPN 슬롯을 사용하지 않으므로 어떤 VPN 앱이든 함께 실행됩니다. 개인 DNS가 사용자 지정 호스트 이름으로 설정되어 있으면 Android가 로컬 DNS를 우회합니다(인터넷은 정상 작동). DNS 광고 차단을 온전히 사용하려면 개인 DNS를 **Off** 또는 **Automatic**으로 설정하세요. 다른 VPN 앱을 쓰는 앱의 DNS 조회는 기본적으로 그 VPN의 DNS 서버로 갑니다. 이것도 필터링하려면 **Settings → Advanced settings → DNS → Filter DNS inside other VPNs**를 켜세요(#34). VPN 앱의 연결이 오래 걸리면 **Apps → Bypass / VPN**에 추가하세요. 그 앱 자체의 DNS 조회가 네트워크로 바로 갑니다.
+네. IHateAds는 Android의 VPN 슬롯을 사용하지 않으므로 어떤 VPN 앱이든 함께 실행됩니다. 개인 DNS가 사용자 지정 호스트 이름으로 설정되어 있으면 Android가 로컬 DNS를 우회합니다(인터넷은 정상 작동). DNS 광고 차단을 온전히 사용하려면 개인 DNS를 **Off** 또는 **Automatic**으로 설정하세요. 다른 VPN 앱을 쓰는 앱의 DNS 조회는 기본적으로 그 VPN의 DNS 서버로 갑니다. 이것도 필터링하려면 **Settings → Advanced settings → DNS → Filter DNS inside other VPNs**를 켜세요(#34). VPN 앱의 연결이 오래 걸리면 **Apps → Bypass / VPN**에 추가하세요. 그 앱 자체의 DNS 조회가 네트워크로 바로 갑니다. 이 스위치는 터널 안 앱의 시스템 DNS에 적용됩니다. 자체 DNS 리졸버가 있는 VPN 앱(예: fake-IP)은 그 조회에 직접 응답합니다. 이를 필터링하려면 해당 앱의 업스트림 DNS를 `127.0.0.1:15353`으로 설정하세요(스위치가 켜져 있는 동안 VPN 앱에 열리며, 조회는 VPN 앱 이름으로 기록됩니다) (#36).
 
 </details>
 

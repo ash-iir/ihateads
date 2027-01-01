@@ -245,7 +245,7 @@ cd module && zip -r -9 ../ihateads-universal.zip .
 <details>
 <summary><b>我在用私人 DNS 或其他 VPN App，能一起使用嗎？</b></summary>
 
-可以。IHateAds 從不佔用 Android 的 VPN 插槽，因此任何 VPN App 都能與它同時執行。如果私人 DNS 設定為自訂主機名稱，Android 會繞過本機 DNS（網路仍可正常使用）；要獲得完整的 DNS 廣告攔截，請將私人 DNS 設為 **Off** 或 **Automatic**。使用其他 VPN App 的應用程式，其 DNS 查詢預設送往該 VPN 自己的 DNS 伺服器；如需同樣過濾，請開啟 **Settings → Advanced settings → DNS → Filter DNS inside other VPNs**（#34）。如果某個 VPN 應用程式連線很慢，請把它加到 **Apps → Bypass / VPN**：它自己的 DNS 查詢會直接送往網路。
+可以。IHateAds 從不佔用 Android 的 VPN 插槽，因此任何 VPN App 都能與它同時執行。如果私人 DNS 設定為自訂主機名稱，Android 會繞過本機 DNS（網路仍可正常使用）；要獲得完整的 DNS 廣告攔截，請將私人 DNS 設為 **Off** 或 **Automatic**。使用其他 VPN App 的應用程式，其 DNS 查詢預設送往該 VPN 自己的 DNS 伺服器；如需同樣過濾，請開啟 **Settings → Advanced settings → DNS → Filter DNS inside other VPNs**（#34）。如果某個 VPN 應用程式連線很慢，請把它加到 **Apps → Bypass / VPN**：它自己的 DNS 查詢會直接送往網路。 此開關作用於通道內應用程式的系統 DNS。自帶 DNS 解析器的 VPN 應用程式（例如 fake-IP）會自行回應這些查詢；如需過濾，請把該應用程式的上游 DNS 設為 `127.0.0.1:15353`（開關開啟期間對 VPN 應用程式開放；查詢記錄在該 VPN 應用程式名下）(#36)。
 
 </details>
 
