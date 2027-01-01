@@ -1,4 +1,4 @@
-<a name="the-all-in-one-zero-reboot-rust-adblocker-firewall--privacy-suite-for-rooted-android"></a>
+<a id="top"></a>
 <div align="center">
 
 <p><sub>🌐 <b>English</b> · <a href="docs/README.zh-CN.md">简体中文</a> · <a href="docs/README.zh-TW.md">繁體中文</a> · <a href="docs/README.hi.md">हिन्दी</a> · <a href="docs/README.es.md">Español</a> · <a href="docs/README.ar.md">العربية</a> · <a href="docs/README.pt-BR.md">Português</a> · <a href="docs/README.ru.md">Русский</a> · <a href="docs/README.ur.md">اردو</a> · <a href="docs/README.id.md">Bahasa Indonesia</a> · <a href="docs/README.fr.md">Français</a> · <a href="docs/README.de.md">Deutsch</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.ko.md">한국어</a> · <a href="docs/README.tr.md">Türkçe</a> · <a href="docs/README.vi.md">Tiếng Việt</a></sub></p>
@@ -19,23 +19,28 @@ A root module for KernelSU, Magisk and APatch: DNS and in-page HTTPS filtering, 
 [![MIT License](https://img.shields.io/badge/license-MIT-8250df?style=flat)](LICENSE)
 [![Total downloads](https://img.shields.io/github/downloads/ash-iir/ihateads/total?style=flat&color=0e7490&label=downloads)](https://github.com/ash-iir/ihateads/releases)
 
-[Install](#install) · [Features](#features) · [Compare](#compare) · [FAQ](#faq) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall)
-
 </div>
 
-## <a name="-1-click-install-zero-reboot"></a>Install
+| **Get started** | **Explore** | **Help & project** |
+| :--- | :--- | :--- |
+| [Install](#install) · [Verify download](#verify) | [Features](#features) · [All features](#all-features) | [FAQ](#faq) · [Troubleshooting](#troubleshooting) |
+| [WebUI](#webui) · [Configuration & CLI](#configuration--cli) | [Compare](#compare) · [Under the hood](#under-the-hood) | [Uninstall](#uninstall) · [Contributing & community](#contributing--community) |
+
+---
+
+## Install
 
 Needs a rooted phone on **Android 10–17+** with **KernelSU**, **APatch** or **Magisk**.
 
-1. Download `ihateads-…-universal.zip` (arm64-v8a, armeabi-v7a, x86_64, x86) from [Releases](https://github.com/ash-iir/ihateads/releases/latest).
+1. Download `ihateads-…-universal.zip` (arm64-v8a, armeabi-v7a, x86_64, x86) from [Releases](https://github.com/ash-iir/ihateads/releases/latest). One universal ZIP covers all four ABIs.
 2. In your root manager, open **Modules → Install from storage** and pick the ZIP.
 3. Done. Protection starts in about 2 seconds, with **no reboot**.
 
-**Open the WebUI:** tap **WebUI** next to IHateAds in KernelSU or APatch. On Magisk, use KsuWebUI or MMRL.
+**Open the WebUI:** tap **WebUI** next to IHateAds in KernelSU or APatch. On Magisk, use KsuWebUI or MMRL, or tap the module's **Action** button. You can also open `http://127.0.0.1:15380` in a browser once the WebUI port is awake (the port opens while the WebUI is in use; run `ihateadsd --wake-api` to wake it — see [Configuration & CLI](#configuration--cli)).
 
-The module includes an offline animated banner. Some managers show a still image or only the text description.
+> The module includes an offline animated banner. Some managers show a still image or only the text description.
 
-<a name="verify"></a>
+<a id="verify"></a>
 <details>
 <summary><b>Verify a download (optional)</b></summary>
 
@@ -51,8 +56,11 @@ You should see `ihateads-v…-universal.zip: OK` and `Signature Verified Success
 
 </details>
 
-## <a name="-1-click-experience--everything-in-one-tap"></a>Features
+---
 
+## Features
+
+<div>
 <p><a href="#all-features"><img src=".github/assets/design/icon-shield.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Ads gone on your phone and hotspot.</b> Every app on the phone, plus the laptops and TVs you share it with.</p>
 
 <p><a href="#all-features"><img src=".github/assets/design/icon-play.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Clean web and YouTube.</b> Removes YouTube ads, cookie banners, popups and anti-adblock walls.</p>
@@ -63,7 +71,8 @@ You should see `ihateads-v…-universal.zip: OK` and `Signature Verified Success
 
 <p><a href="#all-features"><img src=".github/assets/design/icon-lock.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>WireGuard without the VPN slot.</b> Kernel WireGuard, proxies and a Kill Switch; other VPN apps still work.</p>
 
-<p><a href="#all-features"><img src=".github/assets/design/icon-pulse.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Fails open, never locks you out.</b> If anything stops, the rules clear; logs stay in RAM.</p>
+<p><a href="#all-features"><img src=".github/assets/design/icon-pulse.svg" width="20" height="20" align="absmiddle" alt=""></a> <b>Fails open, never locks you out.</b> If the daemon stops, the redirect rules clear and logs stay in RAM. (An intentionally enabled Kill Switch keeps traffic blocked by design — see the [FAQ](#faq).)</p>
+</div>
 
 <div align="center">
 <picture>
@@ -72,20 +81,22 @@ You should see `ihateads-v…-universal.zip: OK` and `Signature Verified Success
 </picture>
 </div>
 
-<a name="all-features"></a><a name="-deep-dive-power-features"></a>
-<details>
-<summary><b>All features</b></summary>
+<a id="all-features"></a>
+### All features
 
-**Encrypted DNS engine (DoH / DoT / IPv6)**
+#### Encrypted DNS engine (DoH / DoT / IPv6)
 - LRU cache with DoH and DoT connection pooling, flushed automatically on Wi-Fi / Mobile / Dual-SIM switches.
 - 4 block modes: `Null IP (0.0.0.0)`, `NXDOMAIN`, `NODATA`, `REFUSED`.
 - Built-in DNS Speed Test, DNS Leak Test (with WireGuard on, it also warns when IPv6 traffic goes around the tunnel), DNS Rebinding Protection and optional SafeSearch (Google, YouTube, Bing, DuckDuckGo).
 - **Trusted Wi-Fi**: on your own Wi-Fi networks, pause the protections you choose (DNS blocking, HTTPS filtering, firewall, VPN); they come back on their own when you leave.
-- **Settings → Advanced settings**: how long blocks are remembered, your own block address, bootstrap DNS, names that go to your Wi-Fi's own DNS (router, intranet), hiding Encrypted Client Hello, a test before a new DNS server is saved, extra HTTPS ports, IP ranges that are never filtered and apps allowed to keep QUIC. Its Debug tab records a HAR file of filtered traffic and a per-page log of scriptlets, errors and hidden elements.
 - **Phone maker trackers**: on Xiaomi, Samsung, OPPO, Realme, OnePlus, Huawei, Honor, vivo and iQOO phones, Filters shows a one-tap card that blocks the trackers built into that phone.
 - Curated DNS lists from HaGeZi, OISD, AdGuard, StevenBlack and Peter Lowe, refreshed automatically on your schedule (every 6 h to 7 days, default 24 h, optional time of day and Wi-Fi only) or by hand.
+- **Settings → Advanced settings**:
+  - how long blocks are remembered, your own block address, bootstrap DNS, and names that go to your Wi-Fi's own DNS (router, intranet);
+  - hiding Encrypted Client Hello, a test before a new DNS server is saved, extra HTTPS ports, IP ranges that are never filtered, and apps allowed to keep QUIC;
+  - a **Debug** tab that records a HAR file of filtered traffic and a per-page log of scriptlets, errors and hidden elements.
 
-**Selective HTTPS filtering**
+#### Selective HTTPS filtering
 - Runs only on the browsers and apps you choose (Chrome, DuckDuckGo and Brave set up automatically; Firefox/Gecko excluded by default). Banking, payments, video streams and downloads always pass straight through.
 - Filter engine (adblock-rust) for the filtered browsers: network rules, cosmetic filters and scriptlets from the web filter lists (uBlock filters with quick fixes, unbreak, privacy and badware, EasyList, EasyPrivacy, Fanboy, URLhaus, the Brave lists and a regional list). Removes YouTube ads, cookie consent banners and tracker requests; the scriptlet library is downloaded at run time like a filter list.
 - Also hides anti-adblock walls and collapses empty ad containers.
@@ -95,35 +106,35 @@ You should see `ihateads-v…-universal.zip: OK` and `Signature Verified Success
 - Runs your own UserScripts with the standard `GM_*` script API: one-tap install from script stores (shows what a script asks for first), cross-site requests limited to the script's `@connect` hosts, menu commands, downloads to the Download folder, update checks, recent errors, and per-script options to switch a script off on chosen sites, run it on mobile (`m.`) sites or load its sites as the desktop site.
 - Leaves CAPTCHAs (Cloudflare Turnstile, hCaptcha, reCAPTCHA), login/OAuth dialogs and search bars alone.
 
-**Privacy Shield**
+#### Privacy Shield
 - Strips tracking parameters (`utm_*`, `fbclid`, `gclid`, `si`, `igsh` and more) before requests leave your phone.
 - **Clean links**: the address bar, links you long-press and copy, and the sites' own **Copy link** and **Share** buttons give clean links too.
 - **Privacy report** (Home → Statistics): a ready-to-share picture of how many ads and trackers were blocked and where the blocked servers are. Made on the phone, numbers only; app names appear only if you switch them on.
 - Blocks WebRTC local IP leaks while Google Meet, Discord and WhatsApp Web calls keep working.
 - Sends Global Privacy Control (GPC) headers and masks battery fingerprinting.
 
-**WireGuard, proxy and firewall**
+#### WireGuard, proxy and firewall
 - Kernel WireGuard (`wg0.conf`), SOCKS5 and HTTP proxy profiles with a strict IPv4 + IPv6 Kill Switch, without Android's VPN slot.
 - Scan Live finds working public proxies and swaps out one that goes offline; the proxy card shows whether it answers, its speed and a **Check now** button.
-- If your own WireGuard server stops answering, IHateAds reconnects once and then turns the VPN off so the internet keeps working (with the Kill Switch on, traffic stays blocked).
+- If your own WireGuard server stops answering, IHateAds reconnects once and then turns the VPN off so the internet keeps working (with the Kill Switch on, traffic stays blocked by design).
 - Include/exclude split tunneling with Work Profile and Clone App support.
 - Per-app firewall (Wi-Fi / Mobile / Both, roaming only, local network, on a schedule, and new apps blocked from the start), Gaming Bypass and a full App Bypass list. SNI/DPI bypass rules per domain or app.
 - **Focus mode** (Apps → Firewall): cut the apps you mark off the internet for 30 minutes, 1 hour or 2 hours, or at set times. It ends by itself; **Stop** ends it early.
 
-**5G and Dual-SIM hotspot**
+#### 5G and Dual-SIM hotspot
 - Hotspot devices get ads, trackers, pop-up ads and most cookie banners blocked at the network level, with nothing to install on them.
 - Fast recovery after a network or SIM switch flushes stale sockets and DNS automatically.
 - IPv4 + IPv6 MSS clamping, so hotspot video streaming does not stall.
 
-**CA trust that plays nicely**
+#### CA trust that plays nicely
 - Zero-reboot CA trust for Conscrypt APEX and the user CA store, with Certificate Transparency handled.
 - Make any CA certificate system-trusted from **Settings → Protection → Certificates**: upload or paste PEM, DER, CRT / CER, P7B / P7C, P12 / PFX or an Android `<hash>.0` file, or switch on **Trust user certificates** to trust everything installed in Android Settings. No other module needed.
 - Other CA certificates you installed stay untouched; disable and uninstall remove only what IHateAds added.
 - Want DNS only? Switch off the Root CA (see the [FAQ](#faq)).
 
-</details>
+---
 
-## <a name="-how-ihateads-compares"></a>Compare
+## Compare
 
 IHateAds does all eight, free under MIT. Here is how a hosts-file blocker, a VPN-based app and Private DNS compare.
 
@@ -134,9 +145,6 @@ IHateAds does all eight, free under MIT. Here is how a hosts-file blocker, a VPN
   <source media="(min-width: 768px)" srcset=".github/assets/design/compare-wide-light.svg">
   <img src=".github/assets/design/compare-light.svg" width="100%" alt="Comparison chart: IHateAds has all eight capabilities. AdAway, AdGuard and Private DNS each miss several or have a catch. The full table is in the text version below.">
 </picture>
-
-<details>
-<summary><b>Text version of the comparison</b></summary>
 
 | Capability | IHateAds | AdAway (hosts, root) | AdGuard (Android app) | Private DNS (built in) |
 | :--- | :---: | :---: | :---: | :---: |
@@ -149,9 +157,7 @@ IHateAds does all eight, free under MIT. Here is how a hosts-file blocker, a VPN
 | Root WireGuard, proxy & DPI bypass | ✅ Yes | ❌ No | ❌ No | ❌ No |
 | Open source & free | ✅ Yes, MIT | ✅ Yes | ❌ No | ⚠️ Hosted service |
 
-<sub>AdAway = hosts-file blocking in root mode · AdGuard = the Android app · Private DNS = Android's built-in setting.</sub>
-
-</details>
+<sub>AdAway = hosts-file blocking in root mode · AdGuard = the Android app · Private DNS = Android's built-in setting. Comparison reflects IHateAds v1.0.186 (January 2027); other apps' behaviour may differ by version.</sub>
 
 <details>
 <summary><b>In one line each</b></summary>
@@ -162,7 +168,9 @@ IHateAds does all eight, free under MIT. Here is how a hosts-file blocker, a VPN
 
 </details>
 
-## <a name="-4-theme-amoled-webui--16-languages"></a><a name="-4-theme-amoled-webui-16-languages"></a>WebUI
+---
+
+## WebUI
 
 Four distinct designs, not just accent colors, switched in one tap under **Settings → Appearance**. AMOLED-friendly, in **16 languages** with full RTL.
 
@@ -191,7 +199,39 @@ Languages (auto-detected): English, 简体中文, 繁體中文, हिन्द�
 
 </details>
 
-## <a name="️-how-it-works"></a><a id="️-how-it-works"></a>Under the hood
+---
+
+<a id="configuration--cli"></a>
+## Configuration & CLI
+
+Most settings are managed in the WebUI — for example **Filters** (DNS lists, web filter lists, custom rules and URLs), **Site Scripts (UserScripts)**, **Apps → Firewall / Bypass / VPN** and **Settings → Advanced settings**. Settings live in `/data/adb/ihateads/config.json`; downloaded lists and CA data live in the same data directory.
+
+**WireGuard profile:** put your kernel WireGuard config at `/data/adb/ihateads/wg0.conf` (standard `key = value` format; `Address` is required, `MTU` and `Endpoint` are read from it). Split tunneling, Work Profile and Clone App support are configured in the WebUI under **WireGuard, proxy and firewall**.
+
+**DNS-only opt-out (no Root CA):** turn off **Settings → Protection → HTTPS Filtering & Bypass → Install Root CA in System**, which sets `"system_ca_trust": false` in `config.json`:
+
+```json
+{
+  "system_ca_trust": false
+}
+```
+
+To opt out before the first start, create `/data/adb/ihateads/disable_ca` (for example `su -c 'touch /data/adb/ihateads/disable_ca'`). HTTPS filtering pauses; DNS filtering, firewall, hotspot and WireGuard keep working. See the [FAQ](#faq) for details.
+
+**Daemon CLI** (run as root from `/data/adb/modules/ihateads/bin/ihateadsd`):
+
+```bash
+su -c '/data/adb/modules/ihateads/bin/ihateadsd --health'        # probe API + DNS; exit 0 = answering, 1 = unresponsive
+su -c '/data/adb/modules/ihateads/bin/ihateadsd --update-lists'  # re-download all enabled filter lists
+su -c '/data/adb/modules/ihateads/bin/ihateadsd --wake-api'      # open the WebUI port (closes again when unused)
+su -c '/data/adb/modules/ihateads/bin/ihateadsd -V'              # print version
+```
+
+`--help` prints the full usage, plus environment overrides `IHATEADS_CONFIG` (default `/data/adb/ihateads/config.json`), `IHATEADS_DATA_DIR` and `IHATEADS_WEBROOT`.
+
+---
+
+## Under the hood
 
 One Rust binary (`ihateadsd`) sits behind iptables / ip6tables rules, so it never needs Android's VPN slot. A watchdog (`supervise.sh`) fails open if it ever stops.
 
@@ -214,7 +254,7 @@ One Rust binary (`ihateadsd`) sits behind iptables / ip6tables rules, so it neve
 - Logs stay in RAM only. Settings live in `/data/adb/ihateads/` and are backed up automatically on uninstall.
 - CA removal is non-destructive: other CA certificates you installed stay on disable or uninstall.
 
-The module ZIP is built only from this repository (Rust daemon in `src/`, scripts and WebUI in `module/`). The canonical recipe is [`.github/workflows/release.yml`](.github/workflows/release.yml); locally:
+The universal ZIP is built from this repository (Rust daemon in `src/`, scripts and WebUI in `module/`). The canonical recipe is [`.github/workflows/release.yml`](.github/workflows/release.yml); locally:
 
 ```bash
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
@@ -224,16 +264,18 @@ cargo build --release --locked --target aarch64-linux-android   # repeat for eac
 cd module && zip -r -9 ../ihateads-universal.zip .
 ```
 
-`./build_module.sh` packages a single-arch arm64 ZIP from `target/release/ihateadsd`.
+`./build_module.sh` packages a single-arch arm64 ZIP from `target/release/ihateadsd`, whereas releases ship the 4-ABI universal ZIP.
 
 </details>
 
-## <a name="-faq"></a>FAQ
+---
+
+## FAQ
 
 <details>
 <summary><b>Will it ever cut my internet?</b></summary>
 
-No. A watchdog (`supervise.sh`) watches the daemon and fails open if anything stops: the redirect rules clear and your internet keeps working normally.
+No. A watchdog (`supervise.sh`) watches the daemon and fails open if anything stops: the redirect rules clear and your internet keeps working normally. (If you deliberately turn on the Kill Switch, it blocks traffic by design when the tunnel is down.)
 
 </details>
 
@@ -247,14 +289,22 @@ No. Banking, payment, government and CAPTCHA domains are never intercepted. Vide
 <details>
 <summary><b>I use Private DNS or another VPN app. Do they work together?</b></summary>
 
-Yes. IHateAds never takes Android's VPN slot, so any VPN app runs alongside it. If Private DNS is set to a custom hostname, Android bypasses local DNS (the internet still works); set Private DNS to **Off** or **Automatic** for full DNS ad blocking. Lookups of apps that use another VPN app go to that VPN's DNS server by default; to filter them too, turn on **Settings → Advanced settings → DNS → Filter DNS inside other VPNs** (#34). If a VPN app takes long to connect, add it under **Apps → Bypass / VPN**: its own DNS lookups then go straight to the network. The switch covers the system DNS of apps inside the tunnel. A VPN app with its own DNS resolver (for example fake-IP) answers those lookups itself; to filter them, set that app's upstream DNS to `127.0.0.1:15353` (open to VPN apps while the switch is on; the lookups are logged under the VPN app) (#36).
+Yes. IHateAds never takes Android's VPN slot, so any VPN app runs alongside it.
+
+- If Private DNS is set to a custom hostname, Android bypasses local DNS (the internet still works); set Private DNS to **Off** or **Automatic** for full DNS ad blocking.
+- Lookups of apps that use another VPN app go to that VPN's DNS server by default; to filter them too, turn on **Settings → Advanced settings → DNS → Filter DNS inside other VPNs** ([#34](https://github.com/ash-iir/ihateads/issues/34)). The switch covers the system DNS of apps inside the tunnel.
+- A VPN app with its own DNS resolver (for example fake-IP) answers those lookups itself; to filter them, set that app's upstream DNS to `127.0.0.1:15353` (open to VPN apps while the switch is on; the lookups are logged under the VPN app) ([#36](https://github.com/ash-iir/ihateads/issues/36)).
+- If a VPN app takes long to connect, add it under **Apps → Bypass / VPN**: its own DNS lookups then go straight to the network.
 
 </details>
 
 <details>
 <summary><b>Does it block ads on devices connected to my hotspot?</b></summary>
 
-Yes. Laptops, tablets and smart TVs on your hotspot get ads, trackers, pop-up ads and most cookie banners blocked at the network level, with nothing to install on them, plus IPv4 + IPv6 MSS clamping and fast Dual-SIM switch recovery. In-page cleanup, such as hiding empty ad slots and filtering YouTube, is for apps on the phone itself. Devices with their own hard-coded "Secure DNS" skip the phone's DNS.
+Yes. Laptops, tablets and smart TVs on your hotspot get ads, trackers, pop-up ads and most cookie banners blocked at the network level, with nothing to install on them, plus IPv4 + IPv6 MSS clamping and fast Dual-SIM switch recovery.
+
+- In-page cleanup, such as hiding empty ad slots and filtering YouTube, is for apps on the phone itself.
+- Devices with their own hard-coded "Secure DNS" skip the phone's DNS.
 
 </details>
 
@@ -272,7 +322,7 @@ Yes, with no extra module. Open **Settings → Protection → Certificates**:
 
 - **IHateAds certificate** (top card): its name and whether it is installed in the **System store** and in **Android Settings (User)**. **Export .crt** saves it as a file you can install yourself in Android Settings → Security → Encryption & credentials → Install a certificate → CA certificate. **Export system file** saves the same certificate as the `<hash>.0` file the module places in the system store. Neither file includes any other certificate.
 - **Certificates in Android Settings**: every CA installed there, the IHateAds certificate marked **IHateAds**. The switch also trusts them in every app (all users and work profiles), and follows when you add or remove one there.
-- **Your certificates → Add certificate**: upload or paste a PEM, DER, CRT / CER, P7B / P7C, P12 / PFX (asks for its password) or Android `<hash>.0` file. IHateAds checks it, shows its subject, issuer, expiry and SHA-256 fingerprint, and puts it into the system store (Conscrypt APEX on Android 14+, `/system/etc/security/cacerts` before) with no reboot. A certificate that is not marked as a CA gets a warning, and you decide.
+- **Your certificates → Add certificate**: upload or paste PEM, DER, CRT / CER, P7B / P7C, P12 / PFX (asks for its password) or Android `<hash>.0` file. IHateAds checks it, shows its subject, issuer, expiry and SHA-256 fingerprint, and puts it into the system store (Conscrypt APEX on Android 14+, `/system/etc/security/cacerts` before) with no reboot. A certificate that is not marked as a CA gets a warning, and you decide.
 
 Only add certificates you trust: a trusted CA can read the HTTPS traffic it is used for. Removing a certificate, switching the setting off, disabling or uninstalling IHateAds takes out only what IHateAds added; your certificates in Android Settings are never changed.
 
@@ -281,29 +331,37 @@ Only add certificates you trust: a trusted CA can read the HTTPS traffic it is u
 <details>
 <summary><b>I only want DNS filtering. Can I skip the Root CA?</b></summary>
 
-Yes. Turn off **Settings → Protection → HTTPS Filtering & Bypass → Install Root CA in System** (config key `"system_ca_trust": false`). IHateAds then never injects its CA into the system, Conscrypt or user stores, mounts no `tmpfs` and leaves Certificate Transparency alone, at boot and after updates. Turning it off live removes what IHateAds added (other modules' CAs stay). HTTPS filtering pauses; DNS filtering, firewall, hotspot and WireGuard keep working. To opt out before the first start, create the file `/data/adb/ihateads/disable_ca`.
+Yes. Turn off **Settings → Protection → HTTPS Filtering & Bypass → Install Root CA in System** (config key `"system_ca_trust": false`). IHateAds then never injects its CA into the system, Conscrypt or user stores, mounts no `tmpfs` and leaves Certificate Transparency alone, at boot and after updates.
+
+- Turning it off live removes what IHateAds added (other modules' CAs stay). HTTPS filtering pauses; DNS filtering, firewall, hotspot and WireGuard keep working.
+- To opt out before the first start, create the file `/data/adb/ihateads/disable_ca`.
 
 </details>
 
 <details>
 <summary><b>Is it on KernelSU Modules or MMRL?</b></summary>
 
-Not yet. Listing in the [KernelSU Modules](https://modules.kernelsu.org) catalog and the [Magisk Modules Alt-Repo](https://github.com/Magisk-Modules-Alt-Repo) (browsable in MMRL) is planned ([#18](https://github.com/ash-iir/ihateads/issues/18)). Until then, install the ZIP from [Releases](https://github.com/ash-iir/ihateads/releases/latest).
+The module is repo-ready (Magisk `META-INF` installer, `module.yaml` validated against the KernelSU Modules schema, immutable releases) and submitted to the [Magisk Modules Alt-Repo (MMRL)](https://github.com/Magisk-Modules-Alt-Repo) ([submission #891](https://github.com/Magisk-Modules-Alt-Repo/submission/issues/891)) and Magisk Hub; the official [KernelSU Modules](https://modules.kernelsu.org) catalog is planned ([#18](https://github.com/ash-iir/ihateads/issues/18)). Until it appears in your manager's catalog, install the ZIP from [Releases](https://github.com/ash-iir/ihateads/releases/latest).
 
 </details>
 
-## <a name="troubleshooting"></a>Troubleshooting
+---
+
+## Troubleshooting
 
 - **A site or app breaks.** In **Logs**, find the blocked entry and tap **Allow**. If one site breaks in a filtered browser, add it to **Settings → Protection → HTTPS Filtering & Bypass → Bypassed Domains**. If an app breaks after you turned on HTTPS filtering for it, switch it off under **Apps → HTTPS** and tap **Save Apps**; to leave an app fully unfiltered, add it under **Apps → Bypass / VPN**.
 - **Ads still show.** Check that protection is on (**Home**) and tap the module's **Action** button to update the filter lists. If Android's Private DNS is set to a hostname, set it to **Off** or **Automatic**.
-- **No WebUI button on Magisk.** Tap the module's **Action** button: it updates the lists and opens the WebUI in your browser. KsuWebUI and MMRL work too. If the WebUI says it is locked, open it again from the root manager.
+- **No WebUI button on Magisk.** Tap the module's **Action** button: it updates the lists and opens the WebUI in your browser. KsuWebUI and MMRL work too. You can also wake the WebUI port with `ihateadsd --wake-api` and open `http://127.0.0.1:15380`; if the WebUI says it is locked, open it again from the root manager.
+- **Check daemon health from a root shell.** Run `ihateadsd --health` (exit 0 = API + DNS answering, 1 = unresponsive) and `ihateadsd --update-lists` to refresh lists; see [Configuration & CLI](#configuration--cli).
 - **DNS blocking only.** Turn off **Settings → Protection → HTTPS Filtering & Bypass → Install Root CA in System**: no certificate is installed and HTTPS filtering pauses (see the [FAQ](#faq)).
-- **Logs.** IHateAds writes no log file; logs stay in RAM. **Logs** shows every lookup with its app. For a page problem, **Settings → Advanced settings → Debug** records the filtered requests (**Save HAR file** puts the file in Download) and a per-page log.
+- **Logs.** IHateAds writes no log file; logs stay in RAM. **Logs** shows every lookup with its app. For a page problem, **Settings → Advanced settings → Debug** records the filtered requests (**Save HAR file** puts the file in the **Download** folder) and a per-page log.
 - **Report a problem.** [Open a bug report](https://github.com/ash-iir/ihateads/issues/new/choose) with your phone, Android version, root manager and IHateAds version. A HAR file or a screenshot of **Logs** helps; remove anything personal first. Switching protection off keeps the internet working while you wait.
 
-## <a name="uninstall"></a>Uninstall
+---
 
-Remove IHateAds in your root manager (**Modules**). The cleanup runs when the manager removes the module, on most managers at the next reboot.
+## Uninstall
+
+Remove IHateAds in your root manager (**Modules**). The cleanup runs when the manager removes the module; on most managers the full removal takes effect at the next reboot (install and updates remain zero-reboot).
 
 **Removed:**
 - the redirect and firewall rules (iptables / ip6tables), the WireGuard interface and its routes;
@@ -316,5 +374,17 @@ Remove IHateAds in your root manager (**Modules**). The cleanup runs when the ma
 
 To remove everything, also delete the backup: `su -c 'rm -f /data/adb/ihateads-backup-*.tar.gz'`.
 
-<a name="-if-ihateads-made-your-android-cleaner-and-faster-give-it-a-star"></a>
+---
+
+<a id="contributing--community"></a>
+## Contributing & community
+
+- **Source & build:** Rust daemon in `src/`, scripts and WebUI in `module/`; canonical build recipe in [`.github/workflows/release.yml`](.github/workflows/release.yml) and [Building from source](#under-the-hood).
+- **Issues & suggestions:** [bug report](https://github.com/ash-iir/ihateads/issues/new/choose) · [feature request](https://github.com/ash-iir/ihateads/issues/new?template=feature_request.yml) · [all issues](https://github.com/ash-iir/ihateads/issues).
+- **Changelog:** [CHANGELOG.md](CHANGELOG.md) · [latest release notes](changelog-latest.md).
+- **Community:** [XDA thread](https://xdaforums.com/t/module-root-ihateads-rust-dns-https-adblocker-per-app-firewall-wireguard-kernelsu-apatch-magisk.4810771).
+- **License:** [MIT](LICENSE).
+
+---
+
 <div align="center"><sub>Built with Rust · <a href="LICENSE">MIT</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/ash-iir/ihateads/issues">Report an issue</a><br>If IHateAds made your phone cleaner, a ⭐ helps others find it.</sub></div>
