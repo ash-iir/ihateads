@@ -420,6 +420,7 @@ pub(crate) fn remove(body: &[u8]) -> (u16, Value) {
 /// store matches the custom folder and the user-certificate setting. A newer request replaces
 /// a queued older one.
 pub(crate) fn request_sync() {
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if unsafe { libc::geteuid() } != 0 || !Path::new(CACERT_SCRIPT).exists() {
         return;
     }
@@ -506,6 +507,7 @@ fn sources_fingerprint(trust_user: bool) -> u64 {
 /// (with "Trust user certificates" on) or the custom folder changes behind the API's back.
 /// First check shortly after the daemon starts.
 pub(crate) async fn watch_loop(config: SharedConfig) {
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if unsafe { libc::geteuid() } != 0 {
         return;
     }

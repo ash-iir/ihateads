@@ -424,6 +424,7 @@ pub fn get_original_dst(stream: &TcpStream) -> Option<SocketAddr> {
     let fd = stream.as_raw_fd();
 
     // Try IPv4 SO_ORIGINAL_DST first
+    // SAFETY: `getsockopt` fills a zeroed sockaddr buffer we own, with its length passed in; the result is validated before use.
     unsafe {
         let mut addr4: libc::sockaddr_in = std::mem::zeroed();
         let mut len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
@@ -444,6 +445,7 @@ pub fn get_original_dst(stream: &TcpStream) -> Option<SocketAddr> {
     }
 
     // Fallback to IPv6 IP6T_SO_ORIGINAL_DST
+    // SAFETY: `getsockopt` fills a zeroed sockaddr buffer we own, with its length passed in; the result is validated before use.
     unsafe {
         let mut addr6: libc::sockaddr_in6 = std::mem::zeroed();
         let mut len = std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t;

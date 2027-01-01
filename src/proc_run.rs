@@ -49,6 +49,7 @@ fn kill_group(pid: Option<u32>) {
     if let Some(pid) = pid {
         if pid > 1 && pid <= i32::MAX as u32 {
             // Negative pid = the whole process group the child leads.
+            // SAFETY: `kill` only sends a signal; the negative pid targets the child's process group and the pid is a live child id in range.
             unsafe {
                 libc::kill(-(pid as i32), libc::SIGKILL);
             }
@@ -225,6 +226,7 @@ mod tests {
             .unwrap();
         let _ = std::fs::remove_file(&marker);
         // kill(pid, 0) fails with ESRCH once the grandchild is gone (zombies are reaped by init).
+        // SAFETY: `kill(pid, 0)` only probes whether the process exists; it sends no signal.
         let alive = unsafe { libc::kill(gpid, 0) } == 0
             && std::fs::read_to_string(format!("/proc/{}/stat", gpid))
                 .map(|s| !s.contains(") Z "))

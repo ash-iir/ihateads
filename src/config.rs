@@ -2869,6 +2869,7 @@ fn tuning_writes(t: &TuningConfig, orig: &str, bbr_available: bool) -> Vec<(Stri
 
 /// Blocking (`/proc` writes and `tc` children): call it from `spawn_blocking` in async code.
 pub fn apply_network_tuning(t: &TuningConfig) -> TuningStatus {
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if unsafe { libc::geteuid() } != 0 {
         return read_tuning_status();
     }

@@ -348,7 +348,7 @@ pub fn page_report(url: &str, hidden: u32, top: Vec<(String, u32)>, errors: Vec<
                     url,
                     ..Default::default()
                 });
-                q.back_mut().unwrap()
+                q.back_mut().expect("just pushed")
             }
         };
         entry.hidden = Some(hidden);

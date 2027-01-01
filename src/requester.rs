@@ -149,6 +149,7 @@ pub fn dnsproxyd_client_uids(socks: &[UnixSock]) -> Vec<u32> {
 
 /// Dump established AF_UNIX sockets via NETLINK_SOCK_DIAG. `None` on any error.
 fn dump_unix_established() -> Option<Vec<UnixSock>> {
+    // SAFETY: the block only makes libc calls on fds and structs owned here: `socket` has no preconditions (its return is checked), the netlink message is fully initialised and the buffers are sized and owned.
     unsafe {
         let fd = libc::socket(
             libc::AF_NETLINK,

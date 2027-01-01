@@ -712,6 +712,7 @@ pub async fn is_wg_supported() -> bool {
     }
     let supported = if Path::new("/sys/module/wireguard").exists() || is_wg_active() {
         true
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     } else if unsafe { libc::geteuid() } == 0 {
         let add_ok = crate::proc_run::output(
             crate::proc_run::cmd(
@@ -1112,6 +1113,7 @@ pub fn spawn_wireguard_watchdog(config: crate::config::SharedConfig) {
             let delay = if first { Duration::ZERO } else { backoff };
             first = false;
             tokio::time::sleep(delay).await;
+            // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
             if unsafe { libc::geteuid() } != 0 {
                 return;
             }
@@ -1180,6 +1182,7 @@ pub fn spawn_wireguard_watchdog(config: crate::config::SharedConfig) {
 
 async fn sync_wireguard_locked(cfg: &ProxyConfig) -> Result<(), String> {
     reset_wg_health();
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if unsafe { libc::geteuid() } != 0 {
         return Err("WireGuard requires root (uid 0)".to_string());
     }
@@ -1442,6 +1445,7 @@ static WG_RULES_APPLY: ApplyCoalescer = ApplyCoalescer::new();
 pub async fn apply_wireguard_rules() -> Result<(), String> {
     WG_RULES_APPLY
         .run(wg_sync_lock(), || async {
+            // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
             if unsafe { libc::geteuid() } != 0 || !is_wg_active() {
                 return Ok(());
             }
@@ -1475,6 +1479,7 @@ pub async fn apply_wireguard_rules() -> Result<(), String> {
 }
 
 pub async fn reload_wireguard_exclude(cfg: &ProxyConfig) {
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if unsafe { libc::geteuid() } != 0 || !is_wg_active() {
         return;
     }
@@ -1791,6 +1796,7 @@ fn configure_wg_netlink(
     const WGALLOWEDIP_A_IPADDR: u16 = 2;
     const WGALLOWEDIP_A_CIDR_MASK: u16 = 3;
 
+    // SAFETY: `socket` has no preconditions; it returns a fresh fd (or -1), which the code checks below.
     let fd = unsafe {
         libc::socket(
             libc::AF_NETLINK,
@@ -1808,6 +1814,7 @@ fn configure_wg_netlink(
     struct FdGuard(libc::c_int);
     impl Drop for FdGuard {
         fn drop(&mut self) {
+            // SAFETY: closes exactly the fd this guard owns, once, in drop.
             unsafe {
                 libc::close(self.0);
             }
@@ -1816,6 +1823,7 @@ fn configure_wg_netlink(
     let _guard = FdGuard(fd);
 
     // Bind netlink socket
+    // SAFETY: an all-zero bit pattern is valid for this plain C struct; every field is set before use.
     let mut sa: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
     sa.nl_family = libc::AF_NETLINK as libc::sa_family_t;
     let bind_rc = unsafe {
@@ -1984,12 +1992,14 @@ fn build_genl_msg(
 fn encode_sockaddr(addr: std::net::SocketAddr) -> Vec<u8> {
     match addr {
         std::net::SocketAddr::V4(v4) => {
+            // SAFETY: an all-zero bit pattern is valid for this plain C struct; every field is set before use.
             let mut sa: libc::sockaddr_in = unsafe { std::mem::zeroed() };
             sa.sin_family = libc::AF_INET as libc::sa_family_t;
             sa.sin_port = v4.port().to_be();
             sa.sin_addr = libc::in_addr {
                 s_addr: u32::from_ne_bytes(v4.ip().octets()),
             };
+            // SAFETY: the slice covers exactly `size_of::<sockaddr_..>()` bytes of the fully initialised struct created just above; both live only within this statement.
             let slice = unsafe {
                 std::slice::from_raw_parts(
                     (&sa as *const libc::sockaddr_in).cast::<u8>(),
@@ -1999,12 +2009,14 @@ fn encode_sockaddr(addr: std::net::SocketAddr) -> Vec<u8> {
             slice.to_vec()
         }
         std::net::SocketAddr::V6(v6) => {
+            // SAFETY: an all-zero bit pattern is valid for this plain C struct; every field is set before use.
             let mut sa: libc::sockaddr_in6 = unsafe { std::mem::zeroed() };
             sa.sin6_family = libc::AF_INET6 as libc::sa_family_t;
             sa.sin6_port = v6.port().to_be();
             sa.sin6_addr = libc::in6_addr {
                 s6_addr: v6.ip().octets(),
             };
+            // SAFETY: the slice covers exactly `size_of::<sockaddr_..>()` bytes of the fully initialised struct created just above; both live only within this statement.
             let slice = unsafe {
                 std::slice::from_raw_parts(
                     (&sa as *const libc::sockaddr_in6).cast::<u8>(),
@@ -2022,6 +2034,7 @@ fn netlink_exchange(fd: libc::c_int, msg: &[u8]) -> Result<Vec<u8>, String> {
         tv_sec: 3,
         tv_usec: 0,
     };
+    // SAFETY: the option argument is a valid pointer to an initialised value we own that outlives the call.
     unsafe {
         libc::setsockopt(
             fd,
@@ -2032,6 +2045,7 @@ fn netlink_exchange(fd: libc::c_int, msg: &[u8]) -> Result<Vec<u8>, String> {
         );
     }
 
+    // SAFETY: an all-zero bit pattern is valid for this plain C struct; every field is set before use.
     let mut dst: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
     dst.nl_family = libc::AF_NETLINK as libc::sa_family_t;
     let sent = unsafe {
@@ -2052,6 +2066,7 @@ fn netlink_exchange(fd: libc::c_int, msg: &[u8]) -> Result<Vec<u8>, String> {
     }
 
     let mut buf = vec![0u8; 4096];
+    // SAFETY: the buffer pointers come from an owned, fully allocated buffer that stays valid for the duration of the call.
     let n = unsafe { libc::recv(fd, buf.as_mut_ptr().cast::<libc::c_void>(), buf.len(), 0) };
     if n < 16 {
         return Err(format!(
@@ -2229,9 +2244,11 @@ pub async fn test_proxy_connection(cfg: &ProxyConfig) -> ProxyTestResult {
 async fn fetch_trace_via_wireguard() -> Result<(String, Option<String>), String> {
     let sock = TcpSocket::new_v4().map_err(|e| format!("socket error: {}", e))?;
     #[cfg(any(target_os = "linux", target_os = "android"))]
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if unsafe { libc::geteuid() } == 0 {
         use std::os::unix::io::AsRawFd;
         let mark: u32 = WIREGUARD_ROUTE_MARK;
+        // SAFETY: the option argument is a valid pointer to an initialised value we own that outlives the call.
         unsafe {
             libc::setsockopt(
                 sock.as_raw_fd(),
@@ -2242,7 +2259,7 @@ async fn fetch_trace_via_wireguard() -> Result<(String, Option<String>), String>
             );
         }
     }
-    let target: std::net::SocketAddr = "1.1.1.1:443".parse().unwrap();
+    let target: std::net::SocketAddr = "1.1.1.1:443".parse().expect("hardcoded probe address");
     let stream = sock
         .connect(target)
         .await

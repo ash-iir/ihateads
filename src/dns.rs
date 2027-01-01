@@ -2012,6 +2012,7 @@ pub fn suspended_since_start() -> Duration {
             tv_sec: 0,
             tv_nsec: 0,
         };
+        // SAFETY: writes a `timespec` we own; `clock_gettime` has no other preconditions and failure is checked.
         (unsafe { libc::clock_gettime(clock, &mut ts) } == 0)
             .then(|| ts.tv_sec as u128 * 1_000_000_000 + ts.tv_nsec as u128)
     }
@@ -5173,6 +5174,7 @@ struct AlignedCmsgBuf([u8; 128]);
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn socket_addr_v6_to_libc(addr: SocketAddrV6) -> libc::sockaddr_in6 {
+    // SAFETY: an all-zero bit pattern is valid for this plain C struct; every field is set before use.
     let mut sa: libc::sockaddr_in6 = unsafe { std::mem::zeroed() };
     sa.sin6_family = libc::AF_INET6 as libc::sa_family_t;
     sa.sin6_port = addr.port().to_be();
@@ -5201,6 +5203,7 @@ fn set_sockopt_int(
     opt: libc::c_int,
     val: libc::c_int,
 ) -> std::io::Result<()> {
+    // SAFETY: the option argument is a valid pointer to an initialised value we own that outlives the call.
     let ret = unsafe {
         libc::setsockopt(
             fd,
@@ -5221,6 +5224,7 @@ fn set_sockopt_int(
 /// `IPV6_RECVORIGDSTADDR=1`, and best-effort `IPV6_TRANSPARENT=1` (graceful fallback if non-root).
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn bind_ipv6_tproxy_udp(port: u16) -> std::io::Result<(AsyncFd<OwnedFd>, u16, bool)> {
+    // SAFETY: `socket` has no preconditions; it returns a fresh fd (or -1), which the code checks below.
     let raw_fd = unsafe {
         libc::socket(
             libc::AF_INET6,
@@ -5231,6 +5235,7 @@ fn bind_ipv6_tproxy_udp(port: u16) -> std::io::Result<(AsyncFd<OwnedFd>, u16, bo
     if raw_fd < 0 {
         return Err(std::io::Error::last_os_error());
     }
+    // SAFETY: takes sole ownership of the raw fd opened above; it is not used or closed anywhere else.
     let owned = unsafe { OwnedFd::from_raw_fd(raw_fd) };
     let fd = owned.as_raw_fd();
 
@@ -5249,6 +5254,7 @@ fn bind_ipv6_tproxy_udp(port: u16) -> std::io::Result<(AsyncFd<OwnedFd>, u16, bo
     };
 
     let sa = socket_addr_v6_to_libc(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, port, 0, 0));
+    // SAFETY: binds an owned socket fd; the sockaddr argument points at a fully initialised struct we own that outlives the call.
     let bind_ret = unsafe {
         libc::bind(
             fd,
@@ -5261,6 +5267,7 @@ fn bind_ipv6_tproxy_udp(port: u16) -> std::io::Result<(AsyncFd<OwnedFd>, u16, bo
     }
 
     // Query actual bound port (supports port=0 in unit tests)
+    // SAFETY: an all-zero bit pattern is valid for this plain C struct; every field is set before use.
     let mut bound_sa: libc::sockaddr_in6 = unsafe { std::mem::zeroed() };
     let mut bound_len = std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t;
     let actual_port = if unsafe {
@@ -5284,6 +5291,7 @@ fn bind_ipv6_tproxy_udp(port: u16) -> std::io::Result<(AsyncFd<OwnedFd>, u16, bo
 /// Bind an IPv6 TCP listener on `[::]:<port>` with `IPV6_V6ONLY=1` and best-effort `IPV6_TRANSPARENT=1`.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn bind_ipv6_tproxy_tcp(port: u16) -> std::io::Result<(TcpListener, bool)> {
+    // SAFETY: `socket` has no preconditions; it returns a fresh fd (or -1), which the code checks below.
     let raw_fd = unsafe {
         libc::socket(
             libc::AF_INET6,
@@ -5294,6 +5302,7 @@ fn bind_ipv6_tproxy_tcp(port: u16) -> std::io::Result<(TcpListener, bool)> {
     if raw_fd < 0 {
         return Err(std::io::Error::last_os_error());
     }
+    // SAFETY: takes sole ownership of the raw fd opened above; it is not used or closed anywhere else.
     let owned = unsafe { OwnedFd::from_raw_fd(raw_fd) };
     let fd = owned.as_raw_fd();
 
@@ -5302,6 +5311,7 @@ fn bind_ipv6_tproxy_tcp(port: u16) -> std::io::Result<(TcpListener, bool)> {
     let transparent = set_sockopt_int(fd, libc::IPPROTO_IPV6, IPV6_TRANSPARENT, 1).is_ok();
 
     let sa = socket_addr_v6_to_libc(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, port, 0, 0));
+    // SAFETY: binds an owned socket fd; the sockaddr argument points at a fully initialised struct we own that outlives the call.
     let bind_ret = unsafe {
         libc::bind(
             fd,
@@ -5312,6 +5322,7 @@ fn bind_ipv6_tproxy_tcp(port: u16) -> std::io::Result<(TcpListener, bool)> {
     if bind_ret < 0 {
         return Err(std::io::Error::last_os_error());
     }
+    // SAFETY: `listen` on the owned socket fd bound above; beyond a valid fd it has no preconditions.
     if unsafe { libc::listen(fd, 128) } < 0 {
         return Err(std::io::Error::last_os_error());
     }
@@ -5330,12 +5341,14 @@ async fn recv_tproxy_v6(
         let mut guard = async_fd.readable().await?;
         let res = guard.try_io(|inner| {
             let fd = inner.as_raw_fd();
+            // SAFETY: an all-zero bit pattern is valid for this plain C struct; every field is set before use.
             let mut src_sa: libc::sockaddr_in6 = unsafe { std::mem::zeroed() };
             let mut iov = libc::iovec {
                 iov_base: buf.as_mut_ptr() as *mut libc::c_void,
                 iov_len: buf.len(),
             };
             let mut cmsg_storage = AlignedCmsgBuf([0u8; 128]);
+            // SAFETY: an all-zero bit pattern is valid for this plain C struct; every field is set before use.
             let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
             msg.msg_name = &mut src_sa as *mut libc::sockaddr_in6 as *mut libc::c_void;
             msg.msg_namelen = std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t;
@@ -5344,6 +5357,7 @@ async fn recv_tproxy_v6(
             msg.msg_control = cmsg_storage.0.as_mut_ptr() as *mut libc::c_void;
             msg.msg_controllen = cmsg_storage.0.len() as _;
 
+            // SAFETY: `msg` points at buffers we own (the receive slice and the cmsg storage) that stay valid for the call.
             let n = unsafe { libc::recvmsg(fd, &mut msg, libc::MSG_DONTWAIT) };
             if n < 0 {
                 return Err(std::io::Error::last_os_error());
@@ -5352,6 +5366,7 @@ async fn recv_tproxy_v6(
             let src_addr = libc_to_socket_addr_v6(&src_sa);
             let mut orig_dst: Option<SocketAddrV6> = None;
 
+            // SAFETY: walks the ancillary data `recvmsg` just wrote into `cmsg_storage` using libc's CMSG macros; `read_unaligned` loads the sockaddr_in6 the kernel stored there.
             unsafe {
                 let mut cmsg = libc::CMSG_FIRSTHDR(&msg);
                 while !cmsg.is_null() {
@@ -5382,6 +5397,7 @@ async fn recv_tproxy_v6(
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn send_udp_v6_raw(fd: RawFd, data: &[u8], to: SocketAddrV6) -> std::io::Result<usize> {
     let dst_sa = socket_addr_v6_to_libc(to);
+    // SAFETY: the buffer pointers come from an owned, fully allocated buffer that stays valid for the duration of the call.
     let sent = unsafe {
         libc::sendto(
             fd,
@@ -5458,6 +5474,7 @@ impl<K: std::hash::Hash + Eq + Clone, V: Clone> LruSmall<K, V> {
 fn create_tproxy_v6_reply_fd(orig_dst: SocketAddrV6) -> std::io::Result<Arc<OwnedFd>> {
     // Non-blocking: called on an async worker; a full send buffer drops the reply (the client
     // retransmits) instead of blocking the thread.
+    // SAFETY: `socket` has no preconditions; it returns a fresh fd (or -1), which the code checks below.
     let raw_fd = unsafe {
         libc::socket(
             libc::AF_INET6,
@@ -5468,6 +5485,7 @@ fn create_tproxy_v6_reply_fd(orig_dst: SocketAddrV6) -> std::io::Result<Arc<Owne
     if raw_fd < 0 {
         return Err(std::io::Error::last_os_error());
     }
+    // SAFETY: takes sole ownership of the raw fd opened above; it is not used or closed anywhere else.
     let owned = unsafe { OwnedFd::from_raw_fd(raw_fd) };
     let fd = owned.as_raw_fd();
 
@@ -5481,6 +5499,7 @@ fn create_tproxy_v6_reply_fd(orig_dst: SocketAddrV6) -> std::io::Result<Arc<Owne
     let _ = set_sockopt_int(fd, libc::SOL_SOCKET, libc::SO_MARK, TPROXY_V6_MARK);
 
     let bind_sa = socket_addr_v6_to_libc(orig_dst);
+    // SAFETY: binds an owned socket fd; the sockaddr argument points at a fully initialised struct we own that outlives the call.
     let bind_ret = unsafe {
         libc::bind(
             fd,
@@ -5558,7 +5577,9 @@ fn send_udp_v6_from(
     msg.msg_iovlen = 1;
     msg.msg_control = cbuf.0.as_mut_ptr() as *mut libc::c_void;
     msg.msg_controllen =
+        // SAFETY: `CMSG_SPACE` is a pure size computation over a type size; it touches no memory.
         unsafe { libc::CMSG_SPACE(std::mem::size_of::<libc::in6_pktinfo>() as u32) } as _;
+    // SAFETY: fills the cmsghdr in `cbuf` (sized via CMSG_SPACE above) with libc's CMSG macros; the pktinfo payload is fully initialised.
     unsafe {
         let c = libc::CMSG_FIRSTHDR(&msg);
         if c.is_null() {

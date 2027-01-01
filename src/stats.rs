@@ -1300,6 +1300,7 @@ pub fn process_rss_kb() -> u64 {
         .nth(1)
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
+    // SAFETY: `sysconf(_SC_PAGESIZE)` has no preconditions; -1 on error is handled below.
     let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
     let page_bytes = if page_size > 0 {
         page_size as u64

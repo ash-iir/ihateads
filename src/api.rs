@@ -1394,7 +1394,7 @@ async fn handle_connection(
                         .map(|s| s.to_ascii_lowercase())
                 });
             let mode = match requested_mode.as_deref() {
-                Some("doh") | Some("dot") | Some("plain") => requested_mode.unwrap(),
+                Some(mode @ ("doh" | "dot" | "plain")) => mode.to_string(),
                 _ => config.read().await.upstream_mode.to_ascii_lowercase(),
             };
             let results = run_dns_benchmark(&mode, None).await;
@@ -2324,6 +2324,7 @@ fn merge_proxy_patch(
 
 /// Best-effort async reload of module iptables rules when running as root on Android.
 pub(crate) fn trigger_iptables_reload() {
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if unsafe { libc::geteuid() } != 0 {
         return;
     }
@@ -2380,6 +2381,7 @@ static CA_TRUST_CHANGE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::At
 
 /// Apply a `system_ca_trust` change live (no reboot), in the background, as root only.
 pub(crate) fn apply_ca_trust_change(enabled: bool) {
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if unsafe { libc::geteuid() } != 0 {
         return;
     }
@@ -2738,6 +2740,7 @@ async fn peer_may_receive_token(
     local: Option<std::net::SocketAddr>,
 ) -> bool {
     // Non-root dev/desktop runs: /proc UID attribution is meaningless, keep old behaviour.
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if unsafe { libc::geteuid() } != 0 {
         return true;
     }
@@ -3559,6 +3562,7 @@ fn skip_dns_name_api(pkt: &[u8], mut off: usize) -> usize {
 }
 
 async fn check_firewall_state() -> (bool, bool, bool, String) {
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     let is_root = unsafe { libc::geteuid() } == 0;
     let ipv4 = if is_root {
         cmd_ok("iptables", &["-t", "nat", "-S", "IHATEADS_DNS"]).await
@@ -3659,6 +3663,7 @@ async fn check_vpn_ipv6(cfg: &Config) -> Option<(bool, String)> {
     let vpn_on = cfg.proxy.enabled
         && cfg.proxy.protocol.eq_ignore_ascii_case("wireguard")
         && crate::proxy::is_wg_active();
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if !vpn_on || unsafe { libc::geteuid() } != 0 {
         return None;
     }
@@ -4964,6 +4969,7 @@ async fn install_module_zip(zip_path: &str) -> Result<String, String> {
         ("ksud", "/data/adb/ksu/bin/ksud", &["module", "install"]),
         ("apd", "/data/adb/ap/bin/apd", &["module", "install"]),
     ];
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     let is_root = unsafe { libc::geteuid() } == 0;
     // The manager that owns this root goes first (a Magisk binary left over after moving to
     // KernelSU / APatch fails without magiskd); a manager that exits non-zero falls through
@@ -5760,6 +5766,7 @@ mod tests {
         if std::fs::read_to_string("/proc/net/tcp").is_err() {
             return;
         }
+        // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
         let me = unsafe { libc::geteuid() };
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let srv = listener.local_addr().unwrap();
@@ -5773,6 +5780,7 @@ mod tests {
         assert_eq!(crate::sockdiag::tcp_uid(peer, srv), Some(me));
 
         // 2) client bound to 127.0.0.2:<srv port>
+        // SAFETY: `socket` has no preconditions; it returns a fresh fd (or -1), which the code checks below.
         let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) };
         assert!(fd >= 0);
         let mk = |ip: [u8; 4], port: u16| libc::sockaddr_in {
@@ -5785,6 +5793,7 @@ mod tests {
         };
         let one: libc::c_int = 1;
         let len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+        // SAFETY: `setsockopt` reads a valid 4-byte `c_int` and `bind` a fully initialised `sockaddr_in`, both owned here; fd >= 0 was asserted above.
         unsafe {
             libc::setsockopt(
                 fd,
@@ -5804,6 +5813,7 @@ mod tests {
                 0
             );
         }
+        // SAFETY: takes sole ownership of the fd opened above; it is not used or closed anywhere else.
         let _c2 = unsafe { std::net::TcpStream::from_raw_fd(fd) };
         let (_s2, peer2) = listener.accept().unwrap();
         assert_eq!(peer2.port(), srv.port());

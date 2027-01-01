@@ -157,6 +157,31 @@ jobs:
             process.exit(bad ? 1 : 0);
           '
 
+      - name: Check README translations
+        # The 15 translations of README.md must stay in sync with the English page:
+        # the same screenshots and design images, and the same repo links. This fails
+        # when a language drops an image, shows one README.md does not have, or
+        # misses a release or issue link that changed.
+        run: |
+          node -e '
+            const fs = require("fs");
+            const src = fs.readFileSync("README.md", "utf8");
+            const assets = [...new Set(src.match(/\.github\/assets\/[A-Za-z0-9_.\/-]+/g) || [])].sort();
+            const links = [...new Set(src.match(/https:\/\/github\.com\/ash-iir\/ihateads[^\s)"<]*/g) || [])].sort();
+            let bad = 0;
+            for (const f of fs.readdirSync("docs").filter((x) => /^README\..+\.md$/.test(x)).sort()) {
+              const p = "docs/" + f;
+              const t = fs.readFileSync(p, "utf8");
+              const ta = [...new Set(t.match(/\.github\/assets\/[A-Za-z0-9_.\/-]+/g) || [])].sort();
+              const tl = [...new Set(t.match(/https:\/\/github\.com\/ash-iir\/ihateads[^\s)"<]*/g) || [])].sort();
+              for (const a of assets) if (!ta.includes(a)) { console.log("::error file=" + p + "::missing image " + a); bad++; }
+              for (const a of ta) if (!assets.includes(a)) { console.log("::error file=" + p + "::image not in README.md: " + a); bad++; }
+              for (const l of links) if (!tl.includes(l)) { console.log("::error file=" + p + "::missing link " + l); bad++; }
+              for (const l of tl) if (!links.includes(l)) { console.log("::error file=" + p + "::link not in README.md: " + l); bad++; }
+            }
+            process.exit(bad ? 1 : 0);
+          '
+
       - name: Minify WebUI (dry run)
         # The release zip ships a minified WebUI (sources in git stay readable). Fails here
         # if a file cannot be minified or changes meaning.

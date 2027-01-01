@@ -65,6 +65,7 @@ impl Helper {
     fn kill(mut self) {
         if let Some(pid) = self.child.id() {
             if pid > 1 && pid <= i32::MAX as u32 {
+                // SAFETY: `kill` only sends a signal; the negative pid targets the child's process group and the pid is a live child id in range.
                 unsafe {
                     libc::kill(-(pid as i32), libc::SIGKILL);
                 }

@@ -132,7 +132,9 @@ pub fn sleep_secs(now: u64, next: Option<u64>, not_before: u64, max: u64) -> u64
 #[allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 pub fn local_offset_secs(ts: i64) -> i64 {
     let t = ts as libc::time_t;
+    // SAFETY: an all-zero bit pattern is valid for this plain C struct; every field is set before use.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: `localtime_r` fully initialises the zeroed `tm` we own; a null return is checked.
     let r = unsafe { libc::localtime_r(&t, &mut tm) };
     if r.is_null() {
         0

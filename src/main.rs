@@ -112,6 +112,7 @@ fn main() {
     // thread and outbound socket inherits GID 19999 (bionic setgid is per-thread).
     // This lets iptables bypass ihateadsd via `--gid-owner 19999` while still
     // intercepting Android `netd` (UID 0, GID 0).
+    // SAFETY: `setgid` is always safe to call; failure only returns -1, which is reported.
     unsafe {
         if libc::geteuid() == 0 {
             if libc::setgid(BYPASS_GID) != 0 {
@@ -203,6 +204,7 @@ fn task_owns_listener(name: &str) -> bool {
 
 /// Run `iptables.sh sync` in the background (root only; no-op elsewhere, e.g. tests).
 pub(crate) fn request_iptables_sync() {
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if unsafe { libc::geteuid() } != 0 || !std::path::Path::new(IPTABLES_SCRIPT).exists() {
         return;
     }
@@ -231,6 +233,7 @@ async fn run_iptables_sync() -> Option<i32> {
 /// ColorOS/OPLUS HANS throttle/freeze those cgroups when the manager app is backgrounded,
 /// stalling DNS/HTTPS for the entire device until the app is reopened.
 fn detach_from_app_cgroup() {
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if unsafe { libc::geteuid() } != 0 {
         return;
     }
@@ -270,6 +273,7 @@ fn detach_from_app_cgroup() {
 
 /// Lightweight periodic check ensuring OPLUS/Android never re-attaches ihateadsd to an app cgroup.
 fn ensure_root_cgroups_quiet() {
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if unsafe { libc::geteuid() } != 0 {
         return;
     }
@@ -554,6 +558,7 @@ async fn async_main() {
 
     // v1.0.127: keep the system store in step with Settings -> Certificates (custom CAs and,
     // when trusted, the certificates the user installs or removes in Android Settings).
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if unsafe { libc::geteuid() } == 0 {
         let c = shared_config.clone();
         tokio::spawn(supervise("certs-watch", move || {
@@ -572,6 +577,7 @@ async fn async_main() {
     // (perf #6). Without the 853 reject a strict-mode switch cannot cut DNS.
     {
         let pdns_cfg0 = shared_config.clone();
+        // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
         let root = unsafe { libc::geteuid() } == 0;
         if root {
             tokio::spawn(supervise("pdns-watch", move || {
@@ -836,6 +842,7 @@ async fn async_main() {
                     //  - Android's Private DNS mode (strict hostname mode = no 853 reject,
                     //    otherwise DNS would be dead for the whole phone);
                     //  - config / user changes.
+                    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
                     if unsafe { libc::geteuid() } == 0
                         && std::path::Path::new(IPTABLES_SCRIPT).exists()
                         && should_run_sync(
@@ -917,6 +924,7 @@ const IPTABLES_SCRIPT: &str = "/data/adb/modules/ihateads/scripts/iptables.sh";
 /// Fail open on shutdown: once our listeners are gone, the nat REDIRECT / mangle TPROXY
 /// rules would send every app's DNS to a closed port (no internet until reboot).
 fn remove_redirect_rules_on_shutdown() {
+    // SAFETY: `geteuid` takes no arguments and has no preconditions; it cannot be unsound.
     if unsafe { libc::geteuid() } != 0 {
         return;
     }
@@ -1040,6 +1048,7 @@ fn open_route_netlink() -> std::io::Result<std::os::fd::OwnedFd> {
     const RTNLGRP_IPV6_RULE: libc::c_int = 19;
     const RTMGRP_IPV6_IFADDR: u32 = 0x100;
     const RTMGRP_IPV6_ROUTE: u32 = 0x400;
+    // SAFETY: `socket` has no preconditions; it returns a fresh fd (or -1), which the code checks below.
     let raw = unsafe {
         libc::socket(
             libc::AF_NETLINK,
@@ -1050,7 +1059,9 @@ fn open_route_netlink() -> std::io::Result<std::os::fd::OwnedFd> {
     if raw < 0 {
         return Err(std::io::Error::last_os_error());
     }
+    // SAFETY: takes sole ownership of the raw fd opened above; it is not used or closed anywhere else.
     let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) };
+    // SAFETY: an all-zero bit pattern is valid for this plain C struct; every field is set before use.
     let mut addr: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
     addr.nl_family = libc::AF_NETLINK as libc::sa_family_t;
     addr.nl_groups = RTMGRP_LINK
@@ -1059,6 +1070,7 @@ fn open_route_netlink() -> std::io::Result<std::os::fd::OwnedFd> {
         | RTMGRP_IPV4_RULE
         | RTMGRP_IPV6_IFADDR
         | RTMGRP_IPV6_ROUTE;
+    // SAFETY: binds an owned socket fd; the sockaddr argument points at a fully initialised struct we own that outlives the call.
     let rc = unsafe {
         use std::os::fd::AsRawFd;
         libc::bind(
@@ -1071,6 +1083,7 @@ fn open_route_netlink() -> std::io::Result<std::os::fd::OwnedFd> {
         return Err(std::io::Error::last_os_error());
     }
     // Best effort: without it IPv6-only default-network switches wait for the periodic check.
+    // SAFETY: the option argument is a valid pointer to an initialised value we own that outlives the call.
     unsafe {
         use std::os::fd::AsRawFd;
         let group = RTNLGRP_IPV6_RULE;
@@ -1104,6 +1117,7 @@ async fn run_netlink_listener(afd: tokio::io::unix::AsyncFd<std::os::fd::OwnedFd
         };
         let mut got = false;
         loop {
+            // SAFETY: the buffer pointers come from an owned, fully allocated buffer that stays valid for the duration of the call.
             let n = unsafe {
                 libc::recv(
                     afd.get_ref().as_raw_fd(),
@@ -1371,6 +1385,7 @@ const RTM_GETRULE: u16 = 34;
 /// one address family, read with an RTM_GETRULE dump (no fork). Lowest priority wins.
 fn default_network_rule_table(family: u8) -> Option<u32> {
     use std::os::fd::{AsRawFd, FromRawFd};
+    // SAFETY: `socket` has no preconditions; it returns a fresh fd (or -1), which the code checks below.
     let raw = unsafe {
         libc::socket(
             libc::AF_NETLINK,
@@ -1381,11 +1396,13 @@ fn default_network_rule_table(family: u8) -> Option<u32> {
     if raw < 0 {
         return None;
     }
+    // SAFETY: takes sole ownership of the raw fd opened above; it is not used or closed anywhere else.
     let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) };
     let tv = libc::timeval {
         tv_sec: 0,
         tv_usec: 500_000,
     };
+    // SAFETY: the option argument is a valid pointer to an initialised value we own that outlives the call.
     unsafe {
         libc::setsockopt(
             fd.as_raw_fd(),
@@ -1404,6 +1421,7 @@ fn default_network_rule_table(family: u8) -> Option<u32> {
     req.extend_from_slice(&0u32.to_ne_bytes());
     req.push(family);
     req.extend_from_slice(&[0u8; 11]);
+    // SAFETY: the buffer pointers come from an owned, fully allocated buffer that stays valid for the duration of the call.
     let sent = unsafe {
         libc::send(
             fd.as_raw_fd(),
@@ -1419,6 +1437,7 @@ fn default_network_rule_table(family: u8) -> Option<u32> {
     let mut buf = vec![0u8; 32 * 1024];
     // Bounded: a dump is a few messages; never loop forever on a misbehaving socket.
     for _ in 0..64 {
+        // SAFETY: the buffer pointers come from an owned, fully allocated buffer that stays valid for the duration of the call.
         let n = unsafe {
             libc::recv(
                 fd.as_raw_fd(),
@@ -1979,6 +1998,7 @@ mod module_fix_tests {
     async fn netlink_route_socket_opens_and_listens() {
         // Opening needs no privileges; on a sandbox without netlink this is skipped.
         let Ok(fd) = open_route_netlink() else { return };
+        // SAFETY: registers an fd just opened and solely owned; it is not registered with any other reactor.
         let afd = unsafe { tokio::io::unix::AsyncFd::register(fd) }.unwrap();
         let task = tokio::spawn(run_netlink_listener(afd));
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
