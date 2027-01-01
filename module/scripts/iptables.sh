@@ -83,6 +83,10 @@ CA_DISABLE_FLAG="${DATA_DIR}/disable_ca"
 BLOCK_DOH_BYPASS="false"
 # Opt-in "Filter DNS inside other VPNs" (filter_vpn_dns, issue #34): see add_dns_vpn_returns.
 FILTER_VPN_DNS="false"
+# Issue #35: with the switch on and Private DNS in strict (hostname) mode the general
+# port-853 reject stays off (it would cut the phone's DNS), but port 853 that would
+# leave through another VPN's tunnel interface is still rejected, tunnel-only.
+DOT_TUNNEL_ONLY=0
 HTTPS_UIDS=""
 EXCLUDED_UIDS=""
 DNS_DIRECT_UIDS=""
@@ -1221,6 +1225,7 @@ compute_desired() {
     collect_daemon_sockets
     W_DNS4_UDP=0; W_DNS4_TCP=0; W_DNS6_UDP=0; W_DNS6_TCP=0
     W_HTTP4=0; W_HTTP6=0; W_DOT=0; W_FW=0; W_QUIC=0; W_SNI4=0; W_SNI6=0
+    DOT_TUNNEL_ONLY=0
     PDNS_MODE="n/a"
     SNI_GATE="n/a"
 
@@ -1264,12 +1269,20 @@ compute_desired() {
         fi
         # The 853 reject only makes sense while our port-53 interception is live, and
         # only when Android can fall back to port 53 (Private DNS off / Automatic).
+        # Issue #35: in strict (hostname) mode the general reject stays off, but with
+        # "Filter DNS inside other VPNs" on, tunnel-bound 853 is rejected tunnel-only
+        # (DOT_TUNNEL_ONLY, see start_dot_block) instead of escaping the filter.
         if [ "$W_DNS4_UDP" -eq 1 ]; then
             PDNS_MODE="$(private_dns_mode)"
             case "$PDNS_MODE" in
                 off|opportunistic) W_DOT=1 ;;
+                hostname)
+                    if [ "$FILTER_VPN_DNS" = "true" ]; then
+                        W_DOT=1; DOT_TUNNEL_ONLY=1
+                    fi
+                    ;;
             esac
-            [ "$W_DOT" -eq 1 ] && private_dns_server_ips
+            [ "$W_DOT" -eq 1 ] && [ "$DOT_TUNNEL_ONLY" -eq 0 ] && private_dns_server_ips
         fi
     fi
     # SNI check (sni_block): only to a verified listener. While the IHateAds WireGuard tunnel
@@ -1290,7 +1303,11 @@ compute_desired() {
     fi
     # QUIC reject only while our DNS interception is live (it is part of keeping DNS filtered),
     # or while the SNI check is live (apps then fall back to TCP, which it can see).
+    # Issue #35: also while "Filter DNS inside other VPNs" is on, so UDP 443 that would
+    # leave through another VPN's tunnel is rejected (start_quic_block then rejects
+    # tunnel-bound QUIC only, not QUIC on the normal network).
     [ "$BLOCK_DOH_BYPASS" = "true" ] && [ "$W_DNS4_UDP" -eq 1 ] && W_QUIC=1
+    [ "$FILTER_VPN_DNS" = "true" ] && [ "$W_DNS4_UDP" -eq 1 ] && W_QUIC=1
     [ "$W_SNI4" -eq 1 ] && W_QUIC=1
     # The per-app firewall is a user block list, independent of the daemon's listeners.
     [ "$ENABLED" = "true" ] && [ -n "$FIREWALL_RULES$NET_RANGES" ] && [ "$TW_FW" -eq 0 ] && W_FW=1
@@ -1469,6 +1486,9 @@ start_dns_v6() {
 # Opt-in QUIC / DoH3 reject for app UIDs (block_doh_bypass, review module #6b). Apps and
 # browsers fall back to TCP 443 at once (ICMP port unreachable). root / netd / system UIDs
 # (< 10000) are never touched, so Android Private DNS keeps working in every mode.
+# Issue #35: with "Filter DNS inside other VPNs" on, the tunnel RETURNs are left out too,
+# so QUIC that would leave through another VPN's tunnel is rejected and falls back to TCP
+# inside the tunnel (TCP then stays on the tunnel route; nothing exits the tunnel).
 start_quic_block() {
     if [ "$1" -ne 1 ]; then
         cleanup_chain ipt4 filter "$QUIC_CHAIN" OUTPUT
@@ -1481,7 +1501,7 @@ start_quic_block() {
         fi
         prep_chain "$_q" filter "$QUIC_CHAIN" OUTPUT
         $_q -t filter -A "$QUIC_CHAIN" -o lo -j RETURN
-        add_vpn_returns "$_q" filter "$QUIC_CHAIN"
+        [ "$FILTER_VPN_DNS" = "true" ] || add_vpn_returns "$_q" filter "$QUIC_CHAIN"
         $_q -t filter -A "$QUIC_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
         add_excluded_returns "$_q" filter "$QUIC_CHAIN"
         add_gaming_returns "$_q" filter "$QUIC_CHAIN"
@@ -1497,7 +1517,15 @@ start_quic_block() {
             fi
             add_sni_exempt_returns "$_q" filter "$QUIC_CHAIN"
         fi
-        $_q -t filter -A "$QUIC_CHAIN" -p udp --dport 443 -m owner --uid-owner 10000-2147483646 -j REJECT
+        if [ "$BLOCK_DOH_BYPASS" = "true" ] || [ "$W_SNI4" -eq 1 ]; then
+            $_q -t filter -A "$QUIC_CHAIN" -p udp --dport 443 -m owner --uid-owner 10000-2147483646 -j REJECT
+        elif [ "$FILTER_VPN_DNS" = "true" ]; then
+            # Chain built only for "Filter DNS inside other VPNs": reject QUIC only on
+            # tunnel interfaces; QUIC on the normal network stays untouched.
+            for ifc in $VPN_IFACES; do
+                $_q -t filter -A "$QUIC_CHAIN" -o "$ifc" -p udp --dport 443 -m owner --uid-owner 10000-2147483646 -j REJECT
+            done
+        fi
         ensure_jump "$_q" filter OUTPUT "$QUIC_CHAIN" 1
     done
 }
@@ -1506,10 +1534,36 @@ start_quic_block() {
 # opportunistic Private DNS falls back cleanly to port 53 -> ihateadsd DoH/DoT upstream.
 # NEVER applied in strict (hostname) mode: there Android has no fallback, and a reject
 # means "Private DNS server cannot be accessed" = no DNS for the whole phone.
+# Issue #35 exception: with "Filter DNS inside other VPNs" on, strict mode still gets a
+# tunnel-only chain (dot_tunnel_chain): port 853 that would leave through another VPN's
+# tunnel interface is rejected, everything else (including the phone's own strict
+# Private DNS on the normal network) stays untouched.
+dot_tunnel_chain() {
+    _cmd="$1"; _loop="$2"
+    prep_chain "$_cmd" filter "$DOT_CHAIN" OUTPUT
+    $_cmd -t filter -A "$DOT_CHAIN" -o lo -j RETURN
+    $_cmd -t filter -A "$DOT_CHAIN" -d "$_loop" -j RETURN
+    $_cmd -t filter -A "$DOT_CHAIN" -m owner --gid-owner "$BYPASS_GID" -j RETURN
+    add_excluded_returns "$_cmd" filter "$DOT_CHAIN"
+    add_dns_direct_returns "$_cmd" filter "$DOT_CHAIN"
+    for ifc in $VPN_IFACES; do
+        $_cmd -t filter -A "$DOT_CHAIN" -o "$ifc" -p tcp --dport 853 -j REJECT --reject-with tcp-reset
+        $_cmd -t filter -A "$DOT_CHAIN" -o "$ifc" -p udp --dport 853 -j REJECT
+    done
+    ensure_jump "$_cmd" filter OUTPUT "$DOT_CHAIN" 1
+}
+
 start_dot_block() {
     if [ "$1" -ne 1 ]; then
         cleanup_chain ipt4 filter "$DOT_CHAIN" OUTPUT
         command -v ip6tables >/dev/null 2>&1 && cleanup_chain ipt6 filter "$DOT_CHAIN" OUTPUT
+        return 0
+    fi
+    if [ "$DOT_TUNNEL_ONLY" -eq 1 ]; then
+        dot_tunnel_chain ipt4 "127.0.0.0/8"
+        if has_ip6_filter; then
+            dot_tunnel_chain ipt6 "::1/128"
+        fi
         return 0
     fi
     # IPv4 filter
@@ -2142,8 +2196,10 @@ start_rules() {
         return 0
     fi
     [ "$DAEMON_ALIVE" -eq 1 ] || echo "[ihateads-iptables] ihateadsd is not running; no redirects applied (fail open)." >&2
-    if [ "$PDNS_MODE" = "hostname" ]; then
+    if [ "$PDNS_MODE" = "hostname" ] && [ "$DOT_TUNNEL_ONLY" -eq 0 ]; then
         echo "[ihateads-iptables] Private DNS is in strict (hostname) mode: port 853 is NOT blocked. Android sends DNS straight to that server, so IHateAds DNS filtering is bypassed. Switch Private DNS to Automatic to filter." >&2
+    elif [ "$PDNS_MODE" = "hostname" ]; then
+        echo "[ihateads-iptables] Private DNS is in strict (hostname) mode: port 853 stays open on the normal network; only DNS that would leave through another VPN's tunnel is rejected there (Filter DNS inside other VPNs)." >&2
     elif [ "$PDNS_MODE" = "unknown" ]; then
         echo "[ihateads-iptables] Could not read the Private DNS mode; port 853 left open (fail open)." >&2
     fi
