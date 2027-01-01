@@ -1126,10 +1126,11 @@ private_dns_mode() {
     fi
     _raw="$(echo "$_raw" | tr -d '\r\n ' | tr 'A-Z' 'a-z')"
     case "$_raw" in
-        off) _mode="off" ;;
-        hostname) _mode="hostname" ;;
+        off|0) _mode="off" ;;
+        # Numeric 0/1/2 (and "strict") are what older Android and adb guides write.
+        hostname|strict|2) _mode="hostname" ;;
         # "null" = never set = Android's default (opportunistic since Android 9)
-        opportunistic|null) _mode="opportunistic" ;;
+        opportunistic|null|1) _mode="opportunistic" ;;
         *) _mode="unknown" ;;
     esac
     if [ "$_mode" != "unknown" ] && [ -n "$_now" ]; then

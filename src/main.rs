@@ -942,9 +942,9 @@ const PDNS_CACHE: &str = "/dev/.ihateads_pdns.cache";
 /// "null" (never set) is Android's default, opportunistic. Unknown output -> None.
 fn normalize_pdns_mode(raw: &str) -> Option<&'static str> {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "off" => Some("off"),
-        "hostname" => Some("hostname"),
-        "opportunistic" | "null" => Some("opportunistic"),
+        "off" | "0" => Some("off"),
+        "hostname" | "strict" | "2" => Some("hostname"),
+        "opportunistic" | "null" | "1" => Some("opportunistic"),
         _ => None,
     }
 }
@@ -1880,6 +1880,9 @@ mod module_fix_tests {
         assert_eq!(normalize_pdns_mode(" OFF "), Some("off"));
         assert_eq!(normalize_pdns_mode("opportunistic"), Some("opportunistic"));
         assert_eq!(normalize_pdns_mode("null"), Some("opportunistic"));
+        assert_eq!(normalize_pdns_mode("2"), Some("hostname"));
+        assert_eq!(normalize_pdns_mode("1"), Some("opportunistic"));
+        assert_eq!(normalize_pdns_mode("0"), Some("off"));
         assert_eq!(normalize_pdns_mode(""), None);
         assert_eq!(normalize_pdns_mode("Error: binder"), None);
     }
