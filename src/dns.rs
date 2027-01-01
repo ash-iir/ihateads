@@ -6197,7 +6197,7 @@ mod tests {
         let ctx = ctx_for(false);
         let r = ctx
             .handle_query_with_uid(
-                &make_query(0x0101, "DNS.Google.", QTYPE_A),
+                &make_query(0x0101, "DNS.Google", QTYPE_A),
                 false,
                 Some(10321),
             )
